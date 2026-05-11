@@ -247,6 +247,60 @@ class Client:
         df.attrs["exclude_outliers"] = payload.get("exclude_outliers")
         return df
 
+    def pmc(
+        self,
+        athlete_id: int,
+        *,
+        start: str | date | datetime | None = None,
+        end: str | date | datetime | None = None,
+        period: str | None = None,
+        tau_ctl: int = 42,
+        tau_atl: int = 7,
+        forecast_days: int = 7,
+    ) -> pd.DataFrame:
+        """Return the Performance Manager Chart series as a DataFrame.
+
+        One row per day in the requested window. Columns: ``day`` (date),
+        ``tss``, ``ctl`` ("fitness"), ``atl`` ("fatigue"), ``tsb`` ("form").
+
+        Time constants are EWMA windows in days. CTL/ATL warm up from the
+        athlete's earliest workout in the database, so the server-side
+        computation already accounts for prior load history; the returned
+        slice covers only ``[start, end]``.
+
+        ``forecast_days`` extends the series past today with zero TSS so the
+        DataFrame includes a recovery-baseline projection. Pass ``0`` to get
+        only realised data. ``df.attrs["forecast_start"]`` flags the first
+        forecast day (or ``None`` when disabled).
+        """
+        params: dict[str, str] = {}
+        if start is not None:
+            params["start"] = _to_iso_date(start)
+        if end is not None:
+            params["end"] = _to_iso_date(end)
+        if period is not None:
+            params["period"] = period
+        if tau_ctl != 42:
+            params["tau_ctl"] = str(tau_ctl)
+        if tau_atl != 7:
+            params["tau_atl"] = str(tau_atl)
+        if forecast_days != 7:
+            params["forecast_days"] = str(forecast_days)
+        payload = self._get(f"/api/athletes/{athlete_id}/pmc", params=params)
+        df = pd.DataFrame(payload.get("points") or [])
+        if not df.empty and "day" in df.columns:
+            df["day"] = pd.to_datetime(df["day"]).dt.date
+        df.attrs["athlete_id"] = payload.get("athlete_id")
+        df.attrs["start"] = payload.get("start")
+        df.attrs["end"] = payload.get("end")
+        df.attrs["period"] = payload.get("period")
+        df.attrs["tau_ctl"] = payload.get("tau_ctl")
+        df.attrs["tau_atl"] = payload.get("tau_atl")
+        df.attrs["ride_count"] = payload.get("ride_count")
+        df.attrs["forecast_start"] = payload.get("forecast_start")
+        df.attrs["forecast_days"] = payload.get("forecast_days")
+        return df
+
     def ride(self, workout_id: int, max_points: int = 2000) -> Ride:
         """Fetch one workout + its parsed track + laps as a :class:`Ride`.
 

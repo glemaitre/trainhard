@@ -1,45 +1,66 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
-import { api, type WorkoutSummary } from '../lib/api'
+import { api, type AthletePmc, type PmcPoint, type WorkoutSummary } from '../lib/api'
 import { sportIcon, fmtDuration, fmtKm } from '../lib/format'
 
-const props = defineProps<{ athleteId: number }>()
+const props = withDefaults(
+  defineProps<{
+    athleteId: number
+    // Whether to render the month grid or the weekly summary table. Parent
+    // controls this (sidebar sub-items) — there is no in-panel toggle.
+    mode?: 'month' | 'weeks'
+  }>(),
+  { mode: 'month' },
+)
 
 const today = new Date()
 
-// Restore the last viewed month for this athlete from the current browser
-// session, so navigating away and coming back lands on the same view.
+// Per-athlete cursor persisted in the current browser session.
 function storageKey(athleteId: number): string {
   return `trainhard.calendar.${athleteId}`
 }
-function loadStoredCursor(athleteId: number): { year: number; month: number } {
+interface StoredCursor {
+  year: number
+  month: number
+}
+function loadStoredCursor(athleteId: number): StoredCursor {
   try {
     const raw = sessionStorage.getItem(storageKey(athleteId))
     if (raw) {
-      const parsed = JSON.parse(raw) as { year?: unknown; month?: unknown }
-      if (
-        typeof parsed.year === 'number' &&
-        Number.isInteger(parsed.year) &&
+      const parsed = JSON.parse(raw) as {
+        year?: unknown
+        month?: unknown
+      }
+      const yearOk =
+        typeof parsed.year === 'number' && Number.isInteger(parsed.year)
+      const monthOk =
         typeof parsed.month === 'number' &&
         parsed.month >= 0 &&
         parsed.month <= 11
-      ) {
-        return { year: parsed.year, month: parsed.month }
+      if (yearOk && monthOk) {
+        return {
+          year: parsed.year as number,
+          month: parsed.month as number,
+        }
       }
     }
   } catch {
-    /* ignore SSR / disabled storage */
+    /* ignore disabled storage */
   }
   return { year: today.getFullYear(), month: today.getMonth() }
 }
 
 const initial = loadStoredCursor(props.athleteId)
 const cursorYear = ref(initial.year)
-const cursorMonth = ref(initial.month) // 0-11
+const cursorMonth = ref(initial.month)
+
 const workouts = ref<WorkoutSummary[]>([])
 const loading = ref(false)
 const error = ref<string | null>(null)
+const pmcByDay = ref<Map<string, PmcPoint>>(new Map())
+const pmcLoading = ref(false)
+const pmcError = ref<string | null>(null)
 
 const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -118,19 +139,45 @@ const grid = computed<Cell[]>(() => {
   return cells
 })
 
+// Date range covered by the visible 42-cell grid.
+const gridRange = computed(() => {
+  const cells = grid.value
+  if (cells.length === 0) {
+    return { start: '', end: '' }
+  }
+  return { start: cells[0].date, end: cells[cells.length - 1].date }
+})
+
 async function load() {
   loading.value = true
   error.value = null
   try {
-    const y = cursorYear.value
-    const m = cursorMonth.value
-    const first = isoDate(y, m, 1)
-    const last = isoDate(y, m, daysInMonth(y, m))
-    workouts.value = await api.workouts(props.athleteId, first, last)
+    // Fetch the full 42-day grid range, not just the cursor month, so
+    // leading / trailing weeks are populated for both Month and Weeks views.
+    const { start, end } = gridRange.value
+    workouts.value = await api.workouts(props.athleteId, start, end)
   } catch (e) {
     error.value = (e as Error).message
   } finally {
     loading.value = false
+  }
+}
+
+async function loadPmcIfNeeded() {
+  if (props.mode !== 'weeks') return
+  const { start, end } = gridRange.value
+  if (!start || !end) return
+  pmcLoading.value = true
+  pmcError.value = null
+  try {
+    const data: AthletePmc = await api.athletePmc(props.athleteId, { start, end })
+    const m = new Map<string, PmcPoint>()
+    for (const p of data.points) m.set(p.day, p)
+    pmcByDay.value = m
+  } catch (e) {
+    pmcError.value = (e as Error).message
+  } finally {
+    pmcLoading.value = false
   }
 }
 
@@ -144,9 +191,8 @@ function goToday() {
   cursorMonth.value = today.getMonth()
 }
 
-// Reload the month's workouts whenever the cursor changes; persist position.
 watch(
-  [() => props.athleteId, cursorYear, cursorMonth],
+  [() => props.athleteId, cursorYear, cursorMonth, () => props.mode],
   ([aid, y, m]) => {
     try {
       sessionStorage.setItem(
@@ -157,11 +203,11 @@ watch(
       /* ignore */
     }
     load()
+    loadPmcIfNeeded()
   },
   { immediate: false },
 )
 
-// Switching to a new athlete: pick up that athlete's stored cursor (or today).
 watch(
   () => props.athleteId,
   (aid) => {
@@ -171,65 +217,235 @@ watch(
   },
 )
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  await loadPmcIfNeeded()
+})
+
+// --- Weekly aggregation ---
+
+interface WeekRow {
+  weekKey: string
+  startIso: string
+  endIso: string
+  rangeLabel: string
+  workoutCount: number
+  totalTimeH: number
+  totalDistanceM: number
+  totalElevM: number
+  totalTSS: number
+  ctl: number | null
+  atl: number | null
+  tsb: number | null
+}
+
+function fmtIsoShort(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+  if (!m) return iso
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+function actualOrPlanned(w: WorkoutSummary, kind: 'time' | 'dist' | 'tss'): number {
+  if (kind === 'time') return w.total_time_actual_h ?? w.total_time_planned_h ?? 0
+  if (kind === 'dist') return w.distance_actual_m ?? w.distance_planned_m ?? 0
+  return w.tss_actual ?? w.tss_planned ?? 0
+}
+
+const weeks = computed<WeekRow[]>(() => {
+  const out: WeekRow[] = []
+  const cells = grid.value
+  for (let i = 0; i + 6 < cells.length; i += 7) {
+    const row = cells.slice(i, i + 7)
+    const ws = row.flatMap((c) => c.workouts)
+    // Pick the latest day of the week that has PMC data.
+    let pmc: PmcPoint | undefined
+    for (let j = row.length - 1; j >= 0; j--) {
+      const p = pmcByDay.value.get(row[j].date)
+      if (p) { pmc = p; break }
+    }
+    out.push({
+      weekKey: row[0].date,
+      startIso: row[0].date,
+      endIso: row[6].date,
+      rangeLabel: `${fmtIsoShort(row[0].date)} – ${fmtIsoShort(row[6].date)}`,
+      workoutCount: ws.length,
+      totalTimeH: ws.reduce((s, w) => s + actualOrPlanned(w, 'time'), 0),
+      totalDistanceM: ws.reduce((s, w) => s + actualOrPlanned(w, 'dist'), 0),
+      totalElevM: ws.reduce((s, w) => s + (w.elevation_gain_m ?? 0), 0),
+      totalTSS: ws.reduce((s, w) => s + actualOrPlanned(w, 'tss'), 0),
+      ctl: pmc?.ctl ?? null,
+      atl: pmc?.atl ?? null,
+      tsb: pmc?.tsb ?? null,
+    })
+  }
+  return out
+})
+
+/** TrainingPeaks-style colour bands for TSB ("form"). */
+function tsbClass(tsb: number | null): string {
+  if (tsb == null) return 'tsb-na'
+  if (tsb < -10) return 'tsb-fatigued'
+  if (tsb < 5) return 'tsb-neutral'
+  if (tsb <= 25) return 'tsb-fresh'
+  return 'tsb-very-fresh'
+}
+
+function fmtSignedNumber(x: number | null): string {
+  if (x == null) return '—'
+  const v = x.toFixed(1)
+  return x >= 0 ? `+${v}` : v
+}
+function fmtNum(x: number | null, digits = 1): string {
+  if (x == null) return '—'
+  return x.toFixed(digits)
+}
+function fmtInt(x: number): string {
+  return Math.round(x).toLocaleString()
+}
+
+// Header label: month name for the month grid; for the weekly summary,
+// the spanned date range (often crosses months, so "April 2026" would
+// be misleading).
+const headerTitle = computed(() => {
+  if (props.mode === 'month') {
+    return `${MONTH_NAMES[cursorMonth.value]} ${cursorYear.value}`
+  }
+  const { start, end } = gridRange.value
+  if (!start || !end) return ''
+  const startD = new Date(start)
+  const endD = new Date(end)
+  const sameYear = startD.getFullYear() === endD.getFullYear()
+  const startLabel = startD.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: sameYear ? undefined : 'numeric',
+  })
+  const endLabel = endD.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+  return `${startLabel} – ${endLabel}`
+})
 </script>
 
 <template>
   <section class="card calendar-card">
     <div class="card-header cal-header-bar">
       <h3>
-        <i class="fa-solid fa-calendar-days card-icon" aria-hidden="true"></i>
-        {{ MONTH_NAMES[cursorMonth] }} {{ cursorYear }}
+        <i
+          :class="[
+            'card-icon',
+            'fa-solid',
+            props.mode === 'weeks' ? 'fa-chart-column' : 'fa-calendar-days',
+          ]"
+          aria-hidden="true"
+        ></i>
+        <span v-if="props.mode === 'weeks'" class="header-eyebrow">Weekly summary</span>
+        {{ headerTitle }}
       </h3>
-      <div class="month-nav">
-        <button class="btn-ghost" @click="shiftMonth(-1)" aria-label="Previous month">‹</button>
-        <button class="btn-ghost" @click="shiftMonth(1)" aria-label="Next month">›</button>
-        <button class="btn-brand today-btn" @click="goToday">Today</button>
-      </div>
-    </div>
-    <div class="card-content flush">
-      <p v-if="error" class="error">{{ error }}</p>
-      <div class="cal-head">
-        <div v-for="d in WEEKDAY_LABELS" :key="d" class="cal-head-cell">{{ d }}</div>
-      </div>
-      <div class="cal-body" :class="{ loading }">
-        <div
-          v-for="cell in grid"
-          :key="cell.date"
-          class="cal-cell"
-          :class="{ 'out-of-month': !cell.inMonth, today: cell.isToday }"
-        >
-          <div class="cal-day-num">{{ cell.day }}</div>
-          <RouterLink
-            v-for="w in cell.workouts"
-            :key="w.workout_id"
-            class="workout-chip"
-            :class="{ completed: w.completed, planned: !w.completed }"
-            :to="{ name: 'workout', params: { workoutId: w.workout_id } }"
-            :title="`${w.title || w.sport || 'Workout'} — ${fmtDuration(w.total_time_actual_h ?? w.total_time_planned_h)} · ${fmtKm(w.distance_actual_m ?? w.distance_planned_m)}`"
-          >
-            <i :class="['chip-icon', sportIcon(w.sport)]" aria-hidden="true"></i>
-            <span class="chip-stats">
-              <template v-if="(w.distance_actual_m ?? w.distance_planned_m) != null">{{ fmtKm(w.distance_actual_m ?? w.distance_planned_m) }}</template>
-              <span
-                v-if="
-                  (w.distance_actual_m ?? w.distance_planned_m) != null &&
-                  (w.total_time_actual_h ?? w.total_time_planned_h) != null
-                "
-                class="chip-sep"
-              >·</span>
-              <template v-if="(w.total_time_actual_h ?? w.total_time_planned_h) != null">{{ fmtDuration(w.total_time_actual_h ?? w.total_time_planned_h) }}</template>
-              <template
-                v-if="
-                  (w.distance_actual_m ?? w.distance_planned_m) == null &&
-                  (w.total_time_actual_h ?? w.total_time_planned_h) == null
-                "
-              >{{ w.title || w.sport || 'Workout' }}</template>
-            </span>
-            <span v-if="w.has_file" class="chip-file" title="FIT file uploaded">●</span>
-          </RouterLink>
+      <div class="header-controls">
+        <div class="month-nav">
+          <button
+            class="btn-ghost"
+            @click="shiftMonth(-1)"
+            :aria-label="props.mode === 'weeks' ? 'Previous weeks' : 'Previous month'"
+          >‹</button>
+          <button
+            class="btn-ghost"
+            @click="shiftMonth(1)"
+            :aria-label="props.mode === 'weeks' ? 'Next weeks' : 'Next month'"
+          >›</button>
+          <button class="btn-brand today-btn" @click="goToday">
+            {{ props.mode === 'weeks' ? 'This week' : 'Today' }}
+          </button>
         </div>
       </div>
+    </div>
+
+    <div class="card-content flush">
+      <p v-if="error" class="error">{{ error }}</p>
+
+      <!-- Month grid -->
+      <template v-if="props.mode === 'month'">
+        <div class="cal-head">
+          <div v-for="d in WEEKDAY_LABELS" :key="d" class="cal-head-cell">{{ d }}</div>
+        </div>
+        <div class="cal-body" :class="{ loading }">
+          <div
+            v-for="cell in grid"
+            :key="cell.date"
+            class="cal-cell"
+            :class="{ 'out-of-month': !cell.inMonth, today: cell.isToday }"
+          >
+            <div class="cal-day-num">{{ cell.day }}</div>
+            <RouterLink
+              v-for="w in cell.workouts"
+              :key="w.workout_id"
+              class="workout-chip"
+              :class="{ completed: w.completed, planned: !w.completed }"
+              :to="{ name: 'workout', params: { workoutId: w.workout_id } }"
+              :title="`${w.title || w.sport || 'Workout'} — ${fmtDuration(w.total_time_actual_h ?? w.total_time_planned_h)} · ${fmtKm(w.distance_actual_m ?? w.distance_planned_m)}`"
+            >
+              <i :class="['chip-icon', sportIcon(w.sport)]" aria-hidden="true"></i>
+              <span class="chip-stats">
+                <template v-if="(w.distance_actual_m ?? w.distance_planned_m) != null">{{ fmtKm(w.distance_actual_m ?? w.distance_planned_m) }}</template>
+                <span
+                  v-if="
+                    (w.distance_actual_m ?? w.distance_planned_m) != null &&
+                    (w.total_time_actual_h ?? w.total_time_planned_h) != null
+                  "
+                  class="chip-sep"
+                >·</span>
+                <template v-if="(w.total_time_actual_h ?? w.total_time_planned_h) != null">{{ fmtDuration(w.total_time_actual_h ?? w.total_time_planned_h) }}</template>
+                <template
+                  v-if="
+                    (w.distance_actual_m ?? w.distance_planned_m) == null &&
+                    (w.total_time_actual_h ?? w.total_time_planned_h) == null
+                  "
+                >{{ w.title || w.sport || 'Workout' }}</template>
+              </span>
+              <span v-if="w.has_file" class="chip-file" title="FIT file uploaded">●</span>
+            </RouterLink>
+          </div>
+        </div>
+      </template>
+
+      <!-- Weekly summary -->
+      <template v-else>
+        <p v-if="pmcError" class="error pmc-error">PMC error: {{ pmcError }}</p>
+        <table class="weeks-table" :class="{ loading: loading || pmcLoading }">
+          <thead>
+            <tr>
+              <th class="col-week">Week</th>
+              <th class="num">Workouts</th>
+              <th class="num">Time</th>
+              <th class="num">Distance</th>
+              <th class="num">Elevation</th>
+              <th class="num">TSS</th>
+              <th class="num pmc-col">Fitness</th>
+              <th class="num pmc-col">Fatigue</th>
+              <th class="num pmc-col">Form</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="w in weeks" :key="w.weekKey">
+              <td class="col-week">{{ w.rangeLabel }}</td>
+              <td class="num">{{ w.workoutCount > 0 ? w.workoutCount : '—' }}</td>
+              <td class="num">{{ w.totalTimeH > 0 ? fmtDuration(w.totalTimeH) : '—' }}</td>
+              <td class="num">{{ w.totalDistanceM > 0 ? fmtKm(w.totalDistanceM) : '—' }}</td>
+              <td class="num">{{ w.totalElevM > 0 ? `${fmtInt(w.totalElevM)} m` : '—' }}</td>
+              <td class="num">{{ w.totalTSS > 0 ? fmtInt(w.totalTSS) : '—' }}</td>
+              <td class="num pmc-col">{{ fmtNum(w.ctl) }}</td>
+              <td class="num pmc-col">{{ fmtNum(w.atl) }}</td>
+              <td class="num pmc-col" :class="tsbClass(w.tsb)">
+                {{ fmtSignedNumber(w.tsb) }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </template>
     </div>
   </section>
 </template>
@@ -239,6 +455,27 @@ onMounted(load)
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+/* Small tag in front of the date range in weeks mode — disambiguates the
+ * header from the month grid where the title alone identifies the view. */
+.header-eyebrow {
+  display: inline-block;
+  margin-right: 0.55rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: var(--radius-sm);
+  background: var(--brand-50);
+  color: var(--brand-primary-hover);
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  vertical-align: middle;
+}
+.header-controls {
+  display: flex;
+  align-items: center;
   gap: 0.65rem;
   flex-wrap: wrap;
 }
@@ -252,6 +489,8 @@ onMounted(load)
   font-size: 0.8rem;
   padding: 0.3rem 0.65rem;
 }
+
+/* Month grid */
 .cal-head {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
@@ -270,8 +509,6 @@ onMounted(load)
 .cal-body {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  /* Rows grow with whichever cell on that week has the most chips, so
-     content is never clipped and the cells share a clean baseline height. */
   grid-auto-rows: minmax(110px, auto);
 }
 .cal-body.loading {
@@ -349,18 +586,84 @@ onMounted(load)
   margin: 0 0.25rem;
   opacity: 0.6;
 }
-.chip-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .chip-file {
   margin-left: auto;
   font-size: 0.55rem;
   color: var(--brand-primary);
 }
+
+/* Weeks table */
+.weeks-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+}
+.weeks-table.loading {
+  opacity: 0.6;
+}
+.weeks-table thead th {
+  text-align: left;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+  padding: 0.6rem 0.8rem;
+  border-bottom: 1px solid var(--border-primary);
+  background: var(--bg-tertiary);
+}
+.weeks-table thead th.num {
+  text-align: right;
+}
+.weeks-table tbody td {
+  padding: 0.55rem 0.8rem;
+  border-bottom: 1px solid var(--border-muted);
+  color: var(--text-primary);
+}
+.weeks-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.weeks-table tbody tr:hover {
+  background: var(--bg-hover);
+}
+.weeks-table .num {
+  text-align: right;
+}
+.weeks-table .col-week {
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.weeks-table .pmc-col {
+  background: rgba(148, 163, 184, 0.06);
+}
+
+/* TSB colouring */
+.tsb-fatigued {
+  color: #b91c1c;
+  font-weight: 600;
+}
+.tsb-neutral {
+  color: var(--text-secondary);
+}
+.tsb-fresh {
+  color: #059669;
+  font-weight: 600;
+}
+.tsb-very-fresh {
+  color: #c2410c;
+  font-weight: 600;
+}
+.tsb-na {
+  color: var(--text-muted);
+}
+
 .error {
   color: #b91c1c;
   padding: 0.5rem 1rem;
+}
+.pmc-error {
+  padding: 0.5rem 0.8rem;
+  font-size: 0.82rem;
 }
 </style>

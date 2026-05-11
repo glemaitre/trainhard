@@ -14,6 +14,11 @@ from trainhard.config import Settings
 from trainhard.db import get_engine, session_scope
 from trainhard.ingest import refresh_athlete_settings, sync_athlete_window
 from trainhard.models import Athlete, Ride, RideLap, RidePowerCurve, Workout, WorkoutFile
+from trainhard.pmc import (
+    ATL_TAU_DEFAULT,
+    CTL_TAU_DEFAULT,
+    compute_pmc,
+)
 from trainhard.power_curve import (
     aggregate_histograms,
     enforce_monotonic_decreasing,
@@ -62,6 +67,7 @@ class WorkoutSummaryOut(BaseModel):
     distance_actual_m: float | None
     tss_planned: float | None
     tss_actual: float | None
+    elevation_gain_m: float | None
     has_file: bool
 
 
@@ -204,6 +210,29 @@ class PowerCurveOut(BaseModel):
     excluded_outliers: int
     exclude_outliers: bool
     points: list[PowerCurvePoint]
+
+
+class PmcPointOut(BaseModel):
+    day: date
+    tss: float
+    ctl: float
+    atl: float
+    tsb: float
+
+
+class PmcOut(BaseModel):
+    athlete_id: int
+    start: date | None
+    end: date | None
+    period: str | None
+    tau_ctl: int
+    tau_atl: int
+    ride_count: int
+    # First date that is purely extrapolated (zero TSS input). None when
+    # forecast_days == 0.
+    forecast_start: date | None
+    forecast_days: int
+    points: list[PmcPointOut]
 
 
 def _resolve_period(
@@ -382,6 +411,7 @@ def create_app() -> FastAPI:
                     distance_actual_m=w.distance_actual_m,
                     tss_planned=w.tss_planned,
                     tss_actual=w.tss_actual,
+                    elevation_gain_m=w.elevation_gain_m,
                     has_file=w.workout_id in file_workout_ids,
                 )
                 for w in rows
@@ -577,6 +607,124 @@ def create_app() -> FastAPI:
             excluded_outliers=sum(excluded.values()),
             exclude_outliers=exclude_outliers,
             points=points,
+        )
+
+    @api.get("/api/athletes/{athlete_id}/pmc", response_model=PmcOut)
+    def athlete_pmc(
+        athlete_id: int,
+        start: date | None = None,
+        end: date | None = None,
+        period: Literal["3m", "6m", "1y", "all"] | None = Query(
+            default=None,
+            description="Shortcut window — overrides start/end when set.",
+        ),
+        tau_ctl: int = Query(
+            default=CTL_TAU_DEFAULT,
+            ge=1,
+            le=180,
+            description="CTL ('fitness') time constant in days.",
+        ),
+        tau_atl: int = Query(
+            default=ATL_TAU_DEFAULT,
+            ge=1,
+            le=60,
+            description="ATL ('fatigue') time constant in days.",
+        ),
+        forecast_days: int = Query(
+            default=7,
+            ge=0,
+            le=60,
+            description="Days past today to extrapolate with zero TSS — "
+            "shows how CTL/ATL/TSB evolve assuming no further training.",
+        ),
+    ) -> PmcOut:
+        resolved_start, resolved_end = _resolve_period(period, start, end)
+        today = date.today()
+        forecast_start = (
+            today + timedelta(days=1) if forecast_days > 0 else None
+        )
+
+        with session_scope() as session:
+            rows = session.execute(
+                select(
+                    Workout.workout_day,
+                    Workout.tss_actual,
+                    Workout.tss_planned,
+                )
+                .where(Workout.athlete_id == athlete_id)
+                .where(Workout.workout_day.is_not(None))
+            ).all()
+
+        # Prefer actual TSS; fall back to planned (so future planned workouts
+        # still project a fatigue/fitness curve). Sum TSS across same-day
+        # workouts (e.g. AM/PM bricks). Forecast days (today+1 → today+N)
+        # are explicitly set to zero TSS regardless of planned data — they
+        # show the "no-input recovery" baseline.
+        daily_tss: dict[date, float] = {}
+        ride_count = 0
+        for day, actual, planned in rows:
+            if day is None:
+                continue
+            if forecast_start is not None and day >= forecast_start:
+                continue
+            tss = actual if actual is not None else planned
+            if tss is None:
+                continue
+            daily_tss[day] = daily_tss.get(day, 0.0) + float(tss)
+            ride_count += 1
+
+        if not daily_tss:
+            return PmcOut(
+                athlete_id=athlete_id,
+                start=resolved_start,
+                end=resolved_end,
+                period=period,
+                tau_ctl=tau_ctl,
+                tau_atl=tau_atl,
+                ride_count=0,
+                forecast_start=forecast_start,
+                forecast_days=forecast_days,
+                points=[],
+            )
+
+        earliest = min(daily_tss.keys())
+        latest = max(daily_tss.keys())
+
+        # Compute from the earliest TSS sample to give CTL/ATL the longest
+        # possible warm-up; slice to the requested window afterwards.
+        actual_start = resolved_start or earliest
+        forecast_end = (
+            today + timedelta(days=forecast_days) if forecast_days > 0 else today
+        )
+        actual_end = resolved_end or max(latest, today)
+        if forecast_days > 0:
+            actual_end = max(actual_end, forecast_end)
+
+        all_points = compute_pmc(
+            daily_tss,
+            start=earliest,
+            end=actual_end,
+            tau_ctl=tau_ctl,
+            tau_atl=tau_atl,
+        )
+        windowed = [p for p in all_points if actual_start <= p.day <= actual_end]
+
+        return PmcOut(
+            athlete_id=athlete_id,
+            start=actual_start,
+            end=actual_end,
+            period=period,
+            tau_ctl=tau_ctl,
+            tau_atl=tau_atl,
+            ride_count=ride_count,
+            forecast_start=forecast_start,
+            forecast_days=forecast_days,
+            points=[
+                PmcPointOut(
+                    day=p.day, tss=p.tss, ctl=p.ctl, atl=p.atl, tsb=p.tsb
+                )
+                for p in windowed
+            ],
         )
 
     @api.get(

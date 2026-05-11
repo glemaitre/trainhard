@@ -62,6 +62,7 @@ export interface WorkoutSummary {
   distance_actual_m: number | null
   tss_planned: number | null
   tss_actual: number | null
+  elevation_gain_m: number | null
   has_file: boolean
 }
 
@@ -158,6 +159,26 @@ export interface AthletePowerCurvePoint {
   samples_count: number
   ride_count: number
 }
+export interface PmcPoint {
+  day: string
+  tss: number
+  ctl: number
+  atl: number
+  tsb: number
+}
+export interface AthletePmc {
+  athlete_id: number
+  start: string | null
+  end: string | null
+  period: string | null
+  tau_ctl: number
+  tau_atl: number
+  ride_count: number
+  forecast_start: string | null
+  forecast_days: number
+  points: PmcPoint[]
+}
+
 export interface AthletePowerCurve {
   athlete_id: number
   start: string | null
@@ -256,6 +277,30 @@ export const api = {
     get<Track>(`/api/workouts/${workoutId}/track?max_points=${maxPoints}`),
   ridePowerCurve: (workoutId: number) =>
     get<RidePowerCurve>(`/api/workouts/${workoutId}/power-curve`),
+  athletePmc: (
+    athleteId: number,
+    opts: {
+      period?: '3m' | '6m' | '1y' | 'all'
+      start?: string
+      end?: string
+      tauCtl?: number
+      tauAtl?: number
+      forecastDays?: number
+    } = {},
+  ) => {
+    const params = new URLSearchParams()
+    if (opts.period) params.set('period', opts.period)
+    if (opts.start) params.set('start', opts.start)
+    if (opts.end) params.set('end', opts.end)
+    if (opts.tauCtl != null) params.set('tau_ctl', String(opts.tauCtl))
+    if (opts.tauAtl != null) params.set('tau_atl', String(opts.tauAtl))
+    if (opts.forecastDays != null)
+      params.set('forecast_days', String(opts.forecastDays))
+    const qs = params.toString()
+    return get<AthletePmc>(
+      `/api/athletes/${athleteId}/pmc${qs ? `?${qs}` : ''}`,
+    )
+  },
   athletePowerCurve: (
     athleteId: number,
     opts: {
