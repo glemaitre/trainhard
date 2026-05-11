@@ -1,0 +1,227 @@
+"""SQLAlchemy models for the local TrainingPeaks mirror."""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    BigInteger,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+class Base(DeclarativeBase):
+    type_annotation_map = {dict[str, Any]: JSONB}
+
+
+class Athlete(Base):
+    __tablename__ = "athletes"
+
+    athlete_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    person_id: Mapped[int | None] = mapped_column(BigInteger)
+    first_name: Mapped[str | None] = mapped_column(String(120))
+    last_name: Mapped[str | None] = mapped_column(String(120))
+    email: Mapped[str | None] = mapped_column(String(255))
+    coached_by: Mapped[int | None] = mapped_column(BigInteger)
+    synced_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    # Raw athlete settings from `/fitness/v1/athletes/{id}/settings` —
+    # includes FTP, threshold HR, max HR, weight, and the full power /
+    # heart-rate / pace zone tables. Refreshed on every sync.
+    settings: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    settings_synced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+
+    workouts: Mapped[list["Workout"]] = relationship(back_populates="athlete")
+
+
+class Workout(Base):
+    __tablename__ = "workouts"
+
+    workout_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    athlete_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("athletes.athlete_id", ondelete="CASCADE"), index=True
+    )
+
+    workout_day: Mapped[date | None] = mapped_column(index=True)
+    title: Mapped[str | None] = mapped_column(String(255))
+    description: Mapped[str | None] = mapped_column(Text)
+    sport: Mapped[str | None] = mapped_column(String(40), index=True)
+    workout_type_family_id: Mapped[int | None] = mapped_column(Integer)
+    workout_type_value_id: Mapped[int | None] = mapped_column(Integer)
+    completed: Mapped[bool | None]
+
+    # planned
+    total_time_planned_h: Mapped[float | None] = mapped_column(Float)
+    distance_planned_m: Mapped[float | None] = mapped_column(Float)
+    tss_planned: Mapped[float | None] = mapped_column(Float)
+    if_planned: Mapped[float | None] = mapped_column(Float)
+
+    # actual
+    total_time_actual_h: Mapped[float | None] = mapped_column(Float)
+    distance_actual_m: Mapped[float | None] = mapped_column(Float)
+    tss_actual: Mapped[float | None] = mapped_column(Float)
+    if_actual: Mapped[float | None] = mapped_column(Float)
+    energy_kj: Mapped[float | None] = mapped_column(Float)
+    elevation_gain_m: Mapped[float | None] = mapped_column(Float)
+    avg_hr: Mapped[float | None] = mapped_column(Float)
+    max_hr: Mapped[float | None] = mapped_column(Float)
+    avg_power: Mapped[float | None] = mapped_column(Float)
+    max_power: Mapped[float | None] = mapped_column(Float)
+    normalized_power: Mapped[float | None] = mapped_column(Float)
+    avg_cadence: Mapped[float | None] = mapped_column(Float)
+    avg_speed_mps: Mapped[float | None] = mapped_column(Float)
+
+    coach_comments: Mapped[str | None] = mapped_column(Text)
+    athlete_comments: Mapped[str | None] = mapped_column(Text)
+
+    raw: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    synced_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    athlete: Mapped["Athlete"] = relationship(back_populates="workouts")
+    files: Mapped[list["WorkoutFile"]] = relationship(
+        back_populates="workout", cascade="all, delete-orphan"
+    )
+    rides: Mapped[list["Ride"]] = relationship(
+        back_populates="workout", cascade="all, delete-orphan"
+    )
+
+
+class WorkoutFile(Base):
+    __tablename__ = "workout_files"
+    __table_args__ = (UniqueConstraint("workout_id", "file_id"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    workout_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("workouts.workout_id", ondelete="CASCADE"), index=True
+    )
+    file_id: Mapped[str] = mapped_column(String(80))
+    file_name: Mapped[str | None] = mapped_column(String(255))
+    file_path: Mapped[str] = mapped_column(Text)
+    content_type: Mapped[str | None] = mapped_column(String(120))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    downloaded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    workout: Mapped["Workout"] = relationship(back_populates="files")
+
+
+class Ride(Base):
+    """One row per parsed FIT `session` message."""
+
+    __tablename__ = "rides"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    workout_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("workouts.workout_id", ondelete="CASCADE"), index=True
+    )
+    workout_file_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("workout_files.id", ondelete="SET NULL")
+    )
+
+    sport: Mapped[str | None] = mapped_column(String(40))
+    sub_sport: Mapped[str | None] = mapped_column(String(40))
+    start_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    total_elapsed_time_s: Mapped[float | None] = mapped_column(Float)
+    total_timer_time_s: Mapped[float | None] = mapped_column(Float)
+    total_distance_m: Mapped[float | None] = mapped_column(Float)
+
+    avg_speed_mps: Mapped[float | None] = mapped_column(Float)
+    max_speed_mps: Mapped[float | None] = mapped_column(Float)
+    avg_heart_rate: Mapped[float | None] = mapped_column(Float)
+    max_heart_rate: Mapped[float | None] = mapped_column(Float)
+    avg_power: Mapped[float | None] = mapped_column(Float)
+    max_power: Mapped[float | None] = mapped_column(Float)
+    normalized_power: Mapped[float | None] = mapped_column(Float)
+    avg_cadence: Mapped[float | None] = mapped_column(Float)
+    max_cadence: Mapped[float | None] = mapped_column(Float)
+    total_ascent_m: Mapped[float | None] = mapped_column(Float)
+    total_descent_m: Mapped[float | None] = mapped_column(Float)
+    total_calories_kcal: Mapped[float | None] = mapped_column(Float)
+    training_stress_score: Mapped[float | None] = mapped_column(Float)
+    intensity_factor: Mapped[float | None] = mapped_column(Float)
+
+    raw_session: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+    workout: Mapped["Workout"] = relationship(back_populates="rides")
+    laps: Mapped[list["RideLap"]] = relationship(
+        back_populates="ride", cascade="all, delete-orphan"
+    )
+    power_curve: Mapped[list["RidePowerCurve"]] = relationship(
+        back_populates="ride", cascade="all, delete-orphan"
+    )
+
+
+class RidePowerCurve(Base):
+    """One row per (ride, duration) holding max + binned-histogram of rolling
+    mean power. Bin edges/durations are global constants in
+    :mod:`trainhard.power_curve` so cross-ride histograms aggregate by bin sum.
+    """
+
+    __tablename__ = "ride_power_curve"
+    __table_args__ = (UniqueConstraint("ride_id", "duration_s"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ride_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("rides.id", ondelete="CASCADE"), index=True
+    )
+    # Denormalised so the date-range API can filter via workouts.workout_day
+    # without an extra join through rides.
+    workout_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("workouts.workout_id", ondelete="CASCADE"), index=True
+    )
+    duration_s: Mapped[int] = mapped_column(Integer, index=True)
+    max_power: Mapped[float] = mapped_column(Float)
+    samples_count: Mapped[int] = mapped_column(Integer)
+    histogram: Mapped[list[int]] = mapped_column(JSON)
+
+    ride: Mapped["Ride"] = relationship(back_populates="power_curve")
+
+
+class RideLap(Base):
+    """One row per FIT `lap` message."""
+
+    __tablename__ = "ride_laps"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ride_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("rides.id", ondelete="CASCADE"), index=True
+    )
+    lap_index: Mapped[int] = mapped_column(Integer)
+
+    start_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    total_elapsed_time_s: Mapped[float | None] = mapped_column(Float)
+    total_timer_time_s: Mapped[float | None] = mapped_column(Float)
+    total_distance_m: Mapped[float | None] = mapped_column(Float)
+    avg_speed_mps: Mapped[float | None] = mapped_column(Float)
+    max_speed_mps: Mapped[float | None] = mapped_column(Float)
+    avg_heart_rate: Mapped[float | None] = mapped_column(Float)
+    max_heart_rate: Mapped[float | None] = mapped_column(Float)
+    avg_power: Mapped[float | None] = mapped_column(Float)
+    max_power: Mapped[float | None] = mapped_column(Float)
+    normalized_power: Mapped[float | None] = mapped_column(Float)
+    avg_cadence: Mapped[float | None] = mapped_column(Float)
+    total_ascent_m: Mapped[float | None] = mapped_column(Float)
+    total_descent_m: Mapped[float | None] = mapped_column(Float)
+    total_calories_kcal: Mapped[float | None] = mapped_column(Float)
+
+    raw_lap: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+
+    ride: Mapped["Ride"] = relationship(back_populates="laps")

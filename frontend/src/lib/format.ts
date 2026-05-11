@@ -1,0 +1,65 @@
+// Small formatters used across views.
+
+export function fmtDuration(hours: number | null | undefined): string {
+  if (hours == null) return '—'
+  const totalSeconds = Math.round(hours * 3600)
+  const h = Math.floor(totalSeconds / 3600)
+  const m = Math.floor((totalSeconds % 3600) / 60)
+  const s = totalSeconds % 60
+  if (h > 0) return `${h}h${String(m).padStart(2, '0')}`
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+export function fmtSecondsAsHMS(seconds: number | null | undefined): string {
+  if (seconds == null) return '—'
+  return fmtDuration(seconds / 3600)
+}
+
+export function fmtKm(metres: number | null | undefined, digits = 1): string {
+  if (metres == null) return '—'
+  return `${(metres / 1000).toFixed(digits)} km`
+}
+
+export function fmtSpeedKmh(mps: number | null | undefined, digits = 1): string {
+  if (mps == null) return '—'
+  return `${(mps * 3.6).toFixed(digits)} km/h`
+}
+
+export function fmtNumber(value: number | null | undefined, digits = 0): string {
+  if (value == null) return '—'
+  return value.toFixed(digits)
+}
+
+export function fmtWatts(value: number | null | undefined): string {
+  if (value == null) return '—'
+  return `${Math.round(value)} W`
+}
+
+export function fmtBpm(value: number | null | undefined): string {
+  if (value == null) return '—'
+  return `${Math.round(value)} bpm`
+}
+
+// Maps a TrainingPeaks sport family to a FontAwesome 6 icon class.
+const SPORT_ICON: Record<string, string> = {
+  Bike: 'fa-solid fa-bicycle',
+  MtnBike: 'fa-solid fa-bicycle',
+  Run: 'fa-solid fa-person-running',
+  Swim: 'fa-solid fa-person-swimming',
+  Walk: 'fa-solid fa-person-walking',
+  Strength: 'fa-solid fa-dumbbell',
+  Rowing: 'fa-solid fa-person-rowing',
+  XCSki: 'fa-solid fa-person-skiing-nordic',
+  Brick: 'fa-solid fa-arrows-rotate',
+  Race: 'fa-solid fa-flag-checkered',
+  DayOff: 'fa-solid fa-bed',
+  Other: 'fa-solid fa-circle-dot',
+}
+
+const SPORT_ICON_FALLBACK = 'fa-solid fa-circle-dot'
+
+/** Return a FontAwesome icon class string for a sport family. */
+export function sportIcon(sport: string | null | undefined): string {
+  if (!sport) return SPORT_ICON_FALLBACK
+  return SPORT_ICON[sport] ?? SPORT_ICON_FALLBACK
+}

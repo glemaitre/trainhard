@@ -1,0 +1,278 @@
+// Thin fetch wrappers around the FastAPI backend.
+
+export interface Athlete {
+  athlete_id: number
+  first_name: string | null
+  last_name: string | null
+  email: string | null
+  workout_count: number
+}
+
+export interface ZoneRow {
+  label?: string | null
+  minimum: number
+  maximum: number
+}
+export interface ZoneGroup {
+  workoutTypeId?: number
+  threshold?: number | null
+  zones?: ZoneRow[]
+  maximumHeartRate?: number | null
+  restingHeartRate?: number | null
+  calculationMethod?: string | null
+  zoneCalculatorId?: number | null
+}
+export interface AthleteSettings {
+  athleteId?: number
+  firstName?: string | null
+  lastName?: string | null
+  fullName?: string | null
+  email?: string | null
+  gender?: string | null
+  age?: number | null
+  birthday?: string | null
+  athleteType?: string | null
+  units?: string | null
+  timeZone?: string | null
+  powerZones?: ZoneGroup[]
+  heartRateZones?: ZoneGroup[]
+  [key: string]: unknown
+}
+
+export interface AthleteDetail {
+  athlete_id: number
+  first_name: string | null
+  last_name: string | null
+  email: string | null
+  workout_count: number
+  settings: AthleteSettings | null
+  settings_synced_at: string | null
+  last_workout_synced_at: string | null
+}
+
+export interface WorkoutSummary {
+  workout_id: number
+  workout_day: string | null
+  title: string | null
+  sport: string | null
+  completed: boolean | null
+  total_time_planned_h: number | null
+  total_time_actual_h: number | null
+  distance_planned_m: number | null
+  distance_actual_m: number | null
+  tss_planned: number | null
+  tss_actual: number | null
+  has_file: boolean
+}
+
+export interface Lap {
+  lap_index: number
+  total_elapsed_time_s: number | null
+  total_distance_m: number | null
+  avg_heart_rate: number | null
+  max_heart_rate: number | null
+  avg_power: number | null
+  max_power: number | null
+  normalized_power: number | null
+  avg_cadence: number | null
+  avg_speed_mps: number | null
+  total_ascent_m: number | null
+}
+
+export interface Ride {
+  sport: string | null
+  sub_sport: string | null
+  start_time: string | null
+  total_elapsed_time_s: number | null
+  total_distance_m: number | null
+  avg_speed_mps: number | null
+  max_speed_mps: number | null
+  avg_heart_rate: number | null
+  max_heart_rate: number | null
+  avg_power: number | null
+  max_power: number | null
+  normalized_power: number | null
+  avg_cadence: number | null
+  total_ascent_m: number | null
+  total_descent_m: number | null
+  total_calories_kcal: number | null
+  training_stress_score: number | null
+  intensity_factor: number | null
+  laps: Lap[]
+}
+
+export interface TrackPoint {
+  t: number | null
+  d: number | null
+  lat: number | null
+  lng: number | null
+  alt: number | null
+  speed: number | null
+  power: number | null
+  hr: number | null
+  cadence: number | null
+  temp: number | null
+}
+
+export interface TrackLap {
+  index: number
+  start_t: number | null
+  end_t: number | null
+  duration_s: number | null
+  distance_m: number | null
+}
+
+export interface TrackBounds {
+  min_lat: number
+  max_lat: number
+  min_lng: number
+  max_lng: number
+}
+
+export interface Track {
+  points: TrackPoint[]
+  laps: TrackLap[]
+  has_gps: boolean
+  bounds: TrackBounds | null
+  available_metrics: string[]
+}
+
+export interface RidePowerCurvePoint {
+  duration_s: number
+  max_power: number
+  samples_count: number
+}
+export interface RidePowerCurve {
+  workout_id: number
+  athlete_id: number
+  points: RidePowerCurvePoint[]
+}
+
+export interface AthletePowerCurvePoint {
+  duration_s: number
+  max_power: number
+  p50: number | null
+  p90: number | null
+  p95: number | null
+  p99: number | null
+  samples_count: number
+  ride_count: number
+}
+export interface AthletePowerCurve {
+  athlete_id: number
+  start: string | null
+  end: string | null
+  period: string | null
+  ride_count: number
+  excluded_outliers: number
+  exclude_outliers: boolean
+  points: AthletePowerCurvePoint[]
+}
+
+export interface WorkoutDetail {
+  workout_id: number
+  athlete_id: number
+  athlete_name: string | null
+  workout_day: string | null
+  title: string | null
+  description: string | null
+  sport: string | null
+  completed: boolean | null
+  coach_comments: string | null
+  athlete_comments: string | null
+  total_time_planned_h: number | null
+  distance_planned_m: number | null
+  tss_planned: number | null
+  if_planned: number | null
+  total_time_actual_h: number | null
+  distance_actual_m: number | null
+  tss_actual: number | null
+  if_actual: number | null
+  avg_hr: number | null
+  max_hr: number | null
+  avg_power: number | null
+  max_power: number | null
+  normalized_power: number | null
+  avg_cadence: number | null
+  elevation_gain_m: number | null
+  energy_kj: number | null
+  ride: Ride | null
+}
+
+async function get<T>(path: string): Promise<T> {
+  const resp = await fetch(path)
+  if (!resp.ok) {
+    throw new Error(`GET ${path} -> HTTP ${resp.status}`)
+  }
+  return (await resp.json()) as T
+}
+
+async function postJson<T>(path: string): Promise<T> {
+  const resp = await fetch(path, { method: 'POST' })
+  if (!resp.ok) {
+    let msg = `POST ${path} -> HTTP ${resp.status}`
+    try {
+      const j = (await resp.json()) as { detail?: unknown }
+      if (typeof j.detail === 'string') msg = j.detail
+    } catch {
+      /* ignore parse errors */
+    }
+    throw new Error(msg)
+  }
+  return (await resp.json()) as T
+}
+
+export type SyncStats = Record<string, number>
+
+export const api = {
+  athletes: () => get<Athlete[]>('/api/athletes'),
+  athlete: (athleteId: number) =>
+    get<AthleteDetail>(`/api/athletes/${athleteId}`),
+  refreshAthleteSettings: (athleteId: number) =>
+    postJson<SyncStats>(`/api/athletes/${athleteId}/refresh-settings`),
+  syncAthlete: (
+    athleteId: number,
+    opts?: { start?: string; end?: string },
+  ) => {
+    const params = new URLSearchParams()
+    if (opts?.start) params.set('start', opts.start)
+    if (opts?.end) params.set('end', opts.end)
+    const qs = params.toString()
+    return postJson<SyncStats>(
+      `/api/athletes/${athleteId}/sync${qs ? `?${qs}` : ''}`,
+    )
+  },
+  workouts: (athleteId: number, start?: string, end?: string) => {
+    const params = new URLSearchParams()
+    if (start) params.set('start', start)
+    if (end) params.set('end', end)
+    const qs = params.toString()
+    return get<WorkoutSummary[]>(
+      `/api/athletes/${athleteId}/workouts${qs ? `?${qs}` : ''}`,
+    )
+  },
+  workout: (workoutId: number) => get<WorkoutDetail>(`/api/workouts/${workoutId}`),
+  track: (workoutId: number, maxPoints = 2000) =>
+    get<Track>(`/api/workouts/${workoutId}/track?max_points=${maxPoints}`),
+  ridePowerCurve: (workoutId: number) =>
+    get<RidePowerCurve>(`/api/workouts/${workoutId}/power-curve`),
+  athletePowerCurve: (
+    athleteId: number,
+    opts: {
+      period?: '3m' | '6m' | '1y' | 'all'
+      start?: string
+      end?: string
+      excludeOutliers?: boolean
+    } = {},
+  ) => {
+    const params = new URLSearchParams()
+    if (opts.period) params.set('period', opts.period)
+    if (opts.start) params.set('start', opts.start)
+    if (opts.end) params.set('end', opts.end)
+    if (opts.excludeOutliers === false) params.set('exclude_outliers', 'false')
+    const qs = params.toString()
+    return get<AthletePowerCurve>(
+      `/api/athletes/${athleteId}/power-curve${qs ? `?${qs}` : ''}`,
+    )
+  },
+}

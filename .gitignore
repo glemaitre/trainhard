@@ -1,0 +1,30 @@
+# pixi
+.pixi/*
+!.pixi/config.toml
+
+# local postgres cluster + logs
+.pgdata/
+*.log
+
+# downloaded workout files (raw .fit / .fit.gz)
+data/*
+!data/.gitkeep
+
+# secrets
+.env
+.env.local
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# editors
+.vscode/
+.idea/
+.DS_Store
