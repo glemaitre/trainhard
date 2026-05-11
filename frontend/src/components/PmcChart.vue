@@ -192,7 +192,7 @@ const options = computed<ChartOptions<'bar' | 'line'>>(() => ({
       type: 'linear',
       position: 'left',
       title: { display: true, text: 'CTL / ATL', font: { size: 11 } },
-      grid: { color: 'rgba(0,0,0,0.05)' },
+      grid: { color: 'rgba(148, 163, 184, 0.22)' },
       ticks: { font: { size: 10 } },
     },
     tsb: {

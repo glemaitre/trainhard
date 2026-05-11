@@ -116,7 +116,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
     x: {
       type: 'logarithmic',
       title: { display: true, text: 'Duration' },
-      grid: { color: 'rgba(0,0,0,0.05)' },
+      grid: { color: 'rgba(148, 163, 184, 0.22)' },
       ticks: {
         callback: (v) => {
           const n = Number(v)
@@ -128,7 +128,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
     },
     y: {
       title: { display: true, text: 'Power (W)' },
-      grid: { color: 'rgba(0,0,0,0.05)' },
+      grid: { color: 'rgba(148, 163, 184, 0.22)' },
     },
   },
   plugins: {

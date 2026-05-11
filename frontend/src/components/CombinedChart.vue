@@ -64,7 +64,7 @@ const options = computed<ChartOptions<'line'>>(() => {
       type: 'linear' as const,
       bounds: 'data' as const,
       title: { display: true, text: 'Time' },
-      grid: { color: 'rgba(0,0,0,0.04)' },
+      grid: { color: 'rgba(148, 163, 184, 0.18)' },
       ticks: {
         callback: (v: number | string) => fmtChartTime(v),
         maxTicksLimit: 10,
@@ -76,7 +76,7 @@ const options = computed<ChartOptions<'line'>>(() => {
       type: 'linear',
       position: i % 2 === 0 ? 'left' : 'right',
       display: 'auto',
-      grid: { display: i === 0, color: 'rgba(0,0,0,0.06)' },
+      grid: { display: i === 0, color: 'rgba(148, 163, 184, 0.22)' },
       title: { display: true, text: spec.label },
       ticks: { color: spec.color },
     }

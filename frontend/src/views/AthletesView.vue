@@ -116,7 +116,7 @@ function initials(a: Athlete): string {
   font-weight: 500;
 }
 .error {
-  color: #b91c1c;
+  color: var(--status-error);
 }
 code {
   background: var(--bg-tertiary);

@@ -107,7 +107,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
     },
     y: {
       display: true,
-      grid: { color: 'rgba(0,0,0,0.05)' },
+      grid: { color: 'rgba(148, 163, 184, 0.22)' },
       ticks: {
         font: { size: 10 },
         maxTicksLimit: 5,
@@ -340,7 +340,7 @@ function reset() {
   position: relative;
   height: 140px;
   border-radius: var(--radius-sm);
-  background: rgba(148, 163, 184, 0.04);
+  background: var(--chart-track);
 }
 .brush-overlay {
   position: absolute;

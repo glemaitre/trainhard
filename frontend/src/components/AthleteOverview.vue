@@ -250,7 +250,7 @@ async function onSyncWorkouts() {
 .action-error {
   margin: 0.65rem 0 0;
   font-size: 0.82rem;
-  color: #b91c1c;
+  color: var(--status-error);
 }
 
 .zones-row {

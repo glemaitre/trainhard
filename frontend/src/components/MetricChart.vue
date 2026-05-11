@@ -86,7 +86,7 @@ const options = computed(() => ({
       type: 'linear' as const,
       bounds: 'data' as const,
       title: { display: false },
-      grid: { color: 'rgba(0,0,0,0.04)' },
+      grid: { color: 'rgba(148, 163, 184, 0.18)' },
       ticks: {
         callback: (v: number | string) => fmtChartTime(v),
         maxTicksLimit: 8,
@@ -94,7 +94,7 @@ const options = computed(() => ({
     },
     y: {
       title: { display: !!props.unit, text: props.unit },
-      grid: { color: 'rgba(0,0,0,0.06)' },
+      grid: { color: 'rgba(148, 163, 184, 0.22)' },
     },
   },
 }))

@@ -252,7 +252,7 @@ const options = computed(() => ({
           `${Math.round(Number(v) * 100)}%`,
         maxTicksLimit: 6,
       },
-      grid: { color: 'rgba(0,0,0,0.06)' },
+      grid: { color: 'rgba(148, 163, 184, 0.22)' },
     },
     y: {
       type: 'category' as const,

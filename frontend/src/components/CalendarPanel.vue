@@ -635,23 +635,23 @@ const headerTitle = computed(() => {
   color: var(--text-secondary);
 }
 .weeks-table .pmc-col {
-  background: rgba(148, 163, 184, 0.06);
+  background: var(--chart-track);
 }
 
 /* TSB colouring */
 .tsb-fatigued {
-  color: #b91c1c;
+  color: var(--status-error);
   font-weight: 600;
 }
 .tsb-neutral {
   color: var(--text-secondary);
 }
 .tsb-fresh {
-  color: #059669;
+  color: var(--status-success);
   font-weight: 600;
 }
 .tsb-very-fresh {
-  color: #c2410c;
+  color: var(--status-warning);
   font-weight: 600;
 }
 .tsb-na {
@@ -659,7 +659,7 @@ const headerTitle = computed(() => {
 }
 
 .error {
-  color: #b91c1c;
+  color: var(--status-error);
   padding: 0.5rem 1rem;
 }
 .pmc-error {

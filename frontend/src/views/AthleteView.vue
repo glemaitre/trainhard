@@ -199,7 +199,7 @@ function periodLabel(p: PmcPeriod): string {
   color: var(--text-tertiary);
 }
 .state.error {
-  color: #b91c1c;
+  color: var(--status-error);
 }
 
 .athlete-page {
@@ -332,6 +332,6 @@ function periodLabel(p: PmcPeriod): string {
   margin: 0.4rem 0;
 }
 .state-line.error {
-  color: #b91c1c;
+  color: var(--status-error);
 }
 </style>

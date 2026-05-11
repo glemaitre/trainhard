@@ -694,7 +694,7 @@ function onChartHover(t: number | null) {
   color: var(--text-tertiary);
 }
 .state.error {
-  color: #b91c1c;
+  color: var(--status-error);
 }
 
 .workout-page {
@@ -1010,7 +1010,7 @@ function onChartHover(t: number | null) {
     color 0.12s ease;
 }
 .segmented-btn:hover {
-  background: rgba(0, 0, 0, 0.04);
+  background: var(--bg-hover);
 }
 .segmented-btn.active {
   background: var(--brand-primary);
@@ -1038,7 +1038,7 @@ function onChartHover(t: number | null) {
   font-size: 0.92rem;
 }
 .empty.error {
-  color: #b91c1c;
+  color: var(--status-error);
 }
 
 /* Power-curve card: header is flex with title on left, period select on right */
