@@ -519,7 +519,7 @@ function onChartHover(t: number | null) {
                   v-if="distributionBinMode === 'zones' && !hasTrainingZonesCached"
                   class="zones-hint text-muted"
                 >
-                  No zones cached — refresh settings on the athlete page
+                  No zones cached — sync the athlete from the overview page
                 </p>
               </div>
             </div>
@@ -606,8 +606,8 @@ function onChartHover(t: number | null) {
                     Times use the same subsampled track as the charts above (plus elevation brush range when set).
                   </p>
                   <p v-if="powerZonesRows.length === 0" class="empty-zones text-muted">
-                    No power zones in cached athlete settings.
-                    <strong>Refresh settings</strong> from the athlete overview.
+                    No power zones in cached athlete settings. Tap
+                    <strong>Sync</strong> on the athlete overview.
                   </p>
                   <PowerZoneDistributionTable
                     v-else
@@ -643,8 +643,8 @@ function onChartHover(t: number | null) {
                   Times use the same subsampled track as the charts above (plus elevation brush range when set).
                 </p>
                 <p v-if="hrZonesRows.length === 0" class="empty-zones text-muted">
-                  No heart-rate zones in cached athlete settings.
-                  <strong>Refresh settings</strong> from the athlete overview.
+                  No heart-rate zones in cached athlete settings. Tap
+                  <strong>Sync</strong> on the athlete overview.
                 </p>
                 <PowerZoneDistributionTable
                   v-else
@@ -712,6 +712,15 @@ function onChartHover(t: number | null) {
   max-width: 1100px;
   padding: 1.5rem 2rem 2.5rem;
   min-width: 0;
+}
+
+@media (max-width: 768px) {
+  .workout-page {
+    grid-template-columns: 1fr;
+  }
+  .workout-content {
+    padding: 1rem 1rem 2rem;
+  }
 }
 
 /* ---- Back bar + page-level wrappers ---- */
@@ -1115,6 +1124,19 @@ function onChartHover(t: number | null) {
 @media (max-width: 860px) {
   .metric-row {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Phones: collapse 4-column stat grids to 2 — four big numbers side-by-side
+ * crush at <500px. Map gets a shorter min-height too. */
+@media (max-width: 640px) {
+  .stats-inline .stats-big,
+  .stats-inline .stats-sub {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .map-content :deep(.route-map),
+  .map-state {
+    min-height: 240px;
   }
 }
 </style>

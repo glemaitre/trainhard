@@ -69,6 +69,7 @@ withDefaults(
 }
 .table-wrap {
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 table {
   width: 100%;
@@ -99,5 +100,17 @@ tbody tr:hover {
 }
 tbody tr + tr td {
   border-top: 1px solid var(--border-muted);
+}
+@media (max-width: 640px) {
+  .lap-card {
+    padding: 0.85rem 0.9rem 1rem;
+  }
+  table {
+    font-size: 0.76rem;
+  }
+  th,
+  td {
+    padding: 0.35rem 0.45rem;
+  }
 }
 </style>

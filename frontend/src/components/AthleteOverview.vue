@@ -45,33 +45,23 @@ const lastWorkoutSyncLabel = computed(() => {
   })
 })
 
-const refreshingSettings = ref(false)
-const syncingWorkouts = ref(false)
+const syncing = ref(false)
 const actionError = ref<string | null>(null)
 
-async function onRefreshSettings() {
+// One sync button does both: refresh zones/FTP/profile, then pull workouts.
+// Settings come first so any FTP change immediately affects the TSS/IF
+// numbers computed during the workout sync.
+async function onSync() {
   actionError.value = null
-  refreshingSettings.value = true
+  syncing.value = true
   try {
     await api.refreshAthleteSettings(props.athlete.athlete_id)
-    emit('updated')
-  } catch (e) {
-    actionError.value = (e as Error).message
-  } finally {
-    refreshingSettings.value = false
-  }
-}
-
-async function onSyncWorkouts() {
-  actionError.value = null
-  syncingWorkouts.value = true
-  try {
     await api.syncAthlete(props.athlete.athlete_id)
     emit('updated')
   } catch (e) {
     actionError.value = (e as Error).message
   } finally {
-    syncingWorkouts.value = false
+    syncing.value = false
   }
 }
 </script>
@@ -87,19 +77,19 @@ async function onSyncWorkouts() {
         <div class="profile-actions">
           <button
             type="button"
-            class="action-btn"
-            :disabled="refreshingSettings || syncingWorkouts"
-            @click="onRefreshSettings"
-          >
-            {{ refreshingSettings ? 'Refreshing…' : 'Refresh settings' }}
-          </button>
-          <button
-            type="button"
             class="action-btn primary"
-            :disabled="refreshingSettings || syncingWorkouts"
-            @click="onSyncWorkouts"
+            :disabled="syncing"
+            @click="onSync"
           >
-            {{ syncingWorkouts ? 'Syncing…' : 'Sync workouts' }}
+            <i
+              :class="[
+                'fa-solid',
+                syncing ? 'fa-circle-notch fa-spin' : 'fa-rotate',
+                'btn-icon',
+              ]"
+              aria-hidden="true"
+            />
+            <span>{{ syncing ? 'Syncing…' : 'Sync' }}</span>
           </button>
         </div>
       </div>
@@ -194,7 +184,7 @@ async function onSyncWorkouts() {
     </div>
 
     <p v-if="!settings" class="empty settings-hint">
-      No cached settings yet. Use <strong>Refresh settings</strong> to load zones from TrainingPeaks.
+      No cached settings yet. Tap <strong>Sync</strong> to load zones from TrainingPeaks.
     </p>
   </div>
 </template>
@@ -216,6 +206,9 @@ async function onSyncWorkouts() {
   margin-left: auto;
 }
 .action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   font: inherit;
   font-size: 0.78rem;
   font-weight: 600;
@@ -229,6 +222,10 @@ async function onSyncWorkouts() {
     color 0.12s ease,
     border-color 0.12s ease,
     background 0.12s ease;
+}
+.btn-icon {
+  font-size: 0.8em;
+  line-height: 1;
 }
 .action-btn:hover:not(:disabled) {
   color: var(--brand-primary);

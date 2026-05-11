@@ -415,6 +415,7 @@ const headerTitle = computed(() => {
       <!-- Weekly summary -->
       <template v-else>
         <p v-if="pmcError" class="error pmc-error">PMC error: {{ pmcError }}</p>
+        <div class="weeks-table-wrap">
         <table class="weeks-table" :class="{ loading: loading || pmcLoading }">
           <thead>
             <tr>
@@ -445,6 +446,7 @@ const headerTitle = computed(() => {
             </tr>
           </tbody>
         </table>
+        </div>
       </template>
     </div>
   </section>
@@ -665,5 +667,60 @@ const headerTitle = computed(() => {
 .pmc-error {
   padding: 0.5rem 0.8rem;
   font-size: 0.82rem;
+}
+
+/* Lets the 9-column weeks table scroll horizontally on phones instead of
+ * crushing every column to ~30px wide. */
+.weeks-table-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Phone tier: tighter calendar cells and icon-only workout chips. The
+ * 7-column grid is intrinsic to the calendar — we can't collapse it without
+ * losing the day-of-week alignment — so reduce density instead. */
+@media (max-width: 640px) {
+  .cal-body {
+    grid-auto-rows: minmax(72px, auto);
+  }
+  .cal-cell {
+    padding: 0.25rem 0.2rem 0.3rem;
+    gap: 0.15rem;
+  }
+  .cal-head-cell {
+    padding: 0.4rem 0.2rem;
+    font-size: 0.65rem;
+  }
+  .cal-day-num {
+    font-size: 0.7rem;
+    height: 1.25rem;
+    min-width: 1.25rem;
+  }
+  .workout-chip {
+    padding: 0.1rem 0.25rem;
+    gap: 0.2rem;
+    font-size: 0.62rem;
+  }
+  /* At phone widths we can't fit "12.3 km · 1:05" inside a 50px cell —
+   * keep only the sport icon and the FIT-file dot. The tooltip on the
+   * chip still carries the full summary. */
+  .chip-stats,
+  .chip-sep {
+    display: none;
+  }
+  .weeks-table {
+    font-size: 0.8rem;
+  }
+  .weeks-table thead th,
+  .weeks-table tbody td {
+    padding: 0.45rem 0.55rem;
+  }
+  .cal-header-bar h3 {
+    font-size: 0.9rem;
+  }
+  .header-eyebrow {
+    font-size: 0.62rem;
+    padding: 0.08rem 0.35rem;
+  }
 }
 </style>

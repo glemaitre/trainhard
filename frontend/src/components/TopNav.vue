@@ -252,4 +252,18 @@ const triggerIcon = computed(() => (resolved.value === 'dark' ? 'fa-moon' : 'fa-
   font-size: 0.75rem;
   color: var(--brand-primary);
 }
+
+@media (max-width: 640px) {
+  .topnav-inner {
+    padding: 0 0.85rem;
+    gap: 0.65rem;
+  }
+  .brand-name {
+    font-size: 1.25rem;
+  }
+  .link {
+    padding: 0.4rem 0.6rem;
+    font-size: 0.88rem;
+  }
+}
 </style>

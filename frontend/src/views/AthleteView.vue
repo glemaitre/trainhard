@@ -218,6 +218,15 @@ function periodLabel(p: PmcPeriod): string {
   min-width: 0;
 }
 
+@media (max-width: 768px) {
+  .athlete-page {
+    grid-template-columns: 1fr;
+  }
+  .athlete-content {
+    padding: 1rem 1rem 2rem;
+  }
+}
+
 .back-bar {
   margin-bottom: 0.9rem;
 }

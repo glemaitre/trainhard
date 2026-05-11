@@ -195,7 +195,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
 .pc-chart {
   display: flex;
   flex-direction: column;
-  height: 480px;
+  height: clamp(320px, 60vh, 480px);
   background: var(--card-bg);
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);

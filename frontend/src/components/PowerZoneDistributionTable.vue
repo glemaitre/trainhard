@@ -219,4 +219,56 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
   margin: 0.75rem 0 0;
   font-size: 0.82rem;
 }
+
+/* Phones: the four columns can't fit on a 375px-wide iPhone — together they
+ * need ~31rem of minimums, so the distribution bar overflows. Reflow each
+ * row as a 2-line card: meta on top (zone / name / range), bar full-width
+ * below. Each <tr> becomes a CSS grid; tds drop their cell defaults so the
+ * grid can place them via `grid-area`. */
+@media (max-width: 640px) {
+  .zone-table thead {
+    display: none;
+  }
+  .zone-table tbody tr {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas:
+      'zone name range'
+      'dist dist dist';
+    column-gap: 0.55rem;
+    row-gap: 0.35rem;
+    align-items: baseline;
+    padding: 0.55rem 0.15rem 0.65rem;
+    border-bottom: 1px solid var(--border-muted);
+  }
+  .zone-table tbody tr:last-child {
+    border-bottom: none;
+  }
+  .zone-table tbody td {
+    padding: 0;
+    border-bottom: none;
+  }
+  .zone-table td:nth-child(1) {
+    grid-area: zone;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .zone-table td:nth-child(2) {
+    grid-area: name;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .zone-table td:nth-child(3) {
+    grid-area: range;
+    text-align: right;
+    font-size: 0.82rem;
+  }
+  .zone-table td.dist-cell {
+    grid-area: dist;
+    padding-top: 0.15rem !important;
+    padding-bottom: 0 !important;
+  }
+}
 </style>

@@ -210,6 +210,17 @@ button {
   margin: 0 auto;
   padding: 1.5rem;
 }
+@media (max-width: 640px) {
+  .container {
+    padding: 1rem;
+  }
+  .card-header {
+    padding: 0.55rem 0.85rem;
+  }
+  .card-content {
+    padding: 0.85rem 0.9rem;
+  }
+}
 
 .text-muted {
   color: var(--text-muted);

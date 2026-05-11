@@ -71,6 +71,7 @@ function activate(item: SidebarItem) {
   cursor: pointer;
   color: var(--text-tertiary);
   transition: color 0.12s ease, background 0.12s ease, border-color 0.12s ease;
+  white-space: nowrap;
 }
 .item:hover:not(.disabled) {
   color: var(--text-primary);
@@ -104,5 +105,49 @@ function activate(item: SidebarItem) {
 .item.style-sub-item {
   padding-left: calc(2rem - 3px);
   font-size: 0.85rem;
+}
+
+/* Mobile: flip from a vertical rail into a horizontal scrolling tab bar
+ * pinned just below the topnav. Headers (e.g. "Training") are non-clickable
+ * group labels on desktop — they'd waste valuable horizontal space on
+ * mobile, so we hide them and let the sub-items live at the top level. */
+@media (max-width: 768px) {
+  .ws {
+    position: sticky;
+    top: var(--navbar-height);
+    height: auto;
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--border-primary);
+    padding: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
+    z-index: 5;
+  }
+  .items {
+    flex-direction: row;
+    width: max-content;
+    min-width: 100%;
+  }
+  .item {
+    width: auto;
+    border-left: none;
+    border-bottom: 3px solid transparent;
+    padding: 0.7rem 0.95rem;
+    font-size: 0.85rem;
+  }
+  .item.active {
+    border-left-color: transparent;
+    border-bottom-color: var(--brand-primary);
+    background: var(--bg-hover);
+  }
+  .item.style-header {
+    display: none;
+  }
+  .item.style-sub-item {
+    padding-left: 0.95rem;
+    padding-right: 0.95rem;
+    font-size: 0.85rem;
+  }
 }
 </style>

@@ -225,6 +225,6 @@ const options = computed<ChartOptions<'bar' | 'line'>>(() => ({
 <style scoped>
 .pmc-chart {
   position: relative;
-  height: 420px;
+  height: clamp(280px, 55vh, 420px);
 }
 </style>

@@ -122,7 +122,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .route-map {
-  height: 380px;
+  height: clamp(240px, 50vh, 380px);
   border-radius: var(--radius-md);
   overflow: hidden;
   border: 1px solid var(--border-primary);
