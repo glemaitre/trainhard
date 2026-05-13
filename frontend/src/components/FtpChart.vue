@@ -1,0 +1,309 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { Line } from 'vue-chartjs'
+import {
+  CategoryScale,
+  type ChartData,
+  Chart as ChartJS,
+  type ChartOptions,
+  Filler,
+  LinearScale,
+  LineElement,
+  LogarithmicScale,
+  PointElement,
+  Title,
+  Tooltip,
+  type TooltipItem,
+} from 'chart.js'
+import type { AthleteFtp } from '../lib/api'
+
+ChartJS.register(
+  CategoryScale,
+  LinearScale,
+  LogarithmicScale,
+  LineElement,
+  PointElement,
+  Title,
+  Tooltip,
+  Filler,
+)
+
+const props = defineProps<{ data: AthleteFtp }>()
+
+function fmtDurationShort(secs: number): string {
+  if (secs < 60) return `${Math.round(secs)}s`
+  if (secs < 3600) return `${Math.round(secs / 60)}m`
+  const h = secs / 3600
+  return h >= 10 ? `${h.toFixed(0)}h` : `${h.toFixed(1)}h`
+}
+
+const xMin = computed(() => Math.max(60, props.data.fit_min_s * 0.6))
+const xMax = computed(() => Math.max(3600, props.data.fit_max_s * 3))
+
+// 100 log-spaced x's for smooth model curves across the visible range.
+const curveXs = computed<number[]>(() => {
+  const lo = Math.log(xMin.value)
+  const hi = Math.log(xMax.value)
+  const n = 100
+  return Array.from({ length: n }, (_, i) =>
+    Math.exp(lo + ((hi - lo) * i) / (n - 1)),
+  )
+})
+
+const chartData = computed<ChartData<'line'>>(() => {
+  const d = props.data
+  const xs = curveXs.value
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const datasets: any[] = []
+
+  if (d.cp2) {
+    const { cp, w_prime_j } = d.cp2
+    datasets.push({
+      label: `2-param CP fit (CP = ${Math.round(cp)} W)`,
+      data: xs.map((x) => ({ x, y: w_prime_j / x + cp })),
+      borderColor: '#0ea5e9',
+      borderWidth: 2,
+      pointRadius: 0,
+      tension: 0,
+      fill: false,
+      showLine: true,
+    })
+    datasets.push({
+      label: `CP (2-param) = ${Math.round(cp)} W`,
+      data: [
+        { x: xMin.value, y: cp },
+        { x: xMax.value, y: cp },
+      ],
+      borderColor: 'rgba(14, 165, 233, 0.55)',
+      borderWidth: 1.2,
+      borderDash: [5, 4],
+      pointRadius: 0,
+      tension: 0,
+      fill: false,
+      showLine: true,
+    })
+  }
+  if (d.cp3) {
+    const { cp, w_prime_j, k_s } = d.cp3
+    datasets.push({
+      label: `3-param Morton (CP = ${Math.round(cp)} W, k = ${k_s.toFixed(0)} s)`,
+      data: xs
+        .filter((x) => x - k_s > 1)
+        .map((x) => ({ x, y: w_prime_j / (x - k_s) + cp })),
+      borderColor: '#a855f7',
+      borderWidth: 2,
+      pointRadius: 0,
+      tension: 0,
+      fill: false,
+      showLine: true,
+    })
+    datasets.push({
+      label: `CP (3-param) = ${Math.round(cp)} W`,
+      data: [
+        { x: xMin.value, y: cp },
+        { x: xMax.value, y: cp },
+      ],
+      borderColor: 'rgba(168, 85, 247, 0.55)',
+      borderWidth: 1.2,
+      borderDash: [5, 4],
+      pointRadius: 0,
+      tension: 0,
+      fill: false,
+      showLine: true,
+    })
+  }
+
+  datasets.push({
+    label: `Record powers (${d.fit_min_s / 60}–${d.fit_max_s / 60} min)`,
+    data: d.fit_points.map((p) => ({ x: p.duration_s, y: p.max_power })),
+    borderColor: 'transparent',
+    backgroundColor: '#0f172a',
+    pointBackgroundColor: '#0f172a',
+    pointBorderColor: '#0f172a',
+    pointRadius: 4.5,
+    pointHoverRadius: 6.5,
+    showLine: false,
+  })
+
+  return { datasets }
+})
+
+const options = computed<ChartOptions<'line'>>(() => ({
+  responsive: true,
+  maintainAspectRatio: false,
+  animation: false,
+  interaction: { mode: 'nearest', intersect: true },
+  layout: { padding: { top: 12, right: 14, left: 4, bottom: 4 } },
+  scales: {
+    x: {
+      type: 'logarithmic',
+      title: { display: true, text: 'Duration' },
+      grid: { color: 'rgba(148, 163, 184, 0.22)' },
+      min: xMin.value,
+      max: xMax.value,
+      ticks: {
+        callback: (v) => {
+          const n = Number(v)
+          const nice = [60, 180, 300, 600, 1200, 1800, 3600, 7200]
+          return nice.includes(n) ? fmtDurationShort(n) : ''
+        },
+      },
+    },
+    y: {
+      title: { display: true, text: 'Power (W)' },
+      grid: { color: 'rgba(148, 163, 184, 0.22)' },
+    },
+  },
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      callbacks: {
+        title: (items: TooltipItem<'line'>[]) =>
+          fmtDurationShort(items[0].parsed.x ?? 0),
+        label: (ctx: TooltipItem<'line'>) =>
+          `${ctx.dataset.label}: ${Math.round(ctx.parsed.y ?? 0)} W`,
+      },
+    },
+  },
+}))
+
+const conversionPct = computed(() =>
+  Math.round(props.data.cp_to_ftp_ratio * 100),
+)
+</script>
+
+<template>
+  <div class="ftp-chart">
+    <div class="readout">
+      <table class="methods">
+        <thead>
+          <tr>
+            <th>Method</th>
+            <th class="num">FTP</th>
+            <th class="num">CP</th>
+            <th class="num">W'</th>
+            <th class="num">k</th>
+            <th class="num">R²</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>20-min × 0.95</td>
+            <td class="num">
+              <span v-if="data.ftp_20min != null">{{ Math.round(data.ftp_20min) }} W</span>
+              <span v-else class="muted">—</span>
+            </td>
+            <td colspan="4" class="muted">classic field-test proxy</td>
+          </tr>
+          <tr>
+            <td>60-min direct</td>
+            <td class="num">
+              <span v-if="data.ftp_60min != null">{{ Math.round(data.ftp_60min) }} W</span>
+              <span v-else class="muted">—</span>
+            </td>
+            <td colspan="4" class="muted">best 60-min mean-maximal</td>
+          </tr>
+          <tr>
+            <td>
+              <span class="swatch" style="background: #0ea5e9" /> CP (2-param)
+            </td>
+            <td class="num">
+              <span v-if="data.ftp_cp2 != null">{{ Math.round(data.ftp_cp2) }} W</span>
+              <span v-else class="muted">—</span>
+            </td>
+            <td class="num">
+              <span v-if="data.cp2">{{ Math.round(data.cp2.cp) }} W</span>
+            </td>
+            <td class="num">
+              <span v-if="data.cp2">{{ (data.cp2.w_prime_j / 1000).toFixed(1) }} kJ</span>
+            </td>
+            <td class="num muted">—</td>
+            <td class="num">
+              <span v-if="data.cp2">{{ data.cp2.r_squared.toFixed(3) }}</span>
+            </td>
+          </tr>
+          <tr>
+            <td>
+              <span class="swatch" style="background: #a855f7" /> CP (3-param Morton)
+            </td>
+            <td class="num">
+              <span v-if="data.ftp_cp3 != null">{{ Math.round(data.ftp_cp3) }} W</span>
+              <span v-else class="muted">—</span>
+            </td>
+            <td class="num">
+              <span v-if="data.cp3">{{ Math.round(data.cp3.cp) }} W</span>
+            </td>
+            <td class="num">
+              <span v-if="data.cp3">{{ (data.cp3.w_prime_j / 1000).toFixed(1) }} kJ</span>
+            </td>
+            <td class="num">
+              <span v-if="data.cp3">{{ data.cp3.k_s.toFixed(0) }} s</span>
+            </td>
+            <td class="num">
+              <span v-if="data.cp3">{{ data.cp3.r_squared.toFixed(3) }}</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="hint">FTP = {{ conversionPct }}% of CP for the 2- and 3-param methods. Fit window: {{ data.fit_min_s / 60 }}–{{ data.fit_max_s / 60 }} min.</p>
+    </div>
+    <div class="chart-wrap">
+      <Line :data="chartData" :options="options" />
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.ftp-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.readout {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.methods {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+.methods th,
+.methods td {
+  text-align: left;
+  padding: 0.32rem 0.55rem;
+  border-bottom: 1px solid var(--border-primary);
+}
+.methods th {
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-tertiary);
+}
+.methods td.num,
+.methods th.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.muted {
+  color: var(--text-tertiary);
+}
+.hint {
+  margin: 0;
+  font-size: 0.76rem;
+  color: var(--text-tertiary);
+}
+.swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 0.35rem;
+  vertical-align: middle;
+}
+.chart-wrap {
+  position: relative;
+  height: clamp(320px, 55vh, 460px);
+}
+</style>

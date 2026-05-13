@@ -13,7 +13,15 @@ from sqlalchemy import func, select
 from trainhard.config import Settings
 from trainhard.db import get_engine, session_scope
 from trainhard.ingest import refresh_athlete_settings, sync_athlete_window
-from trainhard.models import Athlete, Ride, RideLap, RidePowerCurve, Workout, WorkoutFile
+from trainhard.models import (
+    Athlete,
+    PlannedWorkout,
+    Ride,
+    RideLap,
+    RidePowerCurve,
+    Workout,
+    WorkoutFile,
+)
 from trainhard.pmc import (
     ATL_TAU_DEFAULT,
     CTL_TAU_DEFAULT,
@@ -21,9 +29,35 @@ from trainhard.pmc import (
 )
 from trainhard.power_curve import (
     aggregate_histograms,
+    compute_ftp,
+    compute_map,
     enforce_monotonic_decreasing,
     percentiles_from_hist,
 )
+from trainhard.workout_templates import (
+    TEMPLATES as WORKOUT_TEMPLATES,
+    estimate_tss,
+    get_template,
+)
+
+
+def _athlete_ftp_from_settings(ath: Athlete | None) -> float | None:
+    """Pull FTP from the TrainingPeaks-synced powerZones, mirroring the
+    frontend's "TrainingPeaks zones" source option in the zones picker."""
+    if ath is None or not ath.settings:
+        return None
+    groups = ath.settings.get("powerZones") or []
+    if not groups:
+        return None
+    # Mirror the frontend's defaultGroup helper: workoutTypeId 0 → first.
+    default = next(
+        (g for g in groups if (g.get("workoutTypeId") or 0) == 0),
+        groups[0],
+    )
+    threshold = default.get("threshold")
+    if isinstance(threshold, (int, float)) and threshold > 0:
+        return float(threshold)
+    return None
 
 
 def _athlete_display_name(ath: Athlete | None) -> str | None:
@@ -212,6 +246,133 @@ class PowerCurveOut(BaseModel):
     points: list[PowerCurvePoint]
 
 
+class MapFitPoint(BaseModel):
+    duration_s: int
+    max_power: float
+
+
+class MapCandidatePoint(BaseModel):
+    duration_s: int
+    max_power: float
+    status: Literal["above", "in_band", "below"]
+
+
+class MapOut(BaseModel):
+    athlete_id: int
+    start: date | None
+    end: date | None
+    period: str | None
+    ride_count: int
+    # Regression PO = slope * ln(t_min) + intercept (W)
+    slope: float | None
+    intercept: float | None
+    r_squared: float | None
+    residual_sd: float | None
+    fit_points: list[MapFitPoint]
+    candidates: list[MapCandidatePoint]
+    map_power: float | None
+    map_duration_s: int | None
+    fit_min_s: int
+    fit_max_s: int
+    candidate_min_s: int
+    candidate_max_s: int
+
+
+class CpTwoParamOut(BaseModel):
+    cp: float
+    w_prime_j: float
+    r_squared: float
+
+
+class CpThreeParamOut(BaseModel):
+    cp: float
+    w_prime_j: float
+    k_s: float
+    r_squared: float
+
+
+class FtpFitPoint(BaseModel):
+    duration_s: int
+    max_power: float
+
+
+class FtpOut(BaseModel):
+    athlete_id: int
+    start: date | None
+    end: date | None
+    period: str | None
+    ride_count: int
+    fit_points: list[FtpFitPoint]
+    # Each method may be missing if the input doesn't support it.
+    ftp_20min: float | None
+    ftp_60min: float | None
+    cp2: CpTwoParamOut | None
+    ftp_cp2: float | None
+    cp3: CpThreeParamOut | None
+    ftp_cp3: float | None
+    fit_min_s: int
+    fit_max_s: int
+    # Echoed from compute_ftp so the frontend can label the curve.
+    cp_to_ftp_ratio: float
+
+
+class TemplateSegmentOut(BaseModel):
+    duration_s: int
+    pct_ftp: float
+    label: str
+
+
+class WorkoutTemplateOut(BaseModel):
+    template_id: str
+    name: str
+    tradition: str
+    category: str
+    description: str
+    segments: list[TemplateSegmentOut]
+    duration_h: float
+    intensity_factor: float
+    tss: float
+
+
+class PlannedWorkoutCreateIn(BaseModel):
+    planned_day: date
+    template_id: str
+    notes: str | None = None
+
+
+class PlannedWorkoutOut(BaseModel):
+    id: int
+    athlete_id: int
+    planned_day: date
+    template_id: str
+    estimated_tss: float
+    estimated_duration_h: float
+    estimated_if: float
+    ftp_used: float | None
+    notes: str | None
+    created_at: datetime
+    # Denormalised template metadata so the calendar doesn't have to cross-
+    # reference. `None` if the slug no longer matches any template.
+    template_name: str | None
+    template_tradition: str | None
+    template_category: str | None
+
+
+class HrMaxWindowOut(BaseModel):
+    start: date
+    end: date
+    hr_max: float | None
+    workout_count: int
+    best_workout_id: int | None
+    best_day: date | None
+
+
+class HrMaxOut(BaseModel):
+    athlete_id: int
+    # Keyed by '3m' / '6m' / '1y' — matches the periods the UI shows.
+    periods: dict[str, HrMaxWindowOut]
+
+
 class PmcPointOut(BaseModel):
     day: date
     tss: float
@@ -325,6 +486,189 @@ def create_app() -> FastAPI:
                 settings_synced_at=row.settings_synced_at,
                 last_workout_synced_at=last_workout_synced_at,
             )
+
+    @api.get("/api/athletes/{athlete_id}/activity-years", response_model=list[int])
+    def athlete_activity_years(athlete_id: int) -> list[int]:
+        with session_scope() as session:
+            year_expr = func.extract("year", Workout.workout_day)
+            rows = session.execute(
+                select(year_expr)
+                .where(Workout.athlete_id == athlete_id)
+                .where(Workout.workout_day.is_not(None))
+                .distinct()
+                .order_by(year_expr.desc())
+            ).all()
+            return [int(y) for (y,) in rows]
+
+    @api.get("/api/athletes/{athlete_id}/hr-max", response_model=HrMaxOut)
+    def athlete_hr_max(athlete_id: int) -> HrMaxOut:
+        """HRmax over the last 3 months / 6 months / 1 year.
+
+        Picks the highest ``Workout.max_hr`` in each window; ties broken by
+        most recent date. One query for the longest window, filtered in
+        Python for the shorter ones.
+        """
+        today = date.today()
+        windows: dict[str, date] = {
+            "3m": today - timedelta(days=90),
+            "6m": today - timedelta(days=180),
+            "1y": today - timedelta(days=365),
+        }
+        with session_scope() as session:
+            rows = session.execute(
+                select(
+                    Workout.workout_id,
+                    Workout.workout_day,
+                    Workout.max_hr,
+                )
+                .where(Workout.athlete_id == athlete_id)
+                .where(Workout.workout_day >= windows["1y"])
+                .where(Workout.workout_day <= today)
+                .where(Workout.max_hr.is_not(None))
+                .order_by(Workout.workout_day)
+            ).all()
+
+        def stats_since(start: date) -> HrMaxWindowOut:
+            filtered = [(wid, d, hr) for wid, d, hr in rows if d >= start]
+            if not filtered:
+                return HrMaxWindowOut(
+                    start=start,
+                    end=today,
+                    hr_max=None,
+                    workout_count=0,
+                    best_workout_id=None,
+                    best_day=None,
+                )
+            best_wid, best_day, best_hr = max(
+                filtered, key=lambda x: (float(x[2]), x[1])
+            )
+            return HrMaxWindowOut(
+                start=start,
+                end=today,
+                hr_max=float(best_hr),
+                workout_count=len(filtered),
+                best_workout_id=int(best_wid),
+                best_day=best_day,
+            )
+
+        return HrMaxOut(
+            athlete_id=athlete_id,
+            periods={key: stats_since(start) for key, start in windows.items()},
+        )
+
+    @api.get(
+        "/api/workout-templates",
+        response_model=list[WorkoutTemplateOut],
+    )
+    def list_workout_templates() -> list[WorkoutTemplateOut]:
+        out: list[WorkoutTemplateOut] = []
+        for t in WORKOUT_TEMPLATES:
+            est = estimate_tss(t.segments)
+            out.append(
+                WorkoutTemplateOut(
+                    template_id=t.template_id,
+                    name=t.name,
+                    tradition=t.tradition,
+                    category=t.category,
+                    description=t.description,
+                    segments=[
+                        TemplateSegmentOut(
+                            duration_s=s.duration_s,
+                            pct_ftp=s.pct_ftp,
+                            label=s.label,
+                        )
+                        for s in t.segments
+                    ],
+                    duration_h=est.duration_h,
+                    intensity_factor=est.if_,
+                    tss=est.tss,
+                )
+            )
+        return out
+
+    def _planned_to_out(row: PlannedWorkout) -> PlannedWorkoutOut:
+        tpl = get_template(row.template_id)
+        return PlannedWorkoutOut(
+            id=row.id,
+            athlete_id=row.athlete_id,
+            planned_day=row.planned_day,
+            template_id=row.template_id,
+            estimated_tss=row.estimated_tss,
+            estimated_duration_h=row.estimated_duration_h,
+            estimated_if=row.estimated_if,
+            ftp_used=row.ftp_used,
+            notes=row.notes,
+            created_at=row.created_at,
+            template_name=tpl.name if tpl else None,
+            template_tradition=tpl.tradition if tpl else None,
+            template_category=tpl.category if tpl else None,
+        )
+
+    @api.get(
+        "/api/athletes/{athlete_id}/planned-workouts",
+        response_model=list[PlannedWorkoutOut],
+    )
+    def list_planned_workouts(
+        athlete_id: int,
+        start: date | None = None,
+        end: date | None = None,
+    ) -> list[PlannedWorkoutOut]:
+        with session_scope() as session:
+            stmt = (
+                select(PlannedWorkout)
+                .where(PlannedWorkout.athlete_id == athlete_id)
+                .order_by(PlannedWorkout.planned_day, PlannedWorkout.id)
+            )
+            if start is not None:
+                stmt = stmt.where(PlannedWorkout.planned_day >= start)
+            if end is not None:
+                stmt = stmt.where(PlannedWorkout.planned_day <= end)
+            rows = session.scalars(stmt).all()
+            return [_planned_to_out(r) for r in rows]
+
+    @api.post(
+        "/api/athletes/{athlete_id}/planned-workouts",
+        response_model=PlannedWorkoutOut,
+    )
+    def create_planned_workout(
+        athlete_id: int, body: PlannedWorkoutCreateIn
+    ) -> PlannedWorkoutOut:
+        tpl = get_template(body.template_id)
+        if tpl is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unknown template_id {body.template_id!r}",
+            )
+        with session_scope() as session:
+            ath = session.get(Athlete, athlete_id)
+            if ath is None:
+                raise HTTPException(status_code=404, detail="Athlete not found")
+            est = estimate_tss(tpl.segments)
+            row = PlannedWorkout(
+                athlete_id=athlete_id,
+                planned_day=body.planned_day,
+                template_id=body.template_id,
+                params=None,
+                estimated_tss=est.tss,
+                estimated_duration_h=est.duration_h,
+                estimated_if=est.if_,
+                ftp_used=_athlete_ftp_from_settings(ath),
+                notes=body.notes,
+            )
+            session.add(row)
+            session.flush()
+            return _planned_to_out(row)
+
+    @api.delete(
+        "/api/athletes/{athlete_id}/planned-workouts/{planned_id}",
+        status_code=204,
+    )
+    def delete_planned_workout(athlete_id: int, planned_id: int) -> None:
+        with session_scope() as session:
+            row = session.get(PlannedWorkout, planned_id)
+            if row is None or row.athlete_id != athlete_id:
+                raise HTTPException(status_code=404, detail="Planned workout not found")
+            session.delete(row)
 
     def _require_cookie_settings() -> Settings:
         try:
@@ -609,6 +953,195 @@ def create_app() -> FastAPI:
             points=points,
         )
 
+    @api.get("/api/athletes/{athlete_id}/map", response_model=MapOut)
+    def athlete_map(
+        athlete_id: int,
+        start: date | None = None,
+        end: date | None = None,
+        period: Literal["3m", "6m", "1y", "all"] | None = Query(
+            default=None,
+            description="Shortcut window — overrides start/end when set.",
+        ),
+        exclude_outliers: bool = Query(default=True),
+    ) -> MapOut:
+        """Maximal Aerobic Power per Pinot & Grappe (J Sci Cycling, 2014).
+
+        Aggregates the best mean-maximal power per duration over the period
+        (max-of-max across rides, Tukey-filtered when ``exclude_outliers``),
+        then fits the log-linear regression on 10 min-4 h and walks
+        candidates 3-7 min for the deflection point.
+        """
+        resolved_start, resolved_end = _resolve_period(period, start, end)
+
+        with session_scope() as session:
+            stmt = (
+                select(
+                    RidePowerCurve.duration_s,
+                    RidePowerCurve.histogram,
+                    RidePowerCurve.max_power,
+                    RidePowerCurve.samples_count,
+                    RidePowerCurve.workout_id,
+                )
+                .join(Workout, RidePowerCurve.workout_id == Workout.workout_id)
+                .where(Workout.athlete_id == athlete_id)
+            )
+            if resolved_start is not None:
+                stmt = stmt.where(Workout.workout_day >= resolved_start)
+            if resolved_end is not None:
+                stmt = stmt.where(Workout.workout_day <= resolved_end)
+            rows = session.execute(stmt).all()
+
+        empty = MapOut(
+            athlete_id=athlete_id,
+            start=resolved_start,
+            end=resolved_end,
+            period=period,
+            ride_count=0,
+            slope=None,
+            intercept=None,
+            r_squared=None,
+            residual_sd=None,
+            fit_points=[],
+            candidates=[],
+            map_power=None,
+            map_duration_s=None,
+            fit_min_s=600,
+            fit_max_s=14400,
+            candidate_min_s=180,
+            candidate_max_s=420,
+        )
+
+        if not rows:
+            return empty
+
+        agg, _ = aggregate_histograms(
+            [(d, h, mp, sc) for d, h, mp, sc, _wid in rows],
+            exclude_outliers=exclude_outliers,
+        )
+        ride_ids = {wid for *_, wid in rows}
+
+        # Best mean-maximal power per duration — max-of-max across the
+        # (outlier-filtered) rides in the window.
+        points = [(d, float(entry["max_power"])) for d, entry in agg.items()]
+        est = compute_map(points)
+
+        if est is None:
+            return MapOut(**{**empty.model_dump(), "ride_count": len(ride_ids)})
+
+        return MapOut(
+            athlete_id=athlete_id,
+            start=resolved_start,
+            end=resolved_end,
+            period=period,
+            ride_count=len(ride_ids),
+            slope=est.slope,
+            intercept=est.intercept,
+            r_squared=est.r_squared,
+            residual_sd=est.residual_sd,
+            fit_points=[
+                MapFitPoint(duration_s=d, max_power=p) for d, p in est.fit_points
+            ],
+            candidates=[
+                MapCandidatePoint(
+                    duration_s=c.duration_s,
+                    max_power=c.max_power,
+                    status=c.status,  # type: ignore[arg-type]
+                )
+                for c in est.candidates
+            ],
+            map_power=est.map_power,
+            map_duration_s=est.map_duration_s,
+            fit_min_s=est.fit_min_s,
+            fit_max_s=est.fit_max_s,
+            candidate_min_s=est.candidate_min_s,
+            candidate_max_s=est.candidate_max_s,
+        )
+
+    @api.get("/api/athletes/{athlete_id}/ftp", response_model=FtpOut)
+    def athlete_ftp(
+        athlete_id: int,
+        start: date | None = None,
+        end: date | None = None,
+        period: Literal["3m", "6m", "1y", "all"] | None = Query(
+            default=None,
+            description="Shortcut window — overrides start/end when set.",
+        ),
+        exclude_outliers: bool = Query(default=True),
+    ) -> FtpOut:
+        """FTP via four methods: 20-min × 0.95, 60-min direct, 2-param CP,
+        3-param Morton CP. CP estimates are scaled by 0.96 to give FTP.
+        """
+        from trainhard.power_curve import CP_TO_FTP_RATIO
+
+        resolved_start, resolved_end = _resolve_period(period, start, end)
+
+        with session_scope() as session:
+            stmt = (
+                select(
+                    RidePowerCurve.duration_s,
+                    RidePowerCurve.histogram,
+                    RidePowerCurve.max_power,
+                    RidePowerCurve.samples_count,
+                    RidePowerCurve.workout_id,
+                )
+                .join(Workout, RidePowerCurve.workout_id == Workout.workout_id)
+                .where(Workout.athlete_id == athlete_id)
+            )
+            if resolved_start is not None:
+                stmt = stmt.where(Workout.workout_day >= resolved_start)
+            if resolved_end is not None:
+                stmt = stmt.where(Workout.workout_day <= resolved_end)
+            rows = session.execute(stmt).all()
+
+        ride_ids: set[int] = set()
+        points: list[tuple[int, float]] = []
+        if rows:
+            agg, _ = aggregate_histograms(
+                [(d, h, mp, sc) for d, h, mp, sc, _wid in rows],
+                exclude_outliers=exclude_outliers,
+            )
+            ride_ids = {wid for *_, wid in rows}
+            points = [(d, float(entry["max_power"])) for d, entry in agg.items()]
+
+        est = compute_ftp(points)
+
+        return FtpOut(
+            athlete_id=athlete_id,
+            start=resolved_start,
+            end=resolved_end,
+            period=period,
+            ride_count=len(ride_ids),
+            fit_points=[
+                FtpFitPoint(duration_s=d, max_power=p) for d, p in est.fit_points
+            ],
+            ftp_20min=est.ftp_20min,
+            ftp_60min=est.ftp_60min,
+            cp2=(
+                CpTwoParamOut(
+                    cp=est.cp2.cp,
+                    w_prime_j=est.cp2.w_prime_j,
+                    r_squared=est.cp2.r_squared,
+                )
+                if est.cp2
+                else None
+            ),
+            ftp_cp2=est.ftp_cp2,
+            cp3=(
+                CpThreeParamOut(
+                    cp=est.cp3.cp,
+                    w_prime_j=est.cp3.w_prime_j,
+                    k_s=est.cp3.k_s,
+                    r_squared=est.cp3.r_squared,
+                )
+                if est.cp3
+                else None
+            ),
+            ftp_cp3=est.ftp_cp3,
+            fit_min_s=est.fit_min_s,
+            fit_max_s=est.fit_max_s,
+            cp_to_ftp_ratio=CP_TO_FTP_RATIO,
+        )
+
     @api.get("/api/athletes/{athlete_id}/pmc", response_model=PmcOut)
     def athlete_pmc(
         athlete_id: int,
@@ -637,6 +1170,11 @@ def create_app() -> FastAPI:
             description="Days past today to extrapolate with zero TSS — "
             "shows how CTL/ATL/TSB evolve assuming no further training.",
         ),
+        include_planned: bool = Query(
+            default=False,
+            description="Fold trainhard-planned workouts into the forecast "
+            "days so the curve reflects the plan rather than zero TSS.",
+        ),
     ) -> PmcOut:
         resolved_start, resolved_end = _resolve_period(period, start, end)
         today = date.today()
@@ -654,6 +1192,16 @@ def create_app() -> FastAPI:
                 .where(Workout.athlete_id == athlete_id)
                 .where(Workout.workout_day.is_not(None))
             ).all()
+            planned_rows: list[tuple[date, float]] = []
+            if include_planned:
+                planned_rows = list(
+                    session.execute(
+                        select(
+                            PlannedWorkout.planned_day,
+                            PlannedWorkout.estimated_tss,
+                        ).where(PlannedWorkout.athlete_id == athlete_id)
+                    ).all()
+                )
 
         # Prefer actual TSS; fall back to planned (so future planned workouts
         # still project a fatigue/fitness curve). Sum TSS across same-day
@@ -672,6 +1220,17 @@ def create_app() -> FastAPI:
                 continue
             daily_tss[day] = daily_tss.get(day, 0.0) + float(tss)
             ride_count += 1
+
+        # When include_planned is on, trainhard PlannedWorkouts that fall on
+        # forecast days replace the implicit zero — past PlannedWorkouts are
+        # ignored since actual TSS already covers those days.
+        planned_count = 0
+        for day, tss in planned_rows:
+            if day is None or tss is None:
+                continue
+            if forecast_start is not None and day >= forecast_start:
+                daily_tss[day] = daily_tss.get(day, 0.0) + float(tss)
+                planned_count += 1
 
         if not daily_tss:
             return PmcOut(

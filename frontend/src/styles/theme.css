@@ -205,6 +205,113 @@ button {
   padding: 0;
 }
 
+/* Card-header layout for cards that have a right-aligned control row
+ * (period selector, source dropdown, view toggle, …). Used across
+ * Performance, Power curve, MAP/FTP, HR, Planning. */
+.pmc-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+/* Spacing between stacked cards on a page (Power curve / MAP / FTP / Zones,
+ * Heart rate windows + zones, etc.). Adjacent-sibling so single-card pages
+ * are untouched. */
+.pmc-card + .pmc-card {
+  margin-top: 1.25rem;
+}
+
+/* "Window" / "FTP from" / "HRmax from" picker pattern: small caption +
+ * styled <select>. */
+.pmc-period {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.pmc-period-label {
+  font-size: 0.78rem;
+  color: var(--text-tertiary);
+}
+.pmc-period-select {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+/* Info-icon + popover tooltip inline with a card title. */
+.pmc-info-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  margin-left: 0.2rem;
+}
+.pmc-info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: help;
+  font-size: 0.85em;
+  line-height: 1;
+}
+.pmc-info-btn i {
+  display: block;
+  line-height: 1;
+}
+.pmc-info-btn:hover,
+.pmc-info-btn:focus-visible {
+  color: var(--brand-primary);
+  outline: none;
+}
+.pmc-tooltip {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 18rem;
+  max-width: 24rem;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-primary);
+  background: var(--bg-primary);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  font-size: 0.78rem;
+  font-weight: 400;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  white-space: normal;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.12s ease, visibility 0.12s ease;
+  z-index: 5;
+  pointer-events: none;
+}
+.pmc-info-wrap:hover .pmc-tooltip,
+.pmc-info-wrap:focus-within .pmc-tooltip {
+  visibility: visible;
+  opacity: 1;
+}
+
+/* Single-line status messages (loading, error, empty-state) inside
+ * card-content. */
+.state-line {
+  margin: 0.4rem 0;
+}
+.state-line.error {
+  color: var(--status-error);
+}
+
 .container {
   max-width: 1200px;
   margin: 0 auto;

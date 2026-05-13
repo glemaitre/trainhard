@@ -18,11 +18,16 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-# Durations covered (in seconds). Roughly: sprint → tempo / FTP windows.
+# Durations covered (in seconds). Sprint → tempo/FTP windows + the long-tail
+# and 30-second-resolution 3–7 min points used by the Pinot & Grappe (2014) MAP
+# regression. Changing this is a backfill: `pixi run trainhard power-curve
+# backfill --force`.
 DURATIONS_S: tuple[int, ...] = (
     1, 5, 10, 20, 30,
-    60, 120, 180, 300, 600,
-    1200, 1800, 3600, 5400, 7200,
+    60, 120,
+    180, 210, 240, 270, 300, 330, 360, 390, 420,
+    600, 1200, 1800, 2700,
+    3600, 5400, 7200, 10800, 14400,
 )
 
 # Histogram: 200 bins of 10 W, spanning 0–2000 W.
@@ -277,3 +282,299 @@ def percentiles_from_hist(
             idx = NBINS - 1
         out.append(float(BIN_CENTERS[idx]))
     return out
+
+
+# ---- MAP estimation (Pinot & Grappe, J Sci Cycling 2014) ----------------
+
+
+# Fit window: 10 min to 4 h on the log-linear PO/Logt relationship is where the
+# aerobic metabolism dominates per the paper. Candidates 3-7 min cover the
+# typical TMAP range — the first record PO that re-enters the ±2-SD band of
+# the fit, scanning from short to long, is MAP.
+MAP_FIT_MIN_S: int = 600
+MAP_FIT_MAX_S: int = 14400
+MAP_CANDIDATE_MIN_S: int = 180
+MAP_CANDIDATE_MAX_S: int = 420
+
+
+@dataclass
+class MapCandidate:
+    duration_s: int
+    max_power: float
+    # "above"   = sits over the upper 2-SD band (anaerobic-dominated)
+    # "in_band" = within ±2 SD of the regression
+    # "below"   = under the lower band (rare; usually missing data)
+    status: str
+
+
+@dataclass
+class MapEstimate:
+    # Regression PO = a * ln(t_min) + b
+    slope: float
+    intercept: float
+    r_squared: float
+    # Residual standard deviation of the regression. The "confidence band"
+    # in the paper is ±2 * residual_sd around the regression line.
+    residual_sd: float
+    fit_points: list[tuple[int, float]]
+    candidates: list[MapCandidate]
+    map_power: float | None
+    map_duration_s: int | None
+    fit_min_s: int
+    fit_max_s: int
+    candidate_min_s: int
+    candidate_max_s: int
+
+
+def compute_map(
+    points: list[tuple[int, float]],
+    *,
+    fit_min_s: int = MAP_FIT_MIN_S,
+    fit_max_s: int = MAP_FIT_MAX_S,
+    candidate_min_s: int = MAP_CANDIDATE_MIN_S,
+    candidate_max_s: int = MAP_CANDIDATE_MAX_S,
+) -> MapEstimate | None:
+    """Estimate Maximal Aerobic Power per Pinot & Grappe (2014).
+
+    Fits ``PO = a * ln(t_min) + b`` on points whose duration falls inside
+    ``[fit_min_s, fit_max_s]``, then walks candidates in
+    ``[candidate_min_s, candidate_max_s]`` from short to long. The first
+    candidate whose max_power lands within ±2 * residual_sd of the regression
+    is MAP (y) and TMAP (x). Returns ``None`` if fewer than 3 fit-window
+    points are available.
+    """
+    fit_pts = sorted(
+        [(d, p) for d, p in points if fit_min_s <= d <= fit_max_s and p > 0],
+        key=lambda x: x[0],
+    )
+    if len(fit_pts) < 3:
+        return None
+
+    durations = np.array([d for d, _ in fit_pts], dtype=np.float64)
+    powers = np.array([p for _, p in fit_pts], dtype=np.float64)
+    log_t = np.log(durations / 60.0)
+
+    slope, intercept = np.polyfit(log_t, powers, 1)
+    predicted = slope * log_t + intercept
+    residuals = powers - predicted
+
+    ss_res = float(np.sum(residuals**2))
+    ss_tot = float(np.sum((powers - powers.mean()) ** 2))
+    r_squared = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+    # n-2 dof for slope + intercept. Falls back to population SD if n == 2,
+    # though len(fit_pts) >= 3 above already rules that out.
+    dof = max(1, len(fit_pts) - 2)
+    residual_sd = float(np.sqrt(ss_res / dof))
+
+    upper_band_offset = 2.0 * residual_sd
+
+    cand_pts = sorted(
+        [
+            (d, p)
+            for d, p in points
+            if candidate_min_s <= d <= candidate_max_s and p > 0
+        ],
+        key=lambda x: x[0],
+    )
+
+    candidates: list[MapCandidate] = []
+    map_power: float | None = None
+    map_duration_s: int | None = None
+    for d, p in cand_pts:
+        predicted_p = slope * np.log(d / 60.0) + intercept
+        upper = predicted_p + upper_band_offset
+        lower = predicted_p - upper_band_offset
+        if p > upper:
+            status = "above"
+        elif p < lower:
+            status = "below"
+        else:
+            status = "in_band"
+        candidates.append(MapCandidate(duration_s=d, max_power=p, status=status))
+        if map_power is None and status == "in_band":
+            map_power = p
+            map_duration_s = d
+
+    return MapEstimate(
+        slope=float(slope),
+        intercept=float(intercept),
+        r_squared=float(r_squared),
+        residual_sd=residual_sd,
+        fit_points=[(int(d), float(p)) for d, p in fit_pts],
+        candidates=candidates,
+        map_power=map_power,
+        map_duration_s=map_duration_s,
+        fit_min_s=fit_min_s,
+        fit_max_s=fit_max_s,
+        candidate_min_s=candidate_min_s,
+        candidate_max_s=candidate_max_s,
+    )
+
+
+# ---- FTP estimation -----------------------------------------------------
+
+
+# 3–20 min fitting window for the critical-power models. The lower bound
+# excludes anaerobic-dominated efforts; the upper bound stays short enough
+# that record-power data is dense and reliable.
+FTP_FIT_MIN_S: int = 180
+FTP_FIT_MAX_S: int = 1200
+# CP → FTP conversion factor. The literature reports CP ≈ 1.04 · FTP, so
+# FTP ≈ 0.96 · CP (see Karsten et al., Sports Med 2021).
+CP_TO_FTP_RATIO: float = 0.96
+
+
+@dataclass
+class CpTwoParam:
+    cp: float
+    w_prime_j: float
+    r_squared: float
+
+
+@dataclass
+class CpThreeParam:
+    cp: float
+    w_prime_j: float
+    k_s: float
+    r_squared: float
+
+
+@dataclass
+class FtpEstimate:
+    # Input record powers used to fit the CP models (3–20 min window).
+    fit_points: list[tuple[int, float]]
+    # Method 1: P_20min × 0.95 (the classic Allen/Coggan field test).
+    ftp_20min: float | None
+    # Method 2: direct 60-min record power.
+    ftp_60min: float | None
+    # Method 3: 2-parameter linear CP model.
+    cp2: CpTwoParam | None
+    ftp_cp2: float | None
+    # Method 4: 3-parameter Morton hyperbolic CP model.
+    cp3: CpThreeParam | None
+    ftp_cp3: float | None
+    fit_min_s: int
+    fit_max_s: int
+
+
+def _fit_cp_two_param(
+    durations: np.ndarray, powers: np.ndarray
+) -> CpTwoParam | None:
+    """Linear regression P = W'·(1/t) + CP."""
+    if durations.size < 2:
+        return None
+    inv_t = 1.0 / durations
+    slope, intercept = np.polyfit(inv_t, powers, 1)
+    predicted = slope * inv_t + intercept
+    ss_res = float(np.sum((powers - predicted) ** 2))
+    ss_tot = float(np.sum((powers - powers.mean()) ** 2))
+    r_squared = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+    cp = float(intercept)
+    w_prime = float(slope)
+    # A degenerate fit (negative CP or negative W') is meaningless — bail.
+    if cp <= 0 or w_prime <= 0:
+        return None
+    return CpTwoParam(cp=cp, w_prime_j=w_prime, r_squared=float(r_squared))
+
+
+def _fit_cp_three_param(
+    durations: np.ndarray,
+    powers: np.ndarray,
+    *,
+    k_grid_min_s: float = -300.0,
+    k_grid_max_s: float = -1.0,
+    k_grid_n: int = 200,
+) -> CpThreeParam | None:
+    """Morton 3-parameter model: P = W'/(t - k) + CP, with k < 0.
+
+    For any fixed k, the model is linear in (W', CP) — so we grid-search k
+    over a physically reasonable range and pick the k whose linear fit
+    minimises the residual sum of squares. Two refinement passes around the
+    best grid k get us to sub-second resolution.
+    """
+    if durations.size < 3:
+        return None
+
+    def fit_at_k(k: float) -> tuple[float, float, float, float]:
+        denom = durations - k
+        x = 1.0 / denom
+        slope, intercept = np.polyfit(x, powers, 1)
+        predicted = slope * x + intercept
+        ss_res = float(np.sum((powers - predicted) ** 2))
+        return float(slope), float(intercept), float(ss_res), k
+
+    grid = np.linspace(k_grid_min_s, k_grid_max_s, k_grid_n)
+    best = min((fit_at_k(float(k)) for k in grid), key=lambda r: r[2])
+
+    # Refine: golden-section-ish bracket around the best grid k.
+    for _ in range(2):
+        _, _, _, k_best = best
+        width = (k_grid_max_s - k_grid_min_s) / k_grid_n
+        sub_grid = np.linspace(
+            max(k_grid_min_s, k_best - width),
+            min(k_grid_max_s, k_best + width),
+            k_grid_n,
+        )
+        best = min((fit_at_k(float(k)) for k in sub_grid), key=lambda r: r[2])
+        k_grid_min_s, k_grid_max_s = (
+            max(-300.0, k_best - width),
+            min(-1.0, k_best + width),
+        )
+
+    w_prime, cp, ss_res, k = best
+    if cp <= 0 or w_prime <= 0:
+        return None
+    ss_tot = float(np.sum((powers - powers.mean()) ** 2))
+    r_squared = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
+    return CpThreeParam(
+        cp=cp, w_prime_j=w_prime, k_s=float(k), r_squared=float(r_squared)
+    )
+
+
+def compute_ftp(
+    points: list[tuple[int, float]],
+    *,
+    fit_min_s: int = FTP_FIT_MIN_S,
+    fit_max_s: int = FTP_FIT_MAX_S,
+) -> FtpEstimate:
+    """Estimate FTP using four methods from a power-duration record.
+
+    Methods:
+      1. ``20-min × 0.95``   — classic Allen/Coggan field test proxy.
+      2. ``60-min direct``   — the textbook definition of FTP.
+      3. ``CP (2-param)``    — linear regression P = W'/t + CP on 3-20 min,
+         FTP = 0.96 · CP.
+      4. ``CP (3-param)``    — Morton P = W'/(t-k) + CP on 3-20 min, fitted
+         by k-grid + linear LSQ. FTP = 0.96 · CP.
+
+    Missing inputs (e.g. no 60-min record) simply yield ``None`` for that
+    method; the others still run.
+    """
+    by_duration = {int(d): float(p) for d, p in points if p > 0}
+
+    ftp_20min = by_duration[1200] * 0.95 if 1200 in by_duration else None
+    ftp_60min = by_duration[3600] if 3600 in by_duration else None
+
+    fit_pts = sorted(
+        [(d, p) for d, p in by_duration.items() if fit_min_s <= d <= fit_max_s],
+        key=lambda x: x[0],
+    )
+    durations = np.array([d for d, _ in fit_pts], dtype=np.float64)
+    powers = np.array([p for _, p in fit_pts], dtype=np.float64)
+
+    cp2 = _fit_cp_two_param(durations, powers) if len(fit_pts) >= 2 else None
+    cp3 = _fit_cp_three_param(durations, powers) if len(fit_pts) >= 3 else None
+    ftp_cp2 = cp2.cp * CP_TO_FTP_RATIO if cp2 else None
+    ftp_cp3 = cp3.cp * CP_TO_FTP_RATIO if cp3 else None
+
+    return FtpEstimate(
+        fit_points=[(int(d), float(p)) for d, p in fit_pts],
+        ftp_20min=ftp_20min,
+        ftp_60min=ftp_60min,
+        cp2=cp2,
+        ftp_cp2=ftp_cp2,
+        cp3=cp3,
+        ftp_cp3=ftp_cp3,
+        fit_min_s=fit_min_s,
+        fit_max_s=fit_max_s,
+    )

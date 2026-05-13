@@ -190,6 +190,119 @@ export interface AthletePowerCurve {
   points: AthletePowerCurvePoint[]
 }
 
+export interface TemplateSegment {
+  duration_s: number
+  pct_ftp: number
+  label: string
+}
+
+export interface WorkoutTemplate {
+  template_id: string
+  name: string
+  tradition: string
+  category: string
+  description: string
+  segments: TemplateSegment[]
+  duration_h: number
+  intensity_factor: number
+  tss: number
+}
+
+export interface PlannedWorkout {
+  id: number
+  athlete_id: number
+  planned_day: string
+  template_id: string
+  estimated_tss: number
+  estimated_duration_h: number
+  estimated_if: number
+  ftp_used: number | null
+  notes: string | null
+  created_at: string
+  template_name: string | null
+  template_tradition: string | null
+  template_category: string | null
+}
+
+export interface HrMaxWindow {
+  start: string
+  end: string
+  hr_max: number | null
+  workout_count: number
+  best_workout_id: number | null
+  best_day: string | null
+}
+export interface AthleteHrMax {
+  athlete_id: number
+  periods: {
+    '3m': HrMaxWindow
+    '6m': HrMaxWindow
+    '1y': HrMaxWindow
+  }
+}
+
+export interface CpTwoParam {
+  cp: number
+  w_prime_j: number
+  r_squared: number
+}
+export interface CpThreeParam {
+  cp: number
+  w_prime_j: number
+  k_s: number
+  r_squared: number
+}
+export interface FtpFitPoint {
+  duration_s: number
+  max_power: number
+}
+export interface AthleteFtp {
+  athlete_id: number
+  start: string | null
+  end: string | null
+  period: string | null
+  ride_count: number
+  fit_points: FtpFitPoint[]
+  ftp_20min: number | null
+  ftp_60min: number | null
+  cp2: CpTwoParam | null
+  ftp_cp2: number | null
+  cp3: CpThreeParam | null
+  ftp_cp3: number | null
+  fit_min_s: number
+  fit_max_s: number
+  cp_to_ftp_ratio: number
+}
+
+export interface MapFitPoint {
+  duration_s: number
+  max_power: number
+}
+export interface MapCandidatePoint {
+  duration_s: number
+  max_power: number
+  status: 'above' | 'in_band' | 'below'
+}
+export interface AthleteMap {
+  athlete_id: number
+  start: string | null
+  end: string | null
+  period: string | null
+  ride_count: number
+  slope: number | null
+  intercept: number | null
+  r_squared: number | null
+  residual_sd: number | null
+  fit_points: MapFitPoint[]
+  candidates: MapCandidatePoint[]
+  map_power: number | null
+  map_duration_s: number | null
+  fit_min_s: number
+  fit_max_s: number
+  candidate_min_s: number
+  candidate_max_s: number
+}
+
 export interface WorkoutDetail {
   workout_id: number
   athlete_id: number
@@ -243,6 +356,39 @@ async function postJson<T>(path: string): Promise<T> {
   return (await resp.json()) as T
 }
 
+async function postJsonBody<T>(path: string, body: unknown): Promise<T> {
+  const resp = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!resp.ok) {
+    let msg = `POST ${path} -> HTTP ${resp.status}`
+    try {
+      const j = (await resp.json()) as { detail?: unknown }
+      if (typeof j.detail === 'string') msg = j.detail
+    } catch {
+      /* ignore parse errors */
+    }
+    throw new Error(msg)
+  }
+  return (await resp.json()) as T
+}
+
+async function deleteRequest(path: string): Promise<void> {
+  const resp = await fetch(path, { method: 'DELETE' })
+  if (!resp.ok) {
+    let msg = `DELETE ${path} -> HTTP ${resp.status}`
+    try {
+      const j = (await resp.json()) as { detail?: unknown }
+      if (typeof j.detail === 'string') msg = j.detail
+    } catch {
+      /* ignore */
+    }
+    throw new Error(msg)
+  }
+}
+
 export type SyncStats = Record<string, number>
 
 export const api = {
@@ -286,6 +432,7 @@ export const api = {
       tauCtl?: number
       tauAtl?: number
       forecastDays?: number
+      includePlanned?: boolean
     } = {},
   ) => {
     const params = new URLSearchParams()
@@ -296,9 +443,78 @@ export const api = {
     if (opts.tauAtl != null) params.set('tau_atl', String(opts.tauAtl))
     if (opts.forecastDays != null)
       params.set('forecast_days', String(opts.forecastDays))
+    if (opts.includePlanned) params.set('include_planned', 'true')
     const qs = params.toString()
     return get<AthletePmc>(
       `/api/athletes/${athleteId}/pmc${qs ? `?${qs}` : ''}`,
+    )
+  },
+  workoutTemplates: () =>
+    get<WorkoutTemplate[]>('/api/workout-templates'),
+  plannedWorkouts: (
+    athleteId: number,
+    opts: { start?: string; end?: string } = {},
+  ) => {
+    const params = new URLSearchParams()
+    if (opts.start) params.set('start', opts.start)
+    if (opts.end) params.set('end', opts.end)
+    const qs = params.toString()
+    return get<PlannedWorkout[]>(
+      `/api/athletes/${athleteId}/planned-workouts${qs ? `?${qs}` : ''}`,
+    )
+  },
+  createPlannedWorkout: (
+    athleteId: number,
+    body: { planned_day: string; template_id: string; notes?: string },
+  ) =>
+    postJsonBody<PlannedWorkout>(
+      `/api/athletes/${athleteId}/planned-workouts`,
+      body,
+    ),
+  deletePlannedWorkout: (athleteId: number, plannedId: number) =>
+    deleteRequest(
+      `/api/athletes/${athleteId}/planned-workouts/${plannedId}`,
+    ),
+  athleteActivityYears: (athleteId: number) =>
+    get<number[]>(`/api/athletes/${athleteId}/activity-years`),
+  athleteHrMax: (athleteId: number) =>
+    get<AthleteHrMax>(`/api/athletes/${athleteId}/hr-max`),
+  athleteMap: (
+    athleteId: number,
+    opts: {
+      period?: '3m' | '6m' | '1y' | 'all'
+      start?: string
+      end?: string
+      excludeOutliers?: boolean
+    } = {},
+  ) => {
+    const params = new URLSearchParams()
+    if (opts.period) params.set('period', opts.period)
+    if (opts.start) params.set('start', opts.start)
+    if (opts.end) params.set('end', opts.end)
+    if (opts.excludeOutliers === false) params.set('exclude_outliers', 'false')
+    const qs = params.toString()
+    return get<AthleteMap>(
+      `/api/athletes/${athleteId}/map${qs ? `?${qs}` : ''}`,
+    )
+  },
+  athleteFtp: (
+    athleteId: number,
+    opts: {
+      period?: '3m' | '6m' | '1y' | 'all'
+      start?: string
+      end?: string
+      excludeOutliers?: boolean
+    } = {},
+  ) => {
+    const params = new URLSearchParams()
+    if (opts.period) params.set('period', opts.period)
+    if (opts.start) params.set('start', opts.start)
+    if (opts.end) params.set('end', opts.end)
+    if (opts.excludeOutliers === false) params.set('exclude_outliers', 'false')
+    const qs = params.toString()
+    return get<AthleteFtp>(
+      `/api/athletes/${athleteId}/ftp${qs ? `?${qs}` : ''}`,
     )
   },
   athletePowerCurve: (

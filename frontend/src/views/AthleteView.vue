@@ -1,11 +1,33 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
-import { api, type AthleteDetail, type AthletePmc } from '../lib/api'
+import {
+  api,
+  type AthleteDetail,
+  type AthleteFtp,
+  type AthleteHrMax,
+  type AthleteMap,
+  type AthletePmc,
+  type AthletePowerCurve,
+} from '../lib/api'
 import WorkoutSidebar, { type SidebarItem } from '../components/WorkoutSidebar.vue'
 import AthleteOverview from '../components/AthleteOverview.vue'
 import CalendarPanel from '../components/CalendarPanel.vue'
 import PmcChart from '../components/PmcChart.vue'
+import PowerCurveCompare from '../components/PowerCurveCompare.vue'
+import MapChart from '../components/MapChart.vue'
+import FtpChart from '../components/FtpChart.vue'
+import ZonesTable from '../components/ZonesTable.vue'
+import HrZonesTable from '../components/HrZonesTable.vue'
+import PlanningCalendar from '../components/PlanningCalendar.vue'
+import PlanningSummary from '../components/PlanningSummary.vue'
+import PlanningForecasting from '../components/PlanningForecasting.vue'
+import { defaultGroup } from '../lib/zones'
+
+// Coefficient used to derive MAP from FTP when the user wants the Grappe
+// column anchored on FTP. The 0.79 ratio matches Grappe's reference value
+// for FTP ≈ 79% of MAP.
+const MAP_FROM_FTP_RATIO = 0.79
 
 const props = defineProps<{ athleteId: string }>()
 
@@ -25,13 +47,22 @@ function sectionFromRoute(): string {
     s === 'summary' ||
     s === 'calendar' ||
     s === 'overview' ||
-    s === 'performance'
+    s === 'manager' ||
+    s === 'power-curve' ||
+    s === 'hr' ||
+    s === 'planning-summary' ||
+    s === 'planning-calendar' ||
+    s === 'planning-forecast'
   )
     return s
+  // Back-compat: 'performance' -> 'manager'; 'map'/'ftp' now live inside
+  // the power-curve page rather than as separate sub-items.
+  if (s === 'performance') return 'manager'
+  if (s === 'map' || s === 'ftp') return 'power-curve'
   return 'overview'
 }
 
-// --- Performance Manager Chart (loaded on first click) ---
+// --- Manager: Performance Manager Chart (loaded on first click) ---
 const pmcData = ref<AthletePmc | null>(null)
 const pmcLoading = ref(false)
 const pmcError = ref<string | null>(null)
@@ -54,7 +85,277 @@ async function loadPmc() {
 }
 
 watch(pmcPeriod, () => {
-  if (activeSection.value === 'performance') loadPmc()
+  if (activeSection.value === 'manager') loadPmc()
+})
+
+// --- Power curve (loaded on first click) ---
+// '3m' | '6m' | 'ytd' | a year encoded as its 4-digit string ('2025', '2024'…).
+const pcPeriod = ref<string>('3m')
+const pcData = ref<AthletePowerCurve | null>(null)
+const pcLoading = ref(false)
+const pcError = ref<string | null>(null)
+const activityYears = ref<number[] | null>(null)
+
+const currentYear = new Date().getFullYear()
+
+// Years that aren't the current year — current year is already covered by 'ytd'.
+const historicalYears = computed(() =>
+  (activityYears.value ?? []).filter((y) => y !== currentYear),
+)
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10)
+}
+
+async function loadActivityYears() {
+  if (!athlete.value || activityYears.value !== null) return
+  try {
+    activityYears.value = await api.athleteActivityYears(athlete.value.athlete_id)
+  } catch {
+    activityYears.value = []
+  }
+}
+
+// pcPeriod -> { period | start, end } shared by power-curve and MAP loaders.
+// Specific years are encoded as their 4-digit string ('2025', '2024', …).
+function pcOptsFromPeriod(): Parameters<typeof api.athletePowerCurve>[1] {
+  const opts: Parameters<typeof api.athletePowerCurve>[1] = {}
+  const p = pcPeriod.value
+  if (p === '3m' || p === '6m') {
+    opts.period = p
+  } else if (p === 'ytd') {
+    opts.start = `${currentYear}-01-01`
+    opts.end = todayIso()
+  } else {
+    opts.start = `${p}-01-01`
+    opts.end = `${p}-12-31`
+  }
+  return opts
+}
+
+async function loadPowerCurve() {
+  if (!athlete.value) return
+  pcLoading.value = true
+  pcError.value = null
+  try {
+    pcData.value = await api.athletePowerCurve(
+      athlete.value.athlete_id,
+      pcOptsFromPeriod(),
+    )
+  } catch (e) {
+    pcError.value = (e as Error).message
+  } finally {
+    pcLoading.value = false
+  }
+}
+
+// --- MAP (Pinot & Grappe) ---
+const mapData = ref<AthleteMap | null>(null)
+const mapLoading = ref(false)
+const mapError = ref<string | null>(null)
+
+async function loadMap() {
+  if (!athlete.value) return
+  mapLoading.value = true
+  mapError.value = null
+  try {
+    mapData.value = await api.athleteMap(
+      athlete.value.athlete_id,
+      pcOptsFromPeriod(),
+    )
+  } catch (e) {
+    mapError.value = (e as Error).message
+  } finally {
+    mapLoading.value = false
+  }
+}
+
+// --- FTP (4 methods) ---
+const ftpData = ref<AthleteFtp | null>(null)
+const ftpLoading = ref(false)
+const ftpError = ref<string | null>(null)
+
+async function loadFtp() {
+  if (!athlete.value) return
+  ftpLoading.value = true
+  ftpError.value = null
+  try {
+    ftpData.value = await api.athleteFtp(
+      athlete.value.athlete_id,
+      pcOptsFromPeriod(),
+    )
+  } catch (e) {
+    ftpError.value = (e as Error).message
+  } finally {
+    ftpLoading.value = false
+  }
+}
+
+// All three Power-curve subviews share the same pcPeriod selector. On
+// change, refresh them in parallel.
+watch(pcPeriod, () => {
+  if (activeSection.value !== 'power-curve') return
+  loadPowerCurve()
+  loadMap()
+  loadFtp()
+})
+
+// --- Zones method picker ---
+// Which value anchors each zones column. 'manual' lets the user type a value
+// directly; 'tp' pulls from the TrainingPeaks-synced settings; on the MAP
+// side, 'ftp' derives MAP from the currently-active FTP / 0.79.
+type FtpMethod = 'ftp_20min' | 'ftp_60min' | 'ftp_cp2' | 'ftp_cp3'
+type FtpSource = FtpMethod | 'manual' | 'tp'
+type MapSource = 'estimate' | 'manual' | 'ftp'
+const FTP_METHOD_LABELS: Record<FtpMethod, string> = {
+  ftp_20min: '20-min × 0.95',
+  ftp_60min: '60-min direct',
+  ftp_cp2: 'CP (2-param)',
+  ftp_cp3: 'CP (3-param Morton)',
+}
+const zonesFtpSource = ref<FtpSource | null>(null)
+const zonesMapSource = ref<MapSource>('estimate')
+const zonesFtpManual = ref<number | null>(null)
+const zonesMapManual = ref<number | null>(null)
+
+// Values read from the athlete's TrainingPeaks-synced settings, if any.
+const tpFtp = computed<number | null>(() => {
+  const group = defaultGroup(athlete.value?.settings?.powerZones)
+  const t = group?.threshold
+  return typeof t === 'number' && t > 0 ? t : null
+})
+const tpHrMax = computed<number | null>(() => {
+  const group = defaultGroup(athlete.value?.settings?.heartRateZones)
+  const m = group?.maximumHeartRate
+  return typeof m === 'number' && m > 0 ? m : null
+})
+
+const availableFtpMethods = computed<FtpMethod[]>(() => {
+  const d = ftpData.value
+  if (!d) return []
+  const all: FtpMethod[] = ['ftp_20min', 'ftp_60min', 'ftp_cp2', 'ftp_cp3']
+  return all.filter((m) => d[m] != null)
+})
+
+// Pick a sensible default FTP source when ftpData first arrives or the
+// previously-selected method disappears (e.g. user narrows the period and
+// 60-min effort vanishes). Leaves 'manual' and 'tp' alone — those are
+// explicit user choices.
+watch(availableFtpMethods, (methods) => {
+  if (zonesFtpSource.value === 'manual' || zonesFtpSource.value === 'tp') return
+  if (methods.length === 0) {
+    zonesFtpSource.value = null
+  } else if (
+    zonesFtpSource.value === null ||
+    !methods.includes(zonesFtpSource.value as FtpMethod)
+  ) {
+    zonesFtpSource.value = methods[0]
+  }
+})
+
+// Seed the manual input with whatever FTP was just shown so the user starts
+// from a sensible value rather than a blank field.
+watch(zonesFtpSource, (source, prevSource) => {
+  if (source !== 'manual' || zonesFtpManual.value !== null) return
+  const d = ftpData.value
+  if (prevSource === 'tp' && tpFtp.value != null) {
+    zonesFtpManual.value = Math.round(tpFtp.value)
+    return
+  }
+  if (
+    d &&
+    prevSource &&
+    prevSource !== 'manual' &&
+    prevSource !== 'tp' &&
+    d[prevSource as FtpMethod] != null
+  ) {
+    zonesFtpManual.value = Math.round(d[prevSource as FtpMethod] as number)
+  }
+})
+watch(zonesMapSource, (source) => {
+  if (source !== 'manual' || zonesMapManual.value !== null) return
+  // Seed from whatever the table was showing — the estimate, the TP value,
+  // or the FTP-derived value, in that order.
+  const seed =
+    mapData.value?.map_power ??
+    (tpFtp.value != null ? tpFtp.value / MAP_FROM_FTP_RATIO : null)
+  if (seed != null) zonesMapManual.value = Math.round(seed)
+})
+
+const zonesFtpValue = computed<number | null>(() => {
+  const source = zonesFtpSource.value
+  if (source === null) return null
+  if (source === 'manual') {
+    return zonesFtpManual.value && zonesFtpManual.value > 0
+      ? zonesFtpManual.value
+      : null
+  }
+  if (source === 'tp') return tpFtp.value
+  return ftpData.value?.[source] ?? null
+})
+
+const zonesMapValue = computed<number | null>(() => {
+  const source = zonesMapSource.value
+  if (source === 'manual') {
+    return zonesMapManual.value && zonesMapManual.value > 0
+      ? zonesMapManual.value
+      : null
+  }
+  if (source === 'ftp') {
+    return zonesFtpValue.value != null
+      ? zonesFtpValue.value / MAP_FROM_FTP_RATIO
+      : null
+  }
+  return mapData.value?.map_power ?? null
+})
+
+// --- Heart rate ---
+const hrData = ref<AthleteHrMax | null>(null)
+const hrLoading = ref(false)
+const hrError = ref<string | null>(null)
+type HrSource = '3m' | '6m' | '1y' | 'manual' | 'tp'
+const HR_SOURCE_LABELS: Record<Exclude<HrSource, 'manual' | 'tp'>, string> = {
+  '3m': 'Last 3 months',
+  '6m': 'Last 6 months',
+  '1y': 'Last 12 months',
+}
+const hrSource = ref<HrSource>('3m')
+const hrManual = ref<number | null>(null)
+
+async function loadHrMax() {
+  if (!athlete.value) return
+  hrLoading.value = true
+  hrError.value = null
+  try {
+    hrData.value = await api.athleteHrMax(athlete.value.athlete_id)
+  } catch (e) {
+    hrError.value = (e as Error).message
+  } finally {
+    hrLoading.value = false
+  }
+}
+
+// Pre-fill the manual HR input from whatever was visible when the user
+// switches to "manual" — saves them typing.
+watch(hrSource, (source, prev) => {
+  if (source !== 'manual' || hrManual.value !== null) return
+  if (prev === 'tp' && tpHrMax.value != null) {
+    hrManual.value = Math.round(tpHrMax.value)
+    return
+  }
+  if (prev && prev !== 'manual' && prev !== 'tp' && hrData.value) {
+    const v = hrData.value.periods[prev].hr_max
+    if (v != null) hrManual.value = Math.round(v)
+  }
+})
+
+const hrMaxValue = computed<number | null>(() => {
+  const s = hrSource.value
+  if (s === 'manual') {
+    return hrManual.value && hrManual.value > 0 ? hrManual.value : null
+  }
+  if (s === 'tp') return tpHrMax.value
+  return hrData.value?.periods[s].hr_max ?? null
 })
 
 async function load() {
@@ -84,13 +385,42 @@ watch(
   },
 )
 
+// Trigger section-specific loads when the active section changes (covers
+// both sidebar clicks and direct ?section=<key> URL navigation).
+watch(
+  [activeSection, athlete],
+  ([section, ath]) => {
+    if (!ath) return
+    if (section === 'manager' && !pmcData.value && !pmcLoading.value) {
+      loadPmc()
+    }
+    if (section === 'power-curve') {
+      loadActivityYears()
+      if (!pcData.value && !pcLoading.value) loadPowerCurve()
+      if (!mapData.value && !mapLoading.value) loadMap()
+      if (!ftpData.value && !ftpLoading.value) loadFtp()
+    }
+    if (section === 'hr' && !hrData.value && !hrLoading.value) {
+      loadHrMax()
+    }
+  },
+  { immediate: true },
+)
+
 const sidebarItems = computed<SidebarItem[]>(() => [
   { key: 'overview', label: 'Overview', style: 'item' },
-  // "Training" is a non-clickable group label for its two sub-items.
+  // "Training" + "Performance" are non-clickable group labels for their sub-items.
   { key: 'training', label: 'Training', style: 'header', disabled: true },
   { key: 'summary', label: 'Summary', style: 'sub-item' },
   { key: 'calendar', label: 'Calendar', style: 'sub-item' },
-  { key: 'performance', label: 'Performance', style: 'item' },
+  { key: 'performance', label: 'Performance', style: 'header', disabled: true },
+  { key: 'manager', label: 'Manager', style: 'sub-item' },
+  { key: 'power-curve', label: 'Power curve', style: 'sub-item' },
+  { key: 'hr', label: 'Heart rate', style: 'sub-item' },
+  { key: 'planning', label: 'Planning', style: 'header', disabled: true },
+  { key: 'planning-summary', label: 'Summary', style: 'sub-item' },
+  { key: 'planning-calendar', label: 'Calendar', style: 'sub-item' },
+  { key: 'planning-forecast', label: 'Forecasting', style: 'sub-item' },
 ])
 
 function onSelect(key: string) {
@@ -99,9 +429,6 @@ function onSelect(key: string) {
     query: { ...route.query, section: key },
   })
   window.scrollTo({ top: 0, behavior: 'smooth' })
-  if (key === 'performance' && !pmcData.value) {
-    loadPmc()
-  }
 }
 
 function periodLabel(p: PmcPeriod): string {
@@ -109,6 +436,13 @@ function periodLabel(p: PmcPeriod): string {
   if (p === '6m') return 'last 6 months'
   if (p === '1y') return 'last 12 months'
   return 'all time'
+}
+
+function pcPeriodLabel(p: string): string {
+  if (p === '3m') return 'last 3 months'
+  if (p === '6m') return 'last 6 months'
+  if (p === 'ytd') return `${currentYear} year-to-date`
+  return p
 }
 </script>
 
@@ -140,7 +474,7 @@ function periodLabel(p: PmcPeriod): string {
         <CalendarPanel :athlete-id="athleteIdNum" mode="month" />
       </template>
 
-      <template v-else-if="activeSection === 'performance'">
+      <template v-else-if="activeSection === 'manager'">
         <section class="card pmc-card">
           <div class="card-header pmc-card-header">
             <h3>
@@ -188,6 +522,362 @@ function periodLabel(p: PmcPeriod): string {
             </p>
           </div>
         </section>
+      </template>
+
+      <template v-else-if="activeSection === 'power-curve'">
+        <div class="pc-toolbar">
+          <label class="pmc-period">
+            <span class="pmc-period-label">Window</span>
+            <select v-model="pcPeriod" class="pmc-period-select">
+              <option value="3m">Last 3 months</option>
+              <option value="6m">Last 6 months</option>
+              <option value="ytd">{{ currentYear }} year-to-date</option>
+              <option
+                v-for="y in historicalYears"
+                :key="y"
+                :value="String(y)"
+              >
+                {{ y }}
+              </option>
+            </select>
+          </label>
+        </div>
+
+        <section class="card pmc-card">
+          <div class="card-header pmc-card-header">
+            <h3>
+              <i class="fa-solid fa-bolt card-icon" aria-hidden="true"></i>
+              Power curve
+              <span
+                v-if="pcData && pcData.points.length > 0"
+                class="pmc-info-wrap"
+              >
+                <button
+                  type="button"
+                  class="pmc-info-btn"
+                  aria-label="Aggregation details"
+                >
+                  <i class="fa-solid fa-circle-info" aria-hidden="true" />
+                </button>
+                <span class="pmc-tooltip" role="tooltip">
+                  Best power-duration curve over {{ pcPeriodLabel(pcPeriod) }}
+                  · {{ pcData.ride_count }} rides aggregated.
+                </span>
+              </span>
+            </h3>
+          </div>
+          <div class="card-content">
+            <p v-if="pcLoading" class="state-line text-muted">
+              Loading power curve…
+            </p>
+            <p v-else-if="pcError" class="state-line error">{{ pcError }}</p>
+            <PowerCurveCompare
+              v-else-if="pcData && pcData.points.length > 0"
+              :ride="null"
+              :athlete="pcData"
+              :athlete-label="`Best (${pcPeriodLabel(pcPeriod)})`"
+              :heading="false"
+            />
+            <p v-else class="state-line text-muted">
+              No rides with power data in this window.
+            </p>
+          </div>
+        </section>
+
+        <section class="card pmc-card">
+          <div class="card-header pmc-card-header">
+            <h3>
+              <i class="fa-solid fa-gauge-high card-icon" aria-hidden="true"></i>
+              MAP (Pinot & Grappe 2014)
+              <span
+                v-if="mapData && mapData.fit_points.length > 0"
+                class="pmc-info-wrap"
+              >
+                <button
+                  type="button"
+                  class="pmc-info-btn"
+                  aria-label="MAP method details"
+                >
+                  <i class="fa-solid fa-circle-info" aria-hidden="true" />
+                </button>
+                <span class="pmc-tooltip" role="tooltip">
+                  Log-linear fit of PO vs. ln(t) on 10 min – 4 h record powers,
+                  candidate scan over 3 – 7 min. MAP is the first candidate to
+                  re-enter the ±2·SD band of the regression
+                  · {{ mapData.ride_count }} rides aggregated.
+                </span>
+              </span>
+            </h3>
+          </div>
+          <div class="card-content">
+            <p v-if="mapLoading" class="state-line text-muted">
+              Loading MAP regression…
+            </p>
+            <p v-else-if="mapError" class="state-line error">{{ mapError }}</p>
+            <MapChart
+              v-else-if="mapData && mapData.fit_points.length >= 3"
+              :data="mapData"
+            />
+            <p v-else class="state-line text-muted">
+              Not enough record powers in the 10 min – 4 h window to fit the
+              regression. Try a wider period.
+            </p>
+          </div>
+        </section>
+
+        <section class="card pmc-card">
+          <div class="card-header pmc-card-header">
+            <h3>
+              <i class="fa-solid fa-stopwatch card-icon" aria-hidden="true"></i>
+              FTP
+              <span
+                v-if="ftpData && ftpData.fit_points.length > 0"
+                class="pmc-info-wrap"
+              >
+                <button
+                  type="button"
+                  class="pmc-info-btn"
+                  aria-label="FTP method details"
+                >
+                  <i class="fa-solid fa-circle-info" aria-hidden="true" />
+                </button>
+                <span class="pmc-tooltip" role="tooltip">
+                  Four estimators: P<sub>20</sub>·0.95, direct P<sub>60</sub>,
+                  2-param CP (linear regression P = W'/t + CP on 3–20 min)
+                  and 3-param Morton P = W'/(t−k) + CP. FTP = 0.96 × CP for the
+                  CP methods · {{ ftpData.ride_count }} rides aggregated.
+                </span>
+              </span>
+            </h3>
+          </div>
+          <div class="card-content">
+            <p v-if="ftpLoading" class="state-line text-muted">
+              Loading FTP estimate…
+            </p>
+            <p v-else-if="ftpError" class="state-line error">{{ ftpError }}</p>
+            <FtpChart
+              v-else-if="ftpData && ftpData.fit_points.length >= 2"
+              :data="ftpData"
+            />
+            <p v-else class="state-line text-muted">
+              Not enough record powers in the 3 – 20 min window to fit a CP
+              model. Try a wider period.
+            </p>
+          </div>
+        </section>
+
+        <section
+          v-if="
+            zonesFtpValue !== null &&
+            (availableFtpMethods.length > 0 ||
+              zonesFtpSource === 'manual' ||
+              zonesFtpSource === 'tp')
+          "
+          class="card pmc-card"
+        >
+          <div class="card-header pmc-card-header">
+            <h3>
+              <i class="fa-solid fa-layer-group card-icon" aria-hidden="true"></i>
+              Training zones
+            </h3>
+            <div class="zones-controls">
+              <label class="pmc-period">
+                <span class="pmc-period-label">FTP from</span>
+                <select v-model="zonesFtpSource" class="pmc-period-select">
+                  <option
+                    v-for="m in availableFtpMethods"
+                    :key="m"
+                    :value="m"
+                  >
+                    {{ FTP_METHOD_LABELS[m] }} ({{ Math.round(ftpData![m]!) }} W)
+                  </option>
+                  <option
+                    value="tp"
+                    :disabled="tpFtp === null"
+                  >
+                    TrainingPeaks zones<template v-if="tpFtp !== null"> ({{ Math.round(tpFtp) }} W)</template>
+                    <template v-else> (not synced)</template>
+                  </option>
+                  <option value="manual">Manual override…</option>
+                </select>
+                <input
+                  v-if="zonesFtpSource === 'manual'"
+                  v-model.number="zonesFtpManual"
+                  type="number"
+                  min="50"
+                  max="600"
+                  step="1"
+                  class="manual-input"
+                  aria-label="Manual FTP (W)"
+                />
+                <span v-if="zonesFtpSource === 'manual'" class="manual-unit">W</span>
+              </label>
+              <label class="pmc-period">
+                <span class="pmc-period-label">MAP from</span>
+                <select v-model="zonesMapSource" class="pmc-period-select">
+                  <option value="estimate">
+                    Pinot &amp; Grappe
+                    <template v-if="mapData?.map_power != null">
+                      ({{ Math.round(mapData.map_power) }} W)
+                    </template>
+                  </option>
+                  <option
+                    value="ftp"
+                    :disabled="zonesFtpValue === null"
+                  >
+                    FTP / 0.79<template v-if="zonesFtpValue !== null"> ({{ Math.round(zonesFtpValue / MAP_FROM_FTP_RATIO) }} W)</template>
+                  </option>
+                  <option value="manual">Manual override…</option>
+                </select>
+                <input
+                  v-if="zonesMapSource === 'manual'"
+                  v-model.number="zonesMapManual"
+                  type="number"
+                  min="100"
+                  max="800"
+                  step="1"
+                  class="manual-input"
+                  aria-label="Manual MAP (W)"
+                />
+                <span v-if="zonesMapSource === 'manual'" class="manual-unit">W</span>
+              </label>
+            </div>
+          </div>
+          <div class="card-content">
+            <ZonesTable :ftp="zonesFtpValue" :map="zonesMapValue" />
+          </div>
+        </section>
+      </template>
+
+      <template v-else-if="activeSection === 'hr'">
+        <p v-if="hrLoading" class="state-line text-muted">Loading HRmax…</p>
+        <p v-else-if="hrError" class="state-line error">{{ hrError }}</p>
+        <template v-else-if="hrData">
+          <section class="card pmc-card">
+            <div class="card-header pmc-card-header">
+              <h3>
+                <i class="fa-solid fa-heart-pulse card-icon" aria-hidden="true"></i>
+                HRmax over recent windows
+              </h3>
+            </div>
+            <div class="card-content">
+              <div class="hr-window-grid">
+                <div
+                  v-for="key in (['3m', '6m', '1y'] as const)"
+                  :key="key"
+                  class="hr-window-card"
+                >
+                  <div class="hr-window-label">
+                    {{ HR_SOURCE_LABELS[key] }}
+                  </div>
+                  <div
+                    v-if="hrData.periods[key].hr_max != null"
+                    class="hr-window-value"
+                  >
+                    {{ Math.round(hrData.periods[key].hr_max!) }}
+                    <span class="hr-window-unit">bpm</span>
+                  </div>
+                  <div v-else class="hr-window-value muted">—</div>
+                  <div class="hr-window-meta">
+                    <span v-if="hrData.periods[key].workout_count > 0">
+                      {{ hrData.periods[key].workout_count }} workouts
+                      <template v-if="hrData.periods[key].best_day">
+                        · best on
+                        <RouterLink
+                          v-if="hrData.periods[key].best_workout_id"
+                          :to="{
+                            name: 'workout',
+                            params: { workoutId: hrData.periods[key].best_workout_id },
+                          }"
+                          class="hr-best-link"
+                        >
+                          {{ hrData.periods[key].best_day }}
+                        </RouterLink>
+                        <template v-else>
+                          {{ hrData.periods[key].best_day }}
+                        </template>
+                      </template>
+                    </span>
+                    <span v-else class="muted">No HR-bearing workouts</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section
+            v-if="hrMaxValue !== null"
+            class="card pmc-card"
+          >
+            <div class="card-header pmc-card-header">
+              <h3>
+                <i class="fa-solid fa-layer-group card-icon" aria-hidden="true"></i>
+                Heart rate zones (Grappe ESIE)
+              </h3>
+              <label class="pmc-period">
+                <span class="pmc-period-label">HRmax from</span>
+                <select v-model="hrSource" class="pmc-period-select">
+                  <option
+                    v-for="key in (['3m', '6m', '1y'] as const)"
+                    :key="key"
+                    :value="key"
+                    :disabled="hrData.periods[key].hr_max == null"
+                  >
+                    {{ HR_SOURCE_LABELS[key] }}
+                    <template v-if="hrData.periods[key].hr_max != null">
+                      ({{ Math.round(hrData.periods[key].hr_max!) }} bpm)
+                    </template>
+                    <template v-else>(no data)</template>
+                  </option>
+                  <option
+                    value="tp"
+                    :disabled="tpHrMax === null"
+                  >
+                    TrainingPeaks zones<template v-if="tpHrMax !== null"> ({{ Math.round(tpHrMax) }} bpm)</template>
+                    <template v-else> (not synced)</template>
+                  </option>
+                  <option value="manual">Manual override…</option>
+                </select>
+                <input
+                  v-if="hrSource === 'manual'"
+                  v-model.number="hrManual"
+                  type="number"
+                  min="100"
+                  max="230"
+                  step="1"
+                  class="manual-input"
+                  aria-label="Manual HRmax (bpm)"
+                />
+                <span v-if="hrSource === 'manual'" class="manual-unit">bpm</span>
+              </label>
+            </div>
+            <div class="card-content">
+              <HrZonesTable :hr-max="hrMaxValue" />
+            </div>
+          </section>
+        </template>
+      </template>
+
+      <template v-else-if="activeSection === 'planning-summary'">
+        <PlanningSummary :athlete-id="athleteIdNum" />
+      </template>
+
+      <template v-else-if="activeSection === 'planning-calendar'">
+        <section class="card pmc-card">
+          <div class="card-header pmc-card-header">
+            <h3>
+              <i class="fa-solid fa-calendar-plus card-icon" aria-hidden="true"></i>
+              Planning calendar
+            </h3>
+          </div>
+          <div class="card-content">
+            <PlanningCalendar :athlete-id="athleteIdNum" />
+          </div>
+        </section>
+      </template>
+
+      <template v-else-if="activeSection === 'planning-forecast'">
+        <PlanningForecasting :athlete-id="athleteIdNum" />
       </template>
     </div>
   </div>
@@ -251,96 +941,90 @@ function periodLabel(p: PmcPeriod): string {
   background: var(--bg-tertiary);
 }
 
-.pmc-card-header {
+.pc-toolbar {
   display: flex;
+  justify-content: flex-end;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  margin-bottom: 0.9rem;
+}
+.zones-controls {
+  display: flex;
   flex-wrap: wrap;
-}
-.pmc-period {
-  display: inline-flex;
+  gap: 0.6rem 1rem;
   align-items: center;
-  gap: 0.45rem;
 }
-.pmc-period-label {
-  font-size: 0.78rem;
-  color: var(--text-tertiary);
-}
-.pmc-period-select {
+.manual-input {
   font: inherit;
   font-size: 0.85rem;
-  padding: 0.3rem 0.55rem;
+  width: 5rem;
+  padding: 0.3rem 0.4rem;
+  margin-left: 0.35rem;
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--bg-primary);
   color: var(--text-primary);
-  cursor: pointer;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
-/* Info-icon + popover tooltip inline with the section title. The wrap uses
- * vertical-align: middle so the icon sits on the title's optical middle
- * rather than its baseline (inline-flex would otherwise align to baseline). */
-.pmc-info-wrap {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
+.manual-input:focus {
+  outline: none;
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 2px rgba(255, 102, 0, 0.18);
+}
+.manual-unit {
+  margin-left: 0.25rem;
+  font-size: 0.8rem;
+  color: var(--text-tertiary);
+}
+.hr-window-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 0.85rem;
+}
+.hr-window-card {
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  padding: 0.85rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.hr-window-label {
+  font-size: 0.78rem;
+  color: var(--text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.hr-window-value {
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.1;
+}
+.hr-window-value.muted {
+  color: var(--text-tertiary);
+  font-weight: 500;
+}
+.hr-window-unit {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: var(--text-tertiary);
   margin-left: 0.2rem;
 }
-.pmc-info-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-tertiary);
-  cursor: help;
-  /* em (not rem) so the icon scales with the surrounding h3. */
-  font-size: 0.85em;
-  line-height: 1;
-}
-.pmc-info-btn i {
-  display: block;
-  line-height: 1;
-}
-.pmc-info-btn:hover,
-.pmc-info-btn:focus-visible {
-  color: var(--brand-primary);
-  outline: none;
-}
-.pmc-tooltip {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  min-width: 18rem;
-  max-width: 24rem;
-  padding: 0.55rem 0.7rem;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-primary);
-  background: var(--bg-primary);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+.hr-window-meta {
   font-size: 0.78rem;
-  font-weight: 400;
   color: var(--text-secondary);
-  line-height: 1.45;
-  white-space: normal;
-  visibility: hidden;
-  opacity: 0;
-  transition: opacity 0.12s ease, visibility 0.12s ease;
-  z-index: 5;
-  pointer-events: none;
 }
-.pmc-info-wrap:hover .pmc-tooltip,
-.pmc-info-wrap:focus-within .pmc-tooltip {
-  visibility: visible;
-  opacity: 1;
+.hr-window-meta .muted {
+  color: var(--text-tertiary);
 }
-.state-line {
-  margin: 0.4rem 0;
+.hr-best-link {
+  color: var(--brand-primary);
+  text-decoration: none;
+  font-weight: 600;
 }
-.state-line.error {
-  color: var(--status-error);
+.hr-best-link:hover {
+  text-decoration: underline;
 }
 </style>
