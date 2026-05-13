@@ -7,7 +7,7 @@ const route = useRoute()
 
 const athletesActive = computed(() => {
   const p = route.path
-  return p === '/' || p.startsWith('/athletes') || p.startsWith('/workouts')
+  return p.startsWith('/athletes') || p.startsWith('/workouts')
 })
 
 const { mode, resolved } = useTheme()
@@ -67,7 +67,7 @@ const triggerIcon = computed(() => (resolved.value === 'dark' ? 'fa-moon' : 'fa-
         </span>
       </RouterLink>
       <nav class="links">
-        <RouterLink to="/" class="link" :class="{ active: athletesActive }">
+        <RouterLink to="/athletes" class="link" :class="{ active: athletesActive }">
           Athletes
         </RouterLink>
 

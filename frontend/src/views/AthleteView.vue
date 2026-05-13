@@ -459,7 +459,7 @@ function pcPeriodLabel(p: string): string {
 
     <div class="athlete-content">
       <div class="back-bar">
-        <RouterLink to="/" class="breadcrumb-back">← Back to athletes</RouterLink>
+        <RouterLink to="/athletes" class="breadcrumb-back">← Back to athletes</RouterLink>
       </div>
 
       <template v-if="activeSection === 'overview'">
