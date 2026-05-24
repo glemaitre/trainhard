@@ -1,7 +1,10 @@
 // Thin fetch wrappers around the FastAPI backend.
 
+import { fetchAuthed } from './auth'
+
 export interface Athlete {
-  athlete_id: number
+  athlete_id: string
+  tp_athlete_id: number | null
   first_name: string | null
   last_name: string | null
   email: string | null
@@ -40,7 +43,8 @@ export interface AthleteSettings {
 }
 
 export interface AthleteDetail {
-  athlete_id: number
+  athlete_id: string
+  tp_athlete_id: number | null
   first_name: string | null
   last_name: string | null
   email: string | null
@@ -48,6 +52,14 @@ export interface AthleteDetail {
   settings: AthleteSettings | null
   settings_synced_at: string | null
   last_workout_synced_at: string | null
+}
+
+export interface AthleteEditPayload {
+  first_name?: string | null
+  last_name?: string | null
+  email?: string | null
+  tp_athlete_id?: number | null
+  settings_patch?: Record<string, unknown>
 }
 
 export interface WorkoutSummary {
@@ -145,7 +157,7 @@ export interface RidePowerCurvePoint {
 }
 export interface RidePowerCurve {
   workout_id: number
-  athlete_id: number
+  athlete_id: string
   points: RidePowerCurvePoint[]
 }
 
@@ -167,7 +179,7 @@ export interface PmcPoint {
   tsb: number
 }
 export interface AthletePmc {
-  athlete_id: number
+  athlete_id: string
   start: string | null
   end: string | null
   period: string | null
@@ -180,7 +192,7 @@ export interface AthletePmc {
 }
 
 export interface AthletePowerCurve {
-  athlete_id: number
+  athlete_id: string
   start: string | null
   end: string | null
   period: string | null
@@ -210,7 +222,7 @@ export interface WorkoutTemplate {
 
 export interface PlannedWorkout {
   id: number
-  athlete_id: number
+  athlete_id: string
   planned_day: string
   template_id: string
   estimated_tss: number
@@ -233,7 +245,7 @@ export interface HrMaxWindow {
   best_day: string | null
 }
 export interface AthleteHrMax {
-  athlete_id: number
+  athlete_id: string
   periods: {
     '3m': HrMaxWindow
     '6m': HrMaxWindow
@@ -257,7 +269,7 @@ export interface FtpFitPoint {
   max_power: number
 }
 export interface AthleteFtp {
-  athlete_id: number
+  athlete_id: string
   start: string | null
   end: string | null
   period: string | null
@@ -284,7 +296,7 @@ export interface MapCandidatePoint {
   status: 'above' | 'in_band' | 'below'
 }
 export interface AthleteMap {
-  athlete_id: number
+  athlete_id: string
   start: string | null
   end: string | null
   period: string | null
@@ -305,7 +317,7 @@ export interface AthleteMap {
 
 export interface WorkoutDetail {
   workout_id: number
-  athlete_id: number
+  athlete_id: string
   athlete_name: string | null
   workout_day: string | null
   title: string | null
@@ -334,7 +346,7 @@ export interface WorkoutDetail {
 }
 
 async function get<T>(path: string): Promise<T> {
-  const resp = await fetch(path)
+  const resp = await fetchAuthed(path)
   if (!resp.ok) {
     throw new Error(`GET ${path} -> HTTP ${resp.status}`)
   }
@@ -342,7 +354,7 @@ async function get<T>(path: string): Promise<T> {
 }
 
 async function postJson<T>(path: string): Promise<T> {
-  const resp = await fetch(path, { method: 'POST' })
+  const resp = await fetchAuthed(path, { method: 'POST' })
   if (!resp.ok) {
     let msg = `POST ${path} -> HTTP ${resp.status}`
     try {
@@ -357,7 +369,7 @@ async function postJson<T>(path: string): Promise<T> {
 }
 
 async function postJsonBody<T>(path: string, body: unknown): Promise<T> {
-  const resp = await fetch(path, {
+  const resp = await fetchAuthed(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -376,7 +388,7 @@ async function postJsonBody<T>(path: string, body: unknown): Promise<T> {
 }
 
 async function deleteRequest(path: string): Promise<void> {
-  const resp = await fetch(path, { method: 'DELETE' })
+  const resp = await fetchAuthed(path, { method: 'DELETE' })
   if (!resp.ok) {
     let msg = `DELETE ${path} -> HTTP ${resp.status}`
     try {
@@ -389,16 +401,37 @@ async function deleteRequest(path: string): Promise<void> {
   }
 }
 
+async function patchJsonBody<T>(path: string, body: unknown): Promise<T> {
+  const resp = await fetchAuthed(path, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!resp.ok) {
+    let msg = `PATCH ${path} -> HTTP ${resp.status}`
+    try {
+      const j = (await resp.json()) as { detail?: unknown }
+      if (typeof j.detail === 'string') msg = j.detail
+    } catch {
+      /* ignore */
+    }
+    throw new Error(msg)
+  }
+  return (await resp.json()) as T
+}
+
 export type SyncStats = Record<string, number>
 
 export const api = {
   athletes: () => get<Athlete[]>('/api/athletes'),
-  athlete: (athleteId: number) =>
+  athlete: (athleteId: string) =>
     get<AthleteDetail>(`/api/athletes/${athleteId}`),
-  refreshAthleteSettings: (athleteId: number) =>
+  editAthlete: (athleteId: string, body: AthleteEditPayload) =>
+    patchJsonBody<AthleteDetail>(`/api/athletes/${athleteId}`, body),
+  refreshAthleteSettings: (athleteId: string) =>
     postJson<SyncStats>(`/api/athletes/${athleteId}/refresh-settings`),
   syncAthlete: (
-    athleteId: number,
+    athleteId: string,
     opts?: { start?: string; end?: string },
   ) => {
     const params = new URLSearchParams()
@@ -409,7 +442,7 @@ export const api = {
       `/api/athletes/${athleteId}/sync${qs ? `?${qs}` : ''}`,
     )
   },
-  workouts: (athleteId: number, start?: string, end?: string) => {
+  workouts: (athleteId: string, start?: string, end?: string) => {
     const params = new URLSearchParams()
     if (start) params.set('start', start)
     if (end) params.set('end', end)
@@ -424,7 +457,7 @@ export const api = {
   ridePowerCurve: (workoutId: number) =>
     get<RidePowerCurve>(`/api/workouts/${workoutId}/power-curve`),
   athletePmc: (
-    athleteId: number,
+    athleteId: string,
     opts: {
       period?: '3m' | '6m' | '1y' | 'all'
       start?: string
@@ -452,7 +485,7 @@ export const api = {
   workoutTemplates: () =>
     get<WorkoutTemplate[]>('/api/workout-templates'),
   plannedWorkouts: (
-    athleteId: number,
+    athleteId: string,
     opts: { start?: string; end?: string } = {},
   ) => {
     const params = new URLSearchParams()
@@ -464,23 +497,23 @@ export const api = {
     )
   },
   createPlannedWorkout: (
-    athleteId: number,
+    athleteId: string,
     body: { planned_day: string; template_id: string; notes?: string },
   ) =>
     postJsonBody<PlannedWorkout>(
       `/api/athletes/${athleteId}/planned-workouts`,
       body,
     ),
-  deletePlannedWorkout: (athleteId: number, plannedId: number) =>
+  deletePlannedWorkout: (athleteId: string, plannedId: number) =>
     deleteRequest(
       `/api/athletes/${athleteId}/planned-workouts/${plannedId}`,
     ),
-  athleteActivityYears: (athleteId: number) =>
+  athleteActivityYears: (athleteId: string) =>
     get<number[]>(`/api/athletes/${athleteId}/activity-years`),
-  athleteHrMax: (athleteId: number) =>
+  athleteHrMax: (athleteId: string) =>
     get<AthleteHrMax>(`/api/athletes/${athleteId}/hr-max`),
   athleteMap: (
-    athleteId: number,
+    athleteId: string,
     opts: {
       period?: '3m' | '6m' | '1y' | 'all'
       start?: string
@@ -499,7 +532,7 @@ export const api = {
     )
   },
   athleteFtp: (
-    athleteId: number,
+    athleteId: string,
     opts: {
       period?: '3m' | '6m' | '1y' | 'all'
       start?: string
@@ -518,7 +551,7 @@ export const api = {
     )
   },
   athletePowerCurve: (
-    athleteId: number,
+    athleteId: string,
     opts: {
       period?: '3m' | '6m' | '1y' | 'all'
       start?: string
@@ -536,4 +569,46 @@ export const api = {
       `/api/athletes/${athleteId}/power-curve${qs ? `?${qs}` : ''}`,
     )
   },
+  patchRoles: (body: { is_coach?: boolean; is_athlete?: boolean }) =>
+    patchJsonBody<import('./auth').UserSummary>('/api/users/me/roles', body),
+  peekInvitation: (token: string) =>
+    get<{
+      kind: string
+      inviter_display: string | null
+      athlete_display: string | null
+      invitee_email: string | null
+      expires_at: string
+      accepted_at: string | null
+    }>(`/api/invitations/peek/${encodeURIComponent(token)}`),
+  acceptInvitation: (body: {
+    raw_token: string
+    register?: { email: string; password: string; role: 'athlete' | 'coach' | 'both' }
+  }) => postJsonBody<{
+    access_token: string | null
+    token_type: string
+    user: import('./auth').UserSummary
+  }>('/api/invitations/accept', body),
+  listInvitations: () =>
+    get<
+      Array<{
+        id: string
+        kind: string
+        athlete_id: string
+        invitee_email: string | null
+        expires_at: string
+        accepted_at: string | null
+      }>
+    >('/api/invitations'),
+  createInvitation: (body: {
+    kind: 'coach_invites_athlete' | 'athlete_invites_coach'
+    athlete_id?: string
+    invitee_email?: string
+    expires_in_days?: number
+  }) =>
+    postJsonBody<{
+      invitation_id: string
+      accept_url: string
+      raw_token: string
+      expires_at: string
+    }>('/api/invitations', body),
 }

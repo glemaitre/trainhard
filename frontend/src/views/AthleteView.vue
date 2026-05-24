@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink, useRoute, useRouter } from 'vue-router'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   api,
   type AthleteDetail,
@@ -11,7 +11,7 @@ import {
   type AthletePowerCurve,
 } from '../lib/api'
 import WorkoutSidebar, { type SidebarItem } from '../components/WorkoutSidebar.vue'
-import AthleteOverview from '../components/AthleteOverview.vue'
+import AthleteProfile from '../components/AthleteProfile.vue'
 import CalendarPanel from '../components/CalendarPanel.vue'
 import PmcChart from '../components/PmcChart.vue'
 import PowerCurveCompare from '../components/PowerCurveCompare.vue'
@@ -23,6 +23,8 @@ import PlanningCalendar from '../components/PlanningCalendar.vue'
 import PlanningSummary from '../components/PlanningSummary.vue'
 import PlanningForecasting from '../components/PlanningForecasting.vue'
 import { defaultGroup } from '../lib/zones'
+import { clearCrumb, setCrumb } from '../composables/useBreadcrumb'
+import { getViewMode, resolveViewMode, currentUser, viewMode } from '../lib/auth'
 
 // Coefficient used to derive MAP from FTP when the user wants the Grappe
 // column anchored on FTP. The 0.79 ratio matches Grappe's reference value
@@ -37,29 +39,52 @@ const router = useRouter()
 const athlete = ref<AthleteDetail | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
-const activeSection = ref<string>('overview')
+const activeSection = ref<string>('profile')
+const activeBlock = ref<string | null>(null)
 
-const athleteIdNum = computed(() => Number(props.athleteId))
+const TOP_SECTIONS = new Set(['profile', 'training', 'performance', 'planning'])
+const LEGACY_SUBITEM_TO_SECTION: Record<string, string> = {
+  overview: 'profile',
+  summary: 'training',
+  calendar: 'training',
+  manager: 'performance',
+  'power-curve': 'performance',
+  hr: 'performance',
+  map: 'performance',
+  ftp: 'performance',
+  'planning-summary': 'planning',
+  'planning-calendar': 'planning',
+  'planning-forecast': 'planning',
+}
 
 function sectionFromRoute(): string {
-  const s = route.query.section
-  if (
-    s === 'summary' ||
-    s === 'calendar' ||
-    s === 'overview' ||
-    s === 'manager' ||
-    s === 'power-curve' ||
-    s === 'hr' ||
-    s === 'planning-summary' ||
-    s === 'planning-calendar' ||
-    s === 'planning-forecast'
-  )
+  const s = String(route.query.section ?? '')
+  if (TOP_SECTIONS.has(s)) return s
+  return LEGACY_SUBITEM_TO_SECTION[s] ?? 'profile'
+}
+
+function blockFromRoute(): string | null {
+  const hash = route.hash.replace(/^#/, '')
+  if (hash) return hash
+  const s = String(route.query.section ?? '')
+  if (!TOP_SECTIONS.has(s) && LEGACY_SUBITEM_TO_SECTION[s]) {
+    if (s === 'overview') return null
+    if (s === 'map' || s === 'ftp') return 'power-curve'
     return s
-  // Back-compat: 'performance' -> 'manager'; 'map'/'ftp' now live inside
-  // the power-curve page rather than as separate sub-items.
-  if (s === 'performance') return 'manager'
-  if (s === 'map' || s === 'ftp') return 'power-curve'
-  return 'overview'
+  }
+  return null
+}
+
+function syncRouteState(scrollToBlock = false) {
+  activeSection.value = sectionFromRoute()
+  activeBlock.value = blockFromRoute()
+  if (scrollToBlock && activeBlock.value) {
+    nextTick(() => {
+      document
+        .getElementById(`block-${activeBlock.value}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  }
 }
 
 // --- Manager: Performance Manager Chart (loaded on first click) ---
@@ -85,7 +110,7 @@ async function loadPmc() {
 }
 
 watch(pmcPeriod, () => {
-  if (activeSection.value === 'manager') loadPmc()
+  if (activeSection.value === 'performance') loadPmc()
 })
 
 // --- Power curve (loaded on first click) ---
@@ -194,7 +219,7 @@ async function loadFtp() {
 // All three Power-curve subviews share the same pcPeriod selector. On
 // change, refresh them in parallel.
 watch(pcPeriod, () => {
-  if (activeSection.value !== 'power-curve') return
+  if (activeSection.value !== 'performance') return
   loadPowerCurve()
   loadMap()
   loadFtp()
@@ -358,32 +383,97 @@ const hrMaxValue = computed<number | null>(() => {
   return hrData.value?.periods[s].hr_max ?? null
 })
 
+function athleteDisplayName(): string {
+  const a = athlete.value
+  if (!a) return 'Athlete'
+  const parts = [a.first_name, a.last_name].filter(Boolean)
+  if (parts.length) return parts.join(' ')
+  return a.email ?? 'Athlete'
+}
+
+function updateCrumb() {
+  if (!athlete.value) {
+    clearCrumb()
+    return
+  }
+  const mode = currentUser.value ? resolveViewMode(currentUser.value) : getViewMode()
+  const isOwnWorkspace =
+    currentUser.value?.owned_athlete_id != null &&
+    currentUser.value.owned_athlete_id === props.athleteId
+  if (mode === 'athlete' || isOwnWorkspace) {
+    clearCrumb()
+    return
+  }
+  setCrumb({
+    current: athleteDisplayName(),
+  })
+}
+
 async function load() {
   loading.value = true
   error.value = null
   athlete.value = null
-  activeSection.value = sectionFromRoute()
+  syncRouteState()
   try {
-    athlete.value = await api.athlete(athleteIdNum.value)
+    athlete.value = await api.athlete(props.athleteId)
   } catch (e) {
     error.value = (e as Error).message
   } finally {
     loading.value = false
-    activeSection.value = sectionFromRoute()
+    syncRouteState(true)
+    updateCrumb()
+    await nextTick()
+    refreshScrollspy()
   }
 }
 
+let scrollspyObserver: IntersectionObserver | null = null
+
+function refreshScrollspy() {
+  scrollspyObserver?.disconnect()
+  const els = Array.from(
+    document.querySelectorAll<HTMLElement>('[data-block-key]'),
+  )
+  if (els.length === 0) {
+    activeBlock.value = blockFromRoute()
+    return
+  }
+  scrollspyObserver = new IntersectionObserver(
+    (entries) => {
+      const visible = entries.filter((e) => e.isIntersecting)
+      if (visible.length === 0) return
+      visible.sort(
+        (a, b) => a.boundingClientRect.top - b.boundingClientRect.top,
+      )
+      activeBlock.value =
+        (visible[0].target as HTMLElement).dataset.blockKey ?? null
+    },
+    { rootMargin: '-15% 0px -70% 0px', threshold: [0, 0.5, 1] },
+  )
+  els.forEach((el) => scrollspyObserver!.observe(el))
+}
+
 onMounted(load)
-watch(athleteIdNum, load)
+onBeforeUnmount(() => {
+  clearCrumb()
+  scrollspyObserver?.disconnect()
+})
+watch(() => props.athleteId, load)
+watch([athlete, viewMode], updateCrumb)
 
 watch(
-  () => route.query.section,
+  () => [route.query.section, route.hash] as const,
   () => {
     if (!loading.value) {
-      activeSection.value = sectionFromRoute()
+      syncRouteState(true)
     }
   },
 )
+
+watch(activeSection, async () => {
+  await nextTick()
+  refreshScrollspy()
+})
 
 // Trigger section-specific loads when the active section changes (covers
 // both sidebar clicks and direct ?section=<key> URL navigation).
@@ -391,44 +481,118 @@ watch(
   [activeSection, athlete],
   ([section, ath]) => {
     if (!ath) return
-    if (section === 'manager' && !pmcData.value && !pmcLoading.value) {
-      loadPmc()
-    }
-    if (section === 'power-curve') {
+    if (section === 'performance') {
+      if (!pmcData.value && !pmcLoading.value) loadPmc()
       loadActivityYears()
       if (!pcData.value && !pcLoading.value) loadPowerCurve()
       if (!mapData.value && !mapLoading.value) loadMap()
       if (!ftpData.value && !ftpLoading.value) loadFtp()
-    }
-    if (section === 'hr' && !hrData.value && !hrLoading.value) {
-      loadHrMax()
+      if (!hrData.value && !hrLoading.value) loadHrMax()
     }
   },
   { immediate: true },
 )
 
 const sidebarItems = computed<SidebarItem[]>(() => [
-  { key: 'overview', label: 'Overview', style: 'item' },
-  // "Training" + "Performance" are non-clickable group labels for their sub-items.
-  { key: 'training', label: 'Training', style: 'header', disabled: true },
-  { key: 'summary', label: 'Summary', style: 'sub-item' },
-  { key: 'calendar', label: 'Calendar', style: 'sub-item' },
-  { key: 'performance', label: 'Performance', style: 'header', disabled: true },
-  { key: 'manager', label: 'Manager', style: 'sub-item' },
-  { key: 'power-curve', label: 'Power curve', style: 'sub-item' },
-  { key: 'hr', label: 'Heart rate', style: 'sub-item' },
-  { key: 'planning', label: 'Planning', style: 'header', disabled: true },
-  { key: 'planning-summary', label: 'Summary', style: 'sub-item' },
-  { key: 'planning-calendar', label: 'Calendar', style: 'sub-item' },
-  { key: 'planning-forecast', label: 'Forecasting', style: 'sub-item' },
+  { key: 'profile', label: 'Profile', style: 'item', icon: 'fa-solid fa-user' },
+  {
+    key: 'training',
+    label: 'Training',
+    style: 'header',
+    icon: 'fa-solid fa-dumbbell',
+  },
+  {
+    key: 'summary',
+    label: 'Summary',
+    style: 'sub-item',
+    parentKey: 'training',
+    icon: 'fa-solid fa-table-list',
+  },
+  {
+    key: 'calendar',
+    label: 'Calendar',
+    style: 'sub-item',
+    parentKey: 'training',
+    icon: 'fa-solid fa-calendar-days',
+  },
+  {
+    key: 'performance',
+    label: 'Performance',
+    style: 'header',
+    icon: 'fa-solid fa-gauge-high',
+  },
+  {
+    key: 'manager',
+    label: 'Manager',
+    style: 'sub-item',
+    parentKey: 'performance',
+    icon: 'fa-solid fa-chart-line',
+  },
+  {
+    key: 'power-curve',
+    label: 'Power',
+    style: 'sub-item',
+    parentKey: 'performance',
+    icon: 'fa-solid fa-bolt',
+  },
+  {
+    key: 'hr',
+    label: 'Heart rate',
+    style: 'sub-item',
+    parentKey: 'performance',
+    icon: 'fa-solid fa-heart-pulse',
+  },
+  {
+    key: 'planning',
+    label: 'Planning',
+    style: 'header',
+    icon: 'fa-solid fa-clipboard-list',
+  },
+  {
+    key: 'planning-summary',
+    label: 'Summary',
+    style: 'sub-item',
+    parentKey: 'planning',
+    icon: 'fa-solid fa-list-check',
+  },
+  {
+    key: 'planning-calendar',
+    label: 'Calendar',
+    style: 'sub-item',
+    parentKey: 'planning',
+    icon: 'fa-solid fa-calendar-plus',
+  },
+  {
+    key: 'planning-forecast',
+    label: 'Forecasting',
+    style: 'sub-item',
+    parentKey: 'planning',
+    icon: 'fa-solid fa-arrow-trend-up',
+  },
 ])
 
-function onSelect(key: string) {
-  activeSection.value = key
-  router.replace({
-    query: { ...route.query, section: key },
+async function onSelect(key: string) {
+  const item = sidebarItems.value.find((i) => i.key === key)
+  if (!item) return
+  if (!item.parentKey) {
+    activeSection.value = key
+    activeBlock.value = null
+    await router.replace({ query: { ...route.query, section: key }, hash: '' })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    return
+  }
+  const parent = item.parentKey
+  const switched = activeSection.value !== parent
+  activeSection.value = parent
+  activeBlock.value = key
+  await router.replace({
+    query: { ...route.query, section: parent },
+    hash: `#${key}`,
   })
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+  if (switched) await nextTick()
+  document
+    .getElementById(`block-${key}`)
+    ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 function periodLabel(p: PmcPeriod): string {
@@ -453,29 +617,32 @@ function pcPeriodLabel(p: string): string {
   <div v-else-if="athlete" class="athlete-page">
     <WorkoutSidebar
       :active="activeSection"
+      :active-block="activeBlock"
       :items="sidebarItems"
       @select="onSelect"
     />
 
     <div class="athlete-content">
-      <div class="back-bar">
-        <RouterLink to="/athletes" class="breadcrumb-back">← Back to athletes</RouterLink>
-      </div>
-
-      <template v-if="activeSection === 'overview'">
-        <AthleteOverview :athlete="athlete" @updated="load" />
+      <template v-if="activeSection === 'profile'">
+        <AthleteProfile :athlete="athlete" @updated="load" />
       </template>
 
-      <template v-else-if="activeSection === 'summary'">
-        <CalendarPanel :athlete-id="athleteIdNum" mode="weeks" />
+      <template v-else-if="activeSection === 'training'">
+        <section id="block-summary" data-block-key="summary" class="block">
+          <h2 class="block-heading">Summary</h2>
+          <CalendarPanel :athlete-id="props.athleteId" mode="weeks" />
+        </section>
+
+        <section id="block-calendar" data-block-key="calendar" class="block">
+          <h2 class="block-heading">Calendar</h2>
+          <CalendarPanel :athlete-id="props.athleteId" mode="month" />
+        </section>
       </template>
 
-      <template v-else-if="activeSection === 'calendar'">
-        <CalendarPanel :athlete-id="athleteIdNum" mode="month" />
-      </template>
-
-      <template v-else-if="activeSection === 'manager'">
-        <section class="card pmc-card">
+      <template v-else-if="activeSection === 'performance'">
+        <section id="block-manager" data-block-key="manager" class="block">
+          <h2 class="block-heading">Manager</h2>
+          <section class="card pmc-card">
           <div class="card-header pmc-card-header">
             <h3>
               <i class="fa-solid fa-chart-line card-icon" aria-hidden="true"></i>
@@ -522,10 +689,11 @@ function pcPeriodLabel(p: string): string {
             </p>
           </div>
         </section>
-      </template>
+        </section>
 
-      <template v-else-if="activeSection === 'power-curve'">
-        <div class="pc-toolbar">
+        <section id="block-power-curve" data-block-key="power-curve" class="block">
+          <h2 class="block-heading">Power</h2>
+          <div class="pc-toolbar">
           <label class="pmc-period">
             <span class="pmc-period-label">Window</span>
             <select v-model="pcPeriod" class="pmc-period-select">
@@ -747,10 +915,11 @@ function pcPeriodLabel(p: string): string {
             <ZonesTable :ftp="zonesFtpValue" :map="zonesMapValue" />
           </div>
         </section>
-      </template>
+        </section>
 
-      <template v-else-if="activeSection === 'hr'">
-        <p v-if="hrLoading" class="state-line text-muted">Loading HRmax…</p>
+        <section id="block-hr" data-block-key="hr" class="block">
+          <h2 class="block-heading">Heart rate</h2>
+          <p v-if="hrLoading" class="state-line text-muted">Loading HRmax…</p>
         <p v-else-if="hrError" class="state-line error">{{ hrError }}</p>
         <template v-else-if="hrData">
           <section class="card pmc-card">
@@ -856,28 +1025,46 @@ function pcPeriodLabel(p: string): string {
             </div>
           </section>
         </template>
-      </template>
-
-      <template v-else-if="activeSection === 'planning-summary'">
-        <PlanningSummary :athlete-id="athleteIdNum" />
-      </template>
-
-      <template v-else-if="activeSection === 'planning-calendar'">
-        <section class="card pmc-card">
-          <div class="card-header pmc-card-header">
-            <h3>
-              <i class="fa-solid fa-calendar-plus card-icon" aria-hidden="true"></i>
-              Planning calendar
-            </h3>
-          </div>
-          <div class="card-content">
-            <PlanningCalendar :athlete-id="athleteIdNum" />
-          </div>
         </section>
       </template>
 
-      <template v-else-if="activeSection === 'planning-forecast'">
-        <PlanningForecasting :athlete-id="athleteIdNum" />
+      <template v-else-if="activeSection === 'planning'">
+        <section
+          id="block-planning-summary"
+          data-block-key="planning-summary"
+          class="block"
+        >
+          <h2 class="block-heading">Summary</h2>
+          <PlanningSummary :athlete-id="props.athleteId" />
+        </section>
+
+        <section
+          id="block-planning-calendar"
+          data-block-key="planning-calendar"
+          class="block"
+        >
+          <h2 class="block-heading">Calendar</h2>
+          <section class="card pmc-card">
+            <div class="card-header pmc-card-header">
+              <h3>
+                <i class="fa-solid fa-calendar-plus card-icon" aria-hidden="true"></i>
+                Planning calendar
+              </h3>
+            </div>
+            <div class="card-content">
+              <PlanningCalendar :athlete-id="props.athleteId" />
+            </div>
+          </section>
+        </section>
+
+        <section
+          id="block-planning-forecast"
+          data-block-key="planning-forecast"
+          class="block"
+        >
+          <h2 class="block-heading">Forecasting</h2>
+          <PlanningForecasting :athlete-id="props.athleteId" />
+        </section>
       </template>
     </div>
   </div>
@@ -906,6 +1093,21 @@ function pcPeriodLabel(p: string): string {
   max-width: 1100px;
   padding: 1.5rem 2rem 2.5rem;
   min-width: 0;
+}
+
+.block {
+  scroll-margin-top: calc(var(--navbar-height) + 0.5rem);
+}
+.block + .block {
+  margin-top: 2rem;
+}
+.block-heading {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin: 0 0 0.85rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border-primary);
 }
 
 @media (max-width: 768px) {

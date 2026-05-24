@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from trainhard.client import TPClient
@@ -60,22 +60,29 @@ def _hours_to_seconds_field(value: Any) -> float | None:
     return float(value) if value is not None else None
 
 
-def _upsert_athlete(session: Session, athlete: dict[str, Any]) -> int:
-    aid = int(athlete["athleteId"])
-    row = session.get(Athlete, aid)
+def _find_athlete_by_tp_id(session: Session, tp_athlete_id: int) -> Athlete | None:
+    return session.scalar(
+        select(Athlete).where(Athlete.tp_athlete_id == tp_athlete_id)
+    )
+
+
+def _upsert_athlete(session: Session, athlete: dict[str, Any]) -> uuid.UUID:
+    tp_id = int(athlete["athleteId"])
+    row = _find_athlete_by_tp_id(session, tp_id)
     if row is None:
-        row = Athlete(athlete_id=aid)
+        row = Athlete(tp_athlete_id=tp_id)
         session.add(row)
     row.person_id = athlete.get("personId")
     row.first_name = athlete.get("firstName")
     row.last_name = athlete.get("lastName")
     row.email = athlete.get("email")
     row.coached_by = athlete.get("coachedBy")
-    return aid
+    session.flush()
+    return row.id
 
 
 def _store_athlete_settings(
-    session: Session, athlete_id: int, settings: dict[str, Any] | None
+    session: Session, athlete_id: uuid.UUID, settings: dict[str, Any] | None
 ) -> None:
     """Persist the latest athlete-settings blob (zones, FTP, …)."""
     if settings is None:
@@ -87,7 +94,7 @@ def _store_athlete_settings(
     row.settings_synced_at = datetime.now(UTC)
 
 
-def _upsert_workout(session: Session, athlete_id: int, w: dict[str, Any]) -> int:
+def _upsert_workout(session: Session, athlete_id: uuid.UUID, w: dict[str, Any]) -> int:
     wid = int(w["workoutId"])
     row = session.get(Workout, wid)
     if row is None:
@@ -258,17 +265,18 @@ def _store_ride(
 
 async def sync_workout_files(
     client: TPClient,
-    athlete_id: int,
+    tp_athlete_id: int,
+    workspace_id: uuid.UUID,
     workout_id: int,
     data_root: Path,
     session: Session,
 ) -> int:
-    details = await client.get_workout_details(athlete_id, workout_id)
+    details = await client.get_workout_details(tp_athlete_id, workout_id)
     infos = _file_infos(details)
     if not infos:
         return 0
 
-    athlete_dir = data_root / str(athlete_id)
+    athlete_dir = data_root / str(workspace_id)
     athlete_dir.mkdir(parents=True, exist_ok=True)
 
     stored = 0
@@ -284,7 +292,7 @@ async def sync_workout_files(
             continue
 
         content, content_type, content_disposition = await client.download_workout_file(
-            athlete_id, workout_id, file_id
+            tp_athlete_id, workout_id, file_id
         )
         fallback = f"workout_{workout_id}_file_{file_id}.fit.gz"
         suggested = info.get("fileName") or _filename_from_disposition(
@@ -364,11 +372,12 @@ def backfill_power_curves(
 async def refresh_athlete_settings(
     cookie: str,
     *,
-    athlete_id: int | None = None,
+    workspace_id: uuid.UUID | None = None,
+    tp_athlete_id: int | None = None,
 ) -> dict[str, int]:
     """Re-fetch and upsert athlete-settings (zones, FTP, …) without touching
-    workouts. Refreshes every coached athlete by default; pass ``athlete_id``
-    to scope to one.
+    workouts. Refreshes every coached athlete by default; pass ``workspace_id``
+    or ``tp_athlete_id`` to scope to one.
 
     Also upserts the basic Athlete row so a brand-new athlete can be created
     by this command alone (useful after `db init` on an empty database).
@@ -379,18 +388,27 @@ async def refresh_athlete_settings(
         if not coached:
             return stats
         targets = [a for a in coached if int(a.get("athleteId", -1)) > 0]
-        if athlete_id is not None:
-            targets = [a for a in targets if int(a["athleteId"]) == athlete_id]
+        if workspace_id is not None:
+            with session_scope() as session:
+                row = session.get(Athlete, workspace_id)
+                if row is None or row.tp_athlete_id is None:
+                    raise RuntimeError(
+                        f"Workspace {workspace_id} is not linked to TrainingPeaks"
+                    )
+                tp_athlete_id = int(row.tp_athlete_id)
+            targets = [a for a in targets if int(a["athleteId"]) == tp_athlete_id]
+        elif tp_athlete_id is not None:
+            targets = [a for a in targets if int(a["athleteId"]) == tp_athlete_id]
         stats["athletes"] = len(targets)
         for athlete in targets:
-            aid_int = int(athlete["athleteId"])
-            payload = await client.get_athlete_settings(aid_int)
+            tp_id = int(athlete["athleteId"])
+            payload = await client.get_athlete_settings(tp_id)
             with session_scope() as session:
-                _upsert_athlete(session, athlete)
+                workspace_uuid = _upsert_athlete(session, athlete)
                 if payload is None:
                     stats["skipped"] += 1
                 else:
-                    _store_athlete_settings(session, aid_int, payload)
+                    _store_athlete_settings(session, workspace_uuid, payload)
                     stats["updated"] += 1
     return stats
 
@@ -402,6 +420,8 @@ async def sync_athlete_window(
     start: date,
     end: date,
     settings: Settings,
+    *,
+    workspace_id: uuid.UUID | None = None,
 ) -> dict[str, int]:
     stats = {"athletes": 0, "workouts": 0, "files": 0}
     settings.data_dir.mkdir(parents=True, exist_ok=True)
@@ -413,6 +433,15 @@ async def sync_athlete_window(
                 "No athletes returned from TrainingPeaks. Is your account a coach account?"
             )
 
+        if workspace_id is not None:
+            with session_scope() as session:
+                row = session.get(Athlete, workspace_id)
+                if row is None or row.tp_athlete_id is None:
+                    raise RuntimeError(
+                        f"Workspace {workspace_id} is not linked to TrainingPeaks"
+                    )
+                athlete_id = int(row.tp_athlete_id)
+
         targets = _resolve_targets(coached, athlete_id, athlete_name)
         if not targets:
             raise RuntimeError(
@@ -420,24 +449,34 @@ async def sync_athlete_window(
             )
 
         for athlete in targets:
-            aid_int = int(athlete["athleteId"])
-            settings_payload = await client.get_athlete_settings(aid_int)
+            tp_id = int(athlete["athleteId"])
+            settings_payload = await client.get_athlete_settings(tp_id)
             with session_scope() as session:
-                aid = _upsert_athlete(session, athlete)
-                _store_athlete_settings(session, aid, settings_payload)
+                workspace_uuid = _upsert_athlete(session, athlete)
+                _store_athlete_settings(session, workspace_uuid, settings_payload)
                 stats["athletes"] += 1
                 workouts = await client.get_workouts(
-                    aid, start.isoformat(), end.isoformat()
+                    tp_id, start.isoformat(), end.isoformat()
                 )
-                log.info("Athlete %s: %d workouts in range", aid, len(workouts))
+                log.info(
+                    "Athlete %s (tp=%s): %d workouts in range",
+                    workspace_uuid,
+                    tp_id,
+                    len(workouts),
+                )
                 for w in workouts:
                     if w.get("workoutId") is None:
                         continue
-                    wid = _upsert_workout(session, aid, w)
+                    wid = _upsert_workout(session, workspace_uuid, w)
                     stats["workouts"] += 1
                     session.flush()
                     stats["files"] += await sync_workout_files(
-                        client, aid, wid, settings.data_dir, session
+                        client,
+                        tp_id,
+                        workspace_uuid,
+                        wid,
+                        settings.data_dir,
+                        session,
                     )
     return stats
 

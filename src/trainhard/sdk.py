@@ -72,7 +72,7 @@ class Ride:
     """
 
     workout_id: int
-    athlete_id: int
+    athlete_id: str
     metadata: dict[str, Any] = field(default_factory=dict)
     summary: dict[str, Any] = field(default_factory=dict)
     track: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=list(_TRACK_COLUMNS)))
@@ -136,7 +136,7 @@ class Ride:
 
         return cls(
             workout_id=int(workout["workout_id"]),
-            athlete_id=int(workout["athlete_id"]),
+            athlete_id=str(workout["athlete_id"]),
             metadata=metadata,
             summary=ride_data,
             track=track_df,
@@ -161,9 +161,36 @@ class Client:
         self,
         base_url: str = "http://127.0.0.1:8000",
         timeout: float = 30.0,
+        token: str | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
-        self._http = httpx.Client(base_url=self._base_url, timeout=timeout)
+        self._token = token
+        headers = {"Authorization": f"Bearer {token}"} if token else None
+        self._http = httpx.Client(
+            base_url=self._base_url, timeout=timeout, headers=headers
+        )
+
+    def login(self, email: str, password: str) -> None:
+        """Authenticate and store the Bearer token for subsequent requests."""
+        try:
+            resp = self._http.post(
+                "/api/auth/token",
+                data={"username": email, "password": password},
+            )
+        except httpx.RequestError as exc:
+            raise LocalApiError(
+                f"Cannot reach trainhard API at {self._base_url}: {exc}"
+            ) from exc
+        if resp.status_code >= 400:
+            raise LocalApiError(
+                f"POST /api/auth/token -> HTTP {resp.status_code}: {resp.text[:200]}"
+            )
+        payload = resp.json()
+        token = payload.get("access_token")
+        if not token:
+            raise LocalApiError("Login response missing access_token")
+        self._token = token
+        self._http.headers["Authorization"] = f"Bearer {token}"
 
     def __enter__(self) -> "Client":
         return self
@@ -182,7 +209,7 @@ class Client:
 
     def workouts(
         self,
-        athlete_id: int,
+        athlete_id: str,
         start: str | date | datetime | None = None,
         end: str | date | datetime | None = None,
     ) -> pd.DataFrame:
@@ -204,7 +231,7 @@ class Client:
 
     def power_curve(
         self,
-        athlete_id: int,
+        athlete_id: str,
         *,
         start: str | date | datetime | None = None,
         end: str | date | datetime | None = None,
@@ -249,7 +276,7 @@ class Client:
 
     def pmc(
         self,
-        athlete_id: int,
+        athlete_id: str,
         *,
         start: str | date | datetime | None = None,
         end: str | date | datetime | None = None,

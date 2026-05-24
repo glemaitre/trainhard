@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime
 from typing import Any
 
 from sqlalchemy import (
     JSON,
     BigInteger,
+    Boolean,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -17,7 +20,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -25,10 +28,61 @@ class Base(DeclarativeBase):
     type_annotation_map = {dict[str, Any]: JSONB}
 
 
+class User(Base):
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("is_coach OR is_athlete", name="user_has_role"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    hashed_password: Mapped[str] = mapped_column(String(255))
+    is_coach: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    is_athlete: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    owned_athlete: Mapped["Athlete | None"] = relationship(
+        back_populates="owner",
+        foreign_keys="Athlete.owner_user_id",
+        uselist=False,
+    )
+    coach_links: Mapped[list["CoachAthlete"]] = relationship(
+        back_populates="coach",
+        foreign_keys="CoachAthlete.coach_user_id",
+    )
+    sent_invitations: Mapped[list["Invitation"]] = relationship(
+        back_populates="inviter",
+        foreign_keys="Invitation.inviter_user_id",
+    )
+
+
 class Athlete(Base):
+    """A trainhard workspace — may or may not be linked to TrainingPeaks."""
+
     __tablename__ = "athletes"
 
-    athlete_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    tp_athlete_id: Mapped[int | None] = mapped_column(
+        BigInteger, unique=True, index=True
+    )
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        unique=True,
+        index=True,
+    )
     person_id: Mapped[int | None] = mapped_column(BigInteger)
     first_name: Mapped[str | None] = mapped_column(String(120))
     last_name: Mapped[str | None] = mapped_column(String(120))
@@ -46,15 +100,77 @@ class Athlete(Base):
         DateTime(timezone=True)
     )
 
+    owner: Mapped["User | None"] = relationship(
+        back_populates="owned_athlete",
+        foreign_keys=[owner_user_id],
+    )
     workouts: Mapped[list["Workout"]] = relationship(back_populates="athlete")
+    coach_links: Mapped[list["CoachAthlete"]] = relationship(
+        back_populates="athlete",
+    )
+
+
+class CoachAthlete(Base):
+    __tablename__ = "coach_athletes"
+
+    coach_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("athletes.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    accepted_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    coach: Mapped["User"] = relationship(
+        back_populates="coach_links",
+        foreign_keys=[coach_user_id],
+    )
+    athlete: Mapped["Athlete"] = relationship(
+        back_populates="coach_links",
+        foreign_keys=[athlete_id],
+    )
+
+
+class Invitation(Base):
+    __tablename__ = "invitations"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    kind: Mapped[str] = mapped_column(String(40))
+    inviter_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("athletes.id", ondelete="CASCADE"), index=True
+    )
+    invitee_email: Mapped[str | None] = mapped_column(String(255))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    accepted_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
+    )
+
+    inviter: Mapped["User"] = relationship(
+        back_populates="sent_invitations",
+        foreign_keys=[inviter_user_id],
+    )
+    athlete: Mapped["Athlete"] = relationship(foreign_keys=[athlete_id])
 
 
 class Workout(Base):
     __tablename__ = "workouts"
 
     workout_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    athlete_id: Mapped[int] = mapped_column(
-        BigInteger, ForeignKey("athletes.athlete_id", ondelete="CASCADE"), index=True
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("athletes.id", ondelete="CASCADE"), index=True
     )
 
     workout_day: Mapped[date | None] = mapped_column(index=True)
@@ -235,9 +351,9 @@ class PlannedWorkout(Base):
     __tablename__ = "planned_workouts"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
-    athlete_id: Mapped[int] = mapped_column(
-        BigInteger,
-        ForeignKey("athletes.athlete_id", ondelete="CASCADE"),
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("athletes.id", ondelete="CASCADE"),
         index=True,
     )
     planned_day: Mapped[date] = mapped_column(index=True)

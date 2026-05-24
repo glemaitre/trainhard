@@ -6,7 +6,7 @@ import { sportIcon, fmtDuration, fmtKm } from '../lib/format'
 
 const props = withDefaults(
   defineProps<{
-    athleteId: number
+    athleteId: string
     // Whether to render the month grid or the weekly summary table. Parent
     // controls this (sidebar sub-items) — there is no in-panel toggle.
     mode?: 'month' | 'weeks'
@@ -17,14 +17,14 @@ const props = withDefaults(
 const today = new Date()
 
 // Per-athlete cursor persisted in the current browser session.
-function storageKey(athleteId: number): string {
+function storageKey(athleteId: string): string {
   return `trainhard.calendar.${athleteId}`
 }
 interface StoredCursor {
   year: number
   month: number
 }
-function loadStoredCursor(athleteId: number): StoredCursor {
+function loadStoredCursor(athleteId: string): StoredCursor {
   try {
     const raw = sessionStorage.getItem(storageKey(athleteId))
     if (raw) {
@@ -196,7 +196,7 @@ watch(
   ([aid, y, m]) => {
     try {
       sessionStorage.setItem(
-        storageKey(aid as number),
+        storageKey(aid),
         JSON.stringify({ year: y, month: m }),
       )
     } catch {

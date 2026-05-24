@@ -1,9 +1,11 @@
 import { createApp } from 'vue'
 import App from './App.vue'
 import { router } from './router'
+import { loadCurrentUser } from './lib/auth'
 import 'leaflet/dist/leaflet.css'
 import './styles/theme.css'
-// Side-effect import — applies the persisted theme before first paint.
 import './composables/useTheme'
 
-createApp(App).use(router).mount('#app')
+loadCurrentUser().finally(() => {
+  createApp(App).use(router).mount('#app')
+})

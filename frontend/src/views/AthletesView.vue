@@ -2,12 +2,14 @@
 import { onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { api, type Athlete } from '../lib/api'
+import { clearCrumb } from '../composables/useBreadcrumb'
 
 const athletes = ref<Athlete[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
 
 onMounted(async () => {
+  clearCrumb()
   try {
     athletes.value = await api.athletes()
   } catch (e) {

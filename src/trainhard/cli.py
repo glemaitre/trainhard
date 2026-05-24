@@ -4,18 +4,29 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
 from datetime import date
 
 import typer
 
 from trainhard.client import TPClient
 from trainhard.config import Settings
-from trainhard.db import init_schema
+from trainhard.db import init_schema, session_scope
+from trainhard.accounts import create_invitation
+from trainhard.auth import (
+    RoleChoice,
+    create_user_with_roles,
+    get_password_hash,
+    get_user_by_email,
+    user_summary,
+)
 from trainhard.ingest import (
     backfill_power_curves,
     refresh_athlete_settings,
     sync_athlete_window,
 )
+from trainhard.models import Athlete, User
+from sqlalchemy import func, select
 
 app = typer.Typer(
     no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False
@@ -23,6 +34,7 @@ app = typer.Typer(
 db_app = typer.Typer(no_args_is_help=True, help="Database lifecycle helpers")
 athletes_app = typer.Typer(no_args_is_help=True, help="Coached athletes")
 pc_app = typer.Typer(no_args_is_help=True, help="Power-curve maintenance")
+users_app = typer.Typer(no_args_is_help=True, help="Local user accounts")
 
 
 def _load_settings(require_cookie: bool) -> Settings:
@@ -35,6 +47,7 @@ def _load_settings(require_cookie: bool) -> Settings:
 app.add_typer(db_app, name="db")
 app.add_typer(athletes_app, name="athletes")
 app.add_typer(pc_app, name="power-curve")
+app.add_typer(users_app, name="users")
 
 
 def _configure_logging(verbose: bool) -> None:
@@ -90,7 +103,7 @@ def athletes_refresh(
         except ValueError:
             raise typer.BadParameter("--athlete must be a numeric ID") from None
     stats = asyncio.run(
-        refresh_athlete_settings(cfg.tp_auth_cookie, athlete_id=aid)
+        refresh_athlete_settings(cfg.tp_auth_cookie, tp_athlete_id=aid)
     )
     typer.echo(
         f"athletes={stats['athletes']} updated={stats['updated']} "
@@ -178,6 +191,122 @@ def sync(
         f"Done. athletes={stats['athletes']} "
         f"workouts={stats['workouts']} files={stats['files']}"
     )
+
+
+@users_app.command("create")
+def users_create(
+    email: str = typer.Option(..., "--email"),
+    role: RoleChoice = typer.Option("both", "--role", help="coach | athlete | both"),
+) -> None:
+    """Create a local trainhard user (bootstrap the first account)."""
+    init_schema()
+    password = typer.prompt("Password", hide_input=True, confirmation_prompt=True)
+    try:
+        with session_scope() as session:
+            user = create_user_with_roles(
+                session, email=email, password=password, role=role
+            )
+            summary = user_summary(session, user)
+    except ValueError as exc:
+        typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
+    typer.echo(f"Created user {summary.email} (id={summary.id})")
+
+
+@users_app.command("set-password")
+def users_set_password(
+    email: str = typer.Option(..., "--email"),
+) -> None:
+    """Reset a user's password (prompts for the new value)."""
+    init_schema()
+    password = typer.prompt("New password", hide_input=True, confirmation_prompt=True)
+    with session_scope() as session:
+        user = get_user_by_email(session, email)
+        if user is None:
+            typer.secho(f"error: no user with email {email!r}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=2)
+        user.hashed_password = get_password_hash(password)
+    typer.echo(f"Password updated for {email.lower()}")
+
+
+@users_app.command("list")
+def users_list() -> None:
+    """List local users and role flags."""
+    init_schema()
+    with session_scope() as session:
+        rows = session.scalars(select(User).order_by(User.email)).all()
+        if not rows:
+            typer.echo("No users.")
+            return
+        typer.echo(f"{'email':<32}  coach  athlete  owned_workspace")
+        typer.echo("-" * 72)
+        for user in rows:
+            summary = user_summary(session, user)
+            owned = str(summary.owned_athlete_id or "-")
+            typer.echo(
+                f"{user.email:<32}  "
+                f"{'yes' if user.is_coach else 'no':>5}  "
+                f"{'yes' if user.is_athlete else 'no':>7}  "
+                f"{owned}"
+            )
+
+
+@users_app.command("invite")
+def users_invite(
+    as_role: str = typer.Option(
+        ...,
+        "--as",
+        help="Invitation kind: coach (athlete invites coach) or athlete (coach invites athlete)",
+    ),
+    athlete: str | None = typer.Option(
+        None, "--athlete", help="Workspace UUID or athlete display name fragment"
+    ),
+    email: str | None = typer.Option(None, "--email", help="Optional invitee email"),
+    inviter_email: str = typer.Option(..., "--inviter", help="Email of the sending user"),
+) -> None:
+    """Create an invitation and print the accept URL."""
+    init_schema()
+    if as_role not in ("coach", "athlete"):
+        raise typer.BadParameter("--as must be coach or athlete")
+    kind = "athlete_invites_coach" if as_role == "coach" else "coach_invites_athlete"
+
+    with session_scope() as session:
+        inviter = session.scalar(select(User).where(User.email == inviter_email.lower()))
+        if inviter is None:
+            raise typer.BadParameter(f"No user with email {inviter_email!r}")
+
+        athlete_id: uuid.UUID | None = None
+        if athlete is not None:
+            try:
+                athlete_id = uuid.UUID(athlete)
+            except ValueError:
+                needle = athlete.lower().strip()
+                row = session.scalar(
+                    select(Athlete).where(
+                        func.lower(
+                            func.concat(
+                                func.coalesce(Athlete.first_name, ""),
+                                " ",
+                                func.coalesce(Athlete.last_name, ""),
+                            )
+                        ).contains(needle)
+                    )
+                )
+                if row is None:
+                    raise typer.BadParameter(f"No athlete matched {athlete!r}") from None
+                athlete_id = row.id
+
+        invitation, raw_token = create_invitation(
+            session,
+            inviter=inviter,
+            kind=kind,  # type: ignore[arg-type]
+            athlete_id=athlete_id,
+            invitee_email=email,
+            expires_in_days=7,
+        )
+        typer.echo(f"Invitation {invitation.id}")
+        typer.echo(f"Accept URL: /invite/{raw_token}")
+        typer.echo(f"Raw token (shown once): {raw_token}")
 
 
 if __name__ == "__main__":

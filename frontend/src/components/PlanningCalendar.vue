@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { api, type PlannedWorkout } from '../lib/api'
 import TemplatePickerModal from './TemplatePickerModal.vue'
 
-const props = defineProps<{ athleteId: number }>()
+const props = defineProps<{ athleteId: string }>()
 
 const today = new Date()
 const cursorYear = ref(today.getFullYear())

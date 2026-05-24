@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, datetime, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 
+from trainhard.auth import (
+    accessible_athlete_ids,
+    athlete_display_name,
+    get_current_active_user,
+    require_athlete_access,
+)
 from trainhard.config import Settings
 from trainhard.db import get_engine, session_scope
 from trainhard.ingest import refresh_athlete_settings, sync_athlete_window
@@ -19,6 +27,7 @@ from trainhard.models import (
     Ride,
     RideLap,
     RidePowerCurve,
+    User,
     Workout,
     WorkoutFile,
 )
@@ -34,6 +43,9 @@ from trainhard.power_curve import (
     enforce_monotonic_decreasing,
     percentiles_from_hist,
 )
+from trainhard.routers import auth as auth_router
+from trainhard.routers import invitations as invitations_router
+from trainhard.routers import users as users_router
 from trainhard.workout_templates import (
     TEMPLATES as WORKOUT_TEMPLATES,
     estimate_tss,
@@ -61,17 +73,25 @@ def _athlete_ftp_from_settings(ath: Athlete | None) -> float | None:
 
 
 def _athlete_display_name(ath: Athlete | None) -> str | None:
-    if ath is None:
-        return None
-    parts = [p for p in (ath.first_name, ath.last_name) if p]
-    return " ".join(parts) if parts else None
+    return athlete_display_name(ath)
+
+
+def _require_workout_access(
+    session, workout_id: int, user: User
+) -> Workout:
+    w = session.get(Workout, workout_id)
+    if w is None:
+        raise HTTPException(status_code=404, detail="Workout not found")
+    require_athlete_access(session, w.athlete_id, user)
+    return w
 
 
 # --- Schemas ------------------------------------------------------------------
 
 
 class AthleteOut(BaseModel):
-    athlete_id: int
+    athlete_id: uuid.UUID
+    tp_athlete_id: int | None = None
     first_name: str | None
     last_name: str | None
     email: str | None
@@ -79,7 +99,8 @@ class AthleteOut(BaseModel):
 
 
 class AthleteDetailOut(BaseModel):
-    athlete_id: int
+    athlete_id: uuid.UUID
+    tp_athlete_id: int | None = None
     first_name: str | None
     last_name: str | None
     email: str | None
@@ -87,6 +108,16 @@ class AthleteDetailOut(BaseModel):
     settings: dict[str, Any] | None
     settings_synced_at: datetime | None
     last_workout_synced_at: datetime | None
+
+
+class AthleteEditIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str | None = None
+    last_name: str | None = None
+    email: str | None = None
+    tp_athlete_id: int | None | Literal["unchanged"] = "unchanged"
+    settings_patch: dict[str, Any] | None = None
 
 
 class WorkoutSummaryOut(BaseModel):
@@ -143,7 +174,7 @@ class RideOut(BaseModel):
 
 class WorkoutDetailOut(BaseModel):
     workout_id: int
-    athlete_id: int
+    athlete_id: uuid.UUID
     athlete_name: str | None
     workout_day: date | None
     title: str | None
@@ -220,7 +251,7 @@ class RidePowerCurvePoint(BaseModel):
 
 class RidePowerCurveOut(BaseModel):
     workout_id: int
-    athlete_id: int
+    athlete_id: uuid.UUID
     points: list[RidePowerCurvePoint]
 
 
@@ -236,7 +267,7 @@ class PowerCurvePoint(BaseModel):
 
 
 class PowerCurveOut(BaseModel):
-    athlete_id: int
+    athlete_id: uuid.UUID
     start: date | None
     end: date | None
     period: str | None
@@ -258,7 +289,7 @@ class MapCandidatePoint(BaseModel):
 
 
 class MapOut(BaseModel):
-    athlete_id: int
+    athlete_id: uuid.UUID
     start: date | None
     end: date | None
     period: str | None
@@ -297,7 +328,7 @@ class FtpFitPoint(BaseModel):
 
 
 class FtpOut(BaseModel):
-    athlete_id: int
+    athlete_id: uuid.UUID
     start: date | None
     end: date | None
     period: str | None
@@ -342,7 +373,7 @@ class PlannedWorkoutCreateIn(BaseModel):
 
 class PlannedWorkoutOut(BaseModel):
     id: int
-    athlete_id: int
+    athlete_id: uuid.UUID
     planned_day: date
     template_id: str
     estimated_tss: float
@@ -368,7 +399,7 @@ class HrMaxWindowOut(BaseModel):
 
 
 class HrMaxOut(BaseModel):
-    athlete_id: int
+    athlete_id: uuid.UUID
     # Keyed by '3m' / '6m' / '1y' — matches the periods the UI shows.
     periods: dict[str, HrMaxWindowOut]
 
@@ -382,7 +413,7 @@ class PmcPointOut(BaseModel):
 
 
 class PmcOut(BaseModel):
-    athlete_id: int
+    athlete_id: uuid.UUID
     start: date | None
     end: date | None
     period: str | None
@@ -427,46 +458,58 @@ def create_app() -> FastAPI:
     api.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["*"],
     )
+    api.include_router(auth_router.router)
+    api.include_router(users_router.router)
+    api.include_router(invitations_router.router)
 
     @api.on_event("startup")
     def _warm_engine() -> None:
         get_engine()
 
     @api.get("/api/athletes", response_model=list[AthleteOut])
-    def list_athletes() -> list[AthleteOut]:
+    def list_athletes(
+        current_user: Annotated[User, Depends(get_current_active_user)],
+    ) -> list[AthleteOut]:
         with session_scope() as session:
+            allowed = accessible_athlete_ids(session, current_user)
+            if not allowed:
+                return []
             rows = session.execute(
                 select(
-                    Athlete.athlete_id,
+                    Athlete.id,
+                    Athlete.tp_athlete_id,
                     Athlete.first_name,
                     Athlete.last_name,
                     Athlete.email,
                     func.count(Workout.workout_id),
                 )
-                .outerjoin(Workout, Workout.athlete_id == Athlete.athlete_id)
-                .group_by(Athlete.athlete_id)
+                .outerjoin(Workout, Workout.athlete_id == Athlete.id)
+                .where(Athlete.id.in_(allowed))
+                .group_by(Athlete.id)
                 .order_by(Athlete.last_name, Athlete.first_name)
             ).all()
             return [
                 AthleteOut(
                     athlete_id=aid,
+                    tp_athlete_id=tp_id,
                     first_name=first,
                     last_name=last,
                     email=email,
                     workout_count=int(count or 0),
                 )
-                for aid, first, last, email, count in rows
+                for aid, tp_id, first, last, email, count in rows
             ]
 
     @api.get("/api/athletes/{athlete_id}", response_model=AthleteDetailOut)
-    def athlete_detail(athlete_id: int) -> AthleteDetailOut:
+    def athlete_detail(
+        athlete_id: uuid.UUID,
+        current_user: Annotated[User, Depends(get_current_active_user)],
+    ) -> AthleteDetailOut:
         with session_scope() as session:
-            row = session.get(Athlete, athlete_id)
-            if row is None:
-                raise HTTPException(status_code=404, detail="Athlete not found")
+            row = require_athlete_access(session, athlete_id, current_user)
             workout_count = session.scalar(
                 select(func.count(Workout.workout_id))
                 .where(Workout.athlete_id == athlete_id)
@@ -477,7 +520,8 @@ def create_app() -> FastAPI:
                 )
             )
             return AthleteDetailOut(
-                athlete_id=row.athlete_id,
+                athlete_id=row.id,
+                tp_athlete_id=row.tp_athlete_id,
                 first_name=row.first_name,
                 last_name=row.last_name,
                 email=row.email,
@@ -487,9 +531,90 @@ def create_app() -> FastAPI:
                 last_workout_synced_at=last_workout_synced_at,
             )
 
-    @api.get("/api/athletes/{athlete_id}/activity-years", response_model=list[int])
-    def athlete_activity_years(athlete_id: int) -> list[int]:
+    def _athlete_detail_out(session, row: Athlete) -> AthleteDetailOut:
+        workout_count = session.scalar(
+            select(func.count(Workout.workout_id)).where(
+                Workout.athlete_id == row.id
+            )
+        ) or 0
+        last_workout_synced_at = session.scalar(
+            select(func.max(Workout.synced_at)).where(
+                Workout.athlete_id == row.id
+            )
+        )
+        return AthleteDetailOut(
+            athlete_id=row.id,
+            tp_athlete_id=row.tp_athlete_id,
+            first_name=row.first_name,
+            last_name=row.last_name,
+            email=row.email,
+            workout_count=int(workout_count),
+            settings=row.settings,
+            settings_synced_at=row.settings_synced_at,
+            last_workout_synced_at=last_workout_synced_at,
+        )
+
+    @api.patch("/api/athletes/{athlete_id}", response_model=AthleteDetailOut)
+    def edit_athlete(
+        athlete_id: uuid.UUID,
+        body: AthleteEditIn,
+        current_user: Annotated[User, Depends(get_current_active_user)],
+    ) -> AthleteDetailOut:
         with session_scope() as session:
+            row = require_athlete_access(session, athlete_id, current_user)
+            fields = body.model_fields_set
+
+            if "first_name" in fields:
+                row.first_name = body.first_name
+            if "last_name" in fields:
+                row.last_name = body.last_name
+            if "email" in fields:
+                row.email = body.email
+
+            if "tp_athlete_id" in fields and body.tp_athlete_id != "unchanged":
+                new_tp_id = body.tp_athlete_id
+                if new_tp_id is not None:
+                    taken = session.scalar(
+                        select(Athlete.id).where(
+                            Athlete.tp_athlete_id == new_tp_id,
+                            Athlete.id != athlete_id,
+                        )
+                    )
+                    if taken is not None:
+                        raise HTTPException(
+                            status_code=409,
+                            detail=(
+                                "That TrainingPeaks athlete id is already linked "
+                                "to another workspace."
+                            ),
+                        )
+                row.tp_athlete_id = new_tp_id
+
+            if body.settings_patch is not None:
+                row.settings = {**(row.settings or {}), **body.settings_patch}
+
+            session.add(row)
+            try:
+                session.flush()
+            except IntegrityError as exc:
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        "That TrainingPeaks athlete id is already linked "
+                        "to another workspace."
+                    ),
+                ) from exc
+
+            session.refresh(row)
+            return _athlete_detail_out(session, row)
+
+    @api.get("/api/athletes/{athlete_id}/activity-years", response_model=list[int])
+    def athlete_activity_years(
+        athlete_id: uuid.UUID,
+        current_user: Annotated[User, Depends(get_current_active_user)],
+    ) -> list[int]:
+        with session_scope() as session:
+            require_athlete_access(session, athlete_id, current_user)
             year_expr = func.extract("year", Workout.workout_day)
             rows = session.execute(
                 select(year_expr)
@@ -501,7 +626,10 @@ def create_app() -> FastAPI:
             return [int(y) for (y,) in rows]
 
     @api.get("/api/athletes/{athlete_id}/hr-max", response_model=HrMaxOut)
-    def athlete_hr_max(athlete_id: int) -> HrMaxOut:
+    def athlete_hr_max(
+        athlete_id: uuid.UUID,
+        current_user: Annotated[User, Depends(get_current_active_user)],
+    ) -> HrMaxOut:
         """HRmax over the last 3 months / 6 months / 1 year.
 
         Picks the highest ``Workout.max_hr`` in each window; ties broken by
@@ -515,6 +643,7 @@ def create_app() -> FastAPI:
             "1y": today - timedelta(days=365),
         }
         with session_scope() as session:
+            require_athlete_access(session, athlete_id, current_user)
             rows = session.execute(
                 select(
                     Workout.workout_id,
@@ -560,7 +689,9 @@ def create_app() -> FastAPI:
         "/api/workout-templates",
         response_model=list[WorkoutTemplateOut],
     )
-    def list_workout_templates() -> list[WorkoutTemplateOut]:
+    def list_workout_templates(
+        _current_user: Annotated[User, Depends(get_current_active_user)],
+    ) -> list[WorkoutTemplateOut]:
         out: list[WorkoutTemplateOut] = []
         for t in WORKOUT_TEMPLATES:
             est = estimate_tss(t.segments)
@@ -609,11 +740,13 @@ def create_app() -> FastAPI:
         response_model=list[PlannedWorkoutOut],
     )
     def list_planned_workouts(
-        athlete_id: int,
+        athlete_id: uuid.UUID,
+        current_user: Annotated[User, Depends(get_current_active_user)],
         start: date | None = None,
         end: date | None = None,
     ) -> list[PlannedWorkoutOut]:
         with session_scope() as session:
+            require_athlete_access(session, athlete_id, current_user)
             stmt = (
                 select(PlannedWorkout)
                 .where(PlannedWorkout.athlete_id == athlete_id)
@@ -631,7 +764,9 @@ def create_app() -> FastAPI:
         response_model=PlannedWorkoutOut,
     )
     def create_planned_workout(
-        athlete_id: int, body: PlannedWorkoutCreateIn
+        athlete_id: uuid.UUID,
+        body: PlannedWorkoutCreateIn,
+        current_user: Annotated[User, Depends(get_current_active_user)],
     ) -> PlannedWorkoutOut:
         tpl = get_template(body.template_id)
         if tpl is None:
@@ -640,9 +775,7 @@ def create_app() -> FastAPI:
                 detail=f"Unknown template_id {body.template_id!r}",
             )
         with session_scope() as session:
-            ath = session.get(Athlete, athlete_id)
-            if ath is None:
-                raise HTTPException(status_code=404, detail="Athlete not found")
+            ath = require_athlete_access(session, athlete_id, current_user)
             est = estimate_tss(tpl.segments)
             row = PlannedWorkout(
                 athlete_id=athlete_id,
@@ -663,8 +796,13 @@ def create_app() -> FastAPI:
         "/api/athletes/{athlete_id}/planned-workouts/{planned_id}",
         status_code=204,
     )
-    def delete_planned_workout(athlete_id: int, planned_id: int) -> None:
+    def delete_planned_workout(
+        athlete_id: uuid.UUID,
+        planned_id: int,
+        current_user: Annotated[User, Depends(get_current_active_user)],
+    ) -> None:
         with session_scope() as session:
+            require_athlete_access(session, athlete_id, current_user)
             row = session.get(PlannedWorkout, planned_id)
             if row is None or row.athlete_id != athlete_id:
                 raise HTTPException(status_code=404, detail="Planned workout not found")
@@ -680,24 +818,32 @@ def create_app() -> FastAPI:
             ) from e
 
     @api.post("/api/athletes/{athlete_id}/refresh-settings")
-    async def athlete_refresh_settings(athlete_id: int) -> dict[str, int]:
+    async def athlete_refresh_settings(
+        athlete_id: uuid.UUID,
+        current_user: Annotated[User, Depends(get_current_active_user)],
+    ) -> dict[str, int]:
         """Re-fetch FTP/zones settings from TrainingPeaks (no workout download)."""
         cfg = _require_cookie_settings()
+        with session_scope() as session:
+            require_athlete_access(session, athlete_id, current_user)
         try:
             return await refresh_athlete_settings(
-                cfg.tp_auth_cookie, athlete_id=athlete_id
+                cfg.tp_auth_cookie, workspace_id=athlete_id
             )
         except RuntimeError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
 
     @api.post("/api/athletes/{athlete_id}/sync")
     async def athlete_sync(
-        athlete_id: int,
+        athlete_id: uuid.UUID,
+        current_user: Annotated[User, Depends(get_current_active_user)],
         start: date | None = Query(default=None),
         end: date | None = Query(default=None),
     ) -> dict[str, int]:
         """Download workouts + FIT files for a date window (default: last 90 days)."""
         cfg = _require_cookie_settings()
+        with session_scope() as session:
+            require_athlete_access(session, athlete_id, current_user)
         today = date.today()
         end_d = end if end is not None else today
         start_d = start if start is not None else end_d - timedelta(days=90)
@@ -709,11 +855,12 @@ def create_app() -> FastAPI:
         try:
             return await sync_athlete_window(
                 cookie=cfg.tp_auth_cookie,
-                athlete_id=athlete_id,
+                athlete_id=None,
                 athlete_name=None,
                 start=start_d,
                 end=end_d,
                 settings=cfg,
+                workspace_id=athlete_id,
             )
         except RuntimeError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
@@ -723,11 +870,13 @@ def create_app() -> FastAPI:
         response_model=list[WorkoutSummaryOut],
     )
     def athlete_workouts(
-        athlete_id: int,
+        athlete_id: uuid.UUID,
+        current_user: Annotated[User, Depends(get_current_active_user)],
         start: date | None = None,
         end: date | None = None,
     ) -> list[WorkoutSummaryOut]:
         with session_scope() as session:
+            require_athlete_access(session, athlete_id, current_user)
             stmt = select(Workout).where(Workout.athlete_id == athlete_id)
             if start is not None:
                 stmt = stmt.where(Workout.workout_day >= start)
@@ -762,11 +911,12 @@ def create_app() -> FastAPI:
             ]
 
     @api.get("/api/workouts/{workout_id}", response_model=WorkoutDetailOut)
-    def workout_detail(workout_id: int) -> WorkoutDetailOut:
+    def workout_detail(
+        workout_id: int,
+        current_user: Annotated[User, Depends(get_current_active_user)],
+    ) -> WorkoutDetailOut:
         with session_scope() as session:
-            w = session.get(Workout, workout_id)
-            if w is None:
-                raise HTTPException(status_code=404, detail="Workout not found")
+            w = _require_workout_access(session, workout_id, current_user)
             ath = session.get(Athlete, w.athlete_id)
             ride_row = session.scalar(
                 select(Ride).where(Ride.workout_id == workout_id)
@@ -848,7 +998,8 @@ def create_app() -> FastAPI:
         "/api/athletes/{athlete_id}/power-curve", response_model=PowerCurveOut
     )
     def athlete_power_curve(
-        athlete_id: int,
+        athlete_id: uuid.UUID,
+        current_user: Annotated[User, Depends(get_current_active_user)],
         start: date | None = None,
         end: date | None = None,
         period: Literal["3m", "6m", "1y", "all"] | None = Query(
@@ -864,6 +1015,7 @@ def create_app() -> FastAPI:
         resolved_start, resolved_end = _resolve_period(period, start, end)
 
         with session_scope() as session:
+            require_athlete_access(session, athlete_id, current_user)
             stmt = (
                 select(
                     RidePowerCurve.duration_s,
@@ -955,7 +1107,8 @@ def create_app() -> FastAPI:
 
     @api.get("/api/athletes/{athlete_id}/map", response_model=MapOut)
     def athlete_map(
-        athlete_id: int,
+        athlete_id: uuid.UUID,
+        current_user: Annotated[User, Depends(get_current_active_user)],
         start: date | None = None,
         end: date | None = None,
         period: Literal["3m", "6m", "1y", "all"] | None = Query(
@@ -974,6 +1127,7 @@ def create_app() -> FastAPI:
         resolved_start, resolved_end = _resolve_period(period, start, end)
 
         with session_scope() as session:
+            require_athlete_access(session, athlete_id, current_user)
             stmt = (
                 select(
                     RidePowerCurve.duration_s,
@@ -1059,7 +1213,8 @@ def create_app() -> FastAPI:
 
     @api.get("/api/athletes/{athlete_id}/ftp", response_model=FtpOut)
     def athlete_ftp(
-        athlete_id: int,
+        athlete_id: uuid.UUID,
+        current_user: Annotated[User, Depends(get_current_active_user)],
         start: date | None = None,
         end: date | None = None,
         period: Literal["3m", "6m", "1y", "all"] | None = Query(
@@ -1076,6 +1231,7 @@ def create_app() -> FastAPI:
         resolved_start, resolved_end = _resolve_period(period, start, end)
 
         with session_scope() as session:
+            require_athlete_access(session, athlete_id, current_user)
             stmt = (
                 select(
                     RidePowerCurve.duration_s,
@@ -1144,7 +1300,8 @@ def create_app() -> FastAPI:
 
     @api.get("/api/athletes/{athlete_id}/pmc", response_model=PmcOut)
     def athlete_pmc(
-        athlete_id: int,
+        athlete_id: uuid.UUID,
+        current_user: Annotated[User, Depends(get_current_active_user)],
         start: date | None = None,
         end: date | None = None,
         period: Literal["3m", "6m", "1y", "all"] | None = Query(
@@ -1183,6 +1340,7 @@ def create_app() -> FastAPI:
         )
 
         with session_scope() as session:
+            require_athlete_access(session, athlete_id, current_user)
             rows = session.execute(
                 select(
                     Workout.workout_day,
@@ -1290,11 +1448,12 @@ def create_app() -> FastAPI:
         "/api/workouts/{workout_id}/power-curve",
         response_model=RidePowerCurveOut,
     )
-    def workout_power_curve(workout_id: int) -> RidePowerCurveOut:
+    def workout_power_curve(
+        workout_id: int,
+        current_user: Annotated[User, Depends(get_current_active_user)],
+    ) -> RidePowerCurveOut:
         with session_scope() as session:
-            w = session.get(Workout, workout_id)
-            if w is None:
-                raise HTTPException(status_code=404, detail="Workout not found")
+            w = _require_workout_access(session, workout_id, current_user)
             rows = session.execute(
                 select(
                     RidePowerCurve.duration_s,
@@ -1321,12 +1480,17 @@ def create_app() -> FastAPI:
         )
 
     @api.get("/api/workouts/{workout_id}/track", response_model=TrackOut)
-    def workout_track(workout_id: int, max_points: int = 2000) -> TrackOut:
+    def workout_track(
+        workout_id: int,
+        current_user: Annotated[User, Depends(get_current_active_user)],
+        max_points: int = 2000,
+    ) -> TrackOut:
         from pathlib import Path
 
         from trainhard.fit import parse_track
 
         with session_scope() as session:
+            _require_workout_access(session, workout_id, current_user)
             wf = session.scalar(
                 select(WorkoutFile)
                 .where(WorkoutFile.workout_id == workout_id)

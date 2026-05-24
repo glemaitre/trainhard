@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
-import { RouterLink } from 'vue-router'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import {
   api,
   type AthleteDetail,
@@ -32,6 +32,8 @@ import CombinedChart from '../components/CombinedChart.vue'
 import PowerCurveCompare from '../components/PowerCurveCompare.vue'
 import PowerZoneDistributionTable from '../components/PowerZoneDistributionTable.vue'
 import WorkoutSidebar, { type SidebarItem } from '../components/WorkoutSidebar.vue'
+import { clearCrumb, setCrumb } from '../composables/useBreadcrumb'
+import { currentUser, resolveViewMode, viewMode } from '../lib/auth'
 
 const props = defineProps<{ workoutId: string }>()
 
@@ -126,6 +128,45 @@ watch(pcPeriod, () => {
   if (activeSection.value === 'power-curve') fetchAthletePc()
 })
 
+const headline = computed(() => {
+  const w = workout.value
+  if (!w) return ''
+  return w.title || w.sport || `Workout #${w.workout_id}`
+})
+
+function athleteDisplayName(): string {
+  const a = athleteDetail.value
+  if (!a) return 'Athlete'
+  const parts = [a.first_name, a.last_name].filter(Boolean)
+  if (parts.length) return parts.join(' ')
+  return a.email ?? 'Athlete'
+}
+
+function updateCrumb() {
+  if (!workout.value) {
+    clearCrumb()
+    return
+  }
+  const mode = currentUser.value ? resolveViewMode(currentUser.value) : 'coach'
+  const athleteId = workout.value.athlete_id
+  if (mode === 'athlete') {
+    setCrumb({
+      parent: {
+        label: 'Back to calendar',
+        to: `/athletes/${athleteId}?section=calendar`,
+      },
+    })
+    return
+  }
+  setCrumb({
+    parent: {
+      label: athleteDisplayName(),
+      to: `/athletes/${athleteId}?section=calendar`,
+    },
+    current: headline.value,
+  })
+}
+
 async function load() {
   loading.value = true
   error.value = null
@@ -149,17 +190,14 @@ async function load() {
     error.value = (e as Error).message
   } finally {
     loading.value = false
+    updateCrumb()
   }
 }
 
 onMounted(load)
+onBeforeUnmount(clearCrumb)
 watch(workoutIdNum, load)
-
-const headline = computed(() => {
-  const w = workout.value
-  if (!w) return ''
-  return w.title || w.sport || `Workout #${w.workout_id}`
-})
+watch([workout, athleteDetail, headline, viewMode], updateCrumb)
 
 const activityWhenLabel = computed(() => {
   const w = workout.value
@@ -314,18 +352,6 @@ function onChartHover(t: number | null) {
     />
 
     <div class="workout-content">
-      <div class="back-bar">
-        <RouterLink
-          :to="{
-            name: 'athlete',
-            params: { athleteId: String(workout.athlete_id) },
-            query: { section: 'calendar' },
-          }"
-          class="breadcrumb-back"
-        >
-          ← Back to calendar
-        </RouterLink>
-      </div>
 
       <div v-if="workout.description || workout.coach_comments" class="notes-block">
         <div v-if="workout.description" class="prose">
@@ -519,7 +545,7 @@ function onChartHover(t: number | null) {
                   v-if="distributionBinMode === 'zones' && !hasTrainingZonesCached"
                   class="zones-hint text-muted"
                 >
-                  No zones cached — sync the athlete from the overview page
+                  No zones cached — sync the athlete from the profile page
                 </p>
               </div>
             </div>

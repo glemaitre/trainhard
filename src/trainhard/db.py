@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -42,24 +42,6 @@ def session_scope() -> Iterator[Session]:
 
 
 def init_schema() -> None:
-    """Create all tables. Idempotent.
-
-    Also runs lightweight ``ALTER TABLE ... ADD COLUMN IF NOT EXISTS`` for
-    columns added after the initial schema was generated, so a running
-    database can be upgraded by re-running ``trainhard db init``.
-    """
+    """Create all tables. Idempotent."""
     engine = get_engine()
     Base.metadata.create_all(engine)
-    with engine.begin() as conn:
-        conn.execute(
-            text(
-                "ALTER TABLE athletes "
-                "ADD COLUMN IF NOT EXISTS settings JSONB"
-            )
-        )
-        conn.execute(
-            text(
-                "ALTER TABLE athletes "
-                "ADD COLUMN IF NOT EXISTS settings_synced_at TIMESTAMPTZ"
-            )
-        )

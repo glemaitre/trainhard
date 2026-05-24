@@ -8,6 +8,8 @@ CLI tool (`trainhard`) that downloads a coach's TrainingPeaks athlete data into 
 
 There is no public TrainingPeaks coach API; auth piggybacks on a `Production_tpAuth` browser cookie. The cookie is exchanged at `GET /users/v3/token` (base: `https://tpapi.trainingpeaks.com`) for a short-lived Bearer token, mirroring the approach used by the open-source `trainingpeaks-mcp` project.
 
+**Local user auth** (OAuth2 password + JWT) secures the FastAPI API and Vue UI. Trainhard accounts are primary; TrainingPeaks is an optional data source linked via `athletes.tp_athlete_id`. Coaches and athletes are non-exclusive roles; internal invite links connect workspaces (`coach_invites_athlete` / `athlete_invites_coach`). No SMTP — invites are copy-pasted manually.
+
 ## Environment & common commands
 
 This project uses **pixi** exclusively for env + dependencies; do not introduce `pip`/`venv`/`uv`/`poetry`/`conda` workflows.
@@ -19,11 +21,14 @@ pixi run pg-start             # start cluster on localhost:5433
 pixi run pg-stop
 pixi run pg-status
 pixi run db-create            # create the `trainhard` database (idempotent)
+pixi run db-reset             # drop + recreate trainhard DB (destructive; dev only)
 pixi run db-setup             # one-shot: init + start + create db + create schema
 pixi run trainhard --help       # CLI entry point (== `python -m trainhard`)
-pixi run trainhard db init      # create schema only (cookie not required)
+pixi run trainhard db init      # create schema only (cookie/JWT not required)
+pixi run trainhard users create --email you@example.com --role both
+pixi run trainhard users set-password --email you@example.com   # if login fails after create
 pixi run trainhard athletes list
-pixi run trainhard sync --athlete "<name|id>" --start 2026-04-01 --end 2026-05-01
+pixi run trainhard sync --athlete "<name|tp_id>" --start 2026-04-01 --end 2026-05-01
 pixi run api                  # FastAPI on :8000 (read-only, serves the Vue UI)
 pixi run frontend-install     # one-time npm install in frontend/
 pixi run frontend             # Vite dev server on :5173, proxies /api -> :8000
@@ -36,18 +41,22 @@ The Postgres cluster listens on **port 5433** (not 5432) to avoid colliding with
 
 ```
 src/trainhard/
-  config.py    Settings: TP_AUTH_COOKIE, TRAINHARD_DB_URL, TRAINHARD_DATA_DIR (.env-driven)
+  config.py    Settings: TP_AUTH_COOKIE, TRAINHARD_DB_URL, TRAINHARD_DATA_DIR, TRAINHARD_JWT_SECRET (.env-driven)
+  auth.py      pwdlib password hashing, JWT create/decode, FastAPI Depends(get_current_active_user)
+  accounts.py  Invitation create/accept business logic
+  routers/     auth.py, users.py, invitations.py — mounted from api.py
   client.py    TPClient — async httpx wrapper, cookie→Bearer exchange, 401 retry, 150ms throttle
-  models.py    SQLAlchemy 2.x DeclarativeBase: Athlete, Workout, WorkoutFile, Ride, RideLap
+  models.py    User, Athlete (UUID PK + nullable tp_athlete_id), CoachAthlete, Invitation, Workout, …
   db.py        engine + sessionmaker singletons + init_schema()
   fit.py       parse_fit(path) -> ParsedRide(session, laps) via fitparse; handles .fit.gz transparently
   ingest.py    sync_athlete_window() — orchestrates the end-to-end pull
-  api.py       FastAPI service consumed by both the Vue UI and the Python SDK. Read-only. CORS allows :5173.
-  sdk.py       Sync httpx wrapper exposing `Client` + `Ride` (pandas-based). Imports pandas, so don't expose at package top-level — keep CLI startup snappy.
+  api.py       FastAPI service consumed by both the Vue UI and the Python SDK. JWT-protected. CORS allows :5173.
+  sdk.py       Sync httpx wrapper exposing `Client.login()` + `Client(token=…)` + `Ride` (pandas-based).
   power_curve.py  DURATIONS_S, BIN_EDGES (200 × 10-W bins), compute_power_curve(), aggregate_histograms(), percentiles_from_hist(). Constants are global — changing them is a backfill.
-  cli.py       Typer app: trainhard {db,athletes,sync,serve,power-curve}
+  cli.py       Typer app: trainhard {db,users,athletes,sync,serve,power-curve}
 
 frontend/                    Vue 3 + TypeScript + Vite (no UI framework)
+  src/lib/auth.ts            JWT in localStorage, fetchAuthed wrapper, role/view-mode helpers
   src/lib/api.ts             typed fetch wrappers + Track/Lap/Bounds types
   src/lib/format.ts          unit formatters (km, kmh, watts, bpm, duration, sport icon)
   src/lib/metrics.ts         METRIC_SPECS — colour/unit/accessor table for power/HR/speed/cadence/alt/temp
@@ -71,7 +80,7 @@ frontend/                    Vue 3 + TypeScript + Vite (no UI framework)
 1. `TPClient.list_athletes()` — pulls coached athletes from `/users/v3/user`
 2. Per athlete, upsert `athletes` row, then `TPClient.get_workouts(aid, start, end)` (`/fitness/v6/athletes/{aid}/workouts/{start}/{end}`)
 3. For each workout: upsert `workouts` row (raw JSON kept in `workouts.raw`), then `TPClient.get_workout_details` for file metadata
-4. For each `workoutDeviceFileInfos` / `attachmentFileInfos` entry: download via `/fitness/v6/athletes/{aid}/workouts/{wid}/rawfiledata/{file_id}`, save to `data/{athlete_id}/{wid}_<name>`, upsert `workout_files` row
+4. For each `workoutDeviceFileInfos` / `attachmentFileInfos` entry: download via `/fitness/v6/athletes/{aid}/workouts/{wid}/rawfiledata/{file_id}`, save to `data/{workspace_uuid}/{wid}_<name>`, upsert `workout_files` row
 5. Parse the saved file with `fit.parse_fit` and store one `rides` row (FIT `session` message) + N `ride_laps` rows (FIT `lap` messages)
 
 Per-second FIT `record` samples are **intentionally not loaded into Postgres** to keep table sizes manageable. The raw `.fit`/`.fit.gz` is kept on disk so samples can be re-parsed ad-hoc.
@@ -114,11 +123,13 @@ The split exists so the Analysis card only mounts (and only fetches `/api/workou
 - **Workout summary numbers**: TP returns `totalTimePlanned`/`totalTime` in hours, distances in metres, power in W, HR in bpm. Column names use `_h`, `_m`, `_mps` suffixes to make units explicit.
 - **Sport names**: `ingest._FAMILY_TO_SPORT` mirrors the reverse of `trainingpeaks-mcp`'s `SPORT_TYPE_MAP`. Keep them in sync if extended.
 - **Upserts**: handled in plain SQLAlchemy with `session.get` + dirty-field assignment (not `INSERT ... ON CONFLICT`). Simple and works across backends; switch to `dialects.postgresql.insert` only if performance becomes an issue.
-- **Auth scoping**: `Settings.load(require_cookie=True)` only on commands that hit the network. DB-only commands (`db init`) must remain runnable without `.env`.
+- **Auth scoping**: `Settings.load(require_cookie=True)` only on TP network commands. `Settings.load(require_jwt_secret=True)` on auth-bearing API routes. DB-only commands (`db init`) must remain runnable without either secret.
 - **CLI errors**: surface as a one-line `error: …` via `_load_settings` / `typer.Exit` — do not let `RuntimeError` bubble into Typer's pretty-printed traceback.
 
 ## What's intentionally not here
 
-- No Alembic / migrations. `Base.metadata.create_all` is enough for now; the schema is small and only the developer machine touches it.
+- No Alembic / migrations. Schema changes on dev DB are destructive: `pixi run db-reset && pixi run trainhard db init`, then re-sync TP data.
+- No SMTP for invites; share `/invite/{token}` links manually.
+- No refresh tokens (30 min access tokens; re-login when expired).
 - No tests yet — the public TP endpoints can't be hit without a live cookie. If we add tests later, use a captured-response fixture.
 - No retry/backoff beyond the 401-once retry in `TPClient`. The 150 ms throttle is the only rate-limit defence.

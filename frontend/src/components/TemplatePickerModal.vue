@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { api, type WorkoutTemplate } from '../lib/api'
 
 const props = defineProps<{
-  athleteId: number
+  athleteId: string
   day: string // ISO YYYY-MM-DD
 }>()
 const emit = defineEmits<{

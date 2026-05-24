@@ -3,7 +3,7 @@ import { onMounted, ref, watch } from 'vue'
 import { api, type AthletePmc } from '../lib/api'
 import PmcChart from './PmcChart.vue'
 
-const props = defineProps<{ athleteId: number }>()
+const props = defineProps<{ athleteId: string }>()
 
 // Long enough to see the plan affect CTL — full PMC dynamics need ~6 weeks
 // of forward run to settle. 56 days = 8 weeks.

@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { api, type PlannedWorkout } from '../lib/api'
 
-const props = defineProps<{ athleteId: number }>()
+const props = defineProps<{ athleteId: string }>()
 
 // Weeks of look-ahead from this Monday. 12 = roughly a quarter — long enough
 // to plan a block, short enough that the table fits without scrolling.

@@ -6,14 +6,31 @@ export interface SidebarItem {
   label: string
   style: ItemStyle
   disabled?: boolean
+  /** When set, this sub-item belongs to a top-level section (scroll anchor). */
+  parentKey?: string
+  /** Optional Font Awesome class (e.g. 'fa-solid fa-user'). */
+  icon?: string
 }
 
-defineProps<{
+const props = defineProps<{
   active: string
   items: SidebarItem[]
+  activeBlock?: string | null
 }>()
 
 const emit = defineEmits<{ select: [key: string] }>()
+
+function isActive(item: SidebarItem): boolean {
+  if (item.key === props.active) return true
+  if (
+    item.parentKey != null &&
+    item.parentKey === props.active &&
+    item.key === props.activeBlock
+  ) {
+    return true
+  }
+  return false
+}
 
 function activate(item: SidebarItem) {
   if (item.disabled) return
@@ -31,12 +48,17 @@ function activate(item: SidebarItem) {
         class="item"
         :class="[
           'style-' + item.style,
-          { active: active === item.key, disabled: item.disabled },
+          { active: isActive(item), disabled: item.disabled },
         ]"
         :disabled="item.disabled"
         @click="activate(item)"
       >
-        {{ item.label }}
+        <i
+          v-if="item.icon"
+          :class="['item-icon', item.icon]"
+          aria-hidden="true"
+        />
+        <span>{{ item.label }}</span>
       </button>
     </nav>
   </aside>
@@ -59,7 +81,9 @@ function activate(item: SidebarItem) {
   flex-direction: column;
 }
 .item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
   width: 100%;
   text-align: left;
   background: transparent;
@@ -72,6 +96,20 @@ function activate(item: SidebarItem) {
   color: var(--text-tertiary);
   transition: color 0.12s ease, background 0.12s ease, border-color 0.12s ease;
   white-space: nowrap;
+}
+.item-icon {
+  display: inline-flex;
+  justify-content: center;
+  width: 1.05em;
+  font-size: 0.95em;
+  color: var(--text-tertiary);
+  transition: color 0.12s ease;
+}
+.item.active .item-icon {
+  color: var(--brand-primary);
+}
+.item:hover:not(.disabled) .item-icon {
+  color: var(--text-primary);
 }
 .item:hover:not(.disabled) {
   color: var(--text-primary);
@@ -107,10 +145,8 @@ function activate(item: SidebarItem) {
   font-size: 0.85rem;
 }
 
-/* Mobile: flip from a vertical rail into a horizontal scrolling tab bar
- * pinned just below the topnav. Headers (e.g. "Training") are non-clickable
- * group labels on desktop — they'd waste valuable horizontal space on
- * mobile, so we hide them and let the sub-items live at the top level. */
+/* Mobile: horizontal tab bar with top-level sections only; sub-items
+ * are reachable by scrolling the page (and via URL hash). */
 @media (max-width: 768px) {
   .ws {
     position: sticky;
@@ -141,13 +177,12 @@ function activate(item: SidebarItem) {
     border-bottom-color: var(--brand-primary);
     background: var(--bg-hover);
   }
-  .item.style-header {
+  .item.style-sub-item {
     display: none;
   }
-  .item.style-sub-item {
-    padding-left: 0.95rem;
-    padding-right: 0.95rem;
-    font-size: 0.85rem;
+  .item.style-header {
+    padding-top: 0.7rem;
+    padding-bottom: 0.7rem;
   }
 }
 </style>
