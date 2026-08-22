@@ -19,7 +19,7 @@ pixi run db-setup
 
 # 3. Configure auth
 cp .env.example .env
-# Paste your Production_tpAuth cookie value into .env (see comments in the file)
+# Generate TRAINHARD_JWT_SECRET and TRAINHARD_SECRET_KEY (see comments in the file)
 ```
 
 ## Daily usage
@@ -28,11 +28,14 @@ cp .env.example .env
 # Start postgres (idempotent; cluster lives in ./.pgdata)
 pixi run pg-start
 
-# List the athletes you coach
+# List the athletes you coach (cookie read from TP_AUTH_COOKIE in .env)
 pixi run trainhard athletes list
 
 # Sync a date range for one athlete (downloads workouts + FIT files + parses)
 pixi run trainhard sync --athlete "Jane Doe" --start 2026-04-01 --end 2026-05-01
+
+# Add -v before the subcommand for DEBUG logging (TP requests, responses, retries)
+pixi run trainhard -v sync --athlete "Jane Doe" --start 2026-04-01 --end 2026-05-01
 
 # Stop postgres when you're done
 pixi run pg-stop
@@ -40,17 +43,18 @@ pixi run pg-stop
 
 ## Web UI
 
-A Vue 3 + Vite frontend lets you browse the synced data in the browser.
+A Vue 3 + Vite app in `ui/` lets you browse the synced data in the browser.
 Theme is taken from [glemaitre/gravly](https://github.com/glemaitre/gravly)
-(orange palette, Inter font, soft cards).
+(orange palette, Inter font, soft cards). Every command is a pixi task — see
+`[tasks]` in `pixi.toml`.
 
 ```bash
 # One-time: install JS deps (uses the nodejs that pixi pinned)
-pixi run frontend-install
+pixi run ui-install
 
-# Run the backend API and the frontend dev server in two separate terminals
-pixi run api          # FastAPI on http://127.0.0.1:8000
-pixi run frontend     # Vite on  http://127.0.0.1:5173
+# Run the backend API and the Vue dev server in two separate terminals
+pixi run api            # FastAPI on http://127.0.0.1:8000
+pixi run ui             # Vite on  http://127.0.0.1:5173
 ```
 
 Routes:
@@ -65,7 +69,7 @@ Routes:
   power and heart rate.
 
 The Vite dev server proxies `/api/*` to the FastAPI backend (no CORS dance).
-For a production build run `pixi run frontend-build` and serve `frontend/dist/`
+For a production build run `pixi run ui-build` and serve `ui/dist/`
 with any static host.
 
 ## Python SDK (`trainhard.sdk`)
@@ -123,20 +127,27 @@ print(df[["duration_s", "max_power", "p50", "p90", "p95", "p99"]])
 
 ## Data layout
 
-```
-data/{athlete_id}/{workout_id}_<filename>.fit[.gz]   # raw downloaded files
+New syncs store raw `.fit` / `.fit.gz` bytes in Postgres
+(`workout_files.content`, TOAST-compressed BYTEA). Per-second FIT `record`
+samples are still **not** expanded into their own table — the API re-parses
+the blob on demand for `/api/workouts/{id}/track`.
 
+```
 Postgres schema (db: trainhard):
-  athletes        — coached athletes
+  athletes        — coached athletes / workspaces
   workouts        — TP API metadata + planned/actual summary (TSS, HR, power…)
-  workout_files   — pointer to local .fit on disk + content-type / size
+  workout_files   — FIT blob (content BYTEA) + metadata; storage_backend = db|file|s3
   rides           — parsed FIT `session` summary (1 row per FIT)
   ride_laps       — parsed FIT `lap` rows (N per ride)
 ```
 
-Per-second `record` samples are intentionally not loaded into Postgres — they
-would explode the row count. The original FIT files stay on disk, so you can
-always re-parse them with `fitparse` from a notebook when you need samples.
+**Legacy on-disk files:** older syncs may still have paths under
+`data/{workspace_uuid}/`. Copy them into the DB without re-syncing:
+
+```bash
+pixi run trainhard files migrate-to-db
+pixi run trainhard files migrate-to-db --delete-source   # remove disk copies after
+```
 
 ## Auth notes
 
@@ -147,51 +158,22 @@ server: a `Production_tpAuth` browser cookie is exchanged at
 for all subsequent calls. The token is cached in-memory for the lifetime of one
 `trainhard` invocation.
 
-The cookie lives roughly 7 days in your browser session — when it expires,
-just paste a fresh value into `.env`.
+**Web UI:** coaches connect their cookie at `/coach/profile`. It is encrypted
+at rest with `TRAINHARD_SECRET_KEY` and used for sync from the app.
 
-### Finding the `Production_tpAuth` cookie
+**CLI:** `athletes list`, `athletes refresh`, and `sync` read `TP_AUTH_COOKIE`
+from `.env`; `--cookie <value>` overrides it for a single run. The cookie
+typically lasts about a week — when it expires, paste a fresh value from your
+browser session (see the help on `/coach/profile` for step-by-step
+instructions).
 
-The cookie is `HttpOnly`, so `document.cookie` in the JS console won't show
-it — you must use the browser's DevTools UI.
+## Tests
 
-**Easiest path (works in any browser):**
-
-1. Open https://app.trainingpeaks.com/ and confirm you are logged in (you
-   should see your coach dashboard, not the login screen). Use a regular
-   browser window, not Incognito/Private.
-2. Open DevTools (`Cmd+Opt+I` on macOS, `F12` on Windows/Linux) and switch to
-   the **Network** tab.
-3. Reload the page (`Cmd+R` / `F5`).
-4. Click any request whose **Domain** column is `tpapi.trainingpeaks.com`
-   (you can type `tpapi` in the filter box to narrow the list).
-5. In the right-hand panel, expand **Request Headers** and locate the
-   `Cookie:` line. It contains many `key=value;` pairs.
-6. Find `Production_tpAuth=<value>;` — copy **only the value** (everything
-   between `=` and the next `;`).
-
-**Alternative (Application tab):**
-
-1. DevTools → **Application** tab → left sidebar **Storage** → **Cookies**.
-2. There are usually several entries (`.trainingpeaks.com`,
-   `app.trainingpeaks.com`, `home.trainingpeaks.com`). Click each — the
-   cookie is typically under `.trainingpeaks.com` (note the leading dot, which
-   means it's shared across all subdomains). You can type `tpAuth` into the
-   filter row above the cookie table to narrow it down.
-3. Copy the **Value** column for the `Production_tpAuth` row.
-
-**Paste into `.env`:**
+Backend tests hit local Postgres (database `trainhard_test` on `:5433`), so
+start the cluster first:
 
 ```bash
-# .env  (just the value, no quotes, no Production_tpAuth= prefix)
-TP_AUTH_COOKIE=V001...long-base64-ish-string...
+pixi run pg-start
+pixi run test          # pytest hub/tests
+pixi run ui-test       # vitest in ui/
 ```
-
-Test that it works:
-
-```bash
-pixi run trainhard athletes list
-```
-
-If you get `Cookie rejected. Paste a fresh Production_tpAuth into .env.`,
-the cookie has expired — just repeat the steps above.

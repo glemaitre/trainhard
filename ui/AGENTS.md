@@ -1,0 +1,13 @@
+# AGENTS (ui)
+
+Inherits `/AGENTS.md`.
+
+Vue 3 + TypeScript + Vite app in [`ui/`](./). The Vite dev server proxies `/api` to FastAPI on `:8000`.
+
+- Smart/dumb pattern is mandatory: use stores/services only in `src/views/` (or view-private composables under `src/views/` that components never import).
+- Components in `src/components/` must stay dumb and communicate through props, events, and models only. Type-only imports from `lib/api.ts` are allowed; runtime `api.*` / auth mutations are not.
+- Reuse or extend components from `src/components/` before creating new UI controls.
+- In `<script setup>`, keep declarations in this idiomatic order: props & emits → composable calls → injected values → refs → template refs → computed → functions → lifecycle hooks → watchers → `defineExpose`.
+- Scoped CSS is mandatory; prefer nesting under one root class with short semantic names.
+- Use `_theme.css` design tokens (`src/styles/_theme.css`) instead of ad-hoc values.
+- No Pinia unless a second view must share the same client state; prefer view-local composables.

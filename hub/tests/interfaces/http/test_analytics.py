@@ -1,0 +1,137 @@
+from __future__ import annotations
+
+import uuid
+from datetime import date, timedelta
+
+from fastapi.testclient import TestClient
+
+from trainhard.domain.analytics.power_curve import NBINS
+from trainhard.infrastructure.database.models import Ride, RidePowerCurve, Workout
+from trainhard.infrastructure.database.session import session_scope
+
+
+def _headers(user: dict[str, str]) -> dict[str, str]:
+    return {"Authorization": f"Bearer {user['token']}"}
+
+
+def _owned_id(client: TestClient, user: dict[str, str]) -> uuid.UUID:
+    me = client.get("/api/users/me", headers=_headers(user))
+    assert me.status_code == 200
+    return uuid.UUID(me.json()["owned_athlete_id"])
+
+
+def _seed_training(athlete_id: uuid.UUID) -> int:
+    """Insert one workout + ride + power-curve rows; return workout_id."""
+    workout_id = uuid.uuid4().int % 2_000_000_000 + 1_000_000
+    day = date.today() - timedelta(days=2)
+    hist = [0] * NBINS
+    hist[25] = 8
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=athlete_id,
+                workout_day=day,
+                title="Threshold",
+                sport="Bike",
+                completed=True,
+                tss_actual=80.0,
+                max_hr=185.0,
+            )
+        )
+        session.flush()
+        ride = Ride(workout_id=workout_id, sport="cycling", avg_power=220.0)
+        session.add(ride)
+        session.flush()
+        # Decreasing MMP so FTP 20-min / 60-min points exist.
+        for duration_s, max_power in (
+            (1, 900.0),
+            (60, 450.0),
+            (180, 380.0),
+            (300, 340.0),
+            (600, 310.0),
+            (1200, 290.0),
+            (1800, 270.0),
+            (3600, 250.0),
+        ):
+            session.add(
+                RidePowerCurve(
+                    ride_id=ride.id,
+                    workout_id=workout_id,
+                    duration_s=duration_s,
+                    max_power=max_power,
+                    samples_count=duration_s,
+                    histogram=list(hist),
+                )
+            )
+    return workout_id
+
+
+def test_pmc_hr_max_and_power_curve(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    workout_id = _seed_training(athlete_id)
+    headers = _headers(registered_user)
+
+    pmc = client.get(
+        f"/api/athletes/{athlete_id}/pmc",
+        headers=headers,
+        params={"period": "3m", "forecast_days": 0},
+    )
+    assert pmc.status_code == 200, pmc.text
+    body = pmc.json()
+    assert body["ride_count"] >= 1
+    assert any(p["tss"] == 80.0 for p in body["points"])
+
+    hr = client.get(f"/api/athletes/{athlete_id}/hr-max", headers=headers)
+    assert hr.status_code == 200, hr.text
+    windows = hr.json()["periods"]
+    assert windows["3m"]["hr_max"] == 185.0
+    assert windows["3m"]["best_workout_id"] == workout_id
+
+    curve = client.get(
+        f"/api/athletes/{athlete_id}/power-curve",
+        headers=headers,
+        params={"period": "all", "exclude_outliers": False},
+    )
+    assert curve.status_code == 200, curve.text
+    durations = {p["duration_s"] for p in curve.json()["points"]}
+    assert {1200, 3600} <= durations
+    assert curve.json()["ride_count"] == 1
+
+    ftp = client.get(
+        f"/api/athletes/{athlete_id}/ftp",
+        headers=headers,
+        params={"period": "all", "exclude_outliers": False},
+    )
+    assert ftp.status_code == 200, ftp.text
+    assert ftp.json()["ftp_20min"] == 290.0 * 0.95
+    assert ftp.json()["ftp_60min"] == 250.0
+
+    ride_curve = client.get(
+        f"/api/workouts/{workout_id}/power-curve",
+        headers=headers,
+    )
+    assert ride_curve.status_code == 200, ride_curve.text
+    assert ride_curve.json()["workout_id"] == workout_id
+    assert ride_curve.json()["points"]
+
+
+def test_analytics_requires_access(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    other = client.post(
+        "/api/auth/register",
+        json={
+            "email": f"other-{uuid.uuid4().hex[:8]}@example.com",
+            "password": "password12",
+            "role": "athlete",
+        },
+    )
+    other_id = other.json()["user"]["owned_athlete_id"]
+    resp = client.get(
+        f"/api/athletes/{other_id}/pmc",
+        headers=_headers(registered_user),
+    )
+    assert resp.status_code == 403

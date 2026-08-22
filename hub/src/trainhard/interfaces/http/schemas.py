@@ -1,0 +1,407 @@
+"""Pydantic HTTP schemas and small access helpers."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, timedelta
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy.orm import Session
+
+from trainhard.domain.exceptions import DomainError, NotFoundError
+from trainhard.domain.identity.service import athlete_display_name, require_athlete_access
+from trainhard.infrastructure.database.models import Athlete, User, Workout
+
+def _athlete_ftp_from_settings(ath: Athlete | None) -> float | None:
+    """Pull FTP from the TrainingPeaks-synced powerZones, mirroring the
+    frontend's "TrainingPeaks zones" source option in the zones picker."""
+    if ath is None or not ath.settings:
+        return None
+    groups = ath.settings.get("powerZones") or []
+    if not groups:
+        return None
+    # Mirror the frontend's defaultGroup helper: workoutTypeId 0 → first.
+    default = next(
+        (g for g in groups if (g.get("workoutTypeId") or 0) == 0),
+        groups[0],
+    )
+    threshold = default.get("threshold")
+    if isinstance(threshold, (int, float)) and threshold > 0:
+        return float(threshold)
+    return None
+
+
+def _athlete_display_name(ath: Athlete | None) -> str | None:
+    return athlete_display_name(ath)
+
+
+def _require_workout_access(
+    session, workout_id: int, user: User
+) -> Workout:
+    w = session.get(Workout, workout_id)
+    if w is None:
+        raise NotFoundError("Workout not found")
+    require_athlete_access(session, w.athlete_id, user)
+    return w
+
+
+# --- Schemas ------------------------------------------------------------------
+
+
+class AthleteOut(BaseModel):
+    athlete_id: uuid.UUID
+    tp_athlete_id: int | None = None
+    first_name: str | None
+    last_name: str | None
+    email: str | None
+    workout_count: int
+
+
+class AthleteDetailOut(BaseModel):
+    athlete_id: uuid.UUID
+    tp_athlete_id: int | None = None
+    first_name: str | None
+    last_name: str | None
+    email: str | None
+    workout_count: int
+    settings: dict[str, Any] | None
+    settings_synced_at: datetime | None
+    last_workout_synced_at: datetime | None
+
+
+class AthleteEditIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    first_name: str | None = None
+    last_name: str | None = None
+    email: str | None = None
+    tp_athlete_id: int | None | Literal["unchanged"] = "unchanged"
+    settings_patch: dict[str, Any] | None = None
+
+
+class WorkoutSummaryOut(BaseModel):
+    workout_id: int
+    workout_day: date | None
+    title: str | None
+    sport: str | None
+    completed: bool | None
+    total_time_planned_h: float | None
+    total_time_actual_h: float | None
+    distance_planned_m: float | None
+    distance_actual_m: float | None
+    tss_planned: float | None
+    tss_actual: float | None
+    elevation_gain_m: float | None
+    has_file: bool
+
+
+class LapOut(BaseModel):
+    lap_index: int
+    total_elapsed_time_s: float | None
+    total_distance_m: float | None
+    avg_heart_rate: float | None
+    max_heart_rate: float | None
+    avg_power: float | None
+    max_power: float | None
+    normalized_power: float | None
+    avg_cadence: float | None
+    avg_speed_mps: float | None
+    total_ascent_m: float | None
+
+
+class RideOut(BaseModel):
+    sport: str | None
+    sub_sport: str | None
+    start_time: datetime | None
+    total_elapsed_time_s: float | None
+    total_distance_m: float | None
+    avg_speed_mps: float | None
+    max_speed_mps: float | None
+    avg_heart_rate: float | None
+    max_heart_rate: float | None
+    avg_power: float | None
+    max_power: float | None
+    normalized_power: float | None
+    avg_cadence: float | None
+    total_ascent_m: float | None
+    total_descent_m: float | None
+    total_calories_kcal: float | None
+    training_stress_score: float | None
+    intensity_factor: float | None
+    laps: list[LapOut]
+
+
+class WorkoutDetailOut(BaseModel):
+    workout_id: int
+    athlete_id: uuid.UUID
+    athlete_name: str | None
+    workout_day: date | None
+    title: str | None
+    description: str | None
+    sport: str | None
+    completed: bool | None
+    coach_comments: str | None
+    athlete_comments: str | None
+
+    # planned
+    total_time_planned_h: float | None
+    distance_planned_m: float | None
+    tss_planned: float | None
+    if_planned: float | None
+
+    # actual (from TP)
+    total_time_actual_h: float | None
+    distance_actual_m: float | None
+    tss_actual: float | None
+    if_actual: float | None
+    avg_hr: float | None
+    max_hr: float | None
+    avg_power: float | None
+    max_power: float | None
+    normalized_power: float | None
+    avg_cadence: float | None
+    elevation_gain_m: float | None
+    energy_kj: float | None
+
+    ride: RideOut | None
+
+
+class TrackPoint(BaseModel):
+    t: float | None
+    d: float | None
+    lat: float | None
+    lng: float | None
+    alt: float | None
+    speed: float | None
+    power: float | None
+    hr: float | None
+    cadence: float | None
+    temp: float | None
+
+
+class TrackLap(BaseModel):
+    index: int
+    start_t: float | None
+    end_t: float | None
+    duration_s: float | None
+    distance_m: float | None
+
+
+class TrackBounds(BaseModel):
+    min_lat: float
+    max_lat: float
+    min_lng: float
+    max_lng: float
+
+
+class TrackOut(BaseModel):
+    points: list[TrackPoint]
+    laps: list[TrackLap]
+    has_gps: bool
+    bounds: TrackBounds | None
+    available_metrics: list[str]
+
+
+class RidePowerCurvePoint(BaseModel):
+    duration_s: int
+    max_power: float
+    samples_count: int
+
+
+class RidePowerCurveOut(BaseModel):
+    workout_id: int
+    athlete_id: uuid.UUID
+    points: list[RidePowerCurvePoint]
+
+
+class PowerCurvePoint(BaseModel):
+    duration_s: int
+    max_power: float
+    p50: float | None
+    p90: float | None
+    p95: float | None
+    p99: float | None
+    samples_count: int
+    ride_count: int
+
+
+class PowerCurveOut(BaseModel):
+    athlete_id: uuid.UUID
+    start: date | None
+    end: date | None
+    period: str | None
+    ride_count: int
+    excluded_outliers: int
+    exclude_outliers: bool
+    points: list[PowerCurvePoint]
+
+
+class MapFitPoint(BaseModel):
+    duration_s: int
+    max_power: float
+
+
+class MapCandidatePoint(BaseModel):
+    duration_s: int
+    max_power: float
+    status: Literal["above", "in_band", "below"]
+
+
+class MapOut(BaseModel):
+    athlete_id: uuid.UUID
+    start: date | None
+    end: date | None
+    period: str | None
+    ride_count: int
+    # Regression PO = slope * ln(t_min) + intercept (W)
+    slope: float | None
+    intercept: float | None
+    r_squared: float | None
+    residual_sd: float | None
+    fit_points: list[MapFitPoint]
+    candidates: list[MapCandidatePoint]
+    map_power: float | None
+    map_duration_s: int | None
+    fit_min_s: int
+    fit_max_s: int
+    candidate_min_s: int
+    candidate_max_s: int
+
+
+class CpTwoParamOut(BaseModel):
+    cp: float
+    w_prime_j: float
+    r_squared: float
+
+
+class CpThreeParamOut(BaseModel):
+    cp: float
+    w_prime_j: float
+    k_s: float
+    r_squared: float
+
+
+class FtpFitPoint(BaseModel):
+    duration_s: int
+    max_power: float
+
+
+class FtpOut(BaseModel):
+    athlete_id: uuid.UUID
+    start: date | None
+    end: date | None
+    period: str | None
+    ride_count: int
+    fit_points: list[FtpFitPoint]
+    # Each method may be missing if the input doesn't support it.
+    ftp_20min: float | None
+    ftp_60min: float | None
+    cp2: CpTwoParamOut | None
+    ftp_cp2: float | None
+    cp3: CpThreeParamOut | None
+    ftp_cp3: float | None
+    fit_min_s: int
+    fit_max_s: int
+    # Echoed from compute_ftp so the frontend can label the curve.
+    cp_to_ftp_ratio: float
+
+
+class TemplateSegmentOut(BaseModel):
+    duration_s: int
+    pct_ftp: float
+    label: str
+
+
+class WorkoutTemplateOut(BaseModel):
+    template_id: str
+    name: str
+    tradition: str
+    category: str
+    description: str
+    segments: list[TemplateSegmentOut]
+    duration_h: float
+    intensity_factor: float
+    tss: float
+
+
+class PlannedWorkoutCreateIn(BaseModel):
+    planned_day: date
+    template_id: str
+    notes: str | None = None
+
+
+class PlannedWorkoutOut(BaseModel):
+    id: int
+    athlete_id: uuid.UUID
+    planned_day: date
+    template_id: str
+    estimated_tss: float
+    estimated_duration_h: float
+    estimated_if: float
+    ftp_used: float | None
+    notes: str | None
+    created_at: datetime
+    # Denormalised template metadata so the calendar doesn't have to cross-
+    # reference. `None` if the slug no longer matches any template.
+    template_name: str | None
+    template_tradition: str | None
+    template_category: str | None
+
+
+class HrMaxWindowOut(BaseModel):
+    start: date
+    end: date
+    hr_max: float | None
+    workout_count: int
+    best_workout_id: int | None
+    best_day: date | None
+
+
+class HrMaxOut(BaseModel):
+    athlete_id: uuid.UUID
+    # Keyed by '3m' / '6m' / '1y' — matches the periods the UI shows.
+    periods: dict[str, HrMaxWindowOut]
+
+
+class PmcPointOut(BaseModel):
+    day: date
+    tss: float
+    ctl: float
+    atl: float
+    tsb: float
+
+
+class PmcOut(BaseModel):
+    athlete_id: uuid.UUID
+    start: date | None
+    end: date | None
+    period: str | None
+    tau_ctl: int
+    tau_atl: int
+    ride_count: int
+    # First date that is purely extrapolated (zero TSS input). None when
+    # forecast_days == 0.
+    forecast_start: date | None
+    forecast_days: int
+    points: list[PmcPointOut]
+
+
+def _resolve_period(
+    period: str | None,
+    start: date | None,
+    end: date | None,
+) -> tuple[date | None, date | None]:
+    """Apply a `period` shortcut, overriding any provided start/end."""
+    if period is None:
+        return start, end
+    today = date.today()
+    if period == "3m":
+        return today - timedelta(days=90), today
+    if period == "6m":
+        return today - timedelta(days=180), today
+    if period == "1y":
+        return today - timedelta(days=365), today
+    if period == "all":
+        return None, None
+    raise DomainError(f"Unknown period '{period}'. Use 3m / 6m / 1y / all.")

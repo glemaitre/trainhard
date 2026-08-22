@@ -19,10 +19,15 @@ dependencies = [
     "python-multipart",
     "email-validator",
     "pwdlib[argon2]",
+    "cryptography",
+    "alembic",
 ]
 
+[project.optional-dependencies]
+dev = ["pytest", "httpx"]
+
 [project.scripts]
-trainhard = "trainhard.cli:app"
+trainhard = "trainhard.interfaces.cli.app:app"
 
 [build-system]
 requires = ["hatchling"]
@@ -30,3 +35,10 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/trainhard"]
+
+[tool.hatch.build.targets.wheel.sources]
+"hub/src" = ""
+
+[tool.pytest.ini_options]
+testpaths = ["hub/tests"]
+pythonpath = ["hub/src"]

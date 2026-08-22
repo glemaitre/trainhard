@@ -1,0 +1,600 @@
+"""Power curve, MAP, FTP, PMC, HRmax."""
+from __future__ import annotations
+
+import uuid
+from datetime import date, timedelta
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from trainhard.domain.analytics.pmc import ATL_TAU_DEFAULT, CTL_TAU_DEFAULT, compute_pmc
+from trainhard.domain.analytics.power_curve import (
+    CP_TO_FTP_RATIO,
+    aggregate_histograms,
+    compute_ftp,
+    compute_map,
+    enforce_monotonic_decreasing,
+    percentiles_from_hist,
+)
+from trainhard.domain.identity.service import require_athlete_access
+from trainhard.infrastructure.database.models import (
+    PlannedWorkout,
+    RidePowerCurve,
+    User,
+    Workout,
+)
+from trainhard.interfaces.http.deps import get_current_active_user, get_session
+from trainhard.interfaces.http.schemas import (
+    CpThreeParamOut,
+    CpTwoParamOut,
+    FtpFitPoint,
+    FtpOut,
+    HrMaxOut,
+    HrMaxWindowOut,
+    MapCandidatePoint,
+    MapFitPoint,
+    MapOut,
+    PmcOut,
+    PmcPointOut,
+    PowerCurveOut,
+    PowerCurvePoint,
+    RidePowerCurveOut,
+    RidePowerCurvePoint,
+    _require_workout_access,
+    _resolve_period,
+)
+
+router = APIRouter()
+
+@router.get("/api/athletes/{athlete_id}/hr-max", response_model=HrMaxOut)
+def athlete_hr_max(
+    athlete_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> HrMaxOut:
+    """HRmax over the last 3 months / 6 months / 1 year.
+
+    Picks the highest ``Workout.max_hr`` in each window; ties broken by
+    most recent date. One query for the longest window, filtered in
+    Python for the shorter ones.
+    """
+    today = date.today()
+    windows: dict[str, date] = {
+        "3m": today - timedelta(days=90),
+        "6m": today - timedelta(days=180),
+        "1y": today - timedelta(days=365),
+    }
+    require_athlete_access(session, athlete_id, current_user)
+    rows = session.execute(
+        select(
+            Workout.workout_id,
+            Workout.workout_day,
+            Workout.max_hr,
+        )
+        .where(Workout.athlete_id == athlete_id)
+        .where(Workout.workout_day >= windows["1y"])
+        .where(Workout.workout_day <= today)
+        .where(Workout.max_hr.is_not(None))
+        .order_by(Workout.workout_day)
+    ).all()
+
+    def stats_since(start: date) -> HrMaxWindowOut:
+        filtered = [(wid, d, hr) for wid, d, hr in rows if d >= start]
+        if not filtered:
+            return HrMaxWindowOut(
+                start=start,
+                end=today,
+                hr_max=None,
+                workout_count=0,
+                best_workout_id=None,
+                best_day=None,
+            )
+        best_wid, best_day, best_hr = max(
+            filtered, key=lambda x: (float(x[2]), x[1])
+        )
+        return HrMaxWindowOut(
+            start=start,
+            end=today,
+            hr_max=float(best_hr),
+            workout_count=len(filtered),
+            best_workout_id=int(best_wid),
+            best_day=best_day,
+        )
+
+    return HrMaxOut(
+        athlete_id=athlete_id,
+        periods={key: stats_since(start) for key, start in windows.items()},
+    )
+
+
+@router.get(
+    "/api/athletes/{athlete_id}/power-curve", response_model=PowerCurveOut
+)
+def athlete_power_curve(
+    athlete_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+    start: date | None = None,
+    end: date | None = None,
+    period: Literal["3m", "6m", "1y", "all"] | None = Query(
+        default=None,
+        description="Shortcut window — overrides start/end when set.",
+    ),
+    exclude_outliers: bool = Query(
+        default=True,
+        description="Tukey-fence filter rides whose per-duration peak is "
+        "an outlier (sensor spikes). Default ON.",
+    ),
+) -> PowerCurveOut:
+    resolved_start, resolved_end = _resolve_period(period, start, end)
+
+    require_athlete_access(session, athlete_id, current_user)
+    stmt = (
+        select(
+            RidePowerCurve.duration_s,
+            RidePowerCurve.histogram,
+            RidePowerCurve.max_power,
+            RidePowerCurve.samples_count,
+            RidePowerCurve.workout_id,
+        )
+        .join(Workout, RidePowerCurve.workout_id == Workout.workout_id)
+        .where(Workout.athlete_id == athlete_id)
+    )
+    if resolved_start is not None:
+        stmt = stmt.where(Workout.workout_day >= resolved_start)
+    if resolved_end is not None:
+        stmt = stmt.where(Workout.workout_day <= resolved_end)
+    rows = session.execute(stmt).all()
+
+    if not rows:
+        return PowerCurveOut(
+            athlete_id=athlete_id,
+            start=resolved_start,
+            end=resolved_end,
+            period=period,
+            ride_count=0,
+            excluded_outliers=0,
+            exclude_outliers=exclude_outliers,
+            points=[],
+        )
+
+    agg, excluded = aggregate_histograms(
+        [(d, h, mp, sc) for d, h, mp, sc, _wid in rows],
+        exclude_outliers=exclude_outliers,
+    )
+    ride_ids = {wid for *_, wid in rows}
+
+    sorted_durations = sorted(agg.keys())
+    raw_max = [agg[d]["max_power"] for d in sorted_durations]
+    raw_p50 = [None] * len(sorted_durations)
+    raw_p90 = [None] * len(sorted_durations)
+    raw_p95 = [None] * len(sorted_durations)
+    raw_p99 = [None] * len(sorted_durations)
+    for i, d in enumerate(sorted_durations):
+        p50, p90, p95, p99 = percentiles_from_hist(
+            agg[d]["histogram"], (0.50, 0.90, 0.95, 0.99)
+        )
+        raw_p50[i], raw_p90[i], raw_p95[i], raw_p99[i] = p50, p90, p95, p99
+
+    # Power-duration curves are non-increasing in t. Cap any violations
+    # caused by residual sensor noise.
+    capped_max = enforce_monotonic_decreasing(raw_max)
+
+    def _cap(series: list[float | None]) -> list[float | None]:
+        # Apply monotonicity only over the non-null prefix.
+        filled = [v if v is not None else 0.0 for v in series]
+        capped = enforce_monotonic_decreasing(filled)
+        return [c if s is not None else None for c, s in zip(capped, series)]
+
+    capped_p50 = _cap(raw_p50)
+    capped_p90 = _cap(raw_p90)
+    capped_p95 = _cap(raw_p95)
+    capped_p99 = _cap(raw_p99)
+
+    points: list[PowerCurvePoint] = []
+    for i, d in enumerate(sorted_durations):
+        entry = agg[d]
+        points.append(
+            PowerCurvePoint(
+                duration_s=d,
+                max_power=capped_max[i],
+                p50=capped_p50[i],
+                p90=capped_p90[i],
+                p95=capped_p95[i],
+                p99=capped_p99[i],
+                samples_count=entry["samples_count"],
+                ride_count=entry["ride_count"],
+            )
+        )
+
+    return PowerCurveOut(
+        athlete_id=athlete_id,
+        start=resolved_start,
+        end=resolved_end,
+        period=period,
+        ride_count=len(ride_ids),
+        excluded_outliers=sum(excluded.values()),
+        exclude_outliers=exclude_outliers,
+        points=points,
+    )
+
+
+@router.get("/api/athletes/{athlete_id}/map", response_model=MapOut)
+def athlete_map(
+    athlete_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+    start: date | None = None,
+    end: date | None = None,
+    period: Literal["3m", "6m", "1y", "all"] | None = Query(
+        default=None,
+        description="Shortcut window — overrides start/end when set.",
+    ),
+    exclude_outliers: bool = Query(default=True),
+) -> MapOut:
+    """Maximal Aerobic Power per Pinot & Grappe (J Sci Cycling, 2014).
+
+    Aggregates the best mean-maximal power per duration over the period
+    (max-of-max across rides, Tukey-filtered when ``exclude_outliers``),
+    then fits the log-linear regression on 10 min-4 h and walks
+    candidates 3-7 min for the deflection point.
+    """
+    resolved_start, resolved_end = _resolve_period(period, start, end)
+
+    require_athlete_access(session, athlete_id, current_user)
+    stmt = (
+        select(
+            RidePowerCurve.duration_s,
+            RidePowerCurve.histogram,
+            RidePowerCurve.max_power,
+            RidePowerCurve.samples_count,
+            RidePowerCurve.workout_id,
+        )
+        .join(Workout, RidePowerCurve.workout_id == Workout.workout_id)
+        .where(Workout.athlete_id == athlete_id)
+    )
+    if resolved_start is not None:
+        stmt = stmt.where(Workout.workout_day >= resolved_start)
+    if resolved_end is not None:
+        stmt = stmt.where(Workout.workout_day <= resolved_end)
+    rows = session.execute(stmt).all()
+
+    empty = MapOut(
+        athlete_id=athlete_id,
+        start=resolved_start,
+        end=resolved_end,
+        period=period,
+        ride_count=0,
+        slope=None,
+        intercept=None,
+        r_squared=None,
+        residual_sd=None,
+        fit_points=[],
+        candidates=[],
+        map_power=None,
+        map_duration_s=None,
+        fit_min_s=600,
+        fit_max_s=14400,
+        candidate_min_s=180,
+        candidate_max_s=420,
+    )
+
+    if not rows:
+        return empty
+
+    agg, _ = aggregate_histograms(
+        [(d, h, mp, sc) for d, h, mp, sc, _wid in rows],
+        exclude_outliers=exclude_outliers,
+    )
+    ride_ids = {wid for *_, wid in rows}
+
+    # Best mean-maximal power per duration — max-of-max across the
+    # (outlier-filtered) rides in the window.
+    points = [(d, float(entry["max_power"])) for d, entry in agg.items()]
+    est = compute_map(points)
+
+    if est is None:
+        return MapOut(**{**empty.model_dump(), "ride_count": len(ride_ids)})
+
+    return MapOut(
+        athlete_id=athlete_id,
+        start=resolved_start,
+        end=resolved_end,
+        period=period,
+        ride_count=len(ride_ids),
+        slope=est.slope,
+        intercept=est.intercept,
+        r_squared=est.r_squared,
+        residual_sd=est.residual_sd,
+        fit_points=[
+            MapFitPoint(duration_s=d, max_power=p) for d, p in est.fit_points
+        ],
+        candidates=[
+            MapCandidatePoint(
+                duration_s=c.duration_s,
+                max_power=c.max_power,
+                status=c.status,  # type: ignore[arg-type]
+            )
+            for c in est.candidates
+        ],
+        map_power=est.map_power,
+        map_duration_s=est.map_duration_s,
+        fit_min_s=est.fit_min_s,
+        fit_max_s=est.fit_max_s,
+        candidate_min_s=est.candidate_min_s,
+        candidate_max_s=est.candidate_max_s,
+    )
+
+
+@router.get("/api/athletes/{athlete_id}/ftp", response_model=FtpOut)
+def athlete_ftp(
+    athlete_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+    start: date | None = None,
+    end: date | None = None,
+    period: Literal["3m", "6m", "1y", "all"] | None = Query(
+        default=None,
+        description="Shortcut window — overrides start/end when set.",
+    ),
+    exclude_outliers: bool = Query(default=True),
+) -> FtpOut:
+    """FTP via four methods: 20-min × 0.95, 60-min direct, 2-param CP,
+    3-param Morton CP. CP estimates are scaled by 0.96 to give FTP.
+    """
+    from trainhard.domain.analytics.power_curve import CP_TO_FTP_RATIO
+
+    resolved_start, resolved_end = _resolve_period(period, start, end)
+
+    require_athlete_access(session, athlete_id, current_user)
+    stmt = (
+        select(
+            RidePowerCurve.duration_s,
+            RidePowerCurve.histogram,
+            RidePowerCurve.max_power,
+            RidePowerCurve.samples_count,
+            RidePowerCurve.workout_id,
+        )
+        .join(Workout, RidePowerCurve.workout_id == Workout.workout_id)
+        .where(Workout.athlete_id == athlete_id)
+    )
+    if resolved_start is not None:
+        stmt = stmt.where(Workout.workout_day >= resolved_start)
+    if resolved_end is not None:
+        stmt = stmt.where(Workout.workout_day <= resolved_end)
+    rows = session.execute(stmt).all()
+
+    ride_ids: set[int] = set()
+    points: list[tuple[int, float]] = []
+    if rows:
+        agg, _ = aggregate_histograms(
+            [(d, h, mp, sc) for d, h, mp, sc, _wid in rows],
+            exclude_outliers=exclude_outliers,
+        )
+        ride_ids = {wid for *_, wid in rows}
+        points = [(d, float(entry["max_power"])) for d, entry in agg.items()]
+
+    est = compute_ftp(points)
+
+    return FtpOut(
+        athlete_id=athlete_id,
+        start=resolved_start,
+        end=resolved_end,
+        period=period,
+        ride_count=len(ride_ids),
+        fit_points=[
+            FtpFitPoint(duration_s=d, max_power=p) for d, p in est.fit_points
+        ],
+        ftp_20min=est.ftp_20min,
+        ftp_60min=est.ftp_60min,
+        cp2=(
+            CpTwoParamOut(
+                cp=est.cp2.cp,
+                w_prime_j=est.cp2.w_prime_j,
+                r_squared=est.cp2.r_squared,
+            )
+            if est.cp2
+            else None
+        ),
+        ftp_cp2=est.ftp_cp2,
+        cp3=(
+            CpThreeParamOut(
+                cp=est.cp3.cp,
+                w_prime_j=est.cp3.w_prime_j,
+                k_s=est.cp3.k_s,
+                r_squared=est.cp3.r_squared,
+            )
+            if est.cp3
+            else None
+        ),
+        ftp_cp3=est.ftp_cp3,
+        fit_min_s=est.fit_min_s,
+        fit_max_s=est.fit_max_s,
+        cp_to_ftp_ratio=CP_TO_FTP_RATIO,
+    )
+
+
+@router.get("/api/athletes/{athlete_id}/pmc", response_model=PmcOut)
+def athlete_pmc(
+    athlete_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+    start: date | None = None,
+    end: date | None = None,
+    period: Literal["3m", "6m", "1y", "all"] | None = Query(
+        default=None,
+        description="Shortcut window — overrides start/end when set.",
+    ),
+    tau_ctl: int = Query(
+        default=CTL_TAU_DEFAULT,
+        ge=1,
+        le=180,
+        description="CTL ('fitness') time constant in days.",
+    ),
+    tau_atl: int = Query(
+        default=ATL_TAU_DEFAULT,
+        ge=1,
+        le=60,
+        description="ATL ('fatigue') time constant in days.",
+    ),
+    forecast_days: int = Query(
+        default=7,
+        ge=0,
+        le=60,
+        description="Days past today to extrapolate with zero TSS — "
+        "shows how CTL/ATL/TSB evolve assuming no further training.",
+    ),
+    include_planned: bool = Query(
+        default=False,
+        description="Fold trainhard-planned workouts into the forecast "
+        "days so the curve reflects the plan rather than zero TSS.",
+    ),
+) -> PmcOut:
+    resolved_start, resolved_end = _resolve_period(period, start, end)
+    today = date.today()
+    forecast_start = (
+        today + timedelta(days=1) if forecast_days > 0 else None
+    )
+
+    require_athlete_access(session, athlete_id, current_user)
+    rows = session.execute(
+        select(
+            Workout.workout_day,
+            Workout.tss_actual,
+            Workout.tss_planned,
+        )
+        .where(Workout.athlete_id == athlete_id)
+        .where(Workout.workout_day.is_not(None))
+    ).all()
+    planned_rows: list[tuple[date, float]] = []
+    if include_planned:
+        planned_rows = list(
+            session.execute(
+                select(
+                    PlannedWorkout.planned_day,
+                    PlannedWorkout.estimated_tss,
+                ).where(PlannedWorkout.athlete_id == athlete_id)
+            ).all()
+        )
+
+    # Prefer actual TSS; fall back to planned (so future planned workouts
+    # still project a fatigue/fitness curve). Sum TSS across same-day
+    # workouts (e.g. AM/PM bricks). Forecast days (today+1 → today+N)
+    # are explicitly set to zero TSS regardless of planned data — they
+    # show the "no-input recovery" baseline.
+    daily_tss: dict[date, float] = {}
+    ride_count = 0
+    for day, actual, planned in rows:
+        if day is None:
+            continue
+        if forecast_start is not None and day >= forecast_start:
+            continue
+        tss = actual if actual is not None else planned
+        if tss is None:
+            continue
+        daily_tss[day] = daily_tss.get(day, 0.0) + float(tss)
+        ride_count += 1
+
+    # When include_planned is on, trainhard PlannedWorkouts that fall on
+    # forecast days replace the implicit zero — past PlannedWorkouts are
+    # ignored since actual TSS already covers those days.
+    planned_count = 0
+    for day, tss in planned_rows:
+        if day is None or tss is None:
+            continue
+        if forecast_start is not None and day >= forecast_start:
+            daily_tss[day] = daily_tss.get(day, 0.0) + float(tss)
+            planned_count += 1
+
+    if not daily_tss:
+        return PmcOut(
+            athlete_id=athlete_id,
+            start=resolved_start,
+            end=resolved_end,
+            period=period,
+            tau_ctl=tau_ctl,
+            tau_atl=tau_atl,
+            ride_count=0,
+            forecast_start=forecast_start,
+            forecast_days=forecast_days,
+            points=[],
+        )
+
+    earliest = min(daily_tss.keys())
+    latest = max(daily_tss.keys())
+
+    # Compute from the earliest TSS sample to give CTL/ATL the longest
+    # possible warm-up; slice to the requested window afterwards.
+    actual_start = resolved_start or earliest
+    forecast_end = (
+        today + timedelta(days=forecast_days) if forecast_days > 0 else today
+    )
+    actual_end = resolved_end or max(latest, today)
+    if forecast_days > 0:
+        actual_end = max(actual_end, forecast_end)
+
+    all_points = compute_pmc(
+        daily_tss,
+        start=earliest,
+        end=actual_end,
+        tau_ctl=tau_ctl,
+        tau_atl=tau_atl,
+    )
+    windowed = [p for p in all_points if actual_start <= p.day <= actual_end]
+
+    return PmcOut(
+        athlete_id=athlete_id,
+        start=actual_start,
+        end=actual_end,
+        period=period,
+        tau_ctl=tau_ctl,
+        tau_atl=tau_atl,
+        ride_count=ride_count,
+        forecast_start=forecast_start,
+        forecast_days=forecast_days,
+        points=[
+            PmcPointOut(
+                day=p.day, tss=p.tss, ctl=p.ctl, atl=p.atl, tsb=p.tsb
+            )
+            for p in windowed
+        ],
+    )
+
+
+@router.get(
+    "/api/workouts/{workout_id}/power-curve",
+    response_model=RidePowerCurveOut,
+)
+def workout_power_curve(
+    workout_id: int,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> RidePowerCurveOut:
+    w = _require_workout_access(session, workout_id, current_user)
+    rows = session.execute(
+        select(
+            RidePowerCurve.duration_s,
+            RidePowerCurve.max_power,
+            RidePowerCurve.samples_count,
+        )
+        .where(RidePowerCurve.workout_id == workout_id)
+        .order_by(RidePowerCurve.duration_s)
+    ).all()
+
+    capped_max = enforce_monotonic_decreasing([float(mp) for _, mp, _ in rows])
+
+    return RidePowerCurveOut(
+        workout_id=workout_id,
+        athlete_id=w.athlete_id,
+        points=[
+            RidePowerCurvePoint(
+                duration_s=int(d),
+                max_power=capped_max[i],
+                samples_count=int(sc),
+            )
+            for i, (d, _mp, sc) in enumerate(rows)
+        ],
+    )
+
