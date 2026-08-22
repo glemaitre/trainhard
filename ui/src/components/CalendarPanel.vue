@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
+import Simplebar from 'simplebar-vue'
 import type { AthletePmc, PmcPoint, WorkoutSummary } from '../lib/api'
 import { sportIcon, fmtDuration, fmtKm } from '../lib/format'
 
@@ -415,7 +416,7 @@ const headerTitle = computed(() => {
       <!-- Weekly summary -->
       <template v-else>
         <p v-if="pmcError" class="error pmc-error">PMC error: {{ pmcError }}</p>
-        <div class="weeks-table-wrap">
+        <Simplebar class="weeks-table-wrap">
         <table class="weeks-table" :class="{ loading: loading || pmcLoading }">
           <thead>
             <tr>
@@ -446,7 +447,7 @@ const headerTitle = computed(() => {
             </tr>
           </tbody>
         </table>
-        </div>
+        </Simplebar>
       </template>
     </div>
   </section>
@@ -467,12 +468,12 @@ const headerTitle = computed(() => {
   margin-right: 0.55rem;
   padding: 0.1rem 0.45rem;
   border-radius: var(--radius-sm);
-  background: var(--brand-50);
-  color: var(--brand-primary-hover);
-  font-size: 0.7rem;
-  font-weight: 600;
+  background: var(--background-brand-subtle);
+  color: var(--color-brand-hover);
+  font-size: var(--text-size-overline-sm);
+  font-weight: var(--font-weight-semibold);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-overline);
   vertical-align: middle;
 }
 .header-controls {
@@ -488,7 +489,7 @@ const headerTitle = computed(() => {
 }
 .today-btn {
   margin-left: 0.4rem;
-  font-size: 0.8rem;
+  font-size: var(--text-size-compact);
   padding: 0.3rem 0.65rem;
 }
 
@@ -496,16 +497,16 @@ const headerTitle = computed(() => {
 .cal-head {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
   border-bottom: 1px solid var(--border-primary);
 }
 .cal-head-cell {
   padding: 0.6rem;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-tertiary);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-overline);
   text-align: center;
 }
 .cal-body {
@@ -520,7 +521,7 @@ const headerTitle = computed(() => {
   border-right: 1px solid var(--border-muted);
   border-bottom: 1px solid var(--border-muted);
   padding: 0.4rem 0.4rem 0.5rem;
-  background: var(--bg-primary);
+  background: var(--background-primary);
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
@@ -530,17 +531,17 @@ const headerTitle = computed(() => {
   border-right: none;
 }
 .cal-cell.out-of-month {
-  background: var(--bg-secondary);
-  color: var(--text-muted);
+  background: var(--background-secondary);
+  color: var(--content-muted);
 }
 .cal-cell.today .cal-day-num {
-  background: var(--brand-primary);
-  color: #fff;
+  background: var(--color-brand);
+  color: var(--content-inverse);
 }
 .cal-day-num {
   align-self: flex-start;
-  font-size: 0.78rem;
-  font-weight: 600;
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
   min-width: 1.5rem;
   height: 1.5rem;
   border-radius: 50%;
@@ -555,17 +556,17 @@ const headerTitle = computed(() => {
   gap: 0.3rem;
   padding: 0.15rem 0.4rem;
   border-radius: var(--radius-sm);
-  font-size: 0.72rem;
-  background: var(--brand-50);
-  color: var(--brand-primary-hover);
-  border: 1px solid var(--brand-100);
+  font-size: var(--text-size-overline);
+  background: var(--background-brand-subtle);
+  color: var(--color-brand-hover);
+  border: 1px solid var(--border-brand-subtle);
   overflow: hidden;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 .workout-chip.planned {
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
+  background: var(--background-tertiary);
+  color: var(--content-secondary);
   border-color: var(--border-primary);
 }
 .workout-chip:hover {
@@ -574,12 +575,12 @@ const headerTitle = computed(() => {
 }
 .chip-icon {
   flex-shrink: 0;
-  font-size: 0.72rem;
+  font-size: var(--text-size-overline);
   width: 0.85rem;
   text-align: center;
 }
 .chip-stats {
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   min-width: 0;
@@ -590,15 +591,15 @@ const headerTitle = computed(() => {
 }
 .chip-file {
   margin-left: auto;
-  font-size: 0.55rem;
-  color: var(--brand-primary);
+  font-size: var(--text-size-micro-sm);
+  color: var(--color-brand);
 }
 
 /* Weeks table */
 .weeks-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.88rem;
+  font-size: var(--text-size-body-compact);
   font-variant-numeric: tabular-nums;
 }
 .weeks-table.loading {
@@ -606,14 +607,14 @@ const headerTitle = computed(() => {
 }
 .weeks-table thead th {
   text-align: left;
-  font-size: 0.7rem;
-  font-weight: 600;
+  font-size: var(--text-size-overline-sm);
+  font-weight: var(--font-weight-semibold);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-tertiary);
+  letter-spacing: var(--tracking-overline);
+  color: var(--content-tertiary);
   padding: 0.6rem 0.8rem;
   border-bottom: 1px solid var(--border-primary);
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
 }
 .weeks-table thead th.num {
   text-align: right;
@@ -621,59 +622,58 @@ const headerTitle = computed(() => {
 .weeks-table tbody td {
   padding: 0.55rem 0.8rem;
   border-bottom: 1px solid var(--border-muted);
-  color: var(--text-primary);
+  color: var(--content-primary);
 }
 .weeks-table tbody tr:last-child td {
   border-bottom: none;
 }
 .weeks-table tbody tr:hover {
-  background: var(--bg-hover);
+  background: var(--background-hover);
 }
 .weeks-table .num {
   text-align: right;
 }
 .weeks-table .col-week {
-  font-weight: 600;
-  color: var(--text-secondary);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-secondary);
 }
 .weeks-table .pmc-col {
-  background: var(--chart-track);
+  background: var(--data-track);
 }
 
 /* TSB colouring */
 .tsb-fatigued {
-  color: var(--status-error);
-  font-weight: 600;
+  color: var(--content-negative);
+  font-weight: var(--font-weight-semibold);
 }
 .tsb-neutral {
-  color: var(--text-secondary);
+  color: var(--content-secondary);
 }
 .tsb-fresh {
-  color: var(--status-success);
-  font-weight: 600;
+  color: var(--content-positive);
+  font-weight: var(--font-weight-semibold);
 }
 .tsb-very-fresh {
-  color: var(--status-warning);
-  font-weight: 600;
+  color: var(--content-warning);
+  font-weight: var(--font-weight-semibold);
 }
 .tsb-na {
-  color: var(--text-muted);
+  color: var(--content-muted);
 }
 
 .error {
-  color: var(--status-error);
+  color: var(--content-negative);
   padding: 0.5rem 1rem;
 }
 .pmc-error {
   padding: 0.5rem 0.8rem;
-  font-size: 0.82rem;
+  font-size: var(--text-size-supporting);
 }
 
 /* Lets the 9-column weeks table scroll horizontally on phones instead of
  * crushing every column to ~30px wide. */
 .weeks-table-wrap {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
 }
 
 /* Phone tier: tighter calendar cells and icon-only workout chips. The
@@ -689,17 +689,17 @@ const headerTitle = computed(() => {
   }
   .cal-head-cell {
     padding: 0.4rem 0.2rem;
-    font-size: 0.65rem;
+    font-size: var(--text-size-tiny);
   }
   .cal-day-num {
-    font-size: 0.7rem;
+    font-size: var(--text-size-overline-sm);
     height: 1.25rem;
     min-width: 1.25rem;
   }
   .workout-chip {
     padding: 0.1rem 0.25rem;
     gap: 0.2rem;
-    font-size: 0.62rem;
+    font-size: var(--text-size-micro-lg);
   }
   /* At phone widths we can't fit "12.3 km · 1:05" inside a 50px cell —
    * keep only the sport icon and the FIT-file dot. The tooltip on the
@@ -709,17 +709,17 @@ const headerTitle = computed(() => {
     display: none;
   }
   .weeks-table {
-    font-size: 0.8rem;
+    font-size: var(--text-size-compact);
   }
   .weeks-table thead th,
   .weeks-table tbody td {
     padding: 0.45rem 0.55rem;
   }
   .cal-header-bar h3 {
-    font-size: 0.9rem;
+    font-size: var(--text-size-body);
   }
   .header-eyebrow {
-    font-size: 0.62rem;
+    font-size: var(--text-size-micro-lg);
     padding: 0.08rem 0.35rem;
   }
 }

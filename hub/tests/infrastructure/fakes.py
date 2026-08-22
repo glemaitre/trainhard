@@ -23,7 +23,9 @@ TP_SETTINGS = {
     "heartRateZones": [],
 }
 
+TP_WORKOUT_ID = 9_000_001
 TP_WORKOUT = {
+    "workoutId": TP_WORKOUT_ID,
     "title": "Easy spin",
     "workoutDay": "2026-08-01",
     "workoutTypeFamilyId": 2,
@@ -33,7 +35,6 @@ TP_WORKOUT = {
 
 
 class FakeTPClient:
-    _next_workout_id = 9_000_000
 
     def __init__(self, cookie: str, timeout: float = 30.0) -> None:
         self.cookie = cookie
@@ -64,10 +65,7 @@ class FakeTPClient:
     ) -> list[dict[str, Any]]:
         _ = start, end
         assert athlete_id == TP_ATHLETE["athleteId"]
-        FakeTPClient._next_workout_id += 1
-        workout = dict(TP_WORKOUT)
-        workout["workoutId"] = FakeTPClient._next_workout_id
-        return [workout]
+        return [dict(TP_WORKOUT)]
 
     async def get_workout_details(
         self, athlete_id: int, workout_id: int

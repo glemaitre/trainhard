@@ -81,18 +81,18 @@ label {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
-  font-size: 0.9rem;
+  font-size: var(--text-size-body);
 }
 input,
 select {
   padding: 0.55rem 0.65rem;
-  border: 1px solid var(--card-border);
+  border: 1px solid var(--border-primary);
   border-radius: var(--radius-sm);
-  background: var(--bg-primary);
-  color: var(--text-primary);
+  background: var(--background-primary);
+  color: var(--content-primary);
 }
 .footer-link {
   margin-top: 1rem;
-  font-size: 0.9rem;
+  font-size: var(--text-size-body);
 }
 </style>

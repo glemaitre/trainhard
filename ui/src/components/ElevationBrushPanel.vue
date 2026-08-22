@@ -15,8 +15,10 @@ import {
   Tooltip,
   type TooltipItem,
 } from 'chart.js'
+import { useTheme } from '../composables/useTheme'
 import type { TrackLap } from '../lib/api'
 import { fmtChartTime } from '../lib/metrics'
+import { readThemeNumber, readThemeToken } from '../lib/theme'
 
 ChartJS.register(
   CategoryScale,
@@ -43,13 +45,27 @@ const emit = defineEmits<{
 
 // --- Chart ---
 
+const { resolved } = useTheme()
+
+// Chart.js only accepts literal colors, so tokens are resolved when the config
+// is built. Touching `resolved` makes the reads re-run on a live theme switch.
+const chartTheme = computed(() => {
+  void resolved.value
+  return {
+    line: readThemeToken('--data-slate'),
+    fill: readThemeToken('--data-grid-subtle'),
+    grid: readThemeToken('--data-grid'),
+    fontTick: readThemeNumber('--chart-font-size-tick'),
+  }
+})
+
 const chartData = computed(() => ({
   datasets: [
     {
       label: 'Elevation',
       data: props.xs.map((x, i) => ({ x, y: props.elevation[i] })),
-      borderColor: '#94a3b8',
-      backgroundColor: 'rgba(148, 163, 184, 0.18)',
+      borderColor: chartTheme.value.line,
+      backgroundColor: chartTheme.value.fill,
       fill: true,
       pointRadius: 0,
       borderWidth: 1.4,
@@ -107,9 +123,9 @@ const options = computed<ChartOptions<'line'>>(() => ({
     },
     y: {
       display: true,
-      grid: { color: 'rgba(148, 163, 184, 0.22)' },
+      grid: { color: chartTheme.value.grid },
       ticks: {
-        font: { size: 10 },
+        font: { size: chartTheme.value.fontTick },
         maxTicksLimit: 5,
         callback: (v) => `${Math.round(Number(v))}`,
       },
@@ -209,7 +225,7 @@ const segments = computed<Seg[]>(() =>
     })),
 )
 function segColor(i: number): string {
-  return i % 2 === 0 ? 'var(--brand-300)' : 'var(--brand-200)'
+  return i % 2 === 0 ? 'var(--border-focus)' : 'var(--data-lap-alternate)'
 }
 function selectLap(seg: Seg) {
   emit('update:range', { start: seg.start, end: seg.start + seg.duration })
@@ -324,23 +340,23 @@ function reset() {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  background: #94a3b8;
+  background: var(--data-slate);
   display: inline-block;
   transform: translateY(-1px);
   flex-shrink: 0;
 }
 .elev-title {
-  font-weight: 600;
-  font-size: 0.92rem;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--text-size-chart-title);
 }
 .elev-unit {
-  font-size: 0.78rem;
+  font-size: var(--text-size-caption);
 }
 .chart-wrap {
   position: relative;
   height: 140px;
   border-radius: var(--radius-sm);
-  background: var(--chart-track);
+  background: var(--data-track);
 }
 .brush-overlay {
   position: absolute;
@@ -351,7 +367,7 @@ function reset() {
   position: absolute;
   top: 0;
   bottom: 0;
-  background: rgba(15, 23, 42, 0.22);
+  background: var(--brush-dim);
   pointer-events: none;
 }
 .handle {
@@ -367,13 +383,13 @@ function reset() {
 }
 .grip {
   width: 2px;
-  background: var(--text-primary);
+  background: var(--content-primary);
   border-radius: 1px;
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 0 1px var(--brush-grip-ring);
 }
 .handle:hover .grip,
 .handle.active .grip {
-  background: var(--brand-primary);
+  background: var(--color-brand);
 }
 
 /* Lap strip: 10px tall, segments fill the full chart width via percentages. */
@@ -381,7 +397,7 @@ function reset() {
   position: relative;
   height: 10px;
   margin-top: 2px;
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
   border-radius: var(--radius-sm);
   overflow: hidden;
 }
@@ -390,7 +406,7 @@ function reset() {
   top: 0;
   bottom: 0;
   border: none;
-  border-right: 1px solid rgba(255, 255, 255, 0.7);
+  border-right: 1px solid var(--brush-divider);
   padding: 0;
   cursor: pointer;
   transition: filter 0.12s ease;
@@ -407,10 +423,10 @@ function reset() {
   justify-content: space-between;
   align-items: center;
   margin-top: 0.45rem;
-  font-size: 0.76rem;
+  font-size: var(--text-size-annotation);
 }
 .range-label {
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
   font-variant-numeric: tabular-nums;
 }
 .reset-btn {
@@ -419,12 +435,12 @@ function reset() {
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius-sm);
   padding: 0.22rem 0.6rem;
-  font-size: 0.76rem;
-  color: var(--text-secondary);
+  font-size: var(--text-size-annotation);
+  color: var(--content-secondary);
   cursor: pointer;
 }
 .reset-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
+  background: var(--background-hover);
+  color: var(--content-primary);
 }
 </style>

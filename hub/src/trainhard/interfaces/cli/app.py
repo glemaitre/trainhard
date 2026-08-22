@@ -24,7 +24,6 @@ from trainhard.domain.identity.service import (
 )
 from trainhard.domain.ingest.sync import (
     backfill_power_curves,
-    refresh_athlete_settings,
     sync_athlete_window,
 )
 from trainhard.infrastructure.database.models import Athlete, User, WorkoutFile
@@ -168,37 +167,6 @@ def athletes_list(
                 typer.echo(f"{aid!s:>10}  {name}")
 
     asyncio.run(_run())
-
-
-@athletes_app.command("refresh")
-def athletes_refresh(
-    cookie: str | None = typer.Option(
-        None,
-        "--cookie",
-        help="Production_tpAuth cookie (defaults to TP_AUTH_COOKIE in .env)",
-    ),
-    athlete: str | None = typer.Option(
-        None, "--athlete", help="Refresh only this athlete (numeric ID)"
-    ),
-) -> None:
-    """Refetch athlete settings (FTP, threshold HR, zones) without re-syncing
-    workouts. Useful to backfill zones for already-synced athletes.
-    """
-    cookie = _resolve_cookie(cookie)
-    init_schema()
-    aid: int | None = None
-    if athlete is not None:
-        try:
-            aid = int(athlete)
-        except ValueError:
-            raise typer.BadParameter("--athlete must be a numeric ID") from None
-    stats = asyncio.run(
-        refresh_athlete_settings(cookie, tp_athlete_id=aid)
-    )
-    typer.echo(
-        f"athletes={stats['athletes']} updated={stats['updated']} "
-        f"skipped={stats['skipped']}"
-    )
 
 
 @pc_app.command("backfill")

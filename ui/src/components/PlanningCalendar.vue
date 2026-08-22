@@ -162,21 +162,23 @@ async function onDelete(p: PlannedWorkout) {
 function chipColor(category: string | null): string {
   switch (category) {
     case 'Recovery':
-      return '#94a3b8'
+      return 'var(--data-slate)'
     case 'Endurance':
-      return '#16a34a'
+      return 'var(--data-endurance)'
     case 'Tempo':
-      return '#0ea5e9'
+      return 'var(--data-sky)'
     case 'Threshold':
-      return '#a855f7'
+      return 'var(--data-purple)'
     case 'VO2max':
-      return '#f97316'
+      // No `--data-*` token matches this value yet.
+      return 'var(--data-vo2max)'
     case 'Anaerobic':
-      return '#ef4444'
+      return 'var(--data-negative)'
     case 'Sprint':
-      return '#dc2626'
+      // No `--data-*` token matches this value yet.
+      return 'var(--data-sprint)'
     default:
-      return '#64748b'
+      return 'var(--data-slate-dark)'
   }
 }
 </script>
@@ -277,35 +279,35 @@ function chipColor(category: string | null): string {
 }
 .cal-title {
   margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: var(--text-size-base);
+  font-weight: var(--font-weight-semibold);
   min-width: 9rem;
   text-align: center;
 }
 .nav-btn,
 .today-btn {
   font: inherit;
-  font-size: 0.9rem;
+  font-size: var(--text-size-body);
   padding: 0.25rem 0.65rem;
   border: 1px solid var(--border-secondary);
-  background: var(--bg-primary);
-  color: var(--text-primary);
+  background: var(--background-primary);
+  color: var(--content-primary);
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
 .today-btn {
   margin-left: 0.4rem;
-  font-size: 0.78rem;
+  font-size: var(--text-size-caption);
 }
 .nav-btn:hover,
 .today-btn:hover {
-  border-color: var(--brand-primary);
-  color: var(--brand-primary);
+  border-color: var(--color-brand);
+  color: var(--color-brand);
 }
 .hint {
   margin: 0;
-  font-size: 0.78rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-caption);
+  color: var(--content-tertiary);
 }
 .grid {
   display: grid;
@@ -317,16 +319,16 @@ function chipColor(category: string | null): string {
   overflow: hidden;
 }
 .grid-head {
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
   padding: 0.35rem 0.5rem;
-  font-size: 0.72rem;
-  letter-spacing: 0.04em;
+  font-size: var(--text-size-overline);
+  letter-spacing: var(--tracking-overline);
   text-transform: uppercase;
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
   text-align: left;
 }
 .cell {
-  background: var(--bg-primary);
+  background: var(--background-primary);
   min-height: 92px;
   padding: 0.35rem 0.45rem;
   display: flex;
@@ -335,18 +337,18 @@ function chipColor(category: string | null): string {
   cursor: pointer;
 }
 .cell:hover {
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
 }
 .cell.not-in-month {
-  background: var(--bg-tertiary);
-  color: var(--text-tertiary);
+  background: var(--background-tertiary);
+  color: var(--content-tertiary);
   cursor: default;
 }
 .cell.not-in-month:hover {
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
 }
 .cell.today {
-  outline: 2px solid var(--brand-primary);
+  outline: 2px solid var(--color-brand);
   outline-offset: -2px;
 }
 .cell.past {
@@ -358,12 +360,12 @@ function chipColor(category: string | null): string {
   align-items: baseline;
 }
 .cell-day {
-  font-size: 0.85rem;
-  font-weight: 600;
+  font-size: var(--text-size-control);
+  font-weight: var(--font-weight-semibold);
 }
 .cell-tss {
-  font-size: 0.7rem;
-  color: var(--text-secondary);
+  font-size: var(--text-size-overline-sm);
+  color: var(--content-secondary);
   font-variant-numeric: tabular-nums;
 }
 .chips {
@@ -376,12 +378,12 @@ function chipColor(category: string | null): string {
   align-items: center;
   justify-content: space-between;
   gap: 0.25rem;
-  background: var(--bg-tertiary);
-  border-left: 3px solid var(--brand-primary);
+  background: var(--background-tertiary);
+  border-left: 3px solid var(--color-brand);
   border-radius: 3px;
   padding: 0.15rem 0.3rem;
-  font-size: 0.74rem;
-  line-height: 1.15;
+  font-size: var(--text-size-table-heading);
+  line-height: var(--line-height-chip);
 }
 .chip-name {
   white-space: nowrap;
@@ -391,23 +393,23 @@ function chipColor(category: string | null): string {
 .chip-del {
   background: transparent;
   border: none;
-  color: var(--text-tertiary);
-  font-size: 0.95rem;
-  line-height: 1;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-card-title);
+  line-height: var(--line-height-none);
   padding: 0 0.15rem;
   cursor: pointer;
   flex-shrink: 0;
 }
 .chip-del:hover {
-  color: var(--status-error);
+  color: var(--content-negative);
 }
 .state-line {
   margin: 0;
 }
 .state-line.error {
-  color: var(--status-error);
+  color: var(--content-negative);
 }
 .text-muted {
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
 }
 </style>

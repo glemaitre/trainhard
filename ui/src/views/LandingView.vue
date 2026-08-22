@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
+import Simplebar from 'simplebar-vue'
 
 interface Feature {
   icon: string
@@ -101,12 +102,14 @@ const features: Feature[] = [
           The whole stack is wired through <code>pixi</code> — no system
           Postgres or Node required.
         </p>
-        <pre class="code-block"><code>pixi install                       <span class="comment"># env from pixi.lock</span>
+        <Simplebar class="code-scroll">
+          <pre class="code-block"><code>pixi install                       <span class="comment"># env from pixi.lock</span>
 pixi run db-setup                  <span class="comment"># init local Postgres + schema</span>
 pixi run trainhard sync --cookie "&lt;Production_tpAuth&gt;" --all \
   --start 2026-01-01 --end 2026-12-31   <span class="comment"># pull every coached athlete</span>
 pixi run api &amp;                    <span class="comment"># FastAPI on :8000</span>
 pixi run frontend                  <span class="comment"># web UI on :5173</span></code></pre>
+        </Simplebar>
         <p class="hint">
           Connect TrainingPeaks at
           <RouterLink to="/coach/profile">/coach/profile</RouterLink>
@@ -129,13 +132,13 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
 .landing {
   display: flex;
   flex-direction: column;
-  background: var(--bg-primary);
-  color: var(--text-primary);
+  background: var(--background-primary);
+  color: var(--content-primary);
 }
 
 .hero {
-  background: var(--brand-gradient);
-  color: #fff;
+  background: var(--background-brand-gradient);
+  color: var(--content-inverse);
   padding: 4rem 1.5rem 4.5rem;
 }
 .hero-inner {
@@ -148,28 +151,28 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
   gap: 1rem;
 }
 .hero-title {
-  font-family: 'Saira Stencil One', 'Stardos Stencil', Impact, sans-serif;
-  font-size: clamp(2.4rem, 6vw, 3.6rem);
-  letter-spacing: 0.045em;
+  font-family: var(--font-family-display);
+  font-size: var(--text-size-hero-title);
+  letter-spacing: var(--tracking-brand);
   text-transform: uppercase;
   margin: 0;
-  line-height: 1;
+  line-height: var(--line-height-none);
 }
 .hash {
   margin-right: 0.04em;
 }
 .hero-tagline {
-  font-size: clamp(1.05rem, 2.2vw, 1.35rem);
-  font-weight: 500;
+  font-size: var(--text-size-hero-subtitle);
+  font-weight: var(--font-weight-medium);
   margin: 0;
   opacity: 0.95;
 }
 .hero-lede {
-  font-size: 1rem;
-  line-height: 1.6;
+  font-size: var(--text-size-base);
+  line-height: var(--line-height-relaxed);
   margin: 0;
   max-width: 720px;
-  color: rgba(255, 255, 255, 0.9);
+  color: var(--content-inverse-subtle);
 }
 .hero-cta {
   display: flex;
@@ -183,8 +186,8 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
   align-items: center;
   gap: 0.45rem;
   font: inherit;
-  font-size: 0.95rem;
-  font-weight: 600;
+  font-size: var(--text-size-card-title);
+  font-weight: var(--font-weight-semibold);
   padding: 0.65rem 1.1rem;
   border-radius: var(--radius-md);
   border: 1px solid transparent;
@@ -193,26 +196,26 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
   transition: filter 0.12s ease, background 0.12s ease;
 }
 .btn-primary {
-  background: #fff;
-  color: var(--brand-primary);
+  background: var(--background-inverse);
+  color: var(--color-brand);
 }
 .btn-primary:hover {
   filter: brightness(0.95);
   text-decoration: none;
 }
 .btn-secondary {
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-  border-color: rgba(255, 255, 255, 0.4);
+  background: var(--background-inverse-subtle);
+  color: var(--content-inverse);
+  border-color: var(--border-inverse-muted);
 }
 .btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: var(--background-inverse-hover);
   text-decoration: none;
 }
 
 .features {
   padding: 3.5rem 1.5rem;
-  background: var(--bg-primary);
+  background: var(--background-primary);
 }
 .features-inner {
   max-width: 1100px;
@@ -220,9 +223,9 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
 }
 .section-title {
   margin: 0 0 1.5rem;
-  font-size: clamp(1.25rem, 2.4vw, 1.5rem);
-  font-weight: 700;
-  color: var(--text-primary);
+  font-size: var(--text-size-responsive-title);
+  font-weight: var(--font-weight-bold);
+  color: var(--content-primary);
   text-align: center;
 }
 .feature-grid {
@@ -234,38 +237,38 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
   display: flex;
   flex-direction: column;
   gap: 0.55rem;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
+  background: var(--background-card);
+  border: 1px solid var(--border-primary);
   border-radius: 12px;
   padding: 1.2rem 1.1rem;
-  box-shadow: var(--card-shadow);
+  box-shadow: var(--shadow-card);
 }
 .feature-icon {
-  font-size: 1.4rem;
-  color: var(--brand-primary);
+  font-size: var(--text-size-display-sm);
+  color: var(--color-brand);
   width: 2.2rem;
   height: 2.2rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: rgba(255, 102, 0, 0.10);
+  background: var(--background-brand-muted);
 }
 .feature-title {
   margin: 0;
-  font-size: 1.02rem;
-  font-weight: 600;
+  font-size: var(--text-size-feature);
+  font-weight: var(--font-weight-semibold);
 }
 .feature-body {
   margin: 0;
-  font-size: 0.9rem;
-  line-height: 1.5;
-  color: var(--text-secondary);
+  font-size: var(--text-size-body);
+  line-height: var(--line-height-body);
+  color: var(--content-secondary);
 }
 
 .quickstart {
   padding: 3rem 1.5rem 3.5rem;
-  background: var(--bg-secondary);
+  background: var(--background-secondary);
   border-top: 1px solid var(--border-muted);
   border-bottom: 1px solid var(--border-muted);
 }
@@ -276,45 +279,49 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
 .quickstart-lede {
   text-align: center;
   margin: 0 0 1.25rem;
-  color: var(--text-secondary);
-  font-size: 0.95rem;
+  color: var(--content-secondary);
+  font-size: var(--text-size-card-title);
 }
-.code-block {
-  margin: 0;
-  padding: 1rem 1.15rem;
-  background: var(--bg-primary);
+.code-scroll {
+  max-width: 100%;
+  background: var(--background-primary);
   border: 1px solid var(--border-primary);
   border-radius: 10px;
-  overflow-x: auto;
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.85rem;
-  line-height: 1.55;
-  color: var(--text-primary);
+}
+.code-block {
+  width: max-content;
+  min-width: 100%;
+  margin: 0;
+  padding: 1rem 1.15rem;
+  font-family: var(--font-family-mono);
+  font-size: var(--text-size-control);
+  line-height: var(--line-height-code);
+  color: var(--content-primary);
 }
 .code-block .comment {
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
 }
 .hint {
   margin: 0.9rem 0 0;
   text-align: center;
-  font-size: 0.82rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-supporting);
+  color: var(--content-tertiary);
 }
 .hint code,
 .quickstart-lede code {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.85em;
+  font-family: var(--font-family-mono);
+  font-size: var(--text-size-code-relative);
   padding: 0.05rem 0.3rem;
   border-radius: 4px;
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
+  background: var(--background-tertiary);
+  color: var(--content-primary);
 }
 
 .landing-foot {
   padding: 1.5rem 1.5rem 2rem;
   text-align: center;
-  color: var(--text-tertiary);
-  font-size: 0.85rem;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-control);
 }
 .landing-foot p {
   margin: 0;

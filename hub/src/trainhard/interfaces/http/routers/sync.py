@@ -1,4 +1,4 @@
-"""TrainingPeaks refresh and sync triggers."""
+"""TrainingPeaks ride sync trigger."""
 from __future__ import annotations
 
 import uuid
@@ -14,15 +14,12 @@ from trainhard.domain.identity.service import (
     require_athlete_access,
     resolve_tp_cookie,
 )
-from trainhard.domain.ingest.sync import (
-    refresh_athlete_profile,
-    refresh_athlete_zones,
-    sync_athlete_window,
-)
+from trainhard.domain.ingest.sync import sync_athlete_window
 from trainhard.infrastructure.database.models import User
 from trainhard.interfaces.http.deps import get_current_active_user, get_session
 
 router = APIRouter()
+
 
 def _resolve_tp_cookie_for_user(session: Session, user: User) -> tuple[str, Settings]:
     try:
@@ -39,55 +36,13 @@ def _resolve_tp_cookie_for_user(session: Session, user: User) -> tuple[str, Sett
     return cookie, cfg
 
 
-@router.post("/api/athletes/{athlete_id}/refresh-profile")
-async def athlete_refresh_profile(
-    athlete_id: uuid.UUID,
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    session: Annotated[Session, Depends(get_session)],
-) -> dict[str, int]:
-    """Re-fetch demographics from TrainingPeaks (no workout download)."""
-    require_athlete_access(session, athlete_id, current_user)
-    cookie, _cfg = _resolve_tp_cookie_for_user(session, current_user)
-    try:
-        result = await refresh_athlete_profile(
-            cookie, workspace_id=athlete_id
-        )
-    except RuntimeError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    db_user = session.get(User, current_user.id)
-    if db_user is not None:
-        mark_tp_cookie_used(session, db_user)
-    return result
-
-
-@router.post("/api/athletes/{athlete_id}/refresh-zones")
-async def athlete_refresh_zones(
-    athlete_id: uuid.UUID,
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    session: Annotated[Session, Depends(get_session)],
-) -> dict[str, int]:
-    """Re-fetch power/HR zones from TrainingPeaks (no workout download)."""
-    require_athlete_access(session, athlete_id, current_user)
-    cookie, _cfg = _resolve_tp_cookie_for_user(session, current_user)
-    try:
-        result = await refresh_athlete_zones(
-            cookie, workspace_id=athlete_id
-        )
-    except RuntimeError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    db_user = session.get(User, current_user.id)
-    if db_user is not None:
-        mark_tp_cookie_used(session, db_user)
-    return result
-
-
 @router.post("/api/athletes/{athlete_id}/sync")
 async def athlete_sync(
     athlete_id: uuid.UUID,
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> dict[str, int]:
-    """Download workouts + FIT files (all-time window; skips files already in DB)."""
+    """Download new FIT rides (skips files already in DB; does not overwrite athlete data)."""
     require_athlete_access(session, athlete_id, current_user)
     cookie, cfg = _resolve_tp_cookie_for_user(session, current_user)
     start_d = date(2010, 1, 1)
@@ -108,4 +63,3 @@ async def athlete_sync(
     if db_user is not None:
         mark_tp_cookie_used(session, db_user)
     return result
-

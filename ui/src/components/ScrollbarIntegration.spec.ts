@@ -1,0 +1,79 @@
+import { mount, type VueWrapper } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import LandingView from '../views/LandingView.vue'
+import CalendarPanel from './CalendarPanel.vue'
+import LapTable from './LapTable.vue'
+import TemplatePickerModal from './TemplatePickerModal.vue'
+import dropdownSource from './DropdownMenu.vue?raw'
+
+const wrappers: VueWrapper[] = []
+
+function remember(wrapper: VueWrapper): VueWrapper {
+  wrappers.push(wrapper)
+  return wrapper
+}
+
+afterEach(() => {
+  wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
+})
+
+describe('scrollbar integrations', () => {
+  it('uses SimpleBar for the modal and horizontal content regions', () => {
+    const modal = remember(
+      mount(TemplatePickerModal, {
+        props: {
+          day: '2026-08-22',
+          loadTemplates: vi.fn().mockResolvedValue([]),
+          createPlanned: vi.fn().mockResolvedValue(undefined),
+        },
+      }),
+    )
+    const laps = remember(mount(LapTable, { props: { laps: [] } }))
+    const landing = remember(
+      mount(LandingView, {
+        global: { stubs: { RouterLink: true } },
+      }),
+    )
+
+    expect(modal.get('.modal-body').attributes('data-simplebar')).toBeDefined()
+    expect(laps.get('.table-wrap').attributes('data-simplebar')).toBeDefined()
+    expect(landing.get('.code-scroll').attributes('data-simplebar')).toBeDefined()
+  })
+
+  it('uses SimpleBar for the weekly calendar table', () => {
+    const calendar = remember(
+      mount(CalendarPanel, {
+        props: {
+          athleteId: 'athlete-1',
+          mode: 'weeks',
+          loadWorkouts: vi.fn().mockResolvedValue([]),
+          loadPmc: vi.fn().mockResolvedValue({
+            athlete_id: 'athlete-1',
+            start: null,
+            end: null,
+            period: null,
+            tau_ctl: 42,
+            tau_atl: 7,
+            ride_count: 0,
+            forecast_start: null,
+            forecast_days: 0,
+            points: [],
+          }),
+        },
+        global: { stubs: { RouterLink: true } },
+      }),
+    )
+
+    expect(
+      calendar.get('.weeks-table-wrap').attributes('data-simplebar'),
+    ).toBeDefined()
+  })
+
+  it('keeps intrinsic-width dropdowns native and brand styled', () => {
+    expect(dropdownSource).not.toContain("from 'simplebar-vue'")
+    expect(dropdownSource).toContain(
+      'scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track)',
+    )
+    expect(dropdownSource).toContain('.dropdown-body::-webkit-scrollbar-thumb')
+  })
+})

@@ -12,7 +12,9 @@ import {
   Tooltip,
   type TooltipItem,
 } from 'chart.js'
+import { useTheme } from '../composables/useTheme'
 import { fmtChartTime } from '../lib/metrics'
+import { readThemeToken, type ThemeToken } from '../lib/theme'
 
 ChartJS.register(
   CategoryScale,
@@ -27,7 +29,8 @@ ChartJS.register(
 const props = withDefaults(
   defineProps<{
     title: string
-    color: string
+    colorToken: ThemeToken
+    fillColorToken: ThemeToken
     unit?: string
     xs: number[]
     ys: (number | null)[]
@@ -41,13 +44,27 @@ const emit = defineEmits<{
   hover: [t: number | null]
 }>()
 
+const { resolved } = useTheme()
+
+// Chart.js only accepts literal colors, so tokens are resolved when the config
+// is built. Touching `resolved` makes the reads re-run on a live theme switch.
+const chartTheme = computed(() => {
+  void resolved.value
+  return {
+    color: readThemeToken(props.colorToken),
+    fill: readThemeToken(props.fillColorToken),
+    grid: readThemeToken('--data-grid'),
+    gridSubtle: readThemeToken('--data-grid-subtle'),
+  }
+})
+
 const chartData = computed(() => ({
   datasets: [
     {
       label: props.title,
       data: props.xs.map((x, i) => ({ x, y: props.ys[i] })),
-      borderColor: props.color,
-      backgroundColor: props.fill ? `${props.color}26` : 'transparent',
+      borderColor: chartTheme.value.color,
+      backgroundColor: props.fill ? chartTheme.value.fill : 'transparent',
       fill: props.fill,
       pointRadius: 0,
       borderWidth: 1.5,
@@ -86,7 +103,7 @@ const options = computed(() => ({
       type: 'linear' as const,
       bounds: 'data' as const,
       title: { display: false },
-      grid: { color: 'rgba(148, 163, 184, 0.18)' },
+      grid: { color: chartTheme.value.gridSubtle },
       ticks: {
         callback: (v: number | string) => fmtChartTime(v),
         maxTicksLimit: 8,
@@ -94,7 +111,7 @@ const options = computed(() => ({
     },
     y: {
       title: { display: !!props.unit, text: props.unit },
-      grid: { color: 'rgba(148, 163, 184, 0.22)' },
+      grid: { color: chartTheme.value.grid },
     },
   },
 }))
@@ -103,7 +120,7 @@ const options = computed(() => ({
 <template>
   <div class="metric-chart" @mouseleave="emit('hover', null)">
     <div class="chart-header">
-      <span class="dot" :style="{ background: color }" />
+      <span class="dot" :style="{ background: `var(${colorToken})` }" />
       <span class="title">{{ title }}</span>
       <span v-if="unit" class="unit text-muted">{{ unit }}</span>
     </div>
@@ -115,7 +132,7 @@ const options = computed(() => ({
 
 <style scoped>
 .metric-chart {
-  background: var(--card-bg);
+  background: var(--background-card);
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
   padding: 0.85rem 1rem 0.9rem;
@@ -134,11 +151,11 @@ const options = computed(() => ({
   transform: translateY(-1px);
 }
 .title {
-  font-weight: 600;
-  font-size: 0.92rem;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--text-size-chart-title);
 }
 .unit {
-  font-size: 0.78rem;
+  font-size: var(--text-size-caption);
 }
 .chart-wrap {
   position: relative;

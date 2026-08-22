@@ -2,12 +2,16 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import L from 'leaflet'
 import type { TrackBounds, TrackPoint } from '../lib/api'
+import { readThemeToken } from '../lib/theme'
+import { useTheme } from '../composables/useTheme'
 
 const props = defineProps<{
   points: TrackPoint[]
   bounds: TrackBounds | null
   cursorPoint?: TrackPoint | null
 }>()
+
+const { resolved: resolvedTheme } = useTheme()
 
 const mapEl = ref<HTMLDivElement | null>(null)
 let map: L.Map | null = null
@@ -44,21 +48,22 @@ function render() {
   if (coords.length === 0) return
 
   polyline = L.polyline(coords, {
-    color: '#ff6600',
+    color: readThemeToken('--map-route'),
     weight: 4,
     opacity: 0.95,
   }).addTo(map)
 
+  const markerBorder = readThemeToken('--map-marker-border')
   startMarker = L.circleMarker(coords[0], {
-    color: '#fff',
-    fillColor: '#10b981',
+    color: markerBorder,
+    fillColor: readThemeToken('--map-start'),
     fillOpacity: 1,
     weight: 2,
     radius: 6,
   }).addTo(map)
   endMarker = L.circleMarker(coords[coords.length - 1], {
-    color: '#fff',
-    fillColor: '#ef4444',
+    color: markerBorder,
+    fillColor: readThemeToken('--map-end'),
     fillOpacity: 1,
     weight: 2,
     radius: 6,
@@ -93,8 +98,8 @@ function applyCursor(p: TrackPoint | null) {
   if (!cursorMarker) {
     cursorMarker = L.circleMarker(latlng, {
       radius: 7,
-      color: '#fff',
-      fillColor: '#1e293b',
+      color: readThemeToken('--map-marker-border'),
+      fillColor: readThemeToken('--map-cursor'),
       fillOpacity: 1,
       weight: 2,
       pane: 'markerPane',
@@ -110,6 +115,8 @@ watch(
   () => props.cursorPoint,
   (p) => applyCursor(p ?? null),
 )
+// Leaflet paints onto canvas/SVG, so token values must be re-read on a theme swap.
+watch(resolvedTheme, render)
 onBeforeUnmount(() => {
   map?.remove()
   map = null

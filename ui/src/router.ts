@@ -1,4 +1,4 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import {
   authReady,
   currentUser,
@@ -16,24 +16,48 @@ import RegisterView from './views/RegisterView.vue'
 import AcceptInviteView from './views/AcceptInviteView.vue'
 import CoachProfileView from './views/CoachProfileView.vue'
 
-const publicRouteNames = new Set(['landing', 'login', 'register', 'invite'])
+const publicRouteNames = new Set([
+  'landing',
+  'login',
+  'register',
+  'invite',
+  'components',
+])
+
+const devOnlyRoutes: RouteRecordRaw[] = import.meta.env.DEV
+  ? [
+      {
+        path: '/components',
+        name: 'components',
+        component: () => import('./views/components/ComponentsView.vue'),
+        meta: { workspace: true },
+      },
+    ]
+  : []
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
+    ...devOnlyRoutes,
     { path: '/', name: 'landing', component: LandingView },
     { path: '/login', name: 'login', component: LoginView },
     { path: '/register', name: 'register', component: RegisterView },
     { path: '/invite/:token', name: 'invite', component: AcceptInviteView, props: true },
     { path: '/coach/profile', name: 'coach-profile', component: CoachProfileView },
     { path: '/athletes', name: 'athletes', component: AthletesView },
-    { path: '/athletes/:athleteId', name: 'athlete', component: AthleteView, props: true },
+    {
+      path: '/athletes/:athleteId',
+      name: 'athlete',
+      component: AthleteView,
+      props: true,
+      meta: { workspace: true },
+    },
     {
       path: '/workouts/:workoutId',
       name: 'workout',
       component: WorkoutView,
       props: true,
-      meta: { sidebar: true },
+      meta: { workspace: true },
     },
   ],
 })

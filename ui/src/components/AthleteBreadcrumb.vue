@@ -1,0 +1,241 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type {
+  BreadcrumbAthlete,
+  BreadcrumbSelect as BreadcrumbSelectModel,
+} from '../composables/useBreadcrumb'
+import type { Athlete } from '../lib/api'
+import BreadcrumbSelect from './BreadcrumbSelect.vue'
+import DropdownMenu from './DropdownMenu.vue'
+
+const props = defineProps<{
+  athlete?: BreadcrumbAthlete
+  current?: string
+  tab?: BreadcrumbSelectModel
+  block?: BreadcrumbSelectModel
+  athletes: Athlete[] | null
+  loading: boolean
+  error: string | null
+}>()
+
+const emit = defineEmits<{
+  open: []
+}>()
+
+const sortedAthletes = computed(() => {
+  const list = props.athletes ?? []
+  return [...list].sort((a, b) => {
+    const lastName = (a.last_name ?? '').localeCompare(b.last_name ?? '')
+    if (lastName !== 0) return lastName
+    const firstName = (a.first_name ?? '').localeCompare(b.first_name ?? '')
+    if (firstName !== 0) return firstName
+    return a.athlete_id.localeCompare(b.athlete_id)
+  })
+})
+
+function fullName(athlete: Athlete): string {
+  const parts = [athlete.first_name, athlete.last_name].filter(Boolean)
+  if (parts.length) return parts.join(' ')
+  return athlete.email ?? `Athlete ${athlete.athlete_id.slice(0, 8)}`
+}
+</script>
+
+<template>
+  <nav class="athlete-breadcrumb" aria-label="Athlete breadcrumb">
+    <RouterLink to="/athletes" class="breadcrumb-link">
+      <i class="fa-solid fa-users" aria-hidden="true" />
+      <span>Athletes</span>
+    </RouterLink>
+
+    <template v-if="athlete">
+      <i class="breadcrumb-separator fa-solid fa-chevron-right" aria-hidden="true" />
+
+      <DropdownMenu align="right" :max-visible-items="5" @open="emit('open')">
+        <template #trigger="{ open, toggle, triggerAttrs }">
+          <button
+            v-bind="triggerAttrs"
+            type="button"
+            class="athlete-trigger"
+            :class="{ open }"
+            :title="athlete.label"
+            @click="toggle"
+          >
+            <span>{{ athlete.label }}</span>
+            <i class="fa-solid fa-chevron-down" aria-hidden="true" />
+          </button>
+        </template>
+
+        <template #default="{ close }">
+          <p v-if="loading" class="menu-state">Loading…</p>
+          <p v-else-if="error" class="menu-state error">{{ error }}</p>
+          <p v-else-if="sortedAthletes.length === 0" class="menu-state">
+            No athletes synced yet.
+          </p>
+
+          <template v-else>
+            <RouterLink
+              v-for="option in sortedAthletes"
+              :key="option.athlete_id"
+              :to="`/athletes/${option.athlete_id}`"
+              class="athlete-option"
+              :class="{ selected: option.athlete_id === athlete.athleteId }"
+              role="menuitem"
+              @click="close()"
+            >
+              <span class="athlete-name">{{ fullName(option) }}</span>
+            </RouterLink>
+          </template>
+        </template>
+      </DropdownMenu>
+    </template>
+
+    <template v-if="current">
+      <i class="breadcrumb-separator fa-solid fa-chevron-right" aria-hidden="true" />
+      <span class="breadcrumb-current" :title="current">{{ current }}</span>
+    </template>
+
+    <template v-if="tab">
+      <i class="breadcrumb-separator fa-solid fa-chevron-right" aria-hidden="true" />
+      <BreadcrumbSelect :select="tab" label="Section" />
+    </template>
+
+    <template v-if="block">
+      <i
+        class="breadcrumb-separator block-separator fa-solid fa-chevron-right"
+        aria-hidden="true"
+      />
+      <BreadcrumbSelect class="breadcrumb-block" :select="block" label="Subsection" />
+    </template>
+  </nav>
+</template>
+
+<style scoped>
+.athlete-breadcrumb {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: var(--text-size-nav);
+}
+
+.breadcrumb-link,
+.athlete-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  border-radius: var(--radius-sm);
+  color: var(--content-secondary);
+  font-weight: var(--font-weight-medium);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.breadcrumb-link {
+  padding: 0.4rem 0.5rem;
+}
+
+.breadcrumb-link:hover,
+.athlete-trigger:hover,
+.athlete-trigger.open {
+  background: var(--background-hover);
+  color: var(--color-brand);
+  text-decoration: none;
+}
+
+.athlete-trigger {
+  max-width: min(18rem, 35vw);
+  padding: 0.4rem 0.5rem;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+}
+
+.athlete-trigger span,
+.breadcrumb-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.athlete-trigger i {
+  flex-shrink: 0;
+  font-size: var(--text-size-tiny);
+  transition: transform 0.15s ease;
+}
+
+.athlete-trigger.open i {
+  transform: rotate(180deg);
+}
+
+.breadcrumb-separator {
+  flex-shrink: 0;
+  color: var(--content-muted);
+  font-size: var(--text-size-tiny);
+}
+
+.breadcrumb-current {
+  color: var(--content-tertiary);
+}
+
+.athlete-option {
+  display: flex;
+  min-height: 2.75rem;
+  max-width: calc(100vw - 3rem);
+  align-items: center;
+  padding: 0.55rem 0.7rem;
+  border-radius: var(--radius-sm);
+  color: var(--content-secondary);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.athlete-option:hover {
+  background: var(--background-hover);
+  color: var(--color-brand);
+  text-decoration: none;
+}
+
+.athlete-option.selected {
+  color: var(--color-brand);
+  font-weight: var(--font-weight-semibold);
+}
+
+.athlete-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.menu-state {
+  margin: 0;
+  padding: 0.75rem;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-supporting);
+}
+
+.menu-state.error {
+  color: var(--content-negative);
+}
+
+@media (max-width: 768px) {
+  .athlete-breadcrumb {
+    font-size: var(--text-size-compact);
+  }
+
+  .breadcrumb-link span {
+    display: none;
+  }
+
+  .athlete-trigger {
+    max-width: min(11rem, 25vw);
+  }
+
+  .breadcrumb-current,
+  .breadcrumb-block,
+  .block-separator {
+    display: none;
+  }
+}
+</style>

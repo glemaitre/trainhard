@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import {
   api,
   type AthleteDetail,
@@ -31,17 +38,60 @@ import ElevationBrushPanel from '../components/ElevationBrushPanel.vue'
 import CombinedChart from '../components/CombinedChart.vue'
 import PowerCurveCompare from '../components/PowerCurveCompare.vue'
 import PowerZoneDistributionTable from '../components/PowerZoneDistributionTable.vue'
-import WorkoutSidebar, { type SidebarItem } from '../components/WorkoutSidebar.vue'
-import { clearCrumb, setCrumb } from '../composables/useBreadcrumb'
+import WorkspaceLayout, {
+  type WorkspaceNavItem,
+} from '../components/WorkspaceLayout.vue'
+import {
+  clearCrumb,
+  setCrumb,
+  workspaceCrumbSelects,
+} from '../composables/useBreadcrumb'
 import { currentUser, resolveViewMode, viewMode } from '../lib/auth'
 
 const props = defineProps<{ workoutId: string }>()
+
+const route = useRoute()
+const router = useRouter()
 
 const workout = ref<WorkoutDetail | null>(null)
 const athleteDetail = ref<AthleteDetail | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
 const activeSection = ref<string>('overview')
+const activeBlock = ref<string | null>(null)
+const workspace = ref<InstanceType<typeof WorkspaceLayout> | null>(null)
+
+const TOP_SECTIONS = new Set(['overview', 'analysis', 'laps'])
+const LEGACY_ANALYSIS_SECTIONS = new Set(['heart-rate', 'power-curve'])
+
+function sectionFromRoute(): string {
+  const section = String(route.query.section ?? '')
+  if (TOP_SECTIONS.has(section)) return section
+  if (LEGACY_ANALYSIS_SECTIONS.has(route.hash.replace(/^#/, ''))) {
+    return 'analysis'
+  }
+  if (LEGACY_ANALYSIS_SECTIONS.has(section)) return 'analysis'
+  return 'overview'
+}
+
+function blockFromRoute(): string | null {
+  const hash = route.hash.replace(/^#/, '')
+  if (hash) return hash
+  const section = String(route.query.section ?? '')
+  return LEGACY_ANALYSIS_SECTIONS.has(section) ? section : null
+}
+
+function syncRouteState(scrollToBlock = false) {
+  activeSection.value = sectionFromRoute()
+  activeBlock.value = blockFromRoute()
+  if (scrollToBlock && activeBlock.value) {
+    void nextTick(() => {
+      workspace.value?.scrollElement
+        ?.querySelector<HTMLElement>(`#block-${activeBlock.value}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+  }
+}
 
 const workoutIdNum = computed(() => Number(props.workoutId))
 const tt = useTrack(workoutIdNum)
@@ -125,7 +175,7 @@ async function loadPowerCurves() {
 }
 
 watch(pcPeriod, () => {
-  if (activeSection.value === 'power-curve') fetchAthletePc()
+  if (activeSection.value === 'analysis') fetchAthletePc()
 })
 
 const headline = computed(() => {
@@ -149,21 +199,30 @@ function updateCrumb() {
   }
   const mode = currentUser.value ? resolveViewMode(currentUser.value) : 'coach'
   const athleteId = workout.value.athlete_id
+  const selects = workspaceCrumbSelects(
+    workspaceItems.value,
+    activeSection.value,
+    activeBlock.value,
+    onSelect,
+  )
   if (mode === 'athlete') {
     setCrumb({
       parent: {
         label: 'Back to calendar',
         to: `/athletes/${athleteId}?section=calendar`,
       },
+      ...selects,
     })
     return
   }
   setCrumb({
-    parent: {
+    athlete: {
+      athleteId,
       label: athleteDisplayName(),
       to: `/athletes/${athleteId}?section=calendar`,
     },
     current: headline.value,
+    ...selects,
   })
 }
 
@@ -172,7 +231,7 @@ async function load() {
   error.value = null
   workout.value = null
   athleteDetail.value = null
-  activeSection.value = 'overview'
+  syncRouteState()
   ridePc.value = null
   athletePc.value = null
   distributionBinMode.value = 'zones'
@@ -191,13 +250,40 @@ async function load() {
   } finally {
     loading.value = false
     updateCrumb()
+    syncRouteState(true)
+    await nextTick()
+    refreshScrollspy()
   }
 }
 
 onMounted(load)
-onBeforeUnmount(clearCrumb)
+onBeforeUnmount(() => {
+  clearCrumb()
+  scrollspyObserver?.disconnect()
+})
 watch(workoutIdNum, load)
-watch([workout, athleteDetail, headline, viewMode], updateCrumb)
+watch(
+  [workout, athleteDetail, headline, viewMode, activeSection, activeBlock],
+  updateCrumb,
+)
+watch(
+  () => [route.query.section, route.hash] as const,
+  () => {
+    if (!loading.value) syncRouteState(true)
+  },
+)
+watch([activeSection, workout], async ([section, currentWorkout]) => {
+  if (
+    section === 'analysis' &&
+    currentWorkout &&
+    !ridePc.value &&
+    !pcLoading.value
+  ) {
+    void loadPowerCurves()
+  }
+  await nextTick()
+  refreshScrollspy()
+})
 
 const activityWhenLabel = computed(() => {
   const w = workout.value
@@ -309,30 +395,102 @@ const hrZoneTimeDistribution = computed(() =>
   computeHrZoneTimes(tt.filteredPoints.value, hrZonesRows.value),
 )
 
-const sidebarItems = computed<SidebarItem[]>(() => [
-  { key: 'overview', label: 'Overview', style: 'item' },
-  { key: 'analysis', label: 'Analysis', style: 'header', disabled: true },
+const workspaceItems = computed<WorkspaceNavItem[]>(() => [
+  { key: 'overview', label: 'Overview', icon: 'fa-solid fa-circle-info' },
   {
-    key: 'heart-rate',
-    label: 'Heart Rate',
-    style: 'sub-item',
-    disabled: !workout.value?.ride,
+    key: 'map',
+    label: 'Map',
+    parentKey: 'overview',
+    icon: 'fa-solid fa-map',
   },
+  {
+    key: 'details',
+    label: 'Details',
+    parentKey: 'overview',
+    icon: 'fa-solid fa-circle-info',
+  },
+  { key: 'analysis', label: 'Analysis', icon: 'fa-solid fa-chart-line' },
   {
     key: 'power-curve',
     label: 'Power curve',
-    style: 'sub-item',
+    parentKey: 'analysis',
+    icon: 'fa-solid fa-bolt',
     disabled: !workout.value?.ride,
   },
-  { key: 'laps', label: 'Laps', style: 'item', disabled: lapCount.value === 0 },
+  {
+    key: 'heart-rate',
+    label: 'Heart rate',
+    parentKey: 'analysis',
+    icon: 'fa-solid fa-heart-pulse',
+    disabled: !workout.value?.ride,
+  },
+  {
+    key: 'laps',
+    label: 'Laps',
+    icon: 'fa-solid fa-flag-checkered',
+    disabled: lapCount.value === 0,
+  },
 ])
 
-function onSelect(key: string) {
-  activeSection.value = key
-  window.scrollTo({ top: 0, behavior: 'smooth' })
-  if (key === 'power-curve') {
-    loadPowerCurves()
+let scrollspyObserver: IntersectionObserver | null = null
+
+function refreshScrollspy() {
+  scrollspyObserver?.disconnect()
+  const scrollElement = workspace.value?.scrollElement
+  if (!scrollElement) return
+  const blocks = Array.from(
+    scrollElement.querySelectorAll<HTMLElement>('[data-block-key]'),
+  )
+  if (blocks.length === 0) {
+    activeBlock.value = blockFromRoute()
+    return
   }
+  scrollspyObserver = new IntersectionObserver(
+    (entries) => {
+      const visible = entries.filter((entry) => entry.isIntersecting)
+      if (visible.length === 0) return
+      visible.sort(
+        (a, b) => a.boundingClientRect.top - b.boundingClientRect.top,
+      )
+      activeBlock.value =
+        (visible[0].target as HTMLElement).dataset.blockKey ?? null
+    },
+    {
+      root: scrollElement,
+      rootMargin: '-15% 0px -70% 0px',
+      threshold: [0, 0.5, 1],
+    },
+  )
+  blocks.forEach((block) => scrollspyObserver!.observe(block))
+}
+
+async function onSelect(key: string) {
+  const item = workspaceItems.value.find((candidate) => candidate.key === key)
+  if (!item || item.disabled) return
+  if (!item.parentKey) {
+    activeSection.value = key
+    activeBlock.value = null
+    await router.replace({
+      query: { ...route.query, section: key },
+      hash: '',
+    })
+    workspace.value?.scrollElement?.scrollTo({ top: 0, behavior: 'smooth' })
+    return
+  }
+
+  activeSection.value = item.parentKey
+  activeBlock.value = key
+  await router.replace({
+    query: { ...route.query, section: item.parentKey },
+    hash: `#${key}`,
+  })
+  if (key === 'power-curve' && !ridePc.value && !pcLoading.value) {
+    void loadPowerCurves()
+  }
+  await nextTick()
+  workspace.value?.scrollElement
+    ?.querySelector<HTMLElement>(`#block-${key}`)
+    ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
 function onChartHover(t: number | null) {
@@ -344,16 +502,24 @@ function onChartHover(t: number | null) {
   <p v-if="loading" class="state">Loading…</p>
   <p v-else-if="error" class="state error">{{ error }}</p>
 
-  <div v-else-if="workout && m" class="workout-page">
-    <WorkoutSidebar
-      :active="activeSection"
-      :items="sidebarItems"
-      @select="onSelect"
-    />
-
+  <WorkspaceLayout
+    v-else-if="workout && m"
+    ref="workspace"
+    :active-tab="activeSection"
+    :active-anchor="activeBlock"
+    :items="workspaceItems"
+    aria-label="Workout workspace"
+    @select="onSelect"
+  >
     <div class="workout-content">
 
-      <div v-if="workout.description || workout.coach_comments" class="notes-block">
+      <div
+        v-if="
+          activeSection === 'overview' &&
+          (workout.description || workout.coach_comments)
+        "
+        class="notes-block"
+      >
         <div v-if="workout.description" class="prose">
           <h3>Description</h3>
           <p>{{ workout.description }}</p>
@@ -367,7 +533,7 @@ function onChartHover(t: number | null) {
       <div class="page-body">
 
           <section v-if="activeSection === 'overview'" class="overview-top hero-overview">
-            <div class="card map-card">
+            <div class="card map-card" id="block-map" data-block-key="map">
               <div class="card-header">
                 <h3>
                   <i class="fa-solid fa-map card-icon" aria-hidden="true"></i>
@@ -390,7 +556,7 @@ function onChartHover(t: number | null) {
               </div>
             </div>
 
-            <div class="card details-card">
+            <div class="card details-card" id="block-details" data-block-key="details">
               <div class="card-header">
                 <h3>
                   <i class="fa-solid fa-circle-info card-icon" aria-hidden="true"></i>
@@ -564,7 +730,8 @@ function onChartHover(t: number | null) {
               >
                 <MetricChart
                   :title="mc.spec.label"
-                  :color="mc.spec.color"
+                  :color-token="mc.spec.colorToken"
+                  :fill-color-token="mc.spec.fillToken"
                   :unit="mc.spec.unit"
                   :xs="tt.xs.value"
                   :ys="mc.ys"
@@ -573,7 +740,8 @@ function onChartHover(t: number | null) {
                 />
                 <MetricDistribution
                   :values="mc.ys"
-                  :color="mc.spec.color"
+                  :color-token="mc.spec.colorToken"
+                  :fill-color-token="mc.spec.strongFillToken"
                   :unit="mc.spec.unit"
                   :height="METRIC_ROW_CHART_HEIGHT"
                   :bin-mode="distributionBinModeFor(mc.spec)"
@@ -585,8 +753,12 @@ function onChartHover(t: number | null) {
       </div>
 
       <!-- Power Curve view -->
-      <template v-if="activeSection === 'power-curve' && workout.ride">
-        <section class="card pc-card">
+      <template v-if="activeSection === 'analysis' && workout.ride">
+        <section
+          id="block-power-curve"
+          data-block-key="power-curve"
+          class="card pc-card analysis-block"
+        >
           <div class="card-header pc-card-header">
             <h3>
               <i class="fa-solid fa-bolt card-icon" aria-hidden="true"></i>
@@ -648,8 +820,12 @@ function onChartHover(t: number | null) {
       </template>
 
       <!-- Heart Rate view -->
-      <template v-else-if="activeSection === 'heart-rate' && workout.ride">
-        <section class="card pc-card">
+      <template v-if="activeSection === 'analysis' && workout.ride">
+        <section
+          id="block-heart-rate"
+          data-block-key="heart-rate"
+          class="card pc-card analysis-block"
+        >
           <div class="card-header pc-card-header">
             <h3>
               <i class="fa-solid fa-heart-pulse card-icon" aria-hidden="true"></i>
@@ -677,7 +853,7 @@ function onChartHover(t: number | null) {
                   :rows="hrZoneTimeDistribution.rows"
                   :total-seconds="hrZoneTimeDistribution.totalSeconds"
                   range-column-label="Heart-rate range"
-                  bar-color="#ef4444"
+                  bar-color-token="--data-negative"
                   empty-message="No heart-rate samples with timing in this track window."
                 />
               </template>
@@ -703,7 +879,7 @@ function onChartHover(t: number | null) {
 
       <p
         v-if="
-          ((activeSection === 'power-curve' || activeSection === 'heart-rate') && !workout.ride) ||
+          (activeSection === 'analysis' && !workout.ride) ||
           (activeSection === 'laps' && lapCount === 0)
         "
         class="empty"
@@ -711,41 +887,37 @@ function onChartHover(t: number | null) {
         Nothing to show.
       </p>
     </div>
-  </div>
+  </WorkspaceLayout>
 </template>
 
 <style scoped>
 .state {
   padding: 2rem;
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
 }
 .state.error {
-  color: var(--status-error);
-}
-
-.workout-page {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  align-items: start;
-  min-height: calc(100vh - var(--navbar-height));
-  font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
-  color: var(--text-primary);
-  background: var(--bg-primary);
-  font-size: 0.92rem;
+  color: var(--content-negative);
 }
 
 .workout-content {
-  max-width: 1100px;
-  padding: 1.5rem 2rem 2.5rem;
+  width: 100%;
   min-width: 0;
+  padding: 1.5rem 0 2.5rem;
+  font-family: var(--font-family-workspace);
+  color: var(--content-primary);
+  font-size: var(--text-size-chart-title);
+}
+
+.workout-content [data-block-key] {
+  scroll-margin-top: 1rem;
+}
+.analysis-block + .analysis-block {
+  margin-top: 1rem;
 }
 
 @media (max-width: 768px) {
-  .workout-page {
-    grid-template-columns: 1fr;
-  }
   .workout-content {
-    padding: 1rem 1rem 2rem;
+    padding: 1rem 0 2rem;
   }
 }
 
@@ -755,23 +927,23 @@ function onChartHover(t: number | null) {
 }
 .breadcrumb-back {
   display: inline-block;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--text-secondary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-secondary);
   text-decoration: none;
   padding: 0.35rem 0.65rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-primary);
-  background: var(--bg-primary);
+  background: var(--background-primary);
   transition:
     color 0.12s ease,
     border-color 0.12s ease,
     background 0.12s ease;
 }
 .breadcrumb-back:hover {
-  color: var(--brand-primary);
-  border-color: var(--brand-primary);
-  background: var(--bg-tertiary);
+  color: var(--color-brand);
+  border-color: var(--color-brand);
+  background: var(--background-tertiary);
 }
 .notes-block {
   display: flex;
@@ -798,43 +970,43 @@ function onChartHover(t: number | null) {
 }
 .ride-title {
   margin: 0;
-  font-size: 1.3rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-  color: var(--text-primary);
+  font-size: var(--text-size-workout-title);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--line-height-heading);
+  color: var(--content-primary);
   flex: 1;
   min-width: 0;
 }
 .ride-when {
   margin: 0;
   flex-shrink: 0;
-  color: var(--text-tertiary);
-  font-size: 0.72rem;
-  font-weight: 500;
-  letter-spacing: 0.02em;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-overline);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--tracking-label);
 }
 
 .prose {
-  background: var(--bg-secondary);
+  background: var(--background-secondary);
   border: 1px solid var(--border-muted);
   border-radius: var(--radius-md);
   padding: 0.75rem 0.95rem;
 }
 .prose h3 {
   margin: 0 0 0.2rem;
-  font-size: 0.68rem;
+  font-size: var(--text-size-tiny-lg);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-tertiary);
-  font-weight: 600;
+  letter-spacing: var(--tracking-badge);
+  color: var(--content-tertiary);
+  font-weight: var(--font-weight-semibold);
 }
 .prose p {
   margin: 0;
   white-space: pre-wrap;
-  line-height: 1.45;
-  color: var(--text-secondary);
-  font-size: 0.88rem;
+  line-height: var(--line-height-copy);
+  color: var(--content-secondary);
+  font-size: var(--text-size-body-compact);
 }
 
 /* Card chrome (.card / .card-header / .card-content / .card-icon) is now
@@ -864,7 +1036,7 @@ function onChartHover(t: number | null) {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
 }
 
 /* ---- Big / sub stats: first row = big block, second row = sub block ---- */
@@ -899,14 +1071,14 @@ function onChartHover(t: number | null) {
   min-width: 0;
 }
 .stats-inline .stat-big .value {
-  font-size: clamp(0.95rem, 2.4vw, 1.4rem);
+  font-size: var(--text-size-workout-responsive);
 }
 .stats-inline .stat-sub .value {
-  font-size: clamp(0.8rem, 2vw, 0.98rem);
+  font-size: var(--text-size-workout-responsive-sm);
 }
 .stats-inline .stat-big .label,
 .stats-inline .stat-sub .label {
-  font-size: 0.6rem;
+  font-size: var(--text-size-micro-md);
 }
 .stat-big {
   display: flex;
@@ -914,27 +1086,27 @@ function onChartHover(t: number | null) {
   gap: 0.1rem;
 }
 .stat-big .value {
-  font-size: 1.55rem;
-  font-weight: 400;
-  letter-spacing: -0.02em;
+  font-size: var(--text-size-stat);
+  font-weight: var(--font-weight-normal);
+  letter-spacing: var(--tracking-tight);
   font-variant-numeric: tabular-nums;
-  color: var(--text-primary);
-  line-height: 1.05;
+  color: var(--content-primary);
+  line-height: var(--line-height-display);
 }
 .stat-big .value.accent {
-  color: var(--brand-primary);
+  color: var(--color-brand);
 }
 .stat-big .unit {
-  font-size: 0.85rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-control);
+  color: var(--content-tertiary);
   margin-left: 0.05em;
 }
 .stat-big .label {
-  font-size: 0.66rem;
+  font-size: var(--text-size-tiny-md);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 600;
-  color: var(--text-tertiary);
+  letter-spacing: var(--tracking-badge);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-tertiary);
 }
 
 .stat-sub {
@@ -943,16 +1115,16 @@ function onChartHover(t: number | null) {
   gap: 0.1rem;
 }
 .stat-sub .value {
-  font-size: 1rem;
-  font-weight: 500;
+  font-size: var(--text-size-base);
+  font-weight: var(--font-weight-medium);
   font-variant-numeric: tabular-nums;
 }
 .stat-sub .label {
-  font-size: 0.65rem;
+  font-size: var(--text-size-tiny);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  font-weight: 600;
-  color: var(--text-tertiary);
+  letter-spacing: var(--tracking-badge);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-tertiary);
 }
 
 /* ---- Avg / Max table ---- */
@@ -960,22 +1132,22 @@ function onChartHover(t: number | null) {
   width: 100%;
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
-  font-size: 0.65rem;
+  font-size: var(--text-size-tiny);
   margin-top: 0.4rem;
 }
 .ride-table th,
 .ride-table td {
   padding: 0.26rem 0;
   text-align: right;
-  font-weight: 500;
-  color: var(--text-primary);
+  font-weight: var(--font-weight-medium);
+  color: var(--content-primary);
 }
 .ride-table thead th {
-  font-size: 0.52rem;
+  font-size: var(--text-size-micro);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-tertiary);
-  font-weight: 600;
+  letter-spacing: var(--tracking-badge);
+  color: var(--content-tertiary);
+  font-weight: var(--font-weight-semibold);
   padding-bottom: 0.3rem;
   border-bottom: 1px solid var(--border-primary);
 }
@@ -984,8 +1156,8 @@ function onChartHover(t: number | null) {
 }
 .ride-table .col-key {
   text-align: left;
-  color: var(--text-secondary);
-  font-weight: 500;
+  color: var(--content-secondary);
+  font-weight: var(--font-weight-medium);
   width: 40%;
 }
 .ride-table thead .col-key {
@@ -1020,8 +1192,8 @@ function onChartHover(t: number | null) {
 }
 .zones-hint {
   margin: 0;
-  font-size: 0.72rem;
-  line-height: 1.35;
+  font-size: var(--text-size-overline);
+  line-height: var(--line-height-copy-tight);
   text-align: right;
 }
 .segmented {
@@ -1029,14 +1201,14 @@ function onChartHover(t: number | null) {
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius-md);
   overflow: hidden;
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
 }
 .segmented-btn {
   margin: 0;
   padding: 0.38rem 0.65rem;
-  font-size: 0.78rem;
-  font-weight: 500;
-  color: var(--text-secondary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-medium);
+  color: var(--content-secondary);
   background: transparent;
   border: none;
   cursor: pointer;
@@ -1045,14 +1217,14 @@ function onChartHover(t: number | null) {
     color 0.12s ease;
 }
 .segmented-btn:hover {
-  background: var(--bg-hover);
+  background: var(--background-hover);
 }
 .segmented-btn.active {
-  background: var(--brand-primary);
-  color: #fff;
+  background: var(--color-brand);
+  color: var(--content-inverse);
 }
 .segmented-btn.active:hover {
-  background: var(--brand-primary);
+  background: var(--color-brand);
   filter: brightness(1.05);
 }
 .metrics-grid {
@@ -1069,11 +1241,11 @@ function onChartHover(t: number | null) {
 
 .empty {
   margin: 1.5rem 0;
-  color: var(--text-tertiary);
-  font-size: 0.92rem;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-chart-title);
 }
 .empty.error {
-  color: var(--status-error);
+  color: var(--content-negative);
 }
 
 /* Power-curve card: header is flex with title on left, period select on right */
@@ -1101,20 +1273,20 @@ function onChartHover(t: number | null) {
   display: flex;
   align-items: center;
   gap: 0.45rem;
-  font-size: 1rem;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-size: var(--text-size-base);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-primary);
 }
 .pc-subsection-title .card-icon {
-  font-size: 0.95rem;
+  font-size: var(--text-size-card-title);
 }
 .zone-track-hint {
   margin: 0 0 0.75rem;
-  font-size: 0.8rem;
+  font-size: var(--text-size-compact);
 }
 .empty-zones {
   margin: 0;
-  font-size: 0.88rem;
+  font-size: var(--text-size-body-compact);
 }
 .pc-period {
   display: inline-flex;
@@ -1122,21 +1294,21 @@ function onChartHover(t: number | null) {
   gap: 0.45rem;
 }
 .pc-period-label {
-  font-size: 0.78rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-caption);
+  color: var(--content-tertiary);
 }
 .pc-period-select {
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--text-size-control);
   padding: 0.3rem 0.55rem;
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius-sm);
-  background: var(--bg-primary);
-  color: var(--text-primary);
+  background: var(--background-primary);
+  color: var(--content-primary);
   cursor: pointer;
 }
 .pc-period-select:focus {
-  outline: 2px solid var(--brand-300);
+  outline: 2px solid var(--border-focus);
   outline-offset: 1px;
 }
 

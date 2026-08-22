@@ -18,7 +18,9 @@ import {
   Tooltip,
   type TooltipItem,
 } from 'chart.js'
+import { useTheme } from '../composables/useTheme'
 import type { PmcPoint } from '../lib/api'
+import { readThemeNumber, readThemeToken } from '../lib/theme'
 
 ChartJS.register(
   BarController,
@@ -40,6 +42,26 @@ const props = defineProps<{
   // visually distinguish "what we have" from "what the model projects".
   forecastStart?: string | null
 }>()
+
+const { resolved } = useTheme()
+
+// Chart.js only accepts literal colors, so tokens are resolved when the config
+// is built. Touching `resolved` makes the reads re-run on a live theme switch.
+const chartTheme = computed(() => {
+  void resolved.value
+  return {
+    brand: readThemeToken('--data-brand'),
+    brandFill: readThemeToken('--data-brand-fill'),
+    negative: readThemeToken('--data-negative'),
+    positive: readThemeToken('--data-positive'),
+    barMuted: readThemeToken('--data-bar-muted'),
+    grid: readThemeToken('--data-grid'),
+    fontTick: readThemeNumber('--chart-font-size-tick'),
+    fontAxis: readThemeNumber('--chart-font-size-axis'),
+    fontLegend: readThemeNumber('--chart-font-size-legend'),
+    weightSemibold: readThemeNumber('--font-weight-semibold'),
+  }
+})
 
 function fmtDay(iso: string): string {
   // "2026-04-15" → "Apr 15"
@@ -80,7 +102,7 @@ const chartData = computed<ChartData<'bar' | 'line'>>(() => ({
       type: 'bar' as const,
       label: 'TSS',
       data: props.points.map((p) => p.tss),
-      backgroundColor: 'rgba(148, 163, 184, 0.55)',
+      backgroundColor: chartTheme.value.barMuted,
       borderColor: 'transparent',
       yAxisID: 'tss',
       order: 10,
@@ -92,8 +114,8 @@ const chartData = computed<ChartData<'bar' | 'line'>>(() => ({
       type: 'line' as const,
       label: 'Fitness (CTL)',
       data: props.points.map((p) => r1(p.ctl)),
-      borderColor: '#ff6600',
-      backgroundColor: 'rgba(255, 102, 0, 0.12)',
+      borderColor: chartTheme.value.brand,
+      backgroundColor: chartTheme.value.brandFill,
       fill: true,
       pointRadius: 0,
       borderWidth: 2,
@@ -106,7 +128,7 @@ const chartData = computed<ChartData<'bar' | 'line'>>(() => ({
       type: 'line' as const,
       label: 'Fatigue (ATL)',
       data: props.points.map((p) => r1(p.atl)),
-      borderColor: '#ef4444',
+      borderColor: chartTheme.value.negative,
       backgroundColor: 'transparent',
       fill: false,
       pointRadius: 0,
@@ -120,7 +142,7 @@ const chartData = computed<ChartData<'bar' | 'line'>>(() => ({
       type: 'line' as const,
       label: 'Form (TSB)',
       data: props.points.map((p) => r1(p.tsb)),
-      borderColor: '#10b981',
+      borderColor: chartTheme.value.positive,
       backgroundColor: 'transparent',
       // TSB is dashed everywhere — but forecast segments switch to a tighter
       // dash via the segment callback so they still read as "projected".
@@ -152,7 +174,7 @@ const options = computed<ChartOptions<'bar' | 'line'>>(() => ({
   plugins: {
     legend: {
       position: 'bottom',
-      labels: { usePointStyle: true, boxWidth: 10, font: { size: 12 } },
+      labels: { usePointStyle: true, boxWidth: 10, font: { size: chartTheme.value.fontLegend } },
     },
     tooltip: {
       callbacks: {
@@ -178,7 +200,7 @@ const options = computed<ChartOptions<'bar' | 'line'>>(() => ({
       ticks: {
         autoSkip: true,
         maxTicksLimit: 12,
-        font: { size: 10 },
+        font: { size: chartTheme.value.fontTick },
         callback: function (_v, idx) {
           const iso = labels.value[idx]
           return iso ? fmtDay(iso) : ''
@@ -191,26 +213,31 @@ const options = computed<ChartOptions<'bar' | 'line'>>(() => ({
       display: 'auto',
       type: 'linear',
       position: 'left',
-      title: { display: true, text: 'CTL / ATL', font: { size: 11 } },
-      grid: { color: 'rgba(148, 163, 184, 0.22)' },
-      ticks: { font: { size: 10 } },
+      title: { display: true, text: 'CTL / ATL', font: { size: chartTheme.value.fontAxis } },
+      grid: { color: chartTheme.value.grid },
+      ticks: { font: { size: chartTheme.value.fontTick } },
     },
     tsb: {
       display: 'auto',
       type: 'linear',
       position: 'right',
-      title: { display: true, text: 'TSB', font: { size: 11, weight: 600 }, color: '#10b981' },
+      title: {
+        display: true,
+        text: 'TSB',
+        font: { size: chartTheme.value.fontAxis, weight: chartTheme.value.weightSemibold },
+        color: chartTheme.value.positive,
+      },
       grid: { display: false },
-      ticks: { font: { size: 10 }, color: '#10b981' },
+      ticks: { font: { size: chartTheme.value.fontTick }, color: chartTheme.value.positive },
     },
     tss: {
       display: 'auto',
       type: 'linear',
       position: 'right',
       min: 0,
-      title: { display: true, text: 'TSS', font: { size: 11 } },
+      title: { display: true, text: 'TSS', font: { size: chartTheme.value.fontAxis } },
       grid: { display: false },
-      ticks: { font: { size: 10 } },
+      ticks: { font: { size: chartTheme.value.fontTick } },
     },
   },
 }))

@@ -464,10 +464,6 @@ export const api = {
     get<AthleteDetail>(`/api/athletes/${athleteId}`),
   editAthlete: (athleteId: string, body: AthleteEditPayload) =>
     patchJsonBody<AthleteDetail>(`/api/athletes/${athleteId}`, body),
-  refreshAthleteProfile: (athleteId: string) =>
-    postJson<SyncStats>(`/api/athletes/${athleteId}/refresh-profile`),
-  refreshAthleteZones: (athleteId: string) =>
-    postJson<SyncStats>(`/api/athletes/${athleteId}/refresh-zones`),
   syncAthlete: (athleteId: string) =>
     postJson<SyncStats>(`/api/athletes/${athleteId}/sync`),
   workouts: (athleteId: string, start?: string, end?: string) => {

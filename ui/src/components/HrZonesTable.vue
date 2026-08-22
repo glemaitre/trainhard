@@ -170,23 +170,23 @@ function fmtPct(z: HrZone): string {
 .anchor-pill {
   display: inline-flex;
   align-items: center;
-  font-size: 0.82rem;
-  font-weight: 600;
+  font-size: var(--text-size-supporting);
+  font-weight: var(--font-weight-semibold);
   padding: 0.22rem 0.55rem;
   border-radius: var(--radius-sm);
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
+  background: var(--background-tertiary);
+  color: var(--content-primary);
   border: 1px solid var(--border-primary);
 }
 .anchor-pill.ghost {
   background: transparent;
-  color: var(--text-secondary);
-  font-weight: 500;
+  color: var(--content-secondary);
+  font-weight: var(--font-weight-medium);
 }
 .ztable {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.84rem;
+  font-size: var(--text-size-table);
 }
 .ztable th,
 .ztable td {
@@ -200,37 +200,37 @@ function fmtPct(z: HrZone): string {
   font-variant-numeric: tabular-nums;
 }
 .ztable th {
-  font-weight: 600;
-  color: var(--text-secondary);
-  background: var(--bg-tertiary);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-secondary);
+  background: var(--background-tertiary);
 }
 .ztable .effort {
-  font-weight: 600;
-  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-primary);
 }
 .ztable .zone-key {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 0.82rem;
-  color: var(--text-secondary);
+  font-family: var(--font-family-mono);
+  font-size: var(--text-size-supporting);
+  color: var(--content-secondary);
 }
 .ztable td.bpm {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .ztable .sensation {
-  color: var(--text-secondary);
-  font-size: 0.8rem;
+  color: var(--content-secondary);
+  font-size: var(--text-size-compact);
 }
 .ztable tr.not-significant {
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
 }
 .ztable tr.not-significant .effort,
 .ztable tr.not-significant td.bpm {
-  color: var(--text-tertiary);
-  font-weight: 500;
+  color: var(--content-tertiary);
+  font-weight: var(--font-weight-medium);
 }
 .hint {
   margin: 0;
-  font-size: 0.76rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-annotation);
+  color: var(--content-tertiary);
 }
 </style>

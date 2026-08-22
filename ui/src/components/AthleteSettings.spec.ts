@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
-import AthleteProfile from './AthleteProfile.vue'
+import AthleteSettings from './AthleteSettings.vue'
 import type { AthleteDetail } from '../lib/api'
 
 const athlete: AthleteDetail = {
@@ -15,23 +15,20 @@ const athlete: AthleteDetail = {
   last_workout_synced_at: null,
 }
 
-function mountProfile(editAthlete = vi.fn().mockResolvedValue(undefined)) {
-  const wrapper = mount(AthleteProfile, {
+function mountSettings(editAthlete = vi.fn().mockResolvedValue(undefined)) {
+  const wrapper = mount(AthleteSettings, {
     props: {
       athlete,
-      isOwnProfile: true,
       editAthlete,
-      refreshProfile: vi.fn().mockResolvedValue(undefined),
-      refreshZones: vi.fn().mockResolvedValue(undefined),
       syncActivitiesFn: vi.fn().mockResolvedValue(undefined),
     },
   })
   return { wrapper, editAthlete }
 }
 
-describe('AthleteProfile TrainingPeaks connect', () => {
+describe('AthleteSettings TrainingPeaks connect', () => {
   it('links the workspace to the entered TrainingPeaks athlete id', async () => {
-    const { wrapper, editAthlete } = mountProfile()
+    const { wrapper, editAthlete } = mountSettings()
 
     const open = wrapper
       .findAll('button')
@@ -47,7 +44,7 @@ describe('AthleteProfile TrainingPeaks connect', () => {
   })
 
   it('reports an invalid id instead of calling the API', async () => {
-    const { wrapper, editAthlete } = mountProfile()
+    const { wrapper, editAthlete } = mountSettings()
 
     const open = wrapper
       .findAll('button')
@@ -62,9 +59,9 @@ describe('AthleteProfile TrainingPeaks connect', () => {
   })
 })
 
-describe('AthleteProfile personal info', () => {
+describe('AthleteSettings personal info', () => {
   it('sends the edited age as a number', async () => {
-    const { wrapper, editAthlete } = mountProfile()
+    const { wrapper, editAthlete } = mountSettings()
 
     const edit = wrapper.findAll('button').find((b) => b.text() === 'Edit')
     await edit!.trigger('click')

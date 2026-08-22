@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Simplebar from 'simplebar-vue'
 import type { Lap } from '../lib/api'
 import {
   fmtBpm,
@@ -21,7 +22,7 @@ withDefaults(
 <template>
   <div :class="embedded ? 'lap-embedded' : 'card lap-card'">
     <div v-if="!embedded" class="card-title">Laps</div>
-    <div class="table-wrap">
+    <Simplebar class="table-wrap">
       <table>
         <thead>
           <tr>
@@ -54,7 +55,7 @@ withDefaults(
           </tr>
         </tbody>
       </table>
-    </div>
+    </Simplebar>
   </div>
 </template>
 
@@ -63,18 +64,17 @@ withDefaults(
   padding: 1.1rem 1.2rem 1.3rem;
 }
 .card-title {
-  font-weight: 700;
-  font-size: 1rem;
+  font-weight: var(--font-weight-bold);
+  font-size: var(--text-size-base);
   margin-bottom: 0.7rem;
 }
 .table-wrap {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
 }
 table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.88rem;
+  font-size: var(--text-size-body-compact);
 }
 th,
 td {
@@ -88,15 +88,15 @@ td:first-child {
   text-align: left;
 }
 th {
-  font-weight: 600;
-  font-size: 0.74rem;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--text-size-table-heading);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-tertiary);
+  letter-spacing: var(--tracking-overline);
+  color: var(--content-tertiary);
   border-bottom: 1px solid var(--border-primary);
 }
 tbody tr:hover {
-  background: var(--bg-hover);
+  background: var(--background-hover);
 }
 tbody tr + tr td {
   border-top: 1px solid var(--border-muted);
@@ -106,7 +106,7 @@ tbody tr + tr td {
     padding: 0.85rem 0.9rem 1rem;
   }
   table {
-    font-size: 0.76rem;
+    font-size: var(--text-size-annotation);
   }
   th,
   td {

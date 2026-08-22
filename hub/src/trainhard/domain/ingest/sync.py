@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
@@ -34,13 +34,6 @@ from trainhard.infrastructure.storage import get_fit_storage
 
 log = logging.getLogger(__name__)
 
-# Reverse of trainingpeaks-mcp's SPORT_TYPE_MAP — sport name from family ID.
-_FAMILY_TO_SPORT = {
-    1: "Swim", 2: "Bike", 3: "Run", 4: "Brick", 5: "Crosstrain",
-    6: "Race", 7: "DayOff", 8: "MtnBike", 9: "Strength", 10: "Custom",
-    11: "XCSki", 12: "Rowing", 13: "Walk", 100: "Other",
-}
-
 
 def _safe_filename(name: str) -> str:
     return re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._") or "file"
@@ -58,10 +51,6 @@ def _parse_date(value: Any) -> date | None:
         return None
 
 
-def _hours_to_seconds_field(value: Any) -> float | None:
-    return float(value) if value is not None else None
-
-
 def _find_athlete_by_tp_id(session: Session, tp_athlete_id: int) -> Athlete | None:
     return session.scalar(
         select(Athlete).where(Athlete.tp_athlete_id == tp_athlete_id)
@@ -69,132 +58,43 @@ def _find_athlete_by_tp_id(session: Session, tp_athlete_id: int) -> Athlete | No
 
 
 def upsert_athlete(session: Session, athlete: dict[str, Any]) -> uuid.UUID:
+    """Create a workspace from a TP roster entry, seeding identity once.
+
+    If a row with this ``tp_athlete_id`` already exists, return it unchanged.
+    """
     tp_id = int(athlete["athleteId"])
     row = _find_athlete_by_tp_id(session, tp_id)
-    if row is None:
-        row = Athlete(tp_athlete_id=tp_id)
-        session.add(row)
-    row.person_id = athlete.get("personId")
-    row.first_name = athlete.get("firstName")
-    row.last_name = athlete.get("lastName")
-    row.email = athlete.get("email")
-    row.coached_by = athlete.get("coachedBy")
+    if row is not None:
+        return row.id
+    row = Athlete(
+        tp_athlete_id=tp_id,
+        person_id=athlete.get("personId"),
+        first_name=athlete.get("firstName"),
+        last_name=athlete.get("lastName"),
+        email=athlete.get("email"),
+        coached_by=athlete.get("coachedBy"),
+    )
+    session.add(row)
     session.flush()
     return row.id
 
 
-def _store_athlete_settings(
-    session: Session, athlete_id: uuid.UUID, settings: dict[str, Any] | None
-) -> None:
-    """Persist the latest athlete-settings blob (zones, FTP, …)."""
-    if settings is None:
-        return
-    row = session.get(Athlete, athlete_id)
-    if row is None:
-        return
-    row.settings = settings
-    row.settings_synced_at = datetime.now(UTC)
-
-
-_PROFILE_SETTINGS_KEYS = ("age", "gender", "timeZone", "units")
-_ZONES_SETTINGS_KEYS = (
-    "powerZones",
-    "heartRateZones",
-    "powerThreshold",
-    "maximumHeartRate",
-)
-
-
-def _merge_athlete_settings(
-    session: Session,
-    athlete_id: uuid.UUID,
-    payload: dict[str, Any],
-    keys: tuple[str, ...],
-) -> bool:
-    """Merge selected keys from *payload* into athlete.settings."""
-    patch = {k: payload[k] for k in keys if k in payload}
-    if not patch:
-        return False
-    row = session.get(Athlete, athlete_id)
-    if row is None:
-        return False
-    row.settings = {**(row.settings or {}), **patch}
-    row.settings_synced_at = datetime.now(UTC)
-    return True
-
-
-async def _resolve_tp_refresh_targets(
-    client: TPClient,
-    *,
-    workspace_id: uuid.UUID | None = None,
-    tp_athlete_id: int | None = None,
-) -> list[dict[str, Any]]:
-    coached = await client.list_athletes()
-    if not coached:
-        return []
-    targets = [a for a in coached if int(a.get("athleteId", -1)) > 0]
-    if workspace_id is not None:
-        with session_scope() as session:
-            row = session.get(Athlete, workspace_id)
-            if row is None or row.tp_athlete_id is None:
-                raise RuntimeError(
-                    f"Workspace {workspace_id} is not linked to TrainingPeaks"
-                )
-            tp_athlete_id = int(row.tp_athlete_id)
-        targets = [a for a in targets if int(a["athleteId"]) == tp_athlete_id]
-    elif tp_athlete_id is not None:
-        targets = [a for a in targets if int(a["athleteId"]) == tp_athlete_id]
-    return targets
-
-
-def _workspace_uuid_for_tp_athlete(
-    session: Session, tp_id: int, *, workspace_id: uuid.UUID | None
-) -> uuid.UUID | None:
-    if workspace_id is not None:
-        return workspace_id
-    row = _find_athlete_by_tp_id(session, tp_id)
-    return row.id if row is not None else None
-
-
-def _upsert_workout(session: Session, athlete_id: uuid.UUID, w: dict[str, Any]) -> int:
+def _ensure_workout_stub(
+    session: Session, athlete_id: uuid.UUID, w: dict[str, Any]
+) -> int:
+    """Insert a workout calendar stub if missing; never overwrite an existing row."""
     wid = int(w["workoutId"])
     row = session.get(Workout, wid)
-    if row is None:
-        row = Workout(workout_id=wid, athlete_id=athlete_id)
-        session.add(row)
-
-    row.workout_day = _parse_date(w.get("workoutDay") or w.get("startTimePlanned"))
-    row.title = w.get("title")
-    row.description = w.get("description")
-    family = w.get("workoutTypeFamilyId")
-    row.workout_type_family_id = family
-    row.workout_type_value_id = w.get("workoutTypeValueId")
-    row.sport = _FAMILY_TO_SPORT.get(family) if family is not None else None
-    row.completed = bool(w.get("completed")) if w.get("completed") is not None else None
-
-    row.total_time_planned_h = _hours_to_seconds_field(w.get("totalTimePlanned"))
-    row.distance_planned_m = w.get("distancePlanned")
-    row.tss_planned = w.get("tssPlanned")
-    row.if_planned = w.get("ifPlanned")
-
-    row.total_time_actual_h = _hours_to_seconds_field(w.get("totalTime"))
-    row.distance_actual_m = w.get("distance")
-    row.tss_actual = w.get("tssActual")
-    row.if_actual = w.get("ifActual")
-    row.energy_kj = w.get("energy")
-    row.elevation_gain_m = w.get("elevationGain")
-    row.avg_hr = w.get("heartRateAverage")
-    row.max_hr = w.get("heartRateMaximum")
-    row.avg_power = w.get("powerAverage")
-    row.max_power = w.get("powerMaximum")
-    row.normalized_power = w.get("normalizedPower")
-    row.avg_cadence = w.get("cadenceAverage")
-    row.avg_speed_mps = w.get("velocityAverage")
-
-    row.coach_comments = w.get("coachComments")
-    row.athlete_comments = w.get("athleteComments")
-
-    row.raw = w
+    if row is not None:
+        return wid
+    session.add(
+        Workout(
+            workout_id=wid,
+            athlete_id=athlete_id,
+            workout_day=_parse_date(w.get("workoutDay") or w.get("startTimePlanned")),
+            title=w.get("title"),
+        )
+    )
     return wid
 
 
@@ -427,97 +327,6 @@ def backfill_power_curves(
     return stats
 
 
-async def refresh_athlete_settings(
-    cookie: str,
-    *,
-    workspace_id: uuid.UUID | None = None,
-    tp_athlete_id: int | None = None,
-) -> dict[str, int]:
-    """Re-fetch and upsert athlete-settings (zones, FTP, …) without touching
-    workouts. Refreshes every coached athlete by default; pass ``workspace_id``
-    or ``tp_athlete_id`` to scope to one.
-
-    Also upserts the basic Athlete row so a brand-new athlete can be created
-    by this command alone (useful after `db init` on an empty database).
-    """
-    stats = {"athletes": 0, "updated": 0, "skipped": 0}
-    async with TPClient(cookie) as client:
-        targets = await _resolve_tp_refresh_targets(
-            client, workspace_id=workspace_id, tp_athlete_id=tp_athlete_id
-        )
-        stats["athletes"] = len(targets)
-        for athlete in targets:
-            tp_id = int(athlete["athleteId"])
-            payload = await client.get_athlete_settings(tp_id)
-            with session_scope() as session:
-                workspace_uuid = upsert_athlete(session, athlete)
-                if payload is None:
-                    stats["skipped"] += 1
-                else:
-                    _store_athlete_settings(session, workspace_uuid, payload)
-                    stats["updated"] += 1
-    return stats
-
-
-async def refresh_athlete_profile(
-    cookie: str,
-    *,
-    workspace_id: uuid.UUID | None = None,
-    tp_athlete_id: int | None = None,
-) -> dict[str, int]:
-    """Re-fetch demographics (age, gender, time zone, units) and athlete row."""
-    stats = {"athletes": 0, "updated": 0, "skipped": 0}
-    async with TPClient(cookie) as client:
-        targets = await _resolve_tp_refresh_targets(
-            client, workspace_id=workspace_id, tp_athlete_id=tp_athlete_id
-        )
-        stats["athletes"] = len(targets)
-        for athlete in targets:
-            tp_id = int(athlete["athleteId"])
-            payload = await client.get_athlete_settings(tp_id)
-            with session_scope() as session:
-                workspace_uuid = upsert_athlete(session, athlete)
-                if payload is None or not _merge_athlete_settings(
-                    session, workspace_uuid, payload, _PROFILE_SETTINGS_KEYS
-                ):
-                    stats["skipped"] += 1
-                else:
-                    stats["updated"] += 1
-    return stats
-
-
-async def refresh_athlete_zones(
-    cookie: str,
-    *,
-    workspace_id: uuid.UUID | None = None,
-    tp_athlete_id: int | None = None,
-) -> dict[str, int]:
-    """Re-fetch power/HR zones and thresholds without touching demographics."""
-    stats = {"athletes": 0, "updated": 0, "skipped": 0}
-    async with TPClient(cookie) as client:
-        targets = await _resolve_tp_refresh_targets(
-            client, workspace_id=workspace_id, tp_athlete_id=tp_athlete_id
-        )
-        stats["athletes"] = len(targets)
-        for athlete in targets:
-            tp_id = int(athlete["athleteId"])
-            payload = await client.get_athlete_settings(tp_id)
-            with session_scope() as session:
-                workspace_uuid = _workspace_uuid_for_tp_athlete(
-                    session, tp_id, workspace_id=workspace_id
-                )
-                if workspace_uuid is None:
-                    stats["skipped"] += 1
-                    continue
-                if payload is None or not _merge_athlete_settings(
-                    session, workspace_uuid, payload, _ZONES_SETTINGS_KEYS
-                ):
-                    stats["skipped"] += 1
-                else:
-                    stats["updated"] += 1
-    return stats
-
-
 async def sync_athlete_window(
     cookie: str,
     athlete_id: int | None,
@@ -528,6 +337,7 @@ async def sync_athlete_window(
     *,
     workspace_id: uuid.UUID | None = None,
 ) -> dict[str, int]:
+    _ = settings
     stats = {"athletes": 0, "workouts": 0, "files": 0}
 
     async with TPClient(cookie) as client:
@@ -554,10 +364,18 @@ async def sync_athlete_window(
 
         for athlete in targets:
             tp_id = int(athlete["athleteId"])
-            settings_payload = await client.get_athlete_settings(tp_id)
             with session_scope() as session:
-                workspace_uuid = upsert_athlete(session, athlete)
-                _store_athlete_settings(session, workspace_uuid, settings_payload)
+                if workspace_id is not None:
+                    workspace_uuid = workspace_id
+                else:
+                    found = _find_athlete_by_tp_id(session, tp_id)
+                    if found is None:
+                        log.info(
+                            "Skipping TP athlete %s: not linked to a workspace",
+                            tp_id,
+                        )
+                        continue
+                    workspace_uuid = found.id
                 stats["athletes"] += 1
                 workouts = await client.get_workouts(
                     tp_id, start.isoformat(), end.isoformat()
@@ -571,7 +389,7 @@ async def sync_athlete_window(
                 for w in workouts:
                     if w.get("workoutId") is None:
                         continue
-                    wid = _upsert_workout(session, workspace_uuid, w)
+                    wid = _ensure_workout_stub(session, workspace_uuid, w)
                     stats["workouts"] += 1
                     session.flush()
                     stats["files"] += await sync_workout_files(

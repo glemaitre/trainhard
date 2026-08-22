@@ -12,8 +12,10 @@ import {
   Tooltip,
   type TooltipItem,
 } from 'chart.js'
+import { useTheme } from '../composables/useTheme'
 import type { WorkoutSummary } from '../lib/api'
 import { fmtDuration, fmtKm } from '../lib/format'
+import { readThemeNumber, readThemeToken } from '../lib/theme'
 
 ChartJS.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip)
 
@@ -21,6 +23,8 @@ const props = defineProps<{
   athleteId: string
   loadWorkouts: (start?: string, end?: string) => Promise<WorkoutSummary[]>
 }>()
+
+const { resolved } = useTheme()
 
 type Period = '3m' | '6m' | '1y' | 'all'
 type Metric = 'distance' | 'time' | 'elevation'
@@ -183,8 +187,25 @@ function formatMetricValue(v: number): string {
   return `${Math.round(v)} m`
 }
 
+// Chart.js only accepts literal colors, so tokens are resolved when the config
+// is built. Touching `resolved` makes the reads re-run on a live theme switch.
+const chartTheme = computed(() => {
+  void resolved.value
+  return {
+    brand: readThemeToken('--data-brand'),
+    brandMuted: readThemeToken('--data-brand-muted'),
+    brandSelected: readThemeToken('--data-brand-selected'),
+    brandBorderMuted: readThemeToken('--data-brand-border-muted'),
+    slate: readThemeToken('--data-slate'),
+    grid: readThemeToken('--data-grid'),
+    fontTick: readThemeNumber('--chart-font-size-tick'),
+    fontAxis: readThemeNumber('--chart-font-size-axis'),
+  }
+})
+
 const chartData = computed<ChartData<'bar'>>(() => {
   const sel = selectedWeekIdx.value
+  const t = chartTheme.value
   return {
     labels: weekLabels.value,
     datasets: [
@@ -192,10 +213,10 @@ const chartData = computed<ChartData<'bar'>>(() => {
         label: metricAxisLabel(),
         data: weeks.value.map((w) => metricValue(w)),
         backgroundColor: weeks.value.map((_, i) =>
-          i === sel ? '#ff6600' : 'rgba(255, 102, 0, 0.45)',
+          i === sel ? t.brand : t.brandMuted,
         ),
         borderColor: weeks.value.map((_, i) =>
-          i === sel ? '#cc5200' : 'rgba(255, 102, 0, 0.65)',
+          i === sel ? t.brandSelected : t.brandBorderMuted,
         ),
         borderWidth: 1,
         borderRadius: 2,
@@ -246,8 +267,8 @@ const options = computed<ChartOptions<'bar'>>(() => ({
       ticks: {
         autoSkip: true,
         maxTicksLimit: 12,
-        font: { size: 10 },
-        color: '#94a3b8',
+        font: { size: chartTheme.value.fontTick },
+        color: chartTheme.value.slate,
       },
     },
     y: {
@@ -256,10 +277,10 @@ const options = computed<ChartOptions<'bar'>>(() => ({
       title: {
         display: true,
         text: metricAxisLabel(),
-        font: { size: 11 },
+        font: { size: chartTheme.value.fontAxis },
       },
-      grid: { color: 'rgba(148, 163, 184, 0.22)' },
-      ticks: { font: { size: 10 }, color: '#94a3b8' },
+      grid: { color: chartTheme.value.grid },
+      ticks: { font: { size: chartTheme.value.fontTick }, color: chartTheme.value.slate },
     },
   },
 }))
@@ -396,8 +417,8 @@ watch(
   margin-bottom: 1.25rem;
 }
 .placeholder {
-  color: var(--text-tertiary);
-  font-size: 0.9rem;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-body);
   padding: 1rem 0;
 }
 .chart-wrap {
@@ -413,9 +434,9 @@ watch(
   text-align: center;
 }
 .ts-label {
-  font-weight: 600;
-  color: var(--text-primary);
-  font-size: 0.95rem;
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-primary);
+  font-size: var(--text-size-card-title);
 }
 .ts-totals {
   display: flex;
@@ -423,12 +444,12 @@ watch(
   justify-content: center;
   gap: 0.6rem;
   font-variant-numeric: tabular-nums;
-  color: var(--text-secondary);
-  font-size: 0.9rem;
+  color: var(--content-secondary);
+  font-size: var(--text-size-body);
 }
 .ts-totals strong {
-  color: var(--text-primary);
-  font-weight: 700;
+  color: var(--content-primary);
+  font-weight: var(--font-weight-bold);
 }
 .ts-sep {
   color: var(--border-secondary);
@@ -438,7 +459,7 @@ watch(
   justify-content: center;
   gap: 0;
   margin-top: 0.85rem;
-  background: var(--bg-secondary);
+  background: var(--background-secondary);
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius-md);
   padding: 0.2rem;
@@ -448,24 +469,24 @@ watch(
 }
 .ts-metric-toggle button {
   font: inherit;
-  font-size: 0.82rem;
-  font-weight: 500;
+  font-size: var(--text-size-supporting);
+  font-weight: var(--font-weight-medium);
   padding: 0.35rem 0.85rem;
   border: none;
   border-radius: calc(var(--radius-md) - 2px);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--content-secondary);
   cursor: pointer;
   transition:
     background 0.15s,
     color 0.15s;
 }
 .ts-metric-toggle button:hover {
-  color: var(--text-primary);
+  color: var(--content-primary);
 }
 .ts-metric-toggle button.active {
-  background: var(--brand-primary);
-  color: #fff;
-  font-weight: 600;
+  background: var(--color-brand);
+  color: var(--content-inverse);
+  font-weight: var(--font-weight-semibold);
 }
 </style>

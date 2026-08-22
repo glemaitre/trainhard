@@ -46,22 +46,22 @@ defineProps<{
 }
 .empty {
   margin: 0;
-  color: var(--text-tertiary);
-  font-size: 0.85rem;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-control);
 }
 .text-muted {
-  font-size: 0.82rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-supporting);
+  color: var(--content-tertiary);
 }
 .action-error {
   margin: 0;
-  font-size: 0.82rem;
-  color: var(--status-error);
+  font-size: var(--text-size-supporting);
+  color: var(--content-negative);
 }
 .invite-list {
   margin: 0;
   padding-left: 1.1rem;
-  font-size: 0.9rem;
+  font-size: var(--text-size-body);
 }
 .invite-list li {
   margin-bottom: 0.35rem;

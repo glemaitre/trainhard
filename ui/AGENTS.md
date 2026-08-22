@@ -11,3 +11,4 @@ Vue 3 + TypeScript + Vite app in [`ui/`](./). The Vite dev server proxies `/api`
 - Scoped CSS is mandatory; prefer nesting under one root class with short semantic names.
 - Use `_theme.css` design tokens (`src/styles/_theme.css`) instead of ad-hoc values.
 - No Pinia unless a second view must share the same client state; prefer view-local composables.
+- The DEV-only `/components` view (`src/views/components/`) is a fixture playground for dumb components. To add a tab: create `ComponentsViewX.vue` next to the others, import it in `ComponentsView.vue`, and add a parentless `WorkspaceNavItem`. Do not call the API from playground tabs.

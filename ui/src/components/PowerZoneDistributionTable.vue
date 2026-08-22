@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { PowerZoneTimeRow } from '../lib/powerZoneTimeDistribution'
+import type { ThemeToken } from '../lib/theme'
 import { fmtSecondsAsHMS } from '../lib/format'
 
 const props = withDefaults(
@@ -9,14 +10,14 @@ const props = withDefaults(
     totalSeconds: number
     /** Header for the "range" column. Defaults to power. */
     rangeColumnLabel?: string
-    /** Bar fill colour, defaults to brand orange (power). */
-    barColor?: string
+    /** Bar fill token, defaults to brand orange (power). */
+    barColorToken?: ThemeToken
     /** Message when no time samples were collected for this metric. */
     emptyMessage?: string
   }>(),
   {
     rangeColumnLabel: 'Power range',
-    barColor: '#ff6600',
+    barColorToken: '--data-brand',
     emptyMessage: 'No power samples with timing in this track window.',
   },
 )
@@ -39,6 +40,8 @@ function showInsideBar(row: PowerZoneTimeRow): boolean {
 
 const fillWidthPct = (row: PowerZoneTimeRow) =>
   `${Math.max(0, Math.min(100, row.proportion * 100))}%`
+
+const barFill = computed(() => `var(${props.barColorToken})`)
 
 const hasAnyTime = computed(() => props.totalSeconds > 0)
 </script>
@@ -64,7 +67,7 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
               <div class="bar-track">
                 <div
                   class="bar-fill"
-                  :style="{ width: fillWidthPct(row), background: barColor }"
+                  :style="{ width: fillWidthPct(row), background: barFill }"
                   :class="{ ghost: row.seconds <= 0 }"
                 >
                   <span v-if="showInsideBar(row)" class="label-in">{{
@@ -98,16 +101,16 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
 .zone-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.88rem;
+  font-size: var(--text-size-body-compact);
 }
 
 .zone-table th {
   text-align: left;
-  font-weight: 600;
-  font-size: 0.76rem;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--text-size-annotation);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-tertiary);
+  letter-spacing: var(--tracking-overline);
+  color: var(--content-tertiary);
   padding: 0.5rem 0.65rem 0.55rem;
   border-bottom: 1px solid var(--border-muted);
 }
@@ -141,7 +144,7 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
 }
 
 .muted {
-  color: var(--text-secondary);
+  color: var(--content-secondary);
 }
 
 .dist-cell {
@@ -163,14 +166,14 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
   align-items: stretch;
   min-height: 1.55rem;
   border-radius: var(--radius-sm);
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
   border: 1px solid var(--border-muted);
 }
 
 .bar-fill {
   min-width: 0;
   border-radius: var(--radius-sm);
-  background: #ff6600;
+  background: var(--data-brand);
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -187,9 +190,9 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
 }
 
 .label-in {
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #fff;
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-inverse);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -200,9 +203,9 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
   align-self: center;
   margin-left: 0.45rem;
   padding-right: 0.35rem;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-primary);
   white-space: nowrap;
 }
 
@@ -211,13 +214,13 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
   min-width: 3.75rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
-  font-size: 0.82rem;
-  color: var(--text-secondary);
+  font-size: var(--text-size-supporting);
+  color: var(--content-secondary);
 }
 
 .zone-dist-empty {
   margin: 0.75rem 0 0;
-  font-size: 0.82rem;
+  font-size: var(--text-size-supporting);
 }
 
 /* Phones: the four columns can't fit on a 375px-wide iPhone — together they
@@ -250,8 +253,8 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
   }
   .zone-table td:nth-child(1) {
     grid-area: zone;
-    font-weight: 600;
-    color: var(--text-primary);
+    font-weight: var(--font-weight-semibold);
+    color: var(--content-primary);
   }
   .zone-table td:nth-child(2) {
     grid-area: name;
@@ -263,7 +266,7 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
   .zone-table td:nth-child(3) {
     grid-area: range;
     text-align: right;
-    font-size: 0.82rem;
+    font-size: var(--text-size-supporting);
   }
   .zone-table td.dist-cell {
     grid-area: dist;

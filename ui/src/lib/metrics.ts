@@ -1,10 +1,13 @@
 import type { TrackPoint } from './api'
+import type { ThemeToken } from './theme'
 
 export interface MetricSpec {
   key: 'alt' | 'power' | 'hr' | 'cadence'
   label: string
   unit: string
-  color: string
+  colorToken: ThemeToken
+  fillToken: ThemeToken
+  strongFillToken: ThemeToken
   accessor: (p: TrackPoint) => number | null
 }
 
@@ -13,28 +16,36 @@ export const METRIC_SPECS: MetricSpec[] = [
     key: 'power',
     label: 'Power',
     unit: 'W',
-    color: '#ff6600',
+    colorToken: '--data-brand',
+    fillToken: '--data-brand-fill-soft',
+    strongFillToken: '--data-brand-fill-strong',
     accessor: (p) => p.power,
   },
   {
     key: 'hr',
     label: 'Heart rate',
     unit: 'bpm',
-    color: '#ef4444',
+    colorToken: '--data-negative',
+    fillToken: '--data-negative-fill-soft',
+    strongFillToken: '--data-negative-fill-strong',
     accessor: (p) => p.hr,
   },
   {
     key: 'cadence',
     label: 'Cadence',
     unit: 'rpm',
-    color: '#8b5cf6',
+    colorToken: '--data-violet',
+    fillToken: '--data-violet-fill-soft',
+    strongFillToken: '--data-violet-fill-strong',
     accessor: (p) => p.cadence,
   },
   {
     key: 'alt',
     label: 'Elevation',
     unit: 'm',
-    color: '#94a3b8',
+    colorToken: '--data-slate',
+    fillToken: '--data-slate-fill-soft',
+    strongFillToken: '--data-slate-fill-strong',
     accessor: (p) => p.alt,
   },
 ]

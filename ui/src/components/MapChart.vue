@@ -15,7 +15,9 @@ import {
   Tooltip,
   type TooltipItem,
 } from 'chart.js'
+import { useTheme } from '../composables/useTheme'
 import type { AthleteMap } from '../lib/api'
+import { readThemeToken } from '../lib/theme'
 
 ChartJS.register(
   CategoryScale,
@@ -29,6 +31,26 @@ ChartJS.register(
 )
 
 const props = defineProps<{ data: AthleteMap }>()
+
+const { resolved } = useTheme()
+
+// Chart.js only accepts literal colors, so tokens are resolved when the config
+// is built. Touching `resolved` makes the reads re-run on a live theme switch.
+const chartTheme = computed(() => {
+  void resolved.value
+  return {
+    band: readThemeToken('--data-bar-muted'),
+    bandFill: readThemeToken('--data-band-fill'),
+    regression: readThemeToken('--data-slate-dark'),
+    fit: readThemeToken('--data-ink'),
+    above: readThemeToken('--data-brand'),
+    inBand: readThemeToken('--data-slate'),
+    below: readThemeToken('--data-slate-darker'),
+    map: readThemeToken('--data-endurance'),
+    mapBorder: readThemeToken('--border-inverse'),
+    grid: readThemeToken('--data-grid'),
+  }
+})
 
 function fmtDurationShort(secs: number): string {
   if (secs < 60) return `${Math.round(secs)}s`
@@ -72,7 +94,7 @@ const chartData = computed<ChartData<'line'>>(() => {
     {
       label: 'Upper band (+2·SD)',
       data: xs.map((x) => ({ x, y: predict(x) + band })),
-      borderColor: 'rgba(148, 163, 184, 0.55)',
+      borderColor: chartTheme.value.band,
       borderDash: [4, 4],
       borderWidth: 1.2,
       pointRadius: 0,
@@ -83,19 +105,19 @@ const chartData = computed<ChartData<'line'>>(() => {
     {
       label: 'Lower band (−2·SD)',
       data: xs.map((x) => ({ x, y: predict(x) - band })),
-      borderColor: 'rgba(148, 163, 184, 0.55)',
+      borderColor: chartTheme.value.band,
       borderDash: [4, 4],
       borderWidth: 1.2,
       pointRadius: 0,
       tension: 0,
       fill: '-1',
-      backgroundColor: 'rgba(148, 163, 184, 0.10)',
+      backgroundColor: chartTheme.value.bandFill,
       showLine: true,
     },
     {
       label: 'Regression',
       data: xs.map((x) => ({ x, y: predict(x) })),
-      borderColor: '#64748b',
+      borderColor: chartTheme.value.regression,
       borderWidth: 2,
       pointRadius: 0,
       tension: 0,
@@ -106,9 +128,9 @@ const chartData = computed<ChartData<'line'>>(() => {
       label: 'Fit window (10 min – 4 h)',
       data: d.fit_points.map((p) => ({ x: p.duration_s, y: p.max_power })),
       borderColor: 'transparent',
-      backgroundColor: '#0f172a',
-      pointBackgroundColor: '#0f172a',
-      pointBorderColor: '#0f172a',
+      backgroundColor: chartTheme.value.fit,
+      pointBackgroundColor: chartTheme.value.fit,
+      pointBorderColor: chartTheme.value.fit,
       pointRadius: 4,
       pointHoverRadius: 6,
       showLine: false,
@@ -119,9 +141,9 @@ const chartData = computed<ChartData<'line'>>(() => {
         .filter((c) => c.status === 'above')
         .map((c) => ({ x: c.duration_s, y: c.max_power })),
       borderColor: 'transparent',
-      backgroundColor: '#ff6600',
-      pointBackgroundColor: '#ff6600',
-      pointBorderColor: '#ff6600',
+      backgroundColor: chartTheme.value.above,
+      pointBackgroundColor: chartTheme.value.above,
+      pointBorderColor: chartTheme.value.above,
       pointRadius: 4,
       pointHoverRadius: 6,
       showLine: false,
@@ -130,9 +152,9 @@ const chartData = computed<ChartData<'line'>>(() => {
       label: 'Candidate inside band',
       data: inBandOthers.map((c) => ({ x: c.duration_s, y: c.max_power })),
       borderColor: 'transparent',
-      backgroundColor: '#94a3b8',
-      pointBackgroundColor: '#94a3b8',
-      pointBorderColor: '#94a3b8',
+      backgroundColor: chartTheme.value.inBand,
+      pointBackgroundColor: chartTheme.value.inBand,
+      pointBorderColor: chartTheme.value.inBand,
       pointRadius: 3.5,
       pointHoverRadius: 5.5,
       showLine: false,
@@ -143,9 +165,9 @@ const chartData = computed<ChartData<'line'>>(() => {
         .filter((c) => c.status === 'below')
         .map((c) => ({ x: c.duration_s, y: c.max_power })),
       borderColor: 'transparent',
-      backgroundColor: '#475569',
-      pointBackgroundColor: '#475569',
-      pointBorderColor: '#475569',
+      backgroundColor: chartTheme.value.below,
+      pointBackgroundColor: chartTheme.value.below,
+      pointBorderColor: chartTheme.value.below,
       pointRadius: 3.5,
       pointHoverRadius: 5.5,
       showLine: false,
@@ -155,10 +177,10 @@ const chartData = computed<ChartData<'line'>>(() => {
     datasets.push({
       label: `MAP (TMAP = ${fmtDurationShort(mapPoint.duration_s)})`,
       data: [{ x: mapPoint.duration_s, y: mapPoint.max_power }],
-      borderColor: '#16a34a',
-      backgroundColor: '#16a34a',
-      pointBackgroundColor: '#16a34a',
-      pointBorderColor: '#ffffff',
+      borderColor: chartTheme.value.map,
+      backgroundColor: chartTheme.value.map,
+      pointBackgroundColor: chartTheme.value.map,
+      pointBorderColor: chartTheme.value.mapBorder,
       pointBorderWidth: 2,
       pointRadius: 7,
       pointHoverRadius: 8,
@@ -180,7 +202,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
     x: {
       type: 'logarithmic',
       title: { display: true, text: 'Duration' },
-      grid: { color: 'rgba(148, 163, 184, 0.22)' },
+      grid: { color: chartTheme.value.grid },
       ticks: {
         callback: (v) => {
           const n = Number(v)
@@ -191,7 +213,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
     },
     y: {
       title: { display: true, text: 'Power (W)' },
-      grid: { color: 'rgba(148, 163, 184, 0.22)' },
+      grid: { color: chartTheme.value.grid },
     },
   },
   plugins: {
@@ -278,41 +300,41 @@ const equation = computed(() => {
 .readout-pill {
   display: inline-flex;
   align-items: center;
-  font-size: 0.85rem;
-  font-weight: 600;
+  font-size: var(--text-size-control);
+  font-weight: var(--font-weight-semibold);
   padding: 0.25rem 0.55rem;
   border-radius: var(--radius-sm);
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
+  background: var(--background-tertiary);
+  color: var(--content-primary);
   border: 1px solid var(--border-primary);
 }
 .readout-pill.primary {
-  background: var(--brand-primary);
-  border-color: var(--brand-primary);
-  color: #fff;
+  background: var(--color-brand);
+  border-color: var(--color-brand);
+  color: var(--content-inverse);
 }
 .readout-pill.ghost {
   background: transparent;
-  color: var(--text-secondary);
-  font-weight: 500;
+  color: var(--content-secondary);
+  font-weight: var(--font-weight-medium);
 }
 .readout-pill.warn {
-  background: rgba(255, 102, 0, 0.10);
-  border-color: rgba(255, 102, 0, 0.45);
-  color: var(--brand-primary);
-  font-weight: 500;
+  background: var(--background-brand-muted);
+  border-color: var(--data-brand-muted);
+  color: var(--color-brand);
+  font-weight: var(--font-weight-medium);
 }
 .readout-eq {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 0.78rem;
-  color: var(--text-tertiary);
+  font-family: var(--font-family-mono);
+  font-size: var(--text-size-caption);
+  color: var(--content-tertiary);
 }
 .legend {
   display: flex;
   flex-wrap: wrap;
   gap: 0.85rem;
-  font-size: 0.76rem;
-  color: var(--text-secondary);
+  font-size: var(--text-size-annotation);
+  color: var(--content-secondary);
 }
 .leg {
   display: inline-flex;
@@ -326,17 +348,17 @@ const equation = computed(() => {
   display: inline-block;
 }
 .dot.fit {
-  background: #0f172a;
+  background: var(--data-ink);
 }
 .dot.above {
-  background: #ff6600;
+  background: var(--data-brand);
 }
 .dot.inband {
-  background: #94a3b8;
+  background: var(--data-slate);
 }
 .dot.map {
-  background: #16a34a;
-  border: 2px solid #fff;
+  background: var(--data-endurance);
+  border: 2px solid var(--border-inverse);
   box-sizing: content-box;
   width: 8px;
   height: 8px;
@@ -344,7 +366,7 @@ const equation = computed(() => {
 .dash {
   display: inline-block;
   width: 24px;
-  border-top: 2px dashed rgba(148, 163, 184, 0.85);
+  border-top: 2px dashed var(--data-reference);
   vertical-align: middle;
 }
 .chart-wrap {

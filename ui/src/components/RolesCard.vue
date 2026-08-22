@@ -84,15 +84,15 @@ async function onSave() {
   padding: 0.35rem 0.7rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-primary);
-  background: var(--bg-secondary);
+  background: var(--background-secondary);
   cursor: pointer;
 }
 .action-btn.primary {
-  background: var(--brand-primary);
+  background: var(--color-brand);
   color: white;
-  border-color: var(--brand-primary);
+  border-color: var(--color-brand);
 }
 .action-error {
-  color: var(--status-error);
+  color: var(--content-negative);
 }
 </style>

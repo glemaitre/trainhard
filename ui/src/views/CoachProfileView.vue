@@ -487,7 +487,7 @@ onMounted(load)
   margin: 0 0 0.25rem;
 }
 .error {
-  color: var(--status-error);
+  color: var(--content-negative);
 }
 .profile-card {
   display: flex;
@@ -498,13 +498,13 @@ onMounted(load)
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: var(--brand-primary);
-  color: #fff;
+  background: var(--color-brand);
+  color: var(--content-inverse);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.95rem;
-  font-weight: 700;
+  font-size: var(--text-size-card-title);
+  font-weight: var(--font-weight-bold);
   flex-shrink: 0;
 }
 .card-header-row {
@@ -524,13 +524,13 @@ onMounted(load)
   align-items: center;
   gap: 0.4rem;
   font: inherit;
-  font-size: 0.78rem;
-  font-weight: 600;
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
   padding: 0.35rem 0.75rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-primary);
-  background: var(--bg-primary);
-  color: var(--text-secondary);
+  background: var(--background-primary);
+  color: var(--content-secondary);
   cursor: pointer;
   transition:
     color 0.12s ease,
@@ -538,31 +538,31 @@ onMounted(load)
     background 0.12s ease;
 }
 .action-btn:hover:not(:disabled) {
-  color: var(--brand-primary);
-  border-color: var(--brand-primary);
-  background: var(--bg-tertiary);
+  color: var(--color-brand);
+  border-color: var(--color-brand);
+  background: var(--background-tertiary);
 }
 .action-btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
 }
 .action-btn.primary {
-  border-color: var(--brand-primary);
-  color: var(--brand-primary);
-  background: var(--brand-50);
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+  background: var(--background-brand-subtle);
 }
 .action-btn.danger {
-  border-color: var(--status-error);
-  color: var(--status-error);
+  border-color: var(--content-negative);
+  color: var(--content-negative);
   background: transparent;
 }
 .action-btn.danger:hover:not(:disabled) {
-  background: rgba(185, 28, 28, 0.08);
+  background: var(--background-error-subtle);
 }
 .action-error {
   margin: 0.65rem 0 0;
-  font-size: 0.82rem;
-  color: var(--status-error);
+  font-size: var(--text-size-supporting);
+  color: var(--content-negative);
 }
 .info-grid {
   margin: 0;
@@ -582,12 +582,12 @@ onMounted(load)
   border-bottom: 1px solid var(--border-muted);
 }
 .info-grid dt {
-  color: var(--text-tertiary);
-  font-size: 0.78rem;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
 }
 .info-grid dd {
   margin: 0;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   font-variant-numeric: tabular-nums;
 }
 .integration-row {
@@ -601,47 +601,47 @@ onMounted(load)
   gap: 0.65rem;
 }
 .integration-name {
-  font-weight: 600;
-  font-size: 0.95rem;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--text-size-card-title);
 }
 .status-badge {
-  font-size: 0.72rem;
-  font-weight: 600;
+  font-size: var(--text-size-overline);
+  font-weight: var(--font-weight-semibold);
   padding: 0.15rem 0.5rem;
   border-radius: 999px;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-overline);
 }
 .status-badge.connected {
-  background: var(--brand-50);
-  color: var(--brand-primary);
-  border: 1px solid var(--brand-100);
+  background: var(--background-brand-subtle);
+  color: var(--color-brand);
+  border: 1px solid var(--border-brand-subtle);
 }
 .status-badge.disconnected {
-  background: var(--bg-tertiary);
-  color: var(--text-tertiary);
+  background: var(--background-tertiary);
+  color: var(--content-tertiary);
   border: 1px solid var(--border-primary);
 }
 .empty {
   margin: 0;
-  color: var(--text-tertiary);
-  font-size: 0.85rem;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-control);
 }
 .help-toggle {
   align-self: flex-start;
 }
 .help-toggle .fa-chevron-down {
-  font-size: 0.7rem;
+  font-size: var(--text-size-overline-sm);
   transition: transform 0.2s ease;
 }
 .help-toggle .fa-chevron-down.expanded {
   transform: rotate(180deg);
 }
 .help-box {
-  font-size: 0.82rem;
-  color: var(--text-secondary);
+  font-size: var(--text-size-supporting);
+  color: var(--content-secondary);
   padding: 0.65rem 0.85rem;
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-sm);
 }
@@ -653,33 +653,33 @@ onMounted(load)
   margin-bottom: 0.35rem;
 }
 .help-box code {
-  font-family: ui-monospace, monospace;
-  font-size: 0.78rem;
+  font-family: var(--font-family-mono);
+  font-size: var(--text-size-caption);
   padding: 0.05rem 0.3rem;
   border-radius: var(--radius-sm);
-  background: var(--bg-primary);
+  background: var(--background-primary);
   border: 1px solid var(--border-muted);
 }
 .help-box a {
-  color: var(--brand-primary);
+  color: var(--color-brand);
   text-decoration: underline;
 }
 .help-intro {
   margin: 0 0 0.65rem;
-  font-size: 0.8rem;
+  font-size: var(--text-size-compact);
 }
 .help-section-title {
   margin: 0.5rem 0 0.35rem;
-  font-size: 0.78rem;
-  font-weight: 700;
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-bold);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--text-tertiary);
+  letter-spacing: var(--tracking-overline);
+  color: var(--content-tertiary);
 }
 .tp-hint {
   margin: 0;
-  font-size: 0.78rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-caption);
+  color: var(--content-tertiary);
 }
 .connect-form {
   display: flex;
@@ -690,19 +690,19 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
-  font-size: 0.82rem;
-  color: var(--text-secondary);
+  font-size: var(--text-size-supporting);
+  color: var(--content-secondary);
 }
 .connect-form textarea {
   font: inherit;
-  font-size: 0.78rem;
+  font-size: var(--text-size-caption);
   padding: 0.45rem 0.55rem;
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius-sm);
-  background: var(--bg-primary);
-  color: var(--text-primary);
+  background: var(--background-primary);
+  color: var(--content-primary);
   resize: vertical;
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-family-mono);
 }
 .tp-athlete-list {
   list-style: none;
@@ -731,12 +731,12 @@ onMounted(load)
   min-width: 0;
 }
 .tp-athlete-name {
-  font-weight: 600;
-  font-size: 0.92rem;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--text-size-chart-title);
 }
 .tp-athlete-email {
-  font-size: 0.78rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-caption);
+  color: var(--content-tertiary);
 }
 .tp-athlete-actions {
   display: flex;

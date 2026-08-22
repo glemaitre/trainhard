@@ -1,110 +1,334 @@
-/* Mirrors the brand palette from github.com/glemaitre/gravly.
+/* Design tokens.
  *
- * Theme switching: light is the default in `:root`; dark overrides via
- * `[data-theme='dark']`. `useTheme.ts` writes the attribute on <html>.
- * Brand orange + status colours are intentionally NOT redefined under
- * dark — they read well on both backgrounds. */
+ * Raw values live in the primitive layer. Application styles consume the
+ * semantic color and typography layers below it. Light is the default;
+ * `useTheme.ts` applies `[data-theme='dark']` to <html> when needed. */
 :root {
-  --brand-50: #ffe6d5;
-  --brand-100: #ffccaa;
-  --brand-200: #ffb380;
-  --brand-300: #ff9955;
-  --brand-400: #ff7f2a;
-  --brand-500: #ff6600;
-  --brand-primary: var(--brand-500);
-  --brand-primary-hover: #e65c00;
-  --brand-accent: var(--brand-300);
-  --brand-gradient: linear-gradient(
+  /* Color primitives */
+  --palette-white: #ffffff;
+  --palette-black: #000000;
+  --palette-brand-50: #ffe6d5;
+  --palette-brand-100: #ffccaa;
+  --palette-brand-200: #ffb380;
+  --palette-brand-300: #ff9955;
+  --palette-brand-400: #ff7f2a;
+  --palette-brand-500: #ff6600;
+  --palette-brand-600: #e65c00;
+  --palette-brand-700: #cc5200;
+  --palette-slate-50: #f8fafc;
+  --palette-slate-100: #f1f5f9;
+  --palette-slate-200: #e2e8f0;
+  --palette-slate-300: #cbd5e1;
+  --palette-slate-400: #94a3b8;
+  --palette-slate-500: #64748b;
+  --palette-slate-600: #475569;
+  --palette-slate-700: #334155;
+  --palette-slate-800: #1e293b;
+  --palette-slate-900: #0f172a;
+  --palette-gray-50: #f9fafb;
+  --palette-gray-100: #f3f4f6;
+  --palette-gray-200: #e5e7eb;
+  --palette-gray-300: #d1d5db;
+  --palette-gray-400: #9ca3af;
+  --palette-gray-500: #6b7280;
+  --palette-gray-700: #374151;
+  --palette-gray-900: #111827;
+  --palette-red-400: #f87171;
+  --palette-red-500: #ef4444;
+  --palette-red-600: #dc2626;
+  --palette-red-700: #b91c1c;
+  --palette-orange-400: #fb923c;
+  --palette-orange-500: #f97316;
+  --palette-orange-700: #c2410c;
+  --palette-emerald-400: #34d399;
+  --palette-emerald-500: #10b981;
+  --palette-emerald-600: #059669;
+  --palette-green-600: #16a34a;
+  --palette-sky-500: #0ea5e9;
+  --palette-violet-500: #8b5cf6;
+  --palette-purple-500: #a855f7;
+
+  /* Alpha color primitives */
+  --palette-black-05: rgb(0 0 0 / 5%);
+  --palette-black-06: rgb(0 0 0 / 6%);
+  --palette-black-08: rgb(0 0 0 / 8%);
+  --palette-black-10: rgb(0 0 0 / 10%);
+  --palette-black-12: rgb(0 0 0 / 12%);
+  --palette-black-22: rgb(15 23 42 / 22%);
+  --palette-black-30: rgb(0 0 0 / 30%);
+  --palette-black-35: rgb(0 0 0 / 35%);
+  --palette-black-40: rgb(0 0 0 / 40%);
+  --palette-overlay: rgb(15 23 42 / 55%);
+  --palette-white-14: rgb(255 255 255 / 14%);
+  --palette-white-24: rgb(255 255 255 / 24%);
+  --palette-white-40: rgb(255 255 255 / 40%);
+  --palette-white-70: rgb(255 255 255 / 70%);
+  --palette-white-85: rgb(255 255 255 / 85%);
+  --palette-white-90: rgb(255 255 255 / 90%);
+  --palette-brand-10: rgb(255 102 0 / 10%);
+  --palette-brand-12: rgb(255 102 0 / 12%);
+  --palette-brand-18: rgb(255 102 0 / 18%);
+  --palette-brand-25: rgb(255 102 0 / 25%);
+  --palette-brand-45: rgb(255 102 0 / 45%);
+  --palette-brand-65: rgb(255 102 0 / 65%);
+  --palette-red-08: rgb(185 28 28 / 8%);
+  --palette-red-10: rgb(185 28 28 / 10%);
+  --palette-slate-06: rgb(148 163 184 / 6%);
+  --palette-slate-08: rgb(100 116 139 / 8%);
+  --palette-slate-10: rgb(148 163 184 / 10%);
+  --palette-slate-18: rgb(148 163 184 / 18%);
+  --palette-slate-22: rgb(148 163 184 / 22%);
+  --palette-slate-55: rgb(148 163 184 / 55%);
+  --palette-slate-85: rgb(148 163 184 / 85%);
+  --palette-sky-55: rgb(14 165 233 / 55%);
+  --palette-purple-55: rgb(168 85 247 / 55%);
+  --palette-red-15: rgb(239 68 68 / 14.9%);
+  --palette-red-60: rgb(239 68 68 / 60%);
+  --palette-violet-15: rgb(139 92 246 / 14.9%);
+  --palette-violet-60: rgb(139 92 246 / 60%);
+  --palette-slate-15: rgb(148 163 184 / 14.9%);
+  --palette-slate-60: rgb(148 163 184 / 60%);
+  --palette-brand-15: rgb(255 102 0 / 14.9%);
+  --palette-brand-60: rgb(255 102 0 / 60%);
+
+  /* Typography primitives */
+  --font-family-base: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-family-workspace: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
+  --font-family-display: 'Saira Stencil One', 'Stardos Stencil', 'Black Ops One', Impact, sans-serif;
+  --font-family-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  /* Semantic typography scale. Values intentionally preserve the current UI. */
+  --text-size-micro: 0.52rem;
+  --text-size-micro-sm: 0.55rem;
+  --text-size-micro-md: 0.6rem;
+  --text-size-micro-lg: 0.62rem;
+  --text-size-tiny: 0.65rem;
+  --text-size-tiny-md: 0.66rem;
+  --text-size-tiny-lg: 0.68rem;
+  --text-size-overline-sm: 0.7rem;
+  --text-size-overline: 0.72rem;
+  --text-size-table-heading: 0.74rem;
+  --text-size-badge: 0.75rem;
+  --text-size-annotation: 0.76rem;
+  --text-size-caption: 0.78rem;
+  --text-size-compact: 0.8rem;
+  --text-size-supporting: 0.82rem;
+  --text-size-table: 0.84rem;
+  --text-size-control: 0.85rem;
+  --text-size-control-lg: 0.86rem;
+  --text-size-nav: 0.875rem;
+  --text-size-body-compact: 0.88rem;
+  --text-size-body: 0.9rem;
+  --text-size-chart-title: 0.92rem;
+  --text-size-card-title: 0.95rem;
+  --text-size-base: 1rem;
+  --text-size-feature: 1.02rem;
+  --text-size-section-title: 1.05rem;
+  --text-size-nav-mobile: 1.15rem;
+  --text-size-workout-title: 1.3rem;
+  --text-size-display-sm: 1.4rem;
+  --text-size-brand: 1.45rem;
+  --text-size-stat: 1.55rem;
+  --text-size-page-stat: 1.6rem;
+  --text-size-page-title: 1.75rem;
+  --text-size-hero-title: clamp(2.4rem, 6vw, 3.6rem);
+  --text-size-hero-subtitle: clamp(1.05rem, 2.2vw, 1.35rem);
+  --text-size-responsive-title: clamp(1.25rem, 2.4vw, 1.5rem);
+  --text-size-workout-responsive: clamp(0.95rem, 2.4vw, 1.4rem);
+  --text-size-workout-responsive-sm: clamp(0.8rem, 2vw, 0.98rem);
+  --text-size-icon-relative: 0.8em;
+  --text-size-code-relative: 0.85em;
+  --text-size-nav-relative: 0.95em;
+  --line-height-none: 1;
+  --line-height-display: 1.05;
+  --line-height-tight: 1.1;
+  --line-height-chip: 1.15;
+  --line-height-heading: 1.2;
+  --line-height-snug: 1.25;
+  --line-height-copy-tight: 1.35;
+  --line-height-copy: 1.45;
+  --line-height-body: 1.5;
+  --line-height-code: 1.55;
+  --line-height-relaxed: 1.6;
+  --tracking-tight: -0.02em;
+  --tracking-label: 0.02em;
+  --tracking-overline: 0.04em;
+  --tracking-badge: 0.05em;
+  --tracking-brand: 0.045em;
+  --chart-font-size-tick: 10;
+  --chart-font-size-axis: 11;
+  --chart-font-size-legend: 12;
+
+  /* Semantic colors */
+  --background-primary: var(--palette-white);
+  --background-secondary: var(--palette-slate-50);
+  --background-tertiary: var(--palette-slate-100);
+  --background-hover: var(--palette-gray-100);
+  --background-card: var(--palette-white);
+  --background-brand: var(--palette-brand-500);
+  --background-brand-hover: var(--palette-brand-600);
+  --background-brand-subtle: var(--palette-brand-50);
+  --background-brand-muted: var(--palette-brand-10);
+  --background-overlay: var(--palette-overlay);
+  --background-error-subtle: var(--palette-red-08);
+  --background-error-muted: var(--palette-red-10);
+  --background-inverse: var(--palette-white);
+  --background-inverse-subtle: var(--palette-white-14);
+  --background-inverse-hover: var(--palette-white-24);
+  --color-brand: var(--palette-brand-500);
+  --color-brand-hover: var(--palette-brand-600);
+  --color-brand-accent: var(--palette-brand-300);
+  --content-primary: var(--palette-gray-900);
+  --content-secondary: var(--palette-gray-700);
+  --content-tertiary: var(--palette-gray-500);
+  --content-muted: var(--palette-gray-400);
+  --content-inverse: var(--palette-white);
+  --content-inverse-subtle: var(--palette-white-90);
+  --content-brand: var(--palette-brand-500);
+  --content-brand-strong: var(--palette-brand-600);
+  --content-negative: var(--palette-red-700);
+  --content-positive: var(--palette-emerald-600);
+  --content-warning: var(--palette-orange-700);
+  --border-primary: var(--palette-gray-200);
+  --border-secondary: var(--palette-gray-300);
+  --border-muted: var(--palette-gray-100);
+  --border-brand: var(--palette-brand-500);
+  --border-brand-subtle: var(--palette-brand-100);
+  --border-brand-muted: var(--palette-brand-25);
+  --border-focus: var(--palette-brand-300);
+  --border-inverse: var(--palette-white);
+  --border-inverse-muted: var(--palette-white-40);
+  --scrollbar-thumb: var(--color-brand);
+  --scrollbar-thumb-hover: var(--color-brand-hover);
+  --scrollbar-track: transparent;
+  --shadow-small: 0 1px 2px 0 var(--palette-black-05);
+  --shadow-medium: 0 4px 6px -1px var(--palette-black-10), 0 2px 4px -1px var(--palette-black-06);
+  --shadow-large: 0 10px 15px -3px var(--palette-black-10), 0 4px 6px -2px var(--palette-black-05);
+  --shadow-card: 0 1px 3px var(--palette-black-08);
+  --shadow-popover: 0 4px 14px var(--palette-black-12);
+  --shadow-modal: 0 24px 60px var(--palette-black-35);
+  --focus-ring: 0 0 0 2px var(--palette-brand-18);
+
+  /* Data visualization semantics */
+  --data-brand: var(--palette-brand-500);
+  --data-brand-fill: var(--palette-brand-12);
+  --data-brand-fill-soft: var(--palette-brand-15);
+  --data-brand-fill-strong: var(--palette-brand-60);
+  --data-brand-muted: var(--palette-brand-45);
+  --data-brand-border-muted: var(--palette-brand-65);
+  --data-brand-selected: var(--palette-brand-700);
+  --data-negative: var(--palette-red-500);
+  --data-negative-fill-soft: var(--palette-red-15);
+  --data-negative-fill-strong: var(--palette-red-60);
+  --data-positive: var(--palette-emerald-500);
+  --data-endurance: var(--palette-green-600);
+  --data-vo2max: var(--palette-orange-500);
+  --data-sprint: var(--palette-red-600);
+  --data-sky: var(--palette-sky-500);
+  --data-sky-muted: var(--palette-sky-55);
+  --data-purple: var(--palette-purple-500);
+  --data-purple-muted: var(--palette-purple-55);
+  --data-violet: var(--palette-violet-500);
+  --data-violet-fill-soft: var(--palette-violet-15);
+  --data-violet-fill-strong: var(--palette-violet-60);
+  --data-slate: var(--palette-slate-400);
+  --data-slate-fill-soft: var(--palette-slate-15);
+  --data-slate-fill-strong: var(--palette-slate-60);
+  --data-slate-dark: var(--palette-slate-500);
+  --data-slate-darker: var(--palette-slate-600);
+  --data-ink: var(--palette-slate-900);
+  --data-grid: var(--palette-slate-22);
+  --data-grid-subtle: var(--palette-slate-18);
+  --data-track: var(--palette-slate-06);
+  --data-bar-muted: var(--palette-slate-55);
+  --data-comparison-fill: var(--palette-slate-08);
+  --data-band-fill: var(--palette-slate-10);
+  --data-reference: var(--palette-slate-85);
+  --data-lap-alternate: var(--palette-brand-200);
+  --brush-dim: var(--palette-black-22);
+  --brush-grip-ring: var(--palette-white-85);
+  --brush-divider: var(--palette-white-70);
+  --map-route: var(--data-brand);
+  --map-start: var(--data-positive);
+  --map-end: var(--data-negative);
+  --map-cursor: var(--palette-slate-800);
+  --map-marker-border: var(--border-inverse);
+
+  --background-brand-gradient: linear-gradient(
     135deg,
-    var(--brand-500) 0%,
-    var(--brand-400) 20%,
-    var(--brand-300) 45%,
-    var(--brand-200) 70%,
-    var(--brand-100) 100%
+    var(--palette-brand-500) 0%,
+    var(--palette-brand-400) 20%,
+    var(--palette-brand-300) 45%,
+    var(--palette-brand-200) 70%,
+    var(--palette-brand-100) 100%
   );
 
-  --bg-primary: #ffffff;
-  --bg-secondary: #f8fafc;
-  --bg-tertiary: #f1f5f9;
-  --bg-hover: #f3f4f6;
-
-  --text-primary: #111827;
-  --text-secondary: #374151;
-  --text-tertiary: #6b7280;
-  --text-muted: #9ca3af;
-
-  --border-primary: #e5e7eb;
-  --border-secondary: #d1d5db;
-  --border-muted: #f3f4f6;
-
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
-
-  --card-bg: #ffffff;
-  --card-border: #e5e7eb;
-  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-
-  /* Subtle grid/divider tint used in charts and table accents. The light
-   * value lifts off white; the dark value is a translucent slate that
-   * doesn't fight the navy backgrounds. */
-  --chart-grid: rgba(0, 0, 0, 0.05);
-  --chart-track: rgba(148, 163, 184, 0.06);
-
-  /* Status colours used by inline error / success messages and the TSB
-   * banding in the weekly summary. Tuned per mode so the text stays legible
-   * on its background; brand orange is constant across both. */
-  --status-error: #b91c1c;
-  --status-success: #059669;
-  --status-warning: #c2410c;
-
   --navbar-height: 60px;
+  --workspace-tab-height: 52px;
+  --workspace-panel-width: 272px;
+  --workspace-panel-rail-width: 48px;
+  --workspace-collapse-duration: 0.2s;
+  --workspace-collapse-easing: ease-in-out;
+  --page-padding: 0.75rem;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;
 
   color-scheme: light;
-  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  color: var(--text-primary);
-  background: var(--bg-secondary);
+  font-family: var(--font-family-base);
+  color: var(--content-primary);
+  background: var(--background-secondary);
 }
 
 [data-theme='dark'] {
-  --bg-primary: #0f172a;
-  --bg-secondary: #1e293b;
-  --bg-tertiary: #334155;
-  --bg-hover: #475569;
-
-  --text-primary: #f8fafc;
-  --text-secondary: #e2e8f0;
-  --text-tertiary: #cbd5e1;
-  --text-muted: #94a3b8;
-
-  --border-primary: #334155;
-  --border-secondary: #475569;
-  --border-muted: #1e293b;
-
-  --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -1px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.4), 0 4px 6px -2px rgba(0, 0, 0, 0.3);
-
-  --card-bg: #1e293b;
-  --card-border: #334155;
-  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-
-  --chart-grid: rgba(148, 163, 184, 0.18);
-  --chart-track: rgba(148, 163, 184, 0.1);
-
-  /* Lighter ramps for dark — the 700-tier reds/greens go invisible on navy. */
-  --status-error: #f87171;
-  --status-success: #34d399;
-  --status-warning: #fb923c;
+  --background-primary: var(--palette-slate-900);
+  --background-secondary: var(--palette-slate-800);
+  --background-tertiary: var(--palette-slate-700);
+  --background-hover: var(--palette-slate-600);
+  --background-card: var(--palette-slate-800);
+  --content-primary: var(--palette-slate-50);
+  --content-secondary: var(--palette-slate-200);
+  --content-tertiary: var(--palette-slate-300);
+  --content-muted: var(--palette-slate-400);
+  --content-negative: var(--palette-red-400);
+  --content-positive: var(--palette-emerald-400);
+  --content-warning: var(--palette-orange-400);
+  --border-primary: var(--palette-slate-700);
+  --border-secondary: var(--palette-slate-600);
+  --border-muted: var(--palette-slate-800);
+  --shadow-small: 0 1px 2px 0 var(--palette-black-30);
+  --shadow-medium: 0 4px 6px -1px var(--palette-black-40), 0 2px 4px -1px var(--palette-black-30);
+  --shadow-large: 0 10px 15px -3px var(--palette-black-40), 0 4px 6px -2px var(--palette-black-30);
+  --shadow-card: 0 1px 3px var(--palette-black-30);
+  --data-track: var(--palette-slate-10);
 
   color-scheme: dark;
 }
 
 * {
   box-sizing: border-box;
+}
+
+.simplebar-track {
+  background: var(--scrollbar-track);
+}
+
+.simplebar-scrollbar::before {
+  background-color: var(--scrollbar-thumb);
+}
+
+.simplebar-scrollbar.simplebar-visible::before {
+  opacity: 1;
+}
+
+.simplebar-scrollbar:hover::before,
+.simplebar-scrollbar.simplebar-hover::before {
+  background-color: var(--scrollbar-thumb-hover);
+  opacity: 1;
 }
 
 html,
@@ -116,12 +340,12 @@ body,
 }
 
 body {
-  background: var(--bg-secondary);
-  color: var(--text-primary);
+  background: var(--background-secondary);
+  color: var(--content-primary);
 }
 
 a {
-  color: var(--brand-primary);
+  color: var(--content-brand);
   text-decoration: none;
 }
 a:hover {
@@ -134,27 +358,27 @@ button {
 }
 
 .btn-brand {
-  background: var(--brand-primary);
-  color: #fff;
+  background: var(--background-brand);
+  color: var(--content-inverse);
   border: none;
   border-radius: var(--radius-sm);
   padding: 0.5rem 0.9rem;
-  font-weight: 500;
+  font-weight: var(--font-weight-medium);
   transition: background 0.15s ease;
 }
 .btn-brand:hover {
-  background: var(--brand-primary-hover);
+  background: var(--background-brand-hover);
 }
 
 .btn-ghost {
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--content-secondary);
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius-sm);
   padding: 0.4rem 0.8rem;
 }
 .btn-ghost:hover {
-  background: var(--bg-hover);
+  background: var(--background-hover);
 }
 
 /* Card chrome (matches gravly's segment-detail cards).
@@ -170,10 +394,10 @@ button {
  *   </section>
  */
 .card {
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
+  background: var(--background-card);
+  border: 1px solid var(--border-primary);
   border-radius: 12px;
-  box-shadow: var(--card-shadow);
+  box-shadow: var(--shadow-card);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -182,20 +406,20 @@ button {
 .card-header {
   padding: 0.65rem 1rem;
   border-bottom: 1px solid var(--border-muted);
-  background: var(--bg-secondary);
+  background: var(--background-secondary);
 }
 .card-header h3 {
   margin: 0;
   display: flex;
   align-items: center;
   gap: 0.55rem;
-  font-size: 0.95rem;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-size: var(--text-size-card-title);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-primary);
 }
 .card-icon {
-  color: var(--brand-primary);
-  font-size: 1rem;
+  color: var(--content-brand);
+  font-size: var(--text-size-base);
 }
 .card-content {
   padding: 1rem 1.1rem;
@@ -231,17 +455,17 @@ button {
   gap: 0.45rem;
 }
 .pmc-period-label {
-  font-size: 0.78rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-caption);
+  color: var(--content-tertiary);
 }
 .pmc-period-select {
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--text-size-control);
   padding: 0.3rem 0.55rem;
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius-sm);
-  background: var(--bg-primary);
-  color: var(--text-primary);
+  background: var(--background-primary);
+  color: var(--content-primary);
   cursor: pointer;
 }
 
@@ -261,18 +485,18 @@ button {
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
   cursor: help;
-  font-size: 0.85em;
-  line-height: 1;
+  font-size: var(--text-size-code-relative);
+  line-height: var(--line-height-none);
 }
 .pmc-info-btn i {
   display: block;
-  line-height: 1;
+  line-height: var(--line-height-none);
 }
 .pmc-info-btn:hover,
 .pmc-info-btn:focus-visible {
-  color: var(--brand-primary);
+  color: var(--content-brand);
   outline: none;
 }
 .pmc-tooltip {
@@ -284,12 +508,12 @@ button {
   padding: 0.55rem 0.7rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-primary);
-  background: var(--bg-primary);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-  font-size: 0.78rem;
-  font-weight: 400;
-  color: var(--text-secondary);
-  line-height: 1.45;
+  background: var(--background-primary);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-normal);
+  color: var(--content-secondary);
+  line-height: var(--line-height-copy);
   white-space: normal;
   visibility: hidden;
   opacity: 0;
@@ -309,13 +533,28 @@ button {
   margin: 0.4rem 0;
 }
 .state-line.error {
-  color: var(--status-error);
+  color: var(--content-negative);
 }
 
 .container {
   max-width: 1200px;
   margin: 0 auto;
   padding: 1.5rem;
+}
+@media (min-width: 801px) {
+  :root {
+    --page-padding: 1.25rem;
+  }
+}
+@media (min-width: 1025px) {
+  :root {
+    --page-padding: 1.5rem;
+  }
+}
+@media (min-width: 1279px) {
+  :root {
+    --page-padding: 2rem;
+  }
 }
 @media (max-width: 640px) {
   .container {
@@ -330,8 +569,8 @@ button {
 }
 
 .text-muted {
-  color: var(--text-muted);
+  color: var(--content-muted);
 }
 .text-brand {
-  color: var(--brand-primary);
+  color: var(--content-brand);
 }

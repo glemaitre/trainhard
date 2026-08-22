@@ -101,9 +101,8 @@ class Athlete(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
-    # Raw athlete settings from `/fitness/v1/athletes/{id}/settings` —
-    # includes FTP, threshold HR, max HR, weight, and the full power /
-    # heart-rate / pace zone tables. Refreshed on every sync.
+    # Local athlete settings (FTP, zones, demographics). TrainingPeaks
+    # ride sync does not overwrite this blob.
     settings: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     settings_synced_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)

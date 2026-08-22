@@ -9,7 +9,9 @@ import {
   Tooltip,
   type TooltipItem,
 } from 'chart.js'
+import { useTheme } from '../composables/useTheme'
 import type { ZoneRow } from '../lib/api'
+import { readThemeNumber, readThemeToken, type ThemeToken } from '../lib/theme'
 import { sortedZoneRows } from '../lib/zones'
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip)
@@ -17,7 +19,8 @@ ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip)
 const props = withDefaults(
   defineProps<{
     values: (number | null)[]
-    color: string
+    colorToken: ThemeToken
+    fillColorToken: ThemeToken
     unit: string
     height?: number
     binMode?: 'uniform' | 'zones'
@@ -25,6 +28,21 @@ const props = withDefaults(
   }>(),
   { height: 160, binMode: 'uniform', zones: null },
 )
+
+const { resolved } = useTheme()
+
+// Chart.js only accepts literal colors, so tokens are resolved when the config
+// is built. Touching `resolved` makes the reads re-run on a live theme switch.
+const chartTheme = computed(() => {
+  void resolved.value
+  return {
+    color: readThemeToken(props.colorToken),
+    fill: readThemeToken(props.fillColorToken),
+    grid: readThemeToken('--data-grid'),
+    fontTick: readThemeNumber('--chart-font-size-tick'),
+    fontAxis: readThemeNumber('--chart-font-size-axis'),
+  }
+})
 
 function fmtEdge(x: number, unit: string): string {
   if (unit === 'W' || unit === 'bpm' || unit === 'rpm') return String(Math.round(x))
@@ -196,8 +214,8 @@ const chartData = computed(() => ({
     {
       label: 'Proportion',
       data: proportions.value,
-      backgroundColor: `${props.color}99`,
-      borderColor: props.color,
+      backgroundColor: chartTheme.value.fill,
+      borderColor: chartTheme.value.color,
       borderWidth: 1,
       borderRadius: { topRight: 4, bottomRight: 4 },
     },
@@ -245,14 +263,14 @@ const options = computed(() => ({
       title: {
         display: true,
         text: 'Proportion',
-        font: { size: 11 },
+        font: { size: chartTheme.value.fontAxis },
       },
       ticks: {
         callback: (v: string | number) =>
           `${Math.round(Number(v) * 100)}%`,
         maxTicksLimit: 6,
       },
-      grid: { color: 'rgba(148, 163, 184, 0.22)' },
+      grid: { color: chartTheme.value.grid },
     },
     y: {
       type: 'category' as const,
@@ -260,12 +278,12 @@ const options = computed(() => ({
       title: {
         display: true,
         text: yAxisTitle.value,
-        font: { size: 11 },
+        font: { size: chartTheme.value.fontAxis },
       },
       ticks: {
         // Render every zone — never drop labels.
         autoSkip: false,
-        font: { size: 10 },
+        font: { size: chartTheme.value.fontTick },
       },
       grid: { display: false },
     },
@@ -276,7 +294,7 @@ const options = computed(() => ({
 <template>
   <div class="metric-distribution">
     <div class="dist-header">
-      <span class="dot" :style="{ background: color }" />
+      <span class="dot" :style="{ background: `var(${colorToken})` }" />
       <span class="title">Distribution</span>
       <span v-if="unit" class="unit text-muted">{{ unit }}</span>
     </div>
@@ -289,7 +307,7 @@ const options = computed(() => ({
 
 <style scoped>
 .metric-distribution {
-  background: var(--card-bg);
+  background: var(--background-card);
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
   padding: 0.85rem 1rem 0.9rem;
@@ -309,18 +327,18 @@ const options = computed(() => ({
   transform: translateY(-1px);
 }
 .title {
-  font-weight: 600;
-  font-size: 0.92rem;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--text-size-chart-title);
 }
 .unit {
-  font-size: 0.78rem;
+  font-size: var(--text-size-caption);
 }
 .chart-wrap {
   position: relative;
 }
 .dist-empty {
   margin: 0;
-  font-size: 0.82rem;
+  font-size: var(--text-size-supporting);
   padding: 2.5rem 0;
   text-align: center;
 }

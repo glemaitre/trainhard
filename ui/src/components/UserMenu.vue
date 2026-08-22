@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useTheme, type ThemeMode } from '../composables/useTheme'
 import type { UserSummary, ViewMode } from '../lib/auth'
+import DropdownMenu from './DropdownMenu.vue'
 
 const props = defineProps<{
   user: UserSummary | null
@@ -16,9 +17,8 @@ const emit = defineEmits<{
 
 const { mode } = useTheme()
 
-const menuOpen = ref(false)
 const themeOpen = ref(false)
-const menuRoot = ref<HTMLElement | null>(null)
+const dropdown = ref<InstanceType<typeof DropdownMenu> | null>(null)
 
 const viewMode = computed(() => props.viewMode)
 
@@ -65,38 +65,8 @@ const themeOptions: { value: ThemeMode; label: string; icon: string }[] = [
   { value: 'system', label: 'System', icon: 'fa-desktop' },
 ]
 
-function toggleMenu(event: Event) {
-  event.stopPropagation()
-  menuOpen.value = !menuOpen.value
-  if (!menuOpen.value) themeOpen.value = false
-}
-
-function closeMenu(event: MouseEvent) {
-  if (menuRoot.value && !menuRoot.value.contains(event.target as Node)) {
-    menuOpen.value = false
-    themeOpen.value = false
-  }
-}
-
-function onKey(e: KeyboardEvent) {
-  if (e.key === 'Escape') {
-    menuOpen.value = false
-    themeOpen.value = false
-  }
-}
-
-onMounted(() => {
-  document.addEventListener('click', closeMenu)
-  document.addEventListener('keydown', onKey)
-})
-
-onBeforeUnmount(() => {
-  document.removeEventListener('click', closeMenu)
-  document.removeEventListener('keydown', onKey)
-})
-
 function signOut() {
-  menuOpen.value = false
+  dropdown.value?.close()
   emit('logout')
 }
 
@@ -112,30 +82,38 @@ function toggleThemeDropdown(event: Event) {
 
 function switchViewMode(next: ViewMode) {
   if (next === viewMode.value) return
-  menuOpen.value = false
+  dropdown.value?.close()
   emit('view-mode', next)
 }
 
 function closeForNav() {
-  menuOpen.value = false
+  dropdown.value?.close()
   themeOpen.value = false
 }
 </script>
 
 <template>
-  <div ref="menuRoot" class="menu-dropdown">
-    <button
-      type="button"
-      class="menu-trigger"
-      :class="{ active: menuOpen }"
-      aria-label="Account menu"
-      :aria-expanded="menuOpen"
-      @click="toggleMenu"
-    >
-      <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
-    </button>
+  <DropdownMenu
+    ref="dropdown"
+    align="right"
+    :scrollable="false"
+    @close="themeOpen = false"
+  >
+    <template #trigger="{ open, toggle, triggerAttrs }">
+      <button
+        v-bind="triggerAttrs"
+        type="button"
+        class="menu-trigger"
+        :class="{ active: open }"
+        aria-label="Account menu"
+        @click="toggle"
+      >
+        <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
+      </button>
+    </template>
 
-    <div class="menu-panel" :class="{ open: menuOpen }">
+    <template #default>
+      <div class="user-menu-content">
       <section class="menu-section">
         <div class="menu-section-title">Account</div>
 
@@ -240,15 +218,12 @@ function closeForNav() {
           </div>
         </section>
       </template>
-    </div>
-  </div>
+      </div>
+    </template>
+  </DropdownMenu>
 </template>
 
 <style scoped>
-.menu-dropdown {
-  position: relative;
-}
-
 .menu-trigger {
   display: flex;
   align-items: center;
@@ -258,42 +233,24 @@ function closeForNav() {
   padding: 0;
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-sm);
-  background: var(--bg-primary);
+  background: var(--background-primary);
   cursor: pointer;
-  color: var(--text-secondary);
-  font-size: 1rem;
+  color: var(--content-secondary);
+  font-size: var(--text-size-base);
   transition: all 0.2s ease;
 }
 
 .menu-trigger:hover,
 .menu-trigger.active {
-  background: var(--bg-hover);
+  background: var(--background-hover);
   border-color: var(--border-secondary);
-  color: var(--brand-primary);
+  color: var(--color-brand);
 }
 
-.menu-panel {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  width: 280px;
-  background: var(--card-bg);
-  border: 1px solid var(--card-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-  opacity: 0;
-  visibility: hidden;
-  transform: translateY(-8px);
-  transition: all 0.2s ease;
-  z-index: 1002;
-  max-height: calc(100vh - var(--navbar-height) - 1rem);
-  overflow-y: auto;
-}
-
-.menu-panel.open {
-  opacity: 1;
-  visibility: visible;
-  transform: translateY(0);
+.user-menu-content {
+  width: max-content;
+  min-width: 17.5rem;
+  max-width: calc(100vw - 2rem);
 }
 
 .menu-section {
@@ -301,11 +258,11 @@ function closeForNav() {
 }
 
 .menu-section-title {
-  font-size: 0.7rem;
-  font-weight: 600;
+  font-size: var(--text-size-overline-sm);
+  font-weight: var(--font-weight-semibold);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-tertiary);
+  letter-spacing: var(--tracking-badge);
+  color: var(--content-tertiary);
   margin-bottom: 0.5rem;
 }
 
@@ -320,7 +277,7 @@ function closeForNav() {
   align-items: center;
   gap: 0.75rem;
   padding: 0.65rem 0.75rem;
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
   border-radius: var(--radius-sm);
 }
 
@@ -328,13 +285,13 @@ function closeForNav() {
   width: 36px;
   height: 36px;
   border-radius: 50%;
-  background: var(--brand-primary);
-  color: #fff;
+  background: var(--color-brand);
+  color: var(--content-inverse);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 0.8rem;
-  font-weight: 700;
+  font-size: var(--text-size-compact);
+  font-weight: var(--font-weight-bold);
   flex-shrink: 0;
 }
 
@@ -344,17 +301,17 @@ function closeForNav() {
 }
 
 .user-email {
-  font-weight: 600;
-  font-size: 0.875rem;
-  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--text-size-nav);
+  color: var(--content-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .user-view-label {
-  font-size: 0.75rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-badge);
+  color: var(--content-tertiary);
   margin-top: 0.125rem;
 }
 
@@ -368,37 +325,37 @@ function closeForNav() {
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
   cursor: pointer;
   flex-shrink: 0;
   transition: all 0.15s ease;
 }
 
 .disconnect-btn:hover {
-  background: rgba(185, 28, 28, 0.1);
-  color: var(--status-error);
+  background: var(--background-error-muted);
+  color: var(--content-negative);
 }
 
 .sign-in-btn {
   display: flex;
   justify-content: center;
-  background: var(--brand-primary);
-  color: #fff;
-  font-weight: 600;
+  background: var(--color-brand);
+  color: var(--content-inverse);
+  font-weight: var(--font-weight-semibold);
   border-radius: var(--radius-sm);
   margin-bottom: 0.35rem;
 }
 
 .sign-in-btn:hover {
-  background: var(--brand-primary-hover);
-  color: #fff;
+  background: var(--color-brand-hover);
+  color: var(--content-inverse);
   text-decoration: none;
 }
 
 .sign-up-link {
   justify-content: center;
-  font-size: 0.85rem;
-  color: var(--text-secondary);
+  font-size: var(--text-size-control);
+  color: var(--content-secondary);
 }
 
 .view-mode-toggle {
@@ -411,29 +368,29 @@ function closeForNav() {
   padding: 0.45rem 0.65rem;
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-sm);
-  background: var(--bg-primary);
-  color: var(--text-secondary);
+  background: var(--background-primary);
+  color: var(--content-secondary);
   font: inherit;
-  font-size: 0.85rem;
-  font-weight: 500;
+  font-size: var(--text-size-control);
+  font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition: all 0.15s ease;
 }
 
 .view-mode-btn:hover {
-  background: var(--bg-hover);
+  background: var(--background-hover);
 }
 
 .view-mode-btn.active {
-  background: var(--brand-50);
-  border-color: var(--brand-primary);
-  color: var(--brand-primary);
-  font-weight: 600;
+  background: var(--background-brand-subtle);
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+  font-weight: var(--font-weight-semibold);
 }
 
 .view-mode-label {
-  font-size: 0.85rem;
-  color: var(--text-secondary);
+  font-size: var(--text-size-control);
+  color: var(--content-secondary);
   padding: 0.25rem 0;
 }
 
@@ -451,8 +408,8 @@ function closeForNav() {
   background: transparent;
   border-radius: var(--radius-sm);
   font: inherit;
-  font-size: 0.875rem;
-  color: var(--text-secondary);
+  font-size: var(--text-size-nav);
+  color: var(--content-secondary);
   cursor: pointer;
   text-align: left;
   text-decoration: none;
@@ -460,8 +417,8 @@ function closeForNav() {
 }
 
 .menu-item:hover {
-  background: var(--bg-hover);
-  color: var(--brand-primary);
+  background: var(--background-hover);
+  color: var(--color-brand);
   text-decoration: none;
 }
 
@@ -474,8 +431,8 @@ function closeForNav() {
 }
 
 .settings-chevron {
-  font-size: 0.7rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-overline-sm);
+  color: var(--content-tertiary);
   transition: transform 0.2s ease;
 }
 
@@ -491,20 +448,20 @@ function closeForNav() {
 }
 
 .theme-option.active {
-  background: var(--brand-50);
-  color: var(--brand-primary);
-  font-weight: 600;
+  background: var(--background-brand-subtle);
+  color: var(--color-brand);
+  font-weight: var(--font-weight-semibold);
 }
 
 .checkmark {
   margin-left: auto;
-  font-size: 0.75rem;
-  color: var(--brand-primary);
+  font-size: var(--text-size-badge);
+  color: var(--color-brand);
 }
 
 @media (max-width: 480px) {
-  .menu-panel {
-    width: 260px;
+  .user-menu-content {
+    min-width: 16.25rem;
   }
 }
 </style>

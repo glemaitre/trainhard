@@ -3,7 +3,8 @@ import { computed } from 'vue'
 import { useBreadcrumb } from '../composables/useBreadcrumb'
 import type { Athlete } from '../lib/api'
 import type { UserSummary, ViewMode } from '../lib/auth'
-import AthletesMenu from './AthletesMenu.vue'
+import AthleteBreadcrumb from './AthleteBreadcrumb.vue'
+import BreadcrumbSelect from './BreadcrumbSelect.vue'
 import UserMenu from './UserMenu.vue'
 
 const props = defineProps<{
@@ -22,7 +23,7 @@ const emit = defineEmits<{
 
 const { crumb } = useBreadcrumb()
 
-const showAthletesMenu = computed(() => props.viewMode === 'coach')
+const showAthleteBreadcrumb = computed(() => props.viewMode === 'coach')
 </script>
 
 <template>
@@ -35,16 +36,23 @@ const showAthletesMenu = computed(() => props.viewMode === 'coach')
           </span>
         </RouterLink>
 
-        <nav v-if="showAthletesMenu" class="nav-menu">
-          <AthletesMenu
-            :athletes="athletes"
-            :loading="athletesLoading"
-            :error="athletesError"
-            @open="emit('open-athletes')"
-          />
-        </nav>
+        <AthleteBreadcrumb
+          v-if="showAthleteBreadcrumb"
+          :athlete="crumb?.athlete"
+          :current="crumb?.athlete ? crumb.current : undefined"
+          :tab="crumb?.tab"
+          :block="crumb?.block"
+          :athletes="athletes"
+          :loading="athletesLoading"
+          :error="athletesError"
+          @open="emit('open-athletes')"
+        />
 
-        <nav v-if="crumb" class="breadcrumb-nav" aria-label="Breadcrumb">
+        <nav
+          v-else-if="crumb"
+          class="breadcrumb-nav"
+          aria-label="Breadcrumb"
+        >
           <RouterLink
             v-if="crumb.parent"
             :to="crumb.parent.to"
@@ -54,6 +62,18 @@ const showAthletesMenu = computed(() => props.viewMode === 'coach')
           </RouterLink>
           <span v-if="crumb.parent && crumb.current" class="breadcrumb-sep">/</span>
           <span v-if="crumb.current" class="breadcrumb-current">{{ crumb.current }}</span>
+          <template v-if="crumb.tab">
+            <span class="breadcrumb-sep">/</span>
+            <BreadcrumbSelect :select="crumb.tab" label="Section" />
+          </template>
+          <template v-if="crumb.block">
+            <span class="breadcrumb-sep block-separator">/</span>
+            <BreadcrumbSelect
+              class="breadcrumb-block"
+              :select="crumb.block"
+              label="Subsection"
+            />
+          </template>
         </nav>
       </div>
 
@@ -80,9 +100,9 @@ const showAthletesMenu = computed(() => props.viewMode === 'coach')
   right: 0;
   width: 100%;
   z-index: 1001;
-  background: var(--bg-primary);
+  background: var(--background-primary);
   border-bottom: 1px solid var(--border-primary);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-medium);
   min-height: var(--navbar-height);
 }
 
@@ -119,49 +139,18 @@ const showAthletesMenu = computed(() => props.viewMode === 'coach')
 }
 
 .brand-name {
-  font-family: 'Saira Stencil One', 'Stardos Stencil', 'Black Ops One', Impact, sans-serif;
-  font-size: 1.45rem;
-  letter-spacing: 0.045em;
+  font-family: var(--font-family-display);
+  font-size: var(--text-size-brand);
+  letter-spacing: var(--tracking-brand);
   text-transform: uppercase;
-  color: var(--brand-primary);
+  color: var(--color-brand);
   display: inline-flex;
   align-items: flex-start;
-  line-height: 1;
+  line-height: var(--line-height-none);
 }
 
 .hash {
   margin-right: 0.04em;
-}
-
-.nav-menu {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.nav-link {
-  display: flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.45rem 0.75rem;
-  border-radius: var(--radius-sm);
-  text-decoration: none;
-  color: var(--text-secondary);
-  font-size: 0.875rem;
-  font-weight: 500;
-  transition: all 0.15s ease;
-  white-space: nowrap;
-}
-
-.nav-link:hover {
-  background: var(--bg-hover);
-  color: var(--brand-primary);
-  text-decoration: none;
-}
-
-.nav-link.active {
-  background: var(--brand-50);
-  color: var(--brand-primary);
 }
 
 .breadcrumb-nav {
@@ -169,29 +158,29 @@ const showAthletesMenu = computed(() => props.viewMode === 'coach')
   align-items: center;
   gap: 0.35rem;
   min-width: 0;
-  font-size: 0.875rem;
+  font-size: var(--text-size-nav);
 }
 
 .breadcrumb-back {
-  color: var(--text-secondary);
+  color: var(--content-secondary);
   text-decoration: none;
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .breadcrumb-back:hover {
-  color: var(--brand-primary);
+  color: var(--color-brand);
   text-decoration: none;
 }
 
 .breadcrumb-sep {
-  color: var(--text-muted);
+  color: var(--content-muted);
   flex-shrink: 0;
 }
 
 .breadcrumb-current {
-  color: var(--text-primary);
-  font-weight: 600;
+  color: var(--content-primary);
+  font-weight: var(--font-weight-semibold);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -213,18 +202,18 @@ const showAthletesMenu = computed(() => props.viewMode === 'coach')
   padding: 0;
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-sm);
-  background: var(--bg-primary);
+  background: var(--background-primary);
   cursor: pointer;
-  color: var(--text-secondary);
-  font-size: 1.05rem;
+  color: var(--content-secondary);
+  font-size: var(--text-size-section-title);
   text-decoration: none;
   transition: all 0.15s ease;
 }
 
 .help-button:hover {
-  background: var(--bg-hover);
+  background: var(--background-hover);
   border-color: var(--border-secondary);
-  color: var(--brand-primary);
+  color: var(--color-brand);
   text-decoration: none;
 }
 
@@ -238,25 +227,36 @@ const showAthletesMenu = computed(() => props.viewMode === 'coach')
   }
 
   .brand-name {
-    font-size: 1.15rem;
-  }
-
-  .nav-link span {
-    display: none;
+    font-size: var(--text-size-nav-mobile);
   }
 
   .breadcrumb-nav {
-    font-size: 0.8rem;
+    font-size: var(--text-size-compact);
+  }
+
+  .breadcrumb-block,
+  .block-separator {
+    display: none;
   }
 }
 
 @media (max-width: 480px) {
   .navbar-container {
     padding: 0.75rem 0.75rem;
+    gap: 0.5rem;
+  }
+
+  .navbar-brand {
+    gap: 0.4rem;
+  }
+
+  .navbar-nav {
+    gap: 0.35rem;
   }
 
   .brand-name {
-    font-size: 1rem;
+    font-size: var(--text-size-base);
   }
 }
+
 </style>

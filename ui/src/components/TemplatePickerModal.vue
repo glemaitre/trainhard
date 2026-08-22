@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import Simplebar from 'simplebar-vue'
 import type { WorkoutTemplate } from '../lib/api'
 
 const props = defineProps<{
@@ -114,7 +115,8 @@ async function save() {
         </button>
       </header>
 
-      <div class="modal-body">
+      <Simplebar class="modal-body">
+        <div class="modal-body-content">
         <p v-if="loading" class="state-line text-muted">Loading templates…</p>
         <p v-else-if="error" class="state-line error">{{ error }}</p>
 
@@ -179,8 +181,9 @@ async function save() {
             </aside>
           </div>
         </template>
-        <p v-if="saveError" class="state-line error">{{ saveError }}</p>
-      </div>
+          <p v-if="saveError" class="state-line error">{{ saveError }}</p>
+        </div>
+      </Simplebar>
 
       <footer class="modal-foot">
         <button
@@ -207,7 +210,7 @@ async function save() {
 .modal-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.55);
+  background: var(--background-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -215,14 +218,14 @@ async function save() {
   padding: 1.5rem;
 }
 .modal {
-  background: var(--bg-primary);
+  background: var(--background-primary);
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
   width: min(880px, 100%);
   max-height: 92vh;
   display: flex;
   flex-direction: column;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-modal);
 }
 .modal-head {
   display: flex;
@@ -233,24 +236,27 @@ async function save() {
 }
 .modal-head h3 {
   margin: 0;
-  font-size: 1rem;
-  font-weight: 600;
+  font-size: var(--text-size-base);
+  font-weight: var(--font-weight-semibold);
 }
 .modal-close {
   background: transparent;
   border: none;
-  font-size: 1.4rem;
-  line-height: 1;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-display-sm);
+  line-height: var(--line-height-none);
+  color: var(--content-tertiary);
   cursor: pointer;
   padding: 0 0.3rem;
 }
 .modal-close:hover {
-  color: var(--text-primary);
+  color: var(--content-primary);
 }
 .modal-body {
   flex: 1;
-  overflow-y: auto;
+  height: 100%;
+  min-height: 0;
+}
+.modal-body-content {
   padding: 0.9rem 1.1rem;
 }
 .modal-foot {
@@ -277,10 +283,10 @@ async function save() {
 }
 .tradition-label {
   margin: 0.8rem 0 0.35rem;
-  font-size: 0.78rem;
-  letter-spacing: 0.05em;
+  font-size: var(--text-size-caption);
+  letter-spacing: var(--tracking-badge);
   text-transform: uppercase;
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
 }
 .tradition-label:first-child {
   margin-top: 0;
@@ -291,21 +297,21 @@ async function save() {
   gap: 0.25rem;
   width: 100%;
   text-align: left;
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-sm);
   padding: 0.5rem 0.7rem;
   cursor: pointer;
   font: inherit;
-  font-size: 0.85rem;
-  color: var(--text-primary);
+  font-size: var(--text-size-control);
+  color: var(--content-primary);
 }
 .tpl:hover {
-  border-color: var(--brand-primary);
+  border-color: var(--color-brand);
 }
 .tpl.active {
-  border-color: var(--brand-primary);
-  background: rgba(255, 102, 0, 0.10);
+  border-color: var(--color-brand);
+  background: var(--background-brand-muted);
 }
 .tpl-row1 {
   display: flex;
@@ -313,19 +319,19 @@ async function save() {
   gap: 0.5rem;
 }
 .tpl-name {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .tpl-cat {
-  font-size: 0.72rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-overline);
+  color: var(--content-tertiary);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-overline);
 }
 .tpl-row2 {
   display: flex;
   gap: 0.8rem;
-  font-size: 0.78rem;
-  color: var(--text-secondary);
+  font-size: var(--text-size-caption);
+  color: var(--content-secondary);
   font-variant-numeric: tabular-nums;
 }
 .picker-detail {
@@ -342,17 +348,17 @@ async function save() {
 }
 .picker-detail h4 {
   margin: 0 0 0.4rem;
-  font-size: 0.95rem;
+  font-size: var(--text-size-card-title);
 }
 .detail-desc {
   margin: 0 0 0.6rem;
-  color: var(--text-secondary);
-  font-size: 0.85rem;
+  color: var(--content-secondary);
+  font-size: var(--text-size-control);
 }
 .detail-segments {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.82rem;
+  font-size: var(--text-size-supporting);
   margin-bottom: 0.75rem;
 }
 .detail-segments th,
@@ -370,38 +376,38 @@ async function save() {
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
-  font-size: 0.8rem;
-  color: var(--text-secondary);
+  font-size: var(--text-size-compact);
+  color: var(--content-secondary);
 }
 .notes-input {
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--text-size-control);
   padding: 0.4rem 0.55rem;
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius-sm);
-  background: var(--bg-primary);
-  color: var(--text-primary);
+  background: var(--background-primary);
+  color: var(--content-primary);
   resize: vertical;
 }
 .btn {
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--text-size-control);
   padding: 0.45rem 0.85rem;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   cursor: pointer;
 }
 .btn-secondary {
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
   border-color: var(--border-secondary);
-  color: var(--text-primary);
+  color: var(--content-primary);
 }
 .btn-secondary:hover {
-  border-color: var(--text-tertiary);
+  border-color: var(--content-tertiary);
 }
 .btn-primary {
-  background: var(--brand-primary);
-  color: #fff;
+  background: var(--color-brand);
+  color: var(--content-inverse);
 }
 .btn-primary:hover:not(:disabled) {
   filter: brightness(1.08);
@@ -411,12 +417,12 @@ async function save() {
   cursor: not-allowed;
 }
 .text-muted {
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
 }
 .state-line {
   margin: 0.4rem 0;
 }
 .state-line.error {
-  color: var(--status-error);
+  color: var(--content-negative);
 }
 </style>

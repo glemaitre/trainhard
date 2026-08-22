@@ -11,8 +11,11 @@ import {
   type AthletePmc,
   type AthletePowerCurve,
 } from '../lib/api'
-import WorkoutSidebar, { type SidebarItem } from '../components/WorkoutSidebar.vue'
+import WorkspaceLayout, {
+  type WorkspaceNavItem,
+} from '../components/WorkspaceLayout.vue'
 import AthleteProfile from '../components/AthleteProfile.vue'
+import AthleteSettings from '../components/AthleteSettings.vue'
 import RolesCard from '../components/RolesCard.vue'
 import SentInvitationsCard from '../components/SentInvitationsCard.vue'
 import CalendarPanel from '../components/CalendarPanel.vue'
@@ -27,7 +30,11 @@ import PlanningCalendar from '../components/PlanningCalendar.vue'
 import PlanningSummary from '../components/PlanningSummary.vue'
 import PlanningForecasting from '../components/PlanningForecasting.vue'
 import { defaultGroup } from '../lib/zones'
-import { clearCrumb, setCrumb } from '../composables/useBreadcrumb'
+import {
+  clearCrumb,
+  setCrumb,
+  workspaceCrumbSelects,
+} from '../composables/useBreadcrumb'
 import { getViewMode, resolveViewMode, currentUser, viewMode, patchRoles } from '../lib/auth'
 
 // Coefficient used to derive MAP from FTP when the user wants the Grappe
@@ -45,8 +52,15 @@ const loading = ref(true)
 const error = ref<string | null>(null)
 const activeSection = ref<string>('profile')
 const activeBlock = ref<string | null>(null)
+const workspace = ref<InstanceType<typeof WorkspaceLayout> | null>(null)
 
-const TOP_SECTIONS = new Set(['profile', 'training', 'performance', 'planning'])
+const TOP_SECTIONS = new Set([
+  'profile',
+  'training',
+  'performance',
+  'planning',
+  'settings',
+])
 const LEGACY_SUBITEM_TO_SECTION: Record<string, string> = {
   overview: 'profile',
   summary: 'training',
@@ -60,6 +74,10 @@ const LEGACY_SUBITEM_TO_SECTION: Record<string, string> = {
   'planning-calendar': 'planning',
   'planning-forecast': 'planning',
 }
+const LEGACY_BLOCK_KEYS: Record<string, string> = {
+  overview: 'performance-settings',
+  summary: 'weekly-training-summary',
+}
 
 function sectionFromRoute(): string {
   const s = String(route.query.section ?? '')
@@ -69,12 +87,10 @@ function sectionFromRoute(): string {
 
 function blockFromRoute(): string | null {
   const hash = route.hash.replace(/^#/, '')
-  if (hash) return hash
+  if (hash) return LEGACY_BLOCK_KEYS[hash] ?? hash
   const s = String(route.query.section ?? '')
   if (!TOP_SECTIONS.has(s) && LEGACY_SUBITEM_TO_SECTION[s]) {
-    if (s === 'overview') return null
-    if (s === 'map' || s === 'ftp') return 'power-curve'
-    return s
+    return LEGACY_BLOCK_KEYS[s] ?? s
   }
   return null
 }
@@ -84,8 +100,8 @@ function syncRouteState(scrollToBlock = false) {
   activeBlock.value = blockFromRoute()
   if (scrollToBlock && activeBlock.value) {
     nextTick(() => {
-      document
-        .getElementById(`block-${activeBlock.value}`)
+      workspace.value?.scrollElement
+        ?.querySelector<HTMLElement>(`#block-${activeBlock.value}`)
         ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
   }
@@ -401,15 +417,22 @@ function updateCrumb() {
     return
   }
   const mode = currentUser.value ? resolveViewMode(currentUser.value) : getViewMode()
-  const isOwnWorkspace =
-    currentUser.value?.owned_athlete_id != null &&
-    currentUser.value.owned_athlete_id === props.athleteId
-  if (mode === 'athlete' || isOwnWorkspace) {
+  if (mode === 'athlete') {
     clearCrumb()
     return
   }
   setCrumb({
-    current: athleteDisplayName(),
+    athlete: {
+      athleteId: props.athleteId,
+      label: athleteDisplayName(),
+      to: `/athletes/${props.athleteId}`,
+    },
+    ...workspaceCrumbSelects(
+      workspaceItems.value,
+      activeSection.value,
+      activeBlock.value,
+      onSelect,
+    ),
   })
 }
 
@@ -464,14 +487,42 @@ async function loadInvites() {
 async function editAthlete(body: AthleteEditPayload) {
   await api.editAthlete(props.athleteId, body)
 }
-async function refreshProfile() {
-  await api.refreshAthleteProfile(props.athleteId)
-}
-async function refreshZones() {
-  await api.refreshAthleteZones(props.athleteId)
-}
 async function syncActivitiesFn() {
   await api.syncAthlete(props.athleteId)
+}
+
+const syncing = ref(false)
+const syncError = ref<string | null>(null)
+
+const syncAction = computed(() => {
+  if (athlete.value?.tp_athlete_id == null) return undefined
+  if (syncing.value) {
+    return {
+      icon: 'fa-solid fa-rotate fa-spin',
+      label: 'Syncing activities…',
+      disabled: true,
+    }
+  }
+  if (syncError.value) {
+    return {
+      icon: 'fa-solid fa-triangle-exclamation',
+      label: `Sync failed: ${syncError.value}`,
+    }
+  }
+  return { icon: 'fa-solid fa-rotate', label: 'Sync activities' }
+})
+
+async function syncActivities() {
+  syncing.value = true
+  syncError.value = null
+  try {
+    await syncActivitiesFn()
+    await load()
+  } catch (e) {
+    syncError.value = (e as Error).message
+  } finally {
+    syncing.value = false
+  }
 }
 async function saveRoles(body: { is_coach: boolean; is_athlete: boolean }) {
   await patchRoles(body)
@@ -511,8 +562,10 @@ let scrollspyObserver: IntersectionObserver | null = null
 
 function refreshScrollspy() {
   scrollspyObserver?.disconnect()
+  const scrollElement = workspace.value?.scrollElement
+  if (!scrollElement) return
   const els = Array.from(
-    document.querySelectorAll<HTMLElement>('[data-block-key]'),
+    scrollElement.querySelectorAll<HTMLElement>('[data-block-key]'),
   )
   if (els.length === 0) {
     activeBlock.value = blockFromRoute()
@@ -528,7 +581,11 @@ function refreshScrollspy() {
       activeBlock.value =
         (visible[0].target as HTMLElement).dataset.blockKey ?? null
     },
-    { rootMargin: '-15% 0px -70% 0px', threshold: [0, 0.5, 1] },
+    {
+      root: scrollElement,
+      rootMargin: '-15% 0px -70% 0px',
+      threshold: [0, 0.5, 1],
+    },
   )
   els.forEach((el) => scrollspyObserver!.observe(el))
 }
@@ -539,7 +596,7 @@ onBeforeUnmount(() => {
   scrollspyObserver?.disconnect()
 })
 watch(() => props.athleteId, load)
-watch([athlete, viewMode], updateCrumb)
+watch([athlete, viewMode, activeSection, activeBlock], updateCrumb)
 
 watch(
   () => [route.query.section, route.hash] as const,
@@ -573,92 +630,152 @@ watch(
   { immediate: true },
 )
 
-const sidebarItems = computed<SidebarItem[]>(() => [
-  { key: 'profile', label: 'Profile', style: 'item', icon: 'fa-solid fa-user' },
-  {
-    key: 'training',
-    label: 'Training',
-    style: 'header',
-    icon: 'fa-solid fa-dumbbell',
-  },
-  {
-    key: 'summary',
-    label: 'Summary',
-    style: 'sub-item',
-    parentKey: 'training',
-    icon: 'fa-solid fa-table-list',
-  },
-  {
-    key: 'calendar',
-    label: 'Calendar',
-    style: 'sub-item',
-    parentKey: 'training',
-    icon: 'fa-solid fa-calendar-days',
-  },
-  {
-    key: 'performance',
-    label: 'Performance',
-    style: 'header',
-    icon: 'fa-solid fa-gauge-high',
-  },
-  {
-    key: 'manager',
-    label: 'Manager',
-    style: 'sub-item',
-    parentKey: 'performance',
-    icon: 'fa-solid fa-chart-line',
-  },
-  {
-    key: 'power-curve',
-    label: 'Power',
-    style: 'sub-item',
-    parentKey: 'performance',
-    icon: 'fa-solid fa-bolt',
-  },
-  {
-    key: 'hr',
-    label: 'Heart rate',
-    style: 'sub-item',
-    parentKey: 'performance',
-    icon: 'fa-solid fa-heart-pulse',
-  },
-  {
-    key: 'planning',
-    label: 'Planning',
-    style: 'header',
-    icon: 'fa-solid fa-clipboard-list',
-  },
-  {
-    key: 'planning-summary',
-    label: 'Summary',
-    style: 'sub-item',
-    parentKey: 'planning',
-    icon: 'fa-solid fa-list-check',
-  },
-  {
-    key: 'planning-calendar',
-    label: 'Calendar',
-    style: 'sub-item',
-    parentKey: 'planning',
-    icon: 'fa-solid fa-calendar-plus',
-  },
-  {
-    key: 'planning-forecast',
-    label: 'Forecasting',
-    style: 'sub-item',
-    parentKey: 'planning',
-    icon: 'fa-solid fa-arrow-trend-up',
-  },
-])
+const workspaceItems = computed<WorkspaceNavItem[]>(() => {
+  const items: WorkspaceNavItem[] = [
+    { key: 'profile', label: 'Profile', icon: 'fa-solid fa-user' },
+    {
+      key: 'performance-settings',
+      label: 'Performance settings',
+      parentKey: 'profile',
+      icon: 'fa-solid fa-bolt',
+    },
+  ]
+  if (isOwnProfile.value) {
+    items.push(
+      {
+        key: 'roles',
+        label: 'Roles',
+        parentKey: 'profile',
+        icon: 'fa-solid fa-id-badge',
+      },
+      {
+        key: 'sent-invitations',
+        label: 'Sent invitations',
+        parentKey: 'profile',
+        icon: 'fa-solid fa-envelope',
+      },
+    )
+  }
+  items.push(
+    {
+      key: 'training',
+      label: 'Training',
+      icon: 'fa-solid fa-dumbbell',
+      action: syncAction.value,
+    },
+    {
+      key: 'weekly-training-summary',
+      label: 'Weekly training summary',
+      parentKey: 'training',
+      icon: 'fa-solid fa-chart-column',
+    },
+    {
+      key: 'weekly-summary',
+      label: 'Weekly summary',
+      parentKey: 'training',
+      icon: 'fa-solid fa-chart-column',
+    },
+    {
+      key: 'calendar',
+      label: 'Calendar',
+      parentKey: 'training',
+      icon: 'fa-solid fa-calendar-days',
+    },
+    {
+      key: 'performance',
+      label: 'Performance',
+      icon: 'fa-solid fa-gauge-high',
+    },
+    {
+      key: 'manager',
+      label: 'Performance manager',
+      parentKey: 'performance',
+      icon: 'fa-solid fa-chart-line',
+    },
+    {
+      key: 'power-curve',
+      label: 'Power curve',
+      parentKey: 'performance',
+      icon: 'fa-solid fa-bolt',
+    },
+    {
+      key: 'map',
+      label: 'MAP (Pinot & Grappe 2014)',
+      parentKey: 'performance',
+      icon: 'fa-solid fa-gauge-high',
+    },
+    {
+      key: 'ftp',
+      label: 'FTP',
+      parentKey: 'performance',
+      icon: 'fa-solid fa-stopwatch',
+    },
+    {
+      key: 'training-zones',
+      label: 'Training zones',
+      parentKey: 'performance',
+      icon: 'fa-solid fa-layer-group',
+    },
+    {
+      key: 'hr',
+      label: 'HRmax over recent windows',
+      parentKey: 'performance',
+      icon: 'fa-solid fa-heart-pulse',
+    },
+    {
+      key: 'hr-zones',
+      label: 'Heart rate zones (Grappe ESIE)',
+      parentKey: 'performance',
+      icon: 'fa-solid fa-layer-group',
+    },
+    {
+      key: 'planning',
+      label: 'Planning',
+      icon: 'fa-solid fa-clipboard-list',
+    },
+    {
+      key: 'planning-summary',
+      label: 'Planned TSS by week',
+      parentKey: 'planning',
+      icon: 'fa-solid fa-list-check',
+    },
+    {
+      key: 'planning-calendar',
+      label: 'Planning calendar',
+      parentKey: 'planning',
+      icon: 'fa-solid fa-calendar-plus',
+    },
+    {
+      key: 'planning-forecast',
+      label: 'Forecast',
+      parentKey: 'planning',
+      icon: 'fa-solid fa-chart-line',
+    },
+    { key: 'settings', label: 'Settings', icon: 'fa-solid fa-gear' },
+    {
+      key: 'personal-info',
+      label: 'Personal info',
+      parentKey: 'settings',
+      icon: 'fa-solid fa-id-card',
+    },
+    {
+      key: 'integrations',
+      label: 'Integrations',
+      parentKey: 'settings',
+      icon: 'fa-solid fa-plug',
+    },
+  )
+  return items
+})
 
 async function onSelect(key: string) {
-  const item = sidebarItems.value.find((i) => i.key === key)
+  const item = workspaceItems.value.find((i) => i.key === key)
   if (!item) return
   if (!item.parentKey) {
     activeSection.value = key
     activeBlock.value = null
     await router.replace({ query: { ...route.query, section: key }, hash: '' })
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    workspace.value?.scrollElement?.scrollTo({ top: 0, behavior: 'smooth' })
     return
   }
   const parent = item.parentKey
@@ -670,8 +787,8 @@ async function onSelect(key: string) {
     hash: `#${key}`,
   })
   if (switched) await nextTick()
-  document
-    .getElementById(`block-${key}`)
+  workspace.value?.scrollElement
+    ?.querySelector<HTMLElement>(`#block-${key}`)
     ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
@@ -694,64 +811,82 @@ function pcPeriodLabel(p: string): string {
   <p v-if="loading" class="state">Loading…</p>
   <p v-else-if="error" class="state error">{{ error }}</p>
 
-  <div v-else-if="athlete" class="athlete-page">
-    <WorkoutSidebar
-      :active="activeSection"
-      :active-block="activeBlock"
-      :items="sidebarItems"
-      @select="onSelect"
-    />
-
+  <WorkspaceLayout
+    v-else-if="athlete"
+    ref="workspace"
+    :active-tab="activeSection"
+    :active-anchor="activeBlock"
+    :items="workspaceItems"
+    aria-label="Athlete workspace"
+    @select="onSelect"
+    @action="syncActivities"
+  >
     <div class="athlete-content">
       <template v-if="activeSection === 'profile'">
-        <AthleteProfile
-          :athlete="athlete"
-          :is-own-profile="isOwnProfile"
-          :edit-athlete="editAthlete"
-          :refresh-profile="refreshProfile"
-          :refresh-zones="refreshZones"
-          :sync-activities-fn="syncActivitiesFn"
-          @updated="load"
-        />
-        <template v-if="isOwnProfile">
-          <RolesCard :user="currentUser" :save-roles="saveRoles" />
-          <SentInvitationsCard
-            :invites="invites"
-            :loading="invitesLoading"
-            :error="invitesError"
+        <div
+          id="block-performance-settings"
+          data-block-key="performance-settings"
+          class="block"
+        >
+          <AthleteProfile
+            :athlete="athlete"
+            :edit-athlete="editAthlete"
+            @updated="load"
           />
+        </div>
+        <template v-if="isOwnProfile">
+          <div id="block-roles" data-block-key="roles" class="block">
+            <RolesCard :user="currentUser" :save-roles="saveRoles" />
+          </div>
+          <div
+            id="block-sent-invitations"
+            data-block-key="sent-invitations"
+            class="block"
+          >
+            <SentInvitationsCard
+              :invites="invites"
+              :loading="invitesLoading"
+              :error="invitesError"
+            />
+          </div>
         </template>
       </template>
 
       <template v-else-if="activeSection === 'training'">
-        <section id="block-summary" data-block-key="summary" class="block">
-          <h2 class="block-heading">Summary</h2>
+        <div
+          id="block-weekly-training-summary"
+          data-block-key="weekly-training-summary"
+          class="block"
+        >
           <TrainingSummaryChart
             :athlete-id="props.athleteId"
             :load-workouts="loadWorkouts"
           />
+        </div>
+        <div
+          id="block-weekly-summary"
+          data-block-key="weekly-summary"
+          class="block"
+        >
           <CalendarPanel
             :athlete-id="props.athleteId"
             mode="weeks"
             :load-workouts="loadWorkouts"
             :load-pmc="loadPmcRange"
           />
-        </section>
-
-        <section id="block-calendar" data-block-key="calendar" class="block">
-          <h2 class="block-heading">Calendar</h2>
+        </div>
+        <div id="block-calendar" data-block-key="calendar" class="block">
           <CalendarPanel
             :athlete-id="props.athleteId"
             mode="month"
             :load-workouts="loadWorkouts"
             :load-pmc="loadPmcRange"
           />
-        </section>
+        </div>
       </template>
 
       <template v-else-if="activeSection === 'performance'">
         <section id="block-manager" data-block-key="manager" class="block">
-          <h2 class="block-heading">Manager</h2>
           <section class="card pmc-card">
           <div class="card-header pmc-card-header">
             <h3>
@@ -801,9 +936,7 @@ function pcPeriodLabel(p: string): string {
         </section>
         </section>
 
-        <section id="block-power-curve" data-block-key="power-curve" class="block">
-          <h2 class="block-heading">Power</h2>
-          <div class="pc-toolbar">
+        <div class="pc-toolbar">
           <label class="pmc-period">
             <span class="pmc-period-label">Window</span>
             <select v-model="pcPeriod" class="pmc-period-select">
@@ -821,6 +954,7 @@ function pcPeriodLabel(p: string): string {
           </label>
         </div>
 
+        <section id="block-power-curve" data-block-key="power-curve" class="block">
         <section class="card pmc-card">
           <div class="card-header pmc-card-header">
             <h3>
@@ -861,7 +995,9 @@ function pcPeriodLabel(p: string): string {
             </p>
           </div>
         </section>
+        </section>
 
+        <section id="block-map" data-block-key="map" class="block">
         <section class="card pmc-card">
           <div class="card-header pmc-card-header">
             <h3>
@@ -902,7 +1038,9 @@ function pcPeriodLabel(p: string): string {
             </p>
           </div>
         </section>
+        </section>
 
+        <section id="block-ftp" data-block-key="ftp" class="block">
         <section class="card pmc-card">
           <div class="card-header pmc-card-header">
             <h3>
@@ -943,6 +1081,7 @@ function pcPeriodLabel(p: string): string {
             </p>
           </div>
         </section>
+        </section>
 
         <section
           v-if="
@@ -951,6 +1090,11 @@ function pcPeriodLabel(p: string): string {
               zonesFtpSource === 'manual' ||
               zonesFtpSource === 'tp')
           "
+          id="block-training-zones"
+          data-block-key="training-zones"
+          class="block"
+        >
+        <section
           class="card pmc-card"
         >
           <div class="card-header pmc-card-header">
@@ -1027,12 +1171,10 @@ function pcPeriodLabel(p: string): string {
         </section>
         </section>
 
-        <section id="block-hr" data-block-key="hr" class="block">
-          <h2 class="block-heading">Heart rate</h2>
+        <div id="block-hr" data-block-key="hr" class="block">
           <p v-if="hrLoading" class="state-line text-muted">Loading HRmax…</p>
         <p v-else-if="hrError" class="state-line error">{{ hrError }}</p>
-        <template v-else-if="hrData">
-          <section class="card pmc-card">
+        <section v-else-if="hrData" class="card pmc-card">
             <div class="card-header pmc-card-header">
               <h3>
                 <i class="fa-solid fa-heart-pulse card-icon" aria-hidden="true"></i>
@@ -1083,10 +1225,13 @@ function pcPeriodLabel(p: string): string {
               </div>
             </div>
           </section>
+        </div>
 
           <section
-            v-if="hrMaxValue !== null"
-            class="card pmc-card"
+            v-if="hrData && hrMaxValue !== null"
+            id="block-hr-zones"
+            data-block-key="hr-zones"
+            class="block card pmc-card"
           >
             <div class="card-header pmc-card-header">
               <h3>
@@ -1134,29 +1279,25 @@ function pcPeriodLabel(p: string): string {
               <HrZonesTable :hr-max="hrMaxValue" />
             </div>
           </section>
-        </template>
-        </section>
       </template>
 
       <template v-else-if="activeSection === 'planning'">
-        <section
+        <div
           id="block-planning-summary"
           data-block-key="planning-summary"
           class="block"
         >
-          <h2 class="block-heading">Summary</h2>
           <PlanningSummary
             :athlete-id="props.athleteId"
             :load-planned="loadPlanned"
           />
-        </section>
+        </div>
 
         <section
           id="block-planning-calendar"
           data-block-key="planning-calendar"
           class="block"
         >
-          <h2 class="block-heading">Calendar</h2>
           <section class="card pmc-card">
             <div class="card-header pmc-card-header">
               <h3>
@@ -1176,68 +1317,59 @@ function pcPeriodLabel(p: string): string {
           </section>
         </section>
 
-        <section
+        <div
           id="block-planning-forecast"
           data-block-key="planning-forecast"
           class="block"
         >
-          <h2 class="block-heading">Forecasting</h2>
           <PlanningForecasting
             :athlete-id="props.athleteId"
             :load-forecast="loadForecast"
           />
-        </section>
+        </div>
+      </template>
+
+      <template v-else-if="activeSection === 'settings'">
+        <AthleteSettings
+          :athlete="athlete"
+          :edit-athlete="editAthlete"
+          :sync-activities-fn="syncActivitiesFn"
+          @updated="load"
+        />
       </template>
     </div>
-  </div>
+  </WorkspaceLayout>
 </template>
 
 <style scoped>
 .state {
   padding: 2rem;
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
 }
 .state.error {
-  color: var(--status-error);
+  color: var(--content-negative);
 }
 
-.athlete-page {
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  align-items: start;
-  min-height: calc(100vh - var(--navbar-height));
-  font-family: 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
-  color: var(--text-primary);
-  background: var(--bg-primary);
-  font-size: 0.92rem;
-}
 .athlete-content {
-  max-width: 1100px;
-  padding: 1.5rem 2rem 2.5rem;
+  width: 100%;
   min-width: 0;
+  padding: 1.5rem 0 2.5rem;
+  font-family: var(--font-family-workspace);
+  color: var(--content-primary);
+  font-size: var(--text-size-chart-title);
 }
 
 .block {
-  scroll-margin-top: calc(var(--navbar-height) + 0.5rem);
+  scroll-margin-top: 1rem;
 }
-.block + .block {
-  margin-top: 2rem;
-}
-.block-heading {
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0 0 0.85rem;
-  padding-bottom: 0.45rem;
-  border-bottom: 1px solid var(--border-primary);
+.block + .block,
+.pc-toolbar + .block {
+  margin-top: 1.25rem;
 }
 
 @media (max-width: 768px) {
-  .athlete-page {
-    grid-template-columns: 1fr;
-  }
   .athlete-content {
-    padding: 1rem 1rem 2rem;
+    padding: 1rem 0 2rem;
   }
 }
 
@@ -1246,30 +1378,30 @@ function pcPeriodLabel(p: string): string {
 }
 .breadcrumb-back {
   display: inline-block;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--text-secondary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-secondary);
   text-decoration: none;
   padding: 0.35rem 0.65rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-primary);
-  background: var(--bg-primary);
+  background: var(--background-primary);
   transition:
     color 0.12s ease,
     border-color 0.12s ease,
     background 0.12s ease;
 }
 .breadcrumb-back:hover {
-  color: var(--brand-primary);
-  border-color: var(--brand-primary);
-  background: var(--bg-tertiary);
+  color: var(--color-brand);
+  border-color: var(--color-brand);
+  background: var(--background-tertiary);
 }
 
 .pc-toolbar {
   display: flex;
   justify-content: flex-end;
   align-items: center;
-  margin-bottom: 0.9rem;
+  margin-top: 1.25rem;
 }
 .zones-controls {
   display: flex;
@@ -1279,26 +1411,26 @@ function pcPeriodLabel(p: string): string {
 }
 .manual-input {
   font: inherit;
-  font-size: 0.85rem;
+  font-size: var(--text-size-control);
   width: 5rem;
   padding: 0.3rem 0.4rem;
   margin-left: 0.35rem;
   border: 1px solid var(--border-secondary);
   border-radius: var(--radius-sm);
-  background: var(--bg-primary);
-  color: var(--text-primary);
+  background: var(--background-primary);
+  color: var(--content-primary);
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 .manual-input:focus {
   outline: none;
-  border-color: var(--brand-primary);
-  box-shadow: 0 0 0 2px rgba(255, 102, 0, 0.18);
+  border-color: var(--color-brand);
+  box-shadow: var(--focus-ring);
 }
 .manual-unit {
   margin-left: 0.25rem;
-  font-size: 0.8rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-compact);
+  color: var(--content-tertiary);
 }
 .hr-window-grid {
   display: grid;
@@ -1308,45 +1440,45 @@ function pcPeriodLabel(p: string): string {
 .hr-window-card {
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
   padding: 0.85rem 1rem;
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
 }
 .hr-window-label {
-  font-size: 0.78rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-caption);
+  color: var(--content-tertiary);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--tracking-overline);
 }
 .hr-window-value {
-  font-size: 1.6rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  line-height: 1.1;
+  font-size: var(--text-size-page-stat);
+  font-weight: var(--font-weight-bold);
+  color: var(--content-primary);
+  line-height: var(--line-height-tight);
 }
 .hr-window-value.muted {
-  color: var(--text-tertiary);
-  font-weight: 500;
+  color: var(--content-tertiary);
+  font-weight: var(--font-weight-medium);
 }
 .hr-window-unit {
-  font-size: 0.85rem;
-  font-weight: 500;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-control);
+  font-weight: var(--font-weight-medium);
+  color: var(--content-tertiary);
   margin-left: 0.2rem;
 }
 .hr-window-meta {
-  font-size: 0.78rem;
-  color: var(--text-secondary);
+  font-size: var(--text-size-caption);
+  color: var(--content-secondary);
 }
 .hr-window-meta .muted {
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
 }
 .hr-best-link {
-  color: var(--brand-primary);
+  color: var(--color-brand);
   text-decoration: none;
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .hr-best-link:hover {
   text-decoration: underline;

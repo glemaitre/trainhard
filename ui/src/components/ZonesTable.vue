@@ -203,23 +203,23 @@ const ratio = computed(() => (props.map ? props.ftp / props.map : null))
 .anchor-pill {
   display: inline-flex;
   align-items: center;
-  font-size: 0.82rem;
-  font-weight: 600;
+  font-size: var(--text-size-supporting);
+  font-weight: var(--font-weight-semibold);
   padding: 0.22rem 0.55rem;
   border-radius: var(--radius-sm);
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
+  background: var(--background-tertiary);
+  color: var(--content-primary);
   border: 1px solid var(--border-primary);
 }
 .anchor-pill.ghost {
   background: transparent;
-  color: var(--text-secondary);
-  font-weight: 500;
+  color: var(--content-secondary);
+  font-weight: var(--font-weight-medium);
 }
 .ztable {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.84rem;
+  font-size: var(--text-size-table);
 }
 .ztable th,
 .ztable td {
@@ -233,33 +233,33 @@ const ratio = computed(() => (props.map ? props.ftp / props.map : null))
   font-variant-numeric: tabular-nums;
 }
 .ztable th {
-  font-weight: 600;
-  color: var(--text-secondary);
-  background: var(--bg-tertiary);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-secondary);
+  background: var(--background-tertiary);
 }
 .ztable th.group {
   text-align: center;
-  font-size: 0.78rem;
-  letter-spacing: 0.02em;
+  font-size: var(--text-size-caption);
+  letter-spacing: var(--tracking-label);
   text-transform: uppercase;
 }
 /* Subtle column-group accent on the second header row's underline. */
 .ztable th.coggan-group {
-  color: #0ea5e9;
+  color: var(--data-sky);
 }
 .ztable th.grappe-group {
-  color: #a855f7;
+  color: var(--data-purple);
 }
 .ztable .effort {
-  font-weight: 600;
-  color: var(--text-primary);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-primary);
 }
 .ztable .zone-key {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-  font-size: 0.82rem;
-  color: var(--text-secondary);
+  font-family: var(--font-family-mono);
+  font-size: var(--text-size-supporting);
+  color: var(--content-secondary);
 }
 .ztable td.watts {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 </style>

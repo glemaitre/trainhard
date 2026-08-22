@@ -167,14 +167,14 @@ const totals = computed(() => {
 
 <style scoped>
 .summary-pill {
-  font-size: 0.78rem;
-  color: var(--text-secondary);
+  font-size: var(--text-size-caption);
+  color: var(--content-secondary);
   font-variant-numeric: tabular-nums;
 }
 .weeks {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.84rem;
+  font-size: var(--text-size-table);
 }
 .weeks th,
 .weeks td {
@@ -188,9 +188,9 @@ const totals = computed(() => {
   font-variant-numeric: tabular-nums;
 }
 .weeks th {
-  font-weight: 600;
-  color: var(--text-secondary);
-  background: var(--bg-tertiary);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-secondary);
+  background: var(--background-tertiary);
 }
 .bar-col {
   width: 28%;
@@ -198,13 +198,13 @@ const totals = computed(() => {
 .bar-track {
   width: 100%;
   height: 6px;
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
   border-radius: 3px;
   overflow: hidden;
 }
 .bar-fill {
   height: 100%;
-  background: var(--brand-primary);
+  background: var(--color-brand);
   transition: width 0.15s ease;
 }
 </style>

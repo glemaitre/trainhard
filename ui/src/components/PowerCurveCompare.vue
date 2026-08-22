@@ -15,7 +15,9 @@ import {
   Tooltip,
   type TooltipItem,
 } from 'chart.js'
+import { useTheme } from '../composables/useTheme'
 import type { RidePowerCurve, AthletePowerCurve } from '../lib/api'
+import { readThemeToken } from '../lib/theme'
 
 ChartJS.register(
   CategoryScale,
@@ -35,6 +37,21 @@ const props = defineProps<{
   /** When `false`, no title row is shown inside the chart frame. Default label is "Power curve". */
   heading?: string | false
 }>()
+
+const { resolved } = useTheme()
+
+// Chart.js only accepts literal colors, so tokens are resolved when the config
+// is built. Touching `resolved` makes the reads re-run on a live theme switch.
+const chartTheme = computed(() => {
+  void resolved.value
+  return {
+    aggregate: readThemeToken('--data-slate-dark'),
+    aggregateFill: readThemeToken('--data-comparison-fill'),
+    ride: readThemeToken('--data-brand'),
+    rideFill: readThemeToken('--data-brand-fill'),
+    grid: readThemeToken('--data-grid'),
+  }
+})
 
 const showHeading = computed(() => props.heading !== false)
 
@@ -58,8 +75,8 @@ const chartData = computed<ChartData<'line'>>(() => {
     datasets.push({
       label: props.athleteLabel ?? 'Best (last 3 months)',
       data: props.athlete.points.map((p) => ({ x: p.duration_s, y: p.max_power })),
-      borderColor: '#64748b',
-      backgroundColor: 'rgba(100, 116, 139, 0.08)',
+      borderColor: chartTheme.value.aggregate,
+      backgroundColor: chartTheme.value.aggregateFill,
       borderWidth: 1.8,
       borderDash: [5, 4],
       pointRadius: 2.5,
@@ -72,8 +89,8 @@ const chartData = computed<ChartData<'line'>>(() => {
     datasets.push({
       label: 'This ride',
       data: props.ride.points.map((p) => ({ x: p.duration_s, y: p.max_power })),
-      borderColor: '#ff6600',
-      backgroundColor: 'rgba(255, 102, 0, 0.12)',
+      borderColor: chartTheme.value.ride,
+      backgroundColor: chartTheme.value.rideFill,
       borderWidth: 2,
       pointRadius: 3,
       pointHoverRadius: 5.5,
@@ -116,7 +133,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
     x: {
       type: 'logarithmic',
       title: { display: true, text: 'Duration' },
-      grid: { color: 'rgba(148, 163, 184, 0.22)' },
+      grid: { color: chartTheme.value.grid },
       ticks: {
         callback: (v) => {
           const n = Number(v)
@@ -128,7 +145,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
     },
     y: {
       title: { display: true, text: 'Power (W)' },
-      grid: { color: 'rgba(148, 163, 184, 0.22)' },
+      grid: { color: chartTheme.value.grid },
     },
   },
   plugins: {
@@ -150,7 +167,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
 <template>
   <div class="pc-chart">
     <div v-if="showHeading" class="chart-header">
-      <span class="dot" style="background: #ff6600" aria-hidden="true" />
+      <span class="dot" aria-hidden="true" />
       <span class="title">{{ headingText }}</span>
     </div>
     <div class="pc-chart-wrap">
@@ -196,7 +213,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
   display: flex;
   flex-direction: column;
   height: clamp(320px, 60vh, 480px);
-  background: var(--card-bg);
+  background: var(--background-card);
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
   padding: 0.85rem 1rem 0.9rem;
@@ -217,11 +234,12 @@ const options = computed<ChartOptions<'line'>>(() => ({
   border-radius: 50%;
   display: inline-block;
   transform: translateY(-1px);
+  background: var(--data-brand);
 }
 
 .title {
-  font-weight: 600;
-  font-size: 0.92rem;
+  font-weight: var(--font-weight-semibold);
+  font-size: var(--text-size-chart-title);
 }
 
 .pc-chart-wrap {
@@ -249,9 +267,9 @@ const options = computed<ChartOptions<'line'>>(() => ({
   align-items: center;
   justify-content: flex-end;
   gap: 0.65rem;
-  font-size: 0.78rem;
-  color: var(--text-secondary);
-  line-height: 1.25;
+  font-size: var(--text-size-caption);
+  color: var(--content-secondary);
+  line-height: var(--line-height-snug);
 }
 
 .pc-leg-row {
@@ -270,12 +288,16 @@ const options = computed<ChartOptions<'line'>>(() => ({
 }
 
 .legend-swatch.ride {
-  background: #ff6600;
+  background: var(--data-brand);
 }
 
 .legend-swatch.agg {
-  background: #64748b;
-  background-image: linear-gradient(to right, #64748b 0 4px, transparent 4px 8px);
+  background: var(--data-slate-dark);
+  background-image: linear-gradient(
+    to right,
+    var(--data-slate-dark) 0 4px,
+    transparent 4px 8px
+  );
   background-size: 8px 100%;
 }
 
@@ -296,25 +318,25 @@ const options = computed<ChartOptions<'line'>>(() => ({
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
   cursor: help;
-  font-size: 0.78rem;
-  line-height: 1;
+  font-size: var(--text-size-caption);
+  line-height: var(--line-height-none);
 }
 
 .pc-info-btn i {
   display: block;
-  line-height: 1;
+  line-height: var(--line-height-none);
 }
 
 .pc-info-btn:hover,
 .pc-info-btn:focus-visible {
-  color: var(--brand-primary);
+  color: var(--color-brand);
   outline: none;
 }
 
 .pc-info-btn:focus-visible {
-  box-shadow: 0 0 0 2px var(--brand-300);
+  box-shadow: 0 0 0 2px var(--border-focus);
 }
 
 .pc-tooltip {
@@ -325,11 +347,11 @@ const options = computed<ChartOptions<'line'>>(() => ({
   padding: 0.55rem 0.65rem;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-primary);
-  background: var(--bg-primary);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
-  font-size: 0.76rem;
-  color: var(--text-secondary);
-  line-height: 1.45;
+  background: var(--background-primary);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--text-size-annotation);
+  color: var(--content-secondary);
+  line-height: var(--line-height-copy);
   visibility: hidden;
   opacity: 0;
   transition:
@@ -360,7 +382,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
   margin-top: 0.12rem;
   width: 0.95rem;
   flex-shrink: 0;
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
   text-align: center;
 }
 </style>

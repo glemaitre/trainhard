@@ -161,7 +161,7 @@ for all subsequent calls. The token is cached in-memory for the lifetime of one
 **Web UI:** coaches connect their cookie at `/coach/profile`. It is encrypted
 at rest with `TRAINHARD_SECRET_KEY` and used for sync from the app.
 
-**CLI:** `athletes list`, `athletes refresh`, and `sync` read `TP_AUTH_COOKIE`
+**CLI:** `athletes list` and `sync` read `TP_AUTH_COOKIE`
 from `.env`; `--cookie <value>` overrides it for a single run. The cookie
 typically lasts about a week — when it expires, paste a fresh value from your
 browser session (see the help on `/coach/profile` for step-by-step

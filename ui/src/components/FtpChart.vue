@@ -15,7 +15,9 @@ import {
   Tooltip,
   type TooltipItem,
 } from 'chart.js'
+import { useTheme } from '../composables/useTheme'
 import type { AthleteFtp } from '../lib/api'
+import { readThemeToken } from '../lib/theme'
 
 ChartJS.register(
   CategoryScale,
@@ -29,6 +31,22 @@ ChartJS.register(
 )
 
 const props = defineProps<{ data: AthleteFtp }>()
+
+const { resolved } = useTheme()
+
+// Chart.js only accepts literal colors, so tokens are resolved when the config
+// is built. Touching `resolved` makes the reads re-run on a live theme switch.
+const chartTheme = computed(() => {
+  void resolved.value
+  return {
+    cp2: readThemeToken('--data-sky'),
+    cp2Line: readThemeToken('--data-sky-muted'),
+    cp3: readThemeToken('--data-purple'),
+    cp3Line: readThemeToken('--data-purple-muted'),
+    point: readThemeToken('--data-ink'),
+    grid: readThemeToken('--data-grid'),
+  }
+})
 
 function fmtDurationShort(secs: number): string {
   if (secs < 60) return `${Math.round(secs)}s`
@@ -62,7 +80,7 @@ const chartData = computed<ChartData<'line'>>(() => {
     datasets.push({
       label: `2-param CP fit (CP = ${Math.round(cp)} W)`,
       data: xs.map((x) => ({ x, y: w_prime_j / x + cp })),
-      borderColor: '#0ea5e9',
+      borderColor: chartTheme.value.cp2,
       borderWidth: 2,
       pointRadius: 0,
       tension: 0,
@@ -75,7 +93,7 @@ const chartData = computed<ChartData<'line'>>(() => {
         { x: xMin.value, y: cp },
         { x: xMax.value, y: cp },
       ],
-      borderColor: 'rgba(14, 165, 233, 0.55)',
+      borderColor: chartTheme.value.cp2Line,
       borderWidth: 1.2,
       borderDash: [5, 4],
       pointRadius: 0,
@@ -91,7 +109,7 @@ const chartData = computed<ChartData<'line'>>(() => {
       data: xs
         .filter((x) => x - k_s > 1)
         .map((x) => ({ x, y: w_prime_j / (x - k_s) + cp })),
-      borderColor: '#a855f7',
+      borderColor: chartTheme.value.cp3,
       borderWidth: 2,
       pointRadius: 0,
       tension: 0,
@@ -104,7 +122,7 @@ const chartData = computed<ChartData<'line'>>(() => {
         { x: xMin.value, y: cp },
         { x: xMax.value, y: cp },
       ],
-      borderColor: 'rgba(168, 85, 247, 0.55)',
+      borderColor: chartTheme.value.cp3Line,
       borderWidth: 1.2,
       borderDash: [5, 4],
       pointRadius: 0,
@@ -118,9 +136,9 @@ const chartData = computed<ChartData<'line'>>(() => {
     label: `Record powers (${d.fit_min_s / 60}–${d.fit_max_s / 60} min)`,
     data: d.fit_points.map((p) => ({ x: p.duration_s, y: p.max_power })),
     borderColor: 'transparent',
-    backgroundColor: '#0f172a',
-    pointBackgroundColor: '#0f172a',
-    pointBorderColor: '#0f172a',
+    backgroundColor: chartTheme.value.point,
+    pointBackgroundColor: chartTheme.value.point,
+    pointBorderColor: chartTheme.value.point,
     pointRadius: 4.5,
     pointHoverRadius: 6.5,
     showLine: false,
@@ -139,7 +157,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
     x: {
       type: 'logarithmic',
       title: { display: true, text: 'Duration' },
-      grid: { color: 'rgba(148, 163, 184, 0.22)' },
+      grid: { color: chartTheme.value.grid },
       min: xMin.value,
       max: xMax.value,
       ticks: {
@@ -152,7 +170,7 @@ const options = computed<ChartOptions<'line'>>(() => ({
     },
     y: {
       title: { display: true, text: 'Power (W)' },
-      grid: { color: 'rgba(148, 163, 184, 0.22)' },
+      grid: { color: chartTheme.value.grid },
     },
   },
   plugins: {
@@ -206,7 +224,7 @@ const conversionPct = computed(() =>
           </tr>
           <tr>
             <td>
-              <span class="swatch" style="background: #0ea5e9" /> CP (2-param)
+              <span class="swatch cp2" /> CP (2-param)
             </td>
             <td class="num">
               <span v-if="data.ftp_cp2 != null">{{ Math.round(data.ftp_cp2) }} W</span>
@@ -225,7 +243,7 @@ const conversionPct = computed(() =>
           </tr>
           <tr>
             <td>
-              <span class="swatch" style="background: #a855f7" /> CP (3-param Morton)
+              <span class="swatch cp3" /> CP (3-param Morton)
             </td>
             <td class="num">
               <span v-if="data.ftp_cp3 != null">{{ Math.round(data.ftp_cp3) }} W</span>
@@ -268,7 +286,7 @@ const conversionPct = computed(() =>
 .methods {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.84rem;
+  font-size: var(--text-size-table);
 }
 .methods th,
 .methods td {
@@ -277,9 +295,9 @@ const conversionPct = computed(() =>
   border-bottom: 1px solid var(--border-primary);
 }
 .methods th {
-  font-weight: 600;
-  color: var(--text-secondary);
-  background: var(--bg-tertiary);
+  font-weight: var(--font-weight-semibold);
+  color: var(--content-secondary);
+  background: var(--background-tertiary);
 }
 .methods td.num,
 .methods th.num {
@@ -287,12 +305,12 @@ const conversionPct = computed(() =>
   font-variant-numeric: tabular-nums;
 }
 .muted {
-  color: var(--text-tertiary);
+  color: var(--content-tertiary);
 }
 .hint {
   margin: 0;
-  font-size: 0.76rem;
-  color: var(--text-tertiary);
+  font-size: var(--text-size-annotation);
+  color: var(--content-tertiary);
 }
 .swatch {
   display: inline-block;
@@ -301,6 +319,12 @@ const conversionPct = computed(() =>
   border-radius: 50%;
   margin-right: 0.35rem;
   vertical-align: middle;
+}
+.swatch.cp2 {
+  background: var(--data-sky);
+}
+.swatch.cp3 {
+  background: var(--data-purple);
 }
 .chart-wrap {
   position: relative;

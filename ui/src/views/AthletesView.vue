@@ -68,8 +68,8 @@ function initials(a: Athlete): string {
 }
 .page-header h1 {
   margin: 0 0 0.25rem;
-  font-size: 1.75rem;
-  letter-spacing: -0.02em;
+  font-size: var(--text-size-page-title);
+  letter-spacing: var(--tracking-tight);
 }
 .grid {
   display: grid;
@@ -81,7 +81,7 @@ function initials(a: Athlete): string {
   gap: 1rem;
   align-items: center;
   padding: 1.1rem 1.2rem;
-  color: var(--text-primary);
+  color: var(--content-primary);
   transition:
     transform 0.12s ease,
     box-shadow 0.12s ease,
@@ -89,42 +89,42 @@ function initials(a: Athlete): string {
 }
 .athlete-card:hover {
   text-decoration: none;
-  border-color: var(--brand-300);
-  box-shadow: var(--shadow-md);
+  border-color: var(--border-focus);
+  box-shadow: var(--shadow-medium);
   transform: translateY(-1px);
 }
 .avatar {
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: var(--brand-gradient);
-  color: #fff;
+  background: var(--background-brand-gradient);
+  color: var(--content-inverse);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 700;
-  font-size: 1.05rem;
+  font-weight: var(--font-weight-bold);
+  font-size: var(--text-size-section-title);
   flex-shrink: 0;
 }
 .name {
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
 }
 .sub {
-  font-size: 0.85rem;
+  font-size: var(--text-size-control);
 }
 .count {
   margin-top: 0.35rem;
-  font-size: 0.8rem;
-  color: var(--brand-primary);
-  font-weight: 500;
+  font-size: var(--text-size-compact);
+  color: var(--color-brand);
+  font-weight: var(--font-weight-medium);
 }
 .error {
-  color: var(--status-error);
+  color: var(--content-negative);
 }
 code {
-  background: var(--bg-tertiary);
+  background: var(--background-tertiary);
   padding: 0.1rem 0.35rem;
   border-radius: 4px;
-  font-size: 0.85em;
+  font-size: var(--text-size-code-relative);
 }
 </style>
