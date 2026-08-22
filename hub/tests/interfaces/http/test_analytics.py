@@ -4,7 +4,6 @@ import uuid
 from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
-
 from trainhard.domain.analytics.power_curve import NBINS
 from trainhard.infrastructure.database.models import Ride, RidePowerCurve, Workout
 from trainhard.infrastructure.database.session import session_scope
@@ -67,9 +66,7 @@ def _seed_training(athlete_id: uuid.UUID) -> int:
     return workout_id
 
 
-def test_pmc_hr_max_and_power_curve(
-    client: TestClient, registered_user: dict[str, str]
-) -> None:
+def test_pmc_hr_max_and_power_curve(client: TestClient, registered_user: dict[str, str]) -> None:
     athlete_id = _owned_id(client, registered_user)
     workout_id = _seed_training(athlete_id)
     headers = _headers(registered_user)
@@ -118,9 +115,7 @@ def test_pmc_hr_max_and_power_curve(
     assert ride_curve.json()["points"]
 
 
-def test_analytics_requires_access(
-    client: TestClient, registered_user: dict[str, str]
-) -> None:
+def test_analytics_requires_access(client: TestClient, registered_user: dict[str, str]) -> None:
     other = client.post(
         "/api/auth/register",
         json={

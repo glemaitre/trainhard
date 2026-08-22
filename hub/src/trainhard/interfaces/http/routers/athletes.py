@@ -1,4 +1,5 @@
 """Athlete list/detail/edit and workout summaries."""
+
 from __future__ import annotations
 
 import uuid
@@ -24,6 +25,7 @@ from trainhard.interfaces.http.schemas import (
 )
 
 router = APIRouter()
+
 
 @router.get("/api/athletes", response_model=list[AthleteOut])
 def list_athletes(
@@ -67,14 +69,14 @@ def athlete_detail(
     session: Annotated[Session, Depends(get_session)],
 ) -> AthleteDetailOut:
     row = require_athlete_access(session, athlete_id, current_user)
-    workout_count = session.scalar(
-        select(func.count(Workout.workout_id))
-        .where(Workout.athlete_id == athlete_id)
-    ) or 0
-    last_workout_synced_at = session.scalar(
-        select(func.max(Workout.synced_at)).where(
-            Workout.athlete_id == athlete_id
+    workout_count = (
+        session.scalar(
+            select(func.count(Workout.workout_id)).where(Workout.athlete_id == athlete_id)
         )
+        or 0
+    )
+    last_workout_synced_at = session.scalar(
+        select(func.max(Workout.synced_at)).where(Workout.athlete_id == athlete_id)
     )
     return AthleteDetailOut(
         athlete_id=row.id,
@@ -88,16 +90,14 @@ def athlete_detail(
         last_workout_synced_at=last_workout_synced_at,
     )
 
+
 def _athlete_detail_out(session: Session, row: Athlete) -> AthleteDetailOut:
-    workout_count = session.scalar(
-        select(func.count(Workout.workout_id)).where(
-            Workout.athlete_id == row.id
-        )
-    ) or 0
+    workout_count = (
+        session.scalar(select(func.count(Workout.workout_id)).where(Workout.athlete_id == row.id))
+        or 0
+    )
     last_workout_synced_at = session.scalar(
-        select(func.max(Workout.synced_at)).where(
-            Workout.athlete_id == row.id
-        )
+        select(func.max(Workout.synced_at)).where(Workout.athlete_id == row.id)
     )
     return AthleteDetailOut(
         athlete_id=row.id,
@@ -142,8 +142,7 @@ def edit_athlete(
                 raise HTTPException(
                     status_code=409,
                     detail=(
-                        "That TrainingPeaks athlete id is already linked "
-                        "to another workspace."
+                        "That TrainingPeaks athlete id is already linked to another workspace."
                     ),
                 )
         row.tp_athlete_id = new_tp_id
@@ -157,10 +156,7 @@ def edit_athlete(
     except IntegrityError as exc:
         raise HTTPException(
             status_code=409,
-            detail=(
-                "That TrainingPeaks athlete id is already linked "
-                "to another workspace."
-            ),
+            detail=("That TrainingPeaks athlete id is already linked to another workspace."),
         ) from exc
 
     session.refresh(row)
@@ -229,4 +225,3 @@ def athlete_workouts(
         )
         for w in rows
     ]
-

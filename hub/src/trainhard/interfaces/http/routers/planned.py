@@ -1,4 +1,5 @@
 """Workout templates and planned workouts."""
+
 from __future__ import annotations
 
 import uuid
@@ -12,6 +13,8 @@ from sqlalchemy.orm import Session
 from trainhard.domain.identity.service import require_athlete_access
 from trainhard.domain.workouts.templates import (
     TEMPLATES as WORKOUT_TEMPLATES,
+)
+from trainhard.domain.workouts.templates import (
     estimate_tss,
     get_template,
 )
@@ -26,6 +29,7 @@ from trainhard.interfaces.http.schemas import (
 )
 
 router = APIRouter()
+
 
 @router.get(
     "/api/workout-templates",
@@ -58,6 +62,7 @@ def list_workout_templates(
             )
         )
     return out
+
 
 def _planned_to_out(row: PlannedWorkout) -> PlannedWorkoutOut:
     tpl = get_template(row.template_id)
@@ -152,4 +157,3 @@ def delete_planned_workout(
     if row is None or row.athlete_id != athlete_id:
         raise HTTPException(status_code=404, detail="Planned workout not found")
     session.delete(row)
-

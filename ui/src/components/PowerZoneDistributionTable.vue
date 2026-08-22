@@ -1,49 +1,49 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import type { PowerZoneTimeRow } from '../lib/powerZoneTimeDistribution'
-import type { ThemeToken } from '../lib/theme'
-import { fmtSecondsAsHMS } from '../lib/format'
+import { computed } from "vue";
+import type { PowerZoneTimeRow } from "../lib/powerZoneTimeDistribution";
+import type { ThemeToken } from "../lib/theme";
+import { fmtSecondsAsHMS } from "../lib/format";
 
 const props = withDefaults(
   defineProps<{
-    rows: PowerZoneTimeRow[]
-    totalSeconds: number
+    rows: PowerZoneTimeRow[];
+    totalSeconds: number;
     /** Header for the "range" column. Defaults to power. */
-    rangeColumnLabel?: string
+    rangeColumnLabel?: string;
     /** Bar fill token, defaults to brand orange (power). */
-    barColorToken?: ThemeToken
+    barColorToken?: ThemeToken;
     /** Message when no time samples were collected for this metric. */
-    emptyMessage?: string
+    emptyMessage?: string;
   }>(),
   {
-    rangeColumnLabel: 'Power range',
-    barColorToken: '--data-brand',
-    emptyMessage: 'No power samples with timing in this track window.',
-  },
-)
+    rangeColumnLabel: "Power range",
+    barColorToken: "--data-brand",
+    emptyMessage: "No power samples with timing in this track window.",
+  }
+);
 
 /** Show duration inside the colored bar when the share is wide enough to fit text. */
-const INNER_LABEL_MIN_PROP = 0.11
+const INNER_LABEL_MIN_PROP = 0.11;
 
 function durationLabel(seconds: number): string {
-  if (seconds <= 0) return '—'
-  return fmtSecondsAsHMS(seconds)
+  if (seconds <= 0) return "—";
+  return fmtSecondsAsHMS(seconds);
 }
 
 function pctLabel(p: number): string {
-  return `${(p * 100).toFixed(1)}%`
+  return `${(p * 100).toFixed(1)}%`;
 }
 
 function showInsideBar(row: PowerZoneTimeRow): boolean {
-  return row.seconds > 0 && row.proportion >= INNER_LABEL_MIN_PROP
+  return row.seconds > 0 && row.proportion >= INNER_LABEL_MIN_PROP;
 }
 
 const fillWidthPct = (row: PowerZoneTimeRow) =>
-  `${Math.max(0, Math.min(100, row.proportion * 100))}%`
+  `${Math.max(0, Math.min(100, row.proportion * 100))}%`;
 
-const barFill = computed(() => `var(${props.barColorToken})`)
+const barFill = computed(() => `var(${props.barColorToken})`);
 
-const hasAnyTime = computed(() => props.totalSeconds > 0)
+const hasAnyTime = computed(() => props.totalSeconds > 0);
 </script>
 
 <template>
@@ -74,11 +74,9 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
                     durationLabel(row.seconds)
                   }}</span>
                 </div>
-                <span
-                  v-if="row.seconds > 0 && !showInsideBar(row)"
-                  class="label-out"
-                  >{{ durationLabel(row.seconds) }}</span
-                >
+                <span v-if="row.seconds > 0 && !showInsideBar(row)" class="label-out">{{
+                  durationLabel(row.seconds)
+                }}</span>
               </div>
               <span class="pct">{{ pctLabel(row.proportion) }}</span>
             </div>
@@ -105,20 +103,20 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
 }
 
 .zone-table th {
-  text-align: left;
-  font-weight: var(--font-weight-semibold);
-  font-size: var(--text-size-annotation);
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-overline);
-  color: var(--content-tertiary);
   padding: 0.5rem 0.65rem 0.55rem;
   border-bottom: 1px solid var(--border-muted);
+  color: var(--content-tertiary);
+  font-size: var(--text-size-annotation);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-overline);
+  text-align: left;
+  text-transform: uppercase;
 }
 
 .zone-table td {
   padding: 0.55rem 0.65rem;
-  vertical-align: middle;
   border-bottom: 1px solid var(--border-muted);
+  vertical-align: middle;
 }
 
 .zone-table tbody tr:last-child td {
@@ -128,15 +126,18 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
 .col-zone {
   width: 4rem;
 }
+
 .col-name {
   min-width: 6rem;
 }
+
 .col-range {
   width: 9rem;
 }
+
 .col-dist {
-  min-width: 12rem;
   width: 45%;
+  min-width: 12rem;
 }
 
 .mono {
@@ -154,68 +155,68 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
 
 .dist-inner {
   display: flex;
+  width: 100%;
   align-items: center;
   gap: 0.65rem;
-  width: 100%;
 }
 
 .bar-track {
-  flex: 1;
-  min-width: 0;
   display: flex;
-  align-items: stretch;
+  min-width: 0;
   min-height: 1.55rem;
+  flex: 1;
+  align-items: stretch;
+  border: 1px solid var(--border-muted);
   border-radius: var(--radius-sm);
   background: var(--background-tertiary);
-  border: 1px solid var(--border-muted);
 }
 
 .bar-fill {
-  min-width: 0;
-  border-radius: var(--radius-sm);
-  background: var(--data-brand);
   display: flex;
+  min-width: 0;
+  box-sizing: border-box;
   align-items: center;
   justify-content: flex-start;
-  padding-left: 0.4rem;
   padding-right: 0.25rem;
-  box-sizing: border-box;
+  padding-left: 0.4rem;
+  border-radius: var(--radius-sm);
+  background: var(--data-brand);
   transition: width 0.15s ease;
 }
 
 .bar-fill.ghost {
-  background: transparent;
-  padding: 0;
   min-width: 0;
+  padding: 0;
+  background: transparent;
 }
 
 .label-in {
+  overflow: hidden;
+  color: var(--content-inverse);
   font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);
-  color: var(--content-inverse);
-  white-space: nowrap;
-  overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .label-out {
   flex-shrink: 0;
   align-self: center;
-  margin-left: 0.45rem;
   padding-right: 0.35rem;
+  margin-left: 0.45rem;
+  color: var(--content-primary);
   font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);
-  color: var(--content-primary);
   white-space: nowrap;
 }
 
 .pct {
-  flex-shrink: 0;
   min-width: 3.75rem;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-size-supporting);
+  flex-shrink: 0;
   color: var(--content-secondary);
+  font-size: var(--text-size-supporting);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
 .zone-dist-empty {
@@ -228,50 +229,56 @@ const hasAnyTime = computed(() => props.totalSeconds > 0)
  * row as a 2-line card: meta on top (zone / name / range), bar full-width
  * below. Each <tr> becomes a CSS grid; tds drop their cell defaults so the
  * grid can place them via `grid-area`. */
-@media (max-width: 640px) {
+@media (width <= 640px) {
   .zone-table thead {
     display: none;
   }
+
   .zone-table tbody tr {
     display: grid;
-    grid-template-columns: auto 1fr auto;
-    grid-template-areas:
-      'zone name range'
-      'dist dist dist';
-    column-gap: 0.55rem;
-    row-gap: 0.35rem;
     align-items: baseline;
     padding: 0.55rem 0.15rem 0.65rem;
     border-bottom: 1px solid var(--border-muted);
+    gap: 0.35rem 0.55rem;
+    grid-template-areas:
+      "zone name range"
+      "dist dist dist";
+    grid-template-columns: auto 1fr auto;
   }
+
   .zone-table tbody tr:last-child {
     border-bottom: none;
   }
+
   .zone-table tbody td {
     padding: 0;
     border-bottom: none;
   }
+
   .zone-table td:nth-child(1) {
-    grid-area: zone;
-    font-weight: var(--font-weight-semibold);
     color: var(--content-primary);
+    font-weight: var(--font-weight-semibold);
+    grid-area: zone;
   }
+
   .zone-table td:nth-child(2) {
-    grid-area: name;
-    min-width: 0;
     overflow: hidden;
+    min-width: 0;
+    grid-area: name;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
   .zone-table td:nth-child(3) {
+    font-size: var(--text-size-supporting);
     grid-area: range;
     text-align: right;
-    font-size: var(--text-size-supporting);
   }
+
   .zone-table td.dist-cell {
-    grid-area: dist;
     padding-top: 0.15rem !important;
     padding-bottom: 0 !important;
+    grid-area: dist;
   }
 }
 </style>

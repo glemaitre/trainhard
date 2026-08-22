@@ -60,10 +60,7 @@ def _haversine_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     p1, p2 = math.radians(lat1), math.radians(lat2)
     d_phi = p2 - p1
     d_lambda = math.radians(lon2 - lon1)
-    a = (
-        math.sin(d_phi / 2) ** 2
-        + math.cos(p1) * math.cos(p2) * math.sin(d_lambda / 2) ** 2
-    )
+    a = math.sin(d_phi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(d_lambda / 2) ** 2
     return 2 * EARTH_RADIUS_M * math.asin(math.sqrt(a))
 
 
@@ -180,6 +177,4 @@ def parse_gpx_full_from_bytes(data: bytes) -> ParsedFit:
         (r["timestamp"] for r in records if isinstance(r.get("timestamp"), datetime)),
         None,
     )
-    return ParsedFit(
-        session=session, laps=[], records=records, start_time=start_time
-    )
+    return ParsedFit(session=session, laps=[], records=records, start_time=start_time)

@@ -7,11 +7,14 @@ from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy.orm import Session
 
 from trainhard.domain.exceptions import DomainError, NotFoundError
-from trainhard.domain.identity.service import athlete_display_name, require_athlete_access
+from trainhard.domain.identity.service import (
+    athlete_display_name,
+    require_athlete_access,
+)
 from trainhard.infrastructure.database.models import Athlete, User, Workout
+
 
 def _athlete_ftp_from_settings(ath: Athlete | None) -> float | None:
     """Pull FTP from the TrainingPeaks-synced powerZones, mirroring the
@@ -36,9 +39,7 @@ def _athlete_display_name(ath: Athlete | None) -> str | None:
     return athlete_display_name(ath)
 
 
-def _require_workout_access(
-    session, workout_id: int, user: User
-) -> Workout:
+def _require_workout_access(session, workout_id: int, user: User) -> Workout:
     w = session.get(Workout, workout_id)
     if w is None:
         raise NotFoundError("Workout not found")

@@ -18,7 +18,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-
 # Conversion factor when expressing %MAP intensities in %FTP space. Matches
 # `MAP_FROM_FTP_RATIO` in the frontend (FTP ≈ 79% of MAP).
 FTP_OVER_MAP: float = 0.79
@@ -90,9 +89,7 @@ TEMPLATES: tuple[WorkoutTemplate, ...] = (
         tradition="Grappe ESIE",
         category="Recovery",
         description="Active recovery ride, <50% MAP. Spinning, no force on the pedals.",
-        segments=(
-            TemplateSegment(60 * 60, _pct_ftp_from_pct_map(0.45), "Steady I1"),
-        ),
+        segments=(TemplateSegment(60 * 60, _pct_ftp_from_pct_map(0.45), "Steady I1"),),
     ),
     WorkoutTemplate(
         template_id="grappe-i2-endurance-180",
@@ -100,9 +97,7 @@ TEMPLATES: tuple[WorkoutTemplate, ...] = (
         tradition="Grappe ESIE",
         category="Endurance",
         description="Long aerobic ride, 50-65% MAP. Conversation easy throughout.",
-        segments=(
-            TemplateSegment(180 * 60, _pct_ftp_from_pct_map(0.58), "Steady I2"),
-        ),
+        segments=(TemplateSegment(180 * 60, _pct_ftp_from_pct_map(0.58), "Steady I2"),),
     ),
     WorkoutTemplate(
         template_id="grappe-i3-tempo-60",
@@ -202,7 +197,7 @@ TEMPLATES: tuple[WorkoutTemplate, ...] = (
         ),
     ),
     WorkoutTemplate(
-        template_id="coggan-thr-2x20",
+        template_id="coggan-the-2x20",
         name="Threshold · 2 × 20 min",
         tradition="Coggan",
         category="Threshold",
@@ -218,7 +213,10 @@ TEMPLATES: tuple[WorkoutTemplate, ...] = (
         name="Over-Unders · 3 × 8 min",
         tradition="Coggan",
         category="Threshold",
-        description="3×8' alternating 30 s @ 105% / 30 s @ 95% FTP, 5' rest. Approximated as steady 100% FTP for TSS.",
+        description=(
+            "3×8' alternating 30 s @ 105% / 30 s @ 95% FTP, 5' rest. "
+            "Approximated as steady 100% FTP for TSS."
+        ),
         segments=(
             WARMUP_55,
             *_intervals(3, work_s=8 * 60, work_pct=1.00, rest_s=5 * 60, rest_pct=0.55),

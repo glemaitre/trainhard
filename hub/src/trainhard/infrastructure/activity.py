@@ -24,8 +24,6 @@ def parse_activity_from_bytes(data: bytes) -> ParsedFit:
     return parse_gpx_full_from_bytes(data)
 
 
-def parse_activity_track_from_bytes(
-    data: bytes, *, max_points: int = 2000
-) -> ParsedTrack:
+def parse_activity_track_from_bytes(data: bytes, *, max_points: int = 2000) -> ParsedTrack:
     """Subsample a FIT or GPX file into map/chart-ready points."""
     return track_from_parsed(parse_activity_from_bytes(data), max_points=max_points)

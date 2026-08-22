@@ -1,16 +1,8 @@
 <script setup lang="ts">
-import DropdownMenu from '../../components/DropdownMenu.vue'
+import DropdownMenu from "../../components/DropdownMenu.vue";
 
-const shortItems = ['Overview', 'Analysis', 'Laps']
-const longItems = [
-  'Overview',
-  'Analysis',
-  'Laps',
-  'Power curve',
-  'Heart rate',
-  'Elevation',
-  'Map',
-]
+const shortItems = ["Overview", "Analysis", "Laps"];
+const longItems = ["Overview", "Analysis", "Laps", "Power curve", "Heart rate", "Elevation", "Map"];
 </script>
 
 <template>
@@ -108,9 +100,9 @@ const longItems = [
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 1rem;
   padding: 1.5rem 0 2.5rem;
   color: var(--content-primary);
+  gap: 1rem;
 }
 
 h2 {
@@ -122,7 +114,6 @@ h2 {
 .trigger {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
   padding: 0.4rem 0.5rem;
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-sm);
@@ -130,6 +121,7 @@ h2 {
   color: var(--content-secondary);
   cursor: pointer;
   font: inherit;
+  gap: 0.4rem;
 }
 
 .trigger:hover,

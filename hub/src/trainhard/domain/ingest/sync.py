@@ -12,11 +12,13 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from trainhard.infrastructure.trainingpeaks.client import TPClient
 from trainhard.common.config import Settings
-from trainhard.infrastructure.database.session import session_scope
+from trainhard.domain.analytics.power_curve import (
+    build_1hz_power_series,
+    compute_power_curve,
+    has_power_data,
+)
 from trainhard.infrastructure.activity import parse_activity_from_bytes
-from trainhard.infrastructure.fit import ParsedFit
 from trainhard.infrastructure.database.models import (
     Athlete,
     Ride,
@@ -25,12 +27,10 @@ from trainhard.infrastructure.database.models import (
     Workout,
     WorkoutFile,
 )
-from trainhard.domain.analytics.power_curve import (
-    build_1hz_power_series,
-    compute_power_curve,
-    has_power_data,
-)
+from trainhard.infrastructure.database.session import session_scope
+from trainhard.infrastructure.fit import ParsedFit
 from trainhard.infrastructure.storage import get_fit_storage
+from trainhard.infrastructure.trainingpeaks.client import TPClient
 
 log = logging.getLogger(__name__)
 
@@ -52,9 +52,7 @@ def _parse_date(value: Any) -> date | None:
 
 
 def _find_athlete_by_tp_id(session: Session, tp_athlete_id: int) -> Athlete | None:
-    return session.scalar(
-        select(Athlete).where(Athlete.tp_athlete_id == tp_athlete_id)
-    )
+    return session.scalar(select(Athlete).where(Athlete.tp_athlete_id == tp_athlete_id))
 
 
 def upsert_athlete(session: Session, athlete: dict[str, Any]) -> uuid.UUID:
@@ -79,9 +77,7 @@ def upsert_athlete(session: Session, athlete: dict[str, Any]) -> uuid.UUID:
     return row.id
 
 
-def _ensure_workout_stub(
-    session: Session, athlete_id: uuid.UUID, w: dict[str, Any]
-) -> int:
+def _ensure_workout_stub(session: Session, athlete_id: uuid.UUID, w: dict[str, Any]) -> int:
     """Insert a workout calendar stub if missing; never overwrite an existing row."""
     wid = int(w["workoutId"])
     row = session.get(Workout, wid)
@@ -181,9 +177,7 @@ def _lap_from_dict(idx: int, lap: dict[str, Any]) -> RideLap:
     )
 
 
-def _power_curve_rows(
-    ride: Ride, workout_id: int, parsed: ParsedFit
-) -> list[RidePowerCurve]:
+def _power_curve_rows(ride: Ride, workout_id: int, parsed: ParsedFit) -> list[RidePowerCurve]:
     """Compute power-curve histograms from the parsed records, if any."""
     if not has_power_data(parsed.records):
         return []
@@ -204,13 +198,9 @@ def _power_curve_rows(
     ]
 
 
-def _store_ride(
-    session: Session, workout_id: int, workout_file_id: int, parsed: ParsedFit
-) -> None:
+def _store_ride(session: Session, workout_id: int, workout_file_id: int, parsed: ParsedFit) -> None:
     # Replace existing ride for this file
-    existing = session.scalar(
-        select(Ride).where(Ride.workout_file_id == workout_file_id)
-    )
+    existing = session.scalar(select(Ride).where(Ride.workout_file_id == workout_file_id))
     if existing is not None:
         session.delete(existing)
         session.flush()
@@ -271,9 +261,7 @@ async def sync_workout_files(
             parsed = parse_activity_from_bytes(content)
             _store_ride(session, workout_id, existing_file.id, parsed)
         except Exception:
-            log.exception(
-                "Failed to parse device file %s for workout %s", suggested, workout_id
-            )
+            log.exception("Failed to parse device file %s for workout %s", suggested, workout_id)
         stored += 1
 
     return stored
@@ -293,12 +281,9 @@ def backfill_power_curves(
     storage = get_fit_storage()
 
     with session_scope() as session:
-        stmt = (
-            select(Ride, WorkoutFile)
-            .join(
-                WorkoutFile,
-                WorkoutFile.id == Ride.workout_file_id,
-            )
+        stmt = select(Ride, WorkoutFile).join(
+            WorkoutFile,
+            WorkoutFile.id == Ride.workout_file_id,
         )
         if workout_ids:
             stmt = stmt.where(Ride.workout_id.in_(workout_ids))
@@ -351,16 +336,12 @@ async def sync_athlete_window(
             with session_scope() as session:
                 row = session.get(Athlete, workspace_id)
                 if row is None or row.tp_athlete_id is None:
-                    raise RuntimeError(
-                        f"Workspace {workspace_id} is not linked to TrainingPeaks"
-                    )
+                    raise RuntimeError(f"Workspace {workspace_id} is not linked to TrainingPeaks")
                 athlete_id = int(row.tp_athlete_id)
 
         targets = _resolve_targets(coached, athlete_id, athlete_name)
         if not targets:
-            raise RuntimeError(
-                "No athletes matched. Use `trainhard athletes list` to see options."
-            )
+            raise RuntimeError("No athletes matched. Use `trainhard athletes list` to see options.")
 
         for athlete in targets:
             tp_id = int(athlete["athleteId"])
@@ -377,9 +358,7 @@ async def sync_athlete_window(
                         continue
                     workspace_uuid = found.id
                 stats["athletes"] += 1
-                workouts = await client.get_workouts(
-                    tp_id, start.isoformat(), end.isoformat()
-                )
+                workouts = await client.get_workouts(tp_id, start.isoformat(), end.isoformat())
                 log.info(
                     "Athlete %s (tp=%s): %d workouts in range",
                     workspace_uuid,

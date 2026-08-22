@@ -1,42 +1,42 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed } from "vue";
 import type {
   BreadcrumbAthlete,
   BreadcrumbSelect as BreadcrumbSelectModel,
-} from '../composables/useBreadcrumb'
-import type { Athlete } from '../lib/api'
-import BreadcrumbSelect from './BreadcrumbSelect.vue'
-import DropdownMenu from './DropdownMenu.vue'
+} from "../composables/useBreadcrumb";
+import type { Athlete } from "../lib/api";
+import BreadcrumbSelect from "./BreadcrumbSelect.vue";
+import DropdownMenu from "./DropdownMenu.vue";
 
 const props = defineProps<{
-  athlete?: BreadcrumbAthlete
-  current?: string
-  tab?: BreadcrumbSelectModel
-  block?: BreadcrumbSelectModel
-  athletes: Athlete[] | null
-  loading: boolean
-  error: string | null
-}>()
+  athlete?: BreadcrumbAthlete;
+  current?: string;
+  tab?: BreadcrumbSelectModel;
+  block?: BreadcrumbSelectModel;
+  athletes: Athlete[] | null;
+  loading: boolean;
+  error: string | null;
+}>();
 
 const emit = defineEmits<{
-  open: []
-}>()
+  open: [];
+}>();
 
 const sortedAthletes = computed(() => {
-  const list = props.athletes ?? []
+  const list = props.athletes ?? [];
   return [...list].sort((a, b) => {
-    const lastName = (a.last_name ?? '').localeCompare(b.last_name ?? '')
-    if (lastName !== 0) return lastName
-    const firstName = (a.first_name ?? '').localeCompare(b.first_name ?? '')
-    if (firstName !== 0) return firstName
-    return a.athlete_id.localeCompare(b.athlete_id)
-  })
-})
+    const lastName = (a.last_name ?? "").localeCompare(b.last_name ?? "");
+    if (lastName !== 0) return lastName;
+    const firstName = (a.first_name ?? "").localeCompare(b.first_name ?? "");
+    if (firstName !== 0) return firstName;
+    return a.athlete_id.localeCompare(b.athlete_id);
+  });
+});
 
 function fullName(athlete: Athlete): string {
-  const parts = [athlete.first_name, athlete.last_name].filter(Boolean)
-  if (parts.length) return parts.join(' ')
-  return athlete.email ?? `Athlete ${athlete.athlete_id.slice(0, 8)}`
+  const parts = [athlete.first_name, athlete.last_name].filter(Boolean);
+  if (parts.length) return parts.join(" ");
+  return athlete.email ?? `Athlete ${athlete.athlete_id.slice(0, 8)}`;
 }
 </script>
 
@@ -68,9 +68,7 @@ function fullName(athlete: Athlete): string {
         <template #default="{ close }">
           <p v-if="loading" class="menu-state">Loading…</p>
           <p v-else-if="error" class="menu-state error">{{ error }}</p>
-          <p v-else-if="sortedAthletes.length === 0" class="menu-state">
-            No athletes synced yet.
-          </p>
+          <p v-else-if="sortedAthletes.length === 0" class="menu-state">No athletes synced yet.</p>
 
           <template v-else>
             <RouterLink
@@ -114,32 +112,24 @@ function fullName(athlete: Athlete): string {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 0.4rem;
   font-size: var(--text-size-nav);
+  gap: 0.4rem;
 }
 
 .breadcrumb-link,
 .athlete-trigger {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
   border-radius: var(--radius-sm);
   color: var(--content-secondary);
   font-weight: var(--font-weight-medium);
+  gap: 0.4rem;
   text-decoration: none;
   white-space: nowrap;
 }
 
 .breadcrumb-link {
   padding: 0.4rem 0.5rem;
-}
-
-.breadcrumb-link:hover,
-.athlete-trigger:hover,
-.athlete-trigger.open {
-  background: var(--background-hover);
-  color: var(--color-brand);
-  text-decoration: none;
 }
 
 .athlete-trigger {
@@ -152,10 +142,18 @@ function fullName(athlete: Athlete): string {
   font-weight: var(--font-weight-semibold);
 }
 
+.breadcrumb-link:hover,
+.athlete-trigger:hover,
+.athlete-trigger.open {
+  background: var(--background-hover);
+  color: var(--color-brand);
+  text-decoration: none;
+}
+
 .athlete-trigger span,
 .breadcrumb-current {
-  min-width: 0;
   overflow: hidden;
+  min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -182,8 +180,8 @@ function fullName(athlete: Athlete): string {
 
 .athlete-option {
   display: flex;
-  min-height: 2.75rem;
   max-width: calc(100vw - 3rem);
+  min-height: 2.75rem;
   align-items: center;
   padding: 0.55rem 0.7rem;
   border-radius: var(--radius-sm);
@@ -209,8 +207,8 @@ function fullName(athlete: Athlete): string {
 }
 
 .menu-state {
-  margin: 0;
   padding: 0.75rem;
+  margin: 0;
   color: var(--content-tertiary);
   font-size: var(--text-size-supporting);
 }
@@ -219,7 +217,7 @@ function fullName(athlete: Athlete): string {
   color: var(--content-negative);
 }
 
-@media (max-width: 768px) {
+@media (width <= 768px) {
   .athlete-breadcrumb {
     font-size: var(--text-size-compact);
   }

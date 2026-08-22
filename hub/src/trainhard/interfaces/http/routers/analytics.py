@@ -1,4 +1,5 @@
 """Power curve, MAP, FTP, PMC, HRmax."""
+
 from __future__ import annotations
 
 import uuid
@@ -48,6 +49,7 @@ from trainhard.interfaces.http.schemas import (
 
 router = APIRouter()
 
+
 @router.get("/api/athletes/{athlete_id}/hr-max", response_model=HrMaxOut)
 def athlete_hr_max(
     athlete_id: uuid.UUID,
@@ -91,9 +93,7 @@ def athlete_hr_max(
                 best_workout_id=None,
                 best_day=None,
             )
-        best_wid, best_day, best_hr = max(
-            filtered, key=lambda x: (float(x[2]), x[1])
-        )
+        best_wid, best_day, best_hr = max(filtered, key=lambda x: (float(x[2]), x[1]))
         return HrMaxWindowOut(
             start=start,
             end=today,
@@ -109,9 +109,7 @@ def athlete_hr_max(
     )
 
 
-@router.get(
-    "/api/athletes/{athlete_id}/power-curve", response_model=PowerCurveOut
-)
+@router.get("/api/athletes/{athlete_id}/power-curve", response_model=PowerCurveOut)
 def athlete_power_curve(
     athlete_id: uuid.UUID,
     current_user: Annotated[User, Depends(get_current_active_user)],
@@ -173,9 +171,7 @@ def athlete_power_curve(
     raw_p95 = [None] * len(sorted_durations)
     raw_p99 = [None] * len(sorted_durations)
     for i, d in enumerate(sorted_durations):
-        p50, p90, p95, p99 = percentiles_from_hist(
-            agg[d]["histogram"], (0.50, 0.90, 0.95, 0.99)
-        )
+        p50, p90, p95, p99 = percentiles_from_hist(agg[d]["histogram"], (0.50, 0.90, 0.95, 0.99))
         raw_p50[i], raw_p90[i], raw_p95[i], raw_p99[i] = p50, p90, p95, p99
 
     # Power-duration curves are non-increasing in t. Cap any violations
@@ -186,7 +182,7 @@ def athlete_power_curve(
         # Apply monotonicity only over the non-null prefix.
         filled = [v if v is not None else 0.0 for v in series]
         capped = enforce_monotonic_decreasing(filled)
-        return [c if s is not None else None for c, s in zip(capped, series)]
+        return [c if s is not None else None for c, s in zip(capped, series, strict=False)]
 
     capped_p50 = _cap(raw_p50)
     capped_p90 = _cap(raw_p90)
@@ -308,9 +304,7 @@ def athlete_map(
         intercept=est.intercept,
         r_squared=est.r_squared,
         residual_sd=est.residual_sd,
-        fit_points=[
-            MapFitPoint(duration_s=d, max_power=p) for d, p in est.fit_points
-        ],
+        fit_points=[MapFitPoint(duration_s=d, max_power=p) for d, p in est.fit_points],
         candidates=[
             MapCandidatePoint(
                 duration_s=c.duration_s,
@@ -344,7 +338,6 @@ def athlete_ftp(
     """FTP via four methods: 20-min × 0.95, 60-min direct, 2-param CP,
     3-param Morton CP. CP estimates are scaled by 0.96 to give FTP.
     """
-    from trainhard.domain.analytics.power_curve import CP_TO_FTP_RATIO
 
     resolved_start, resolved_end = _resolve_period(period, start, end)
 
@@ -384,9 +377,7 @@ def athlete_ftp(
         end=resolved_end,
         period=period,
         ride_count=len(ride_ids),
-        fit_points=[
-            FtpFitPoint(duration_s=d, max_power=p) for d, p in est.fit_points
-        ],
+        fit_points=[FtpFitPoint(duration_s=d, max_power=p) for d, p in est.fit_points],
         ftp_20min=est.ftp_20min,
         ftp_60min=est.ftp_60min,
         cp2=(
@@ -454,9 +445,7 @@ def athlete_pmc(
 ) -> PmcOut:
     resolved_start, resolved_end = _resolve_period(period, start, end)
     today = date.today()
-    forecast_start = (
-        today + timedelta(days=1) if forecast_days > 0 else None
-    )
+    forecast_start = today + timedelta(days=1) if forecast_days > 0 else None
 
     require_athlete_access(session, athlete_id, current_user)
     rows = session.execute(
@@ -528,9 +517,7 @@ def athlete_pmc(
     # Compute from the earliest TSS sample to give CTL/ATL the longest
     # possible warm-up; slice to the requested window afterwards.
     actual_start = resolved_start or earliest
-    forecast_end = (
-        today + timedelta(days=forecast_days) if forecast_days > 0 else today
-    )
+    forecast_end = today + timedelta(days=forecast_days) if forecast_days > 0 else today
     actual_end = resolved_end or max(latest, today)
     if forecast_days > 0:
         actual_end = max(actual_end, forecast_end)
@@ -555,10 +542,7 @@ def athlete_pmc(
         forecast_start=forecast_start,
         forecast_days=forecast_days,
         points=[
-            PmcPointOut(
-                day=p.day, tss=p.tss, ctl=p.ctl, atl=p.atl, tsb=p.tsb
-            )
-            for p in windowed
+            PmcPointOut(day=p.day, tss=p.tss, ctl=p.ctl, atl=p.atl, tsb=p.tsb) for p in windowed
         ],
     )
 
@@ -597,4 +581,3 @@ def workout_power_curve(
             for i, (d, _mp, sc) in enumerate(rows)
         ],
     )
-

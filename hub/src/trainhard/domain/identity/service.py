@@ -82,9 +82,7 @@ def create_access_token(
     expires_delta: timedelta | None = None,
 ) -> str:
     settings = _jwt_settings()
-    expire = datetime.now(UTC) + (
-        expires_delta or timedelta(minutes=settings.jwt_expire_min)
-    )
+    expire = datetime.now(UTC) + (expires_delta or timedelta(minutes=settings.jwt_expire_min))
     payload = {"sub": str(user_id), "exp": expire}
     return jwt.encode(payload, settings.jwt_secret, algorithm=settings.jwt_algorithm)
 
@@ -139,9 +137,7 @@ def create_workspace(session: Session, *, owner_user_id: uuid.UUID | None = None
 
 
 def user_summary(session: Session, user: User) -> UserSummary:
-    owned = session.scalar(
-        select(Athlete.id).where(Athlete.owner_user_id == user.id)
-    )
+    owned = session.scalar(select(Athlete.id).where(Athlete.owner_user_id == user.id))
     coached = session.scalars(
         select(CoachAthlete.athlete_id).where(CoachAthlete.coach_user_id == user.id)
     ).all()
@@ -176,18 +172,14 @@ def create_user_with_roles(
     session.add(user)
     session.flush()
     if is_athlete and provision_workspace:
-        owned = session.scalar(
-            select(Athlete.id).where(Athlete.owner_user_id == user.id)
-        )
+        owned = session.scalar(select(Athlete.id).where(Athlete.owner_user_id == user.id))
         if owned is None:
             create_workspace(session, owner_user_id=user.id)
     return user
 
 
 def accessible_athlete_ids(session: Session, user: User) -> set[uuid.UUID]:
-    owned = session.scalar(
-        select(Athlete.id).where(Athlete.owner_user_id == user.id)
-    )
+    owned = session.scalar(select(Athlete.id).where(Athlete.owner_user_id == user.id))
     coached = session.scalars(
         select(CoachAthlete.athlete_id).where(CoachAthlete.coach_user_id == user.id)
     ).all()
@@ -197,9 +189,7 @@ def accessible_athlete_ids(session: Session, user: User) -> set[uuid.UUID]:
     return ids
 
 
-def require_athlete_access(
-    session: Session, athlete_id: uuid.UUID, user: User
-) -> Athlete:
+def require_athlete_access(session: Session, athlete_id: uuid.UUID, user: User) -> Athlete:
     athlete = session.get(Athlete, athlete_id)
     if athlete is None:
         raise NotFoundError("Athlete not found")
@@ -236,8 +226,7 @@ def resolve_tp_cookie(user: User, secret_key: str) -> str:
     """Return the TrainingPeaks cookie for API calls on behalf of `user`."""
     if not user.tp_cookie_encrypted:
         raise RuntimeError(
-            "No TrainingPeaks credentials. Connect your coach cookie at "
-            "/coach/profile."
+            "No TrainingPeaks credentials. Connect your coach cookie at /coach/profile."
         )
     if not secret_key:
         raise RuntimeError(
@@ -254,7 +243,5 @@ def mark_tp_cookie_used(session: Session, user: User) -> None:
     if not user.tp_cookie_encrypted:
         return
     session.execute(
-        update(User)
-        .where(User.id == user.id)
-        .values(tp_cookie_last_used_at=datetime.now(UTC))
+        update(User).where(User.id == user.id).values(tp_cookie_last_used_at=datetime.now(UTC))
     )

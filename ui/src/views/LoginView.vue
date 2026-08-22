@@ -1,35 +1,35 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { redirectAfterAuth, login } from '../lib/auth'
+import { onMounted, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { redirectAfterAuth, login } from "../lib/auth";
 
-const route = useRoute()
-const router = useRouter()
+const route = useRoute();
+const router = useRouter();
 
-const email = ref('')
-const password = ref('')
-const error = ref<string | null>(null)
-const loading = ref(false)
+const email = ref("");
+const password = ref("");
+const error = ref<string | null>(null);
+const loading = ref(false);
 
 async function submit() {
-  error.value = null
-  loading.value = true
+  error.value = null;
+  loading.value = true;
   try {
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : null
-    await login(email.value, password.value)
-    await redirectAfterAuth(router, redirect)
+    const redirect = typeof route.query.redirect === "string" ? route.query.redirect : null;
+    await login(email.value, password.value);
+    await redirectAfterAuth(router, redirect);
   } catch (e) {
-    error.value = (e as Error).message
+    error.value = (e as Error).message;
   } finally {
-    loading.value = false
+    loading.value = false;
   }
 }
 
 onMounted(() => {
-  if (route.query.email && typeof route.query.email === 'string') {
-    email.value = route.query.email
+  if (route.query.email && typeof route.query.email === "string") {
+    email.value = route.query.email;
   }
-})
+});
 </script>
 
 <template>
@@ -48,7 +48,7 @@ onMounted(() => {
         </label>
         <p v-if="error" class="error">{{ error }}</p>
         <button type="submit" class="btn primary" :disabled="loading">
-          {{ loading ? 'Signing in…' : 'Sign in' }}
+          {{ loading ? "Signing in…" : "Sign in" }}
         </button>
       </form>
       <p class="footer-link text-muted">
@@ -64,24 +64,29 @@ onMounted(() => {
   max-width: 420px;
   margin: 3rem auto;
 }
+
 .auth-card {
   padding: 1.5rem;
 }
+
 .auth-card h1 {
   margin: 0 0 0.35rem;
 }
+
 .auth-form {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
   margin-top: 1rem;
+  gap: 0.85rem;
 }
+
 label {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
   font-size: var(--text-size-body);
+  gap: 0.35rem;
 }
+
 input,
 select {
   padding: 0.55rem 0.65rem;
@@ -90,6 +95,7 @@ select {
   background: var(--background-primary);
   color: var(--content-primary);
 }
+
 .footer-link {
   margin-top: 1rem;
   font-size: var(--text-size-body);

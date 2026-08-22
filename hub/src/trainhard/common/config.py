@@ -11,8 +11,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 _FERNET_KEY_HINT = (
-    'python -c "from cryptography.fernet import Fernet; '
-    'print(Fernet.generate_key().decode())"'
+    'python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"'
 )
 
 
@@ -37,7 +36,7 @@ class Settings:
         require_jwt_secret: bool = False,
         require_secret_key: bool = False,
         require_cookie: bool = False,
-    ) -> "Settings":
+    ) -> Settings:
         tp_auth_cookie = os.environ.get("TP_AUTH_COOKIE", "").strip()
         if require_cookie and not tp_auth_cookie:
             raise RuntimeError(

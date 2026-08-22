@@ -17,13 +17,13 @@
 </template>
 
 <script lang="ts" setup>
-import { computed } from 'vue'
-import { useRoute } from 'vue-router'
-import TopNav from './components/TopNav.vue'
-import { useAppShell } from './views/useAppShell'
+import { computed } from "vue";
+import { useRoute } from "vue-router";
+import TopNav from "./components/TopNav.vue";
+import { useAppShell } from "./views/useAppShell";
 
-const route = useRoute()
-const isWorkspace = computed(() => route.meta.workspace === true)
+const route = useRoute();
+const isWorkspace = computed(() => route.meta.workspace === true);
 
 const {
   currentUser,
@@ -34,27 +34,30 @@ const {
   ensureRoster,
   onLogout,
   onViewMode,
-} = useAppShell()
+} = useAppShell();
 </script>
 
 <style scoped>
 .app-shell {
-  min-height: 100vh;
   display: flex;
+  min-height: 100vh;
   flex-direction: column;
   background: var(--background-primary);
 }
+
 .app-shell.workspace-active {
+  overflow: hidden;
   height: 100dvh;
   min-height: 0;
-  overflow: hidden;
 }
+
 .main {
-  flex: 1;
   min-width: 0;
+  flex: 1;
 }
+
 .main.workspace {
-  min-height: 0;
   overflow: hidden;
+  min-height: 0;
 }
 </style>

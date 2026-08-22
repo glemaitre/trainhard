@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import pytest
-
 from trainhard.domain.analytics.pmc import compute_pmc
 
 

@@ -1,6 +1,6 @@
-import { computed, onMounted, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
-import { api, type Track, type TrackPoint } from './api'
-import { nearestPointByT } from './track'
+import { computed, onMounted, ref, toValue, watch, type MaybeRefOrGetter } from "vue";
+import { api, type Track, type TrackPoint } from "./api";
+import { nearestPointByT } from "./track";
 
 /**
  * Load + manage the per-record track for a workout, including the brush range
@@ -8,54 +8,52 @@ import { nearestPointByT } from './track'
  * caller can use them directly in templates.
  */
 export function useTrack(workoutId: MaybeRefOrGetter<number>) {
-  const track = ref<Track | null>(null)
-  const loading = ref(true)
-  const error = ref<string | null>(null)
-  const range = ref<{ start: number; end: number } | null>(null)
-  const hoverT = ref<number | null>(null)
+  const track = ref<Track | null>(null);
+  const loading = ref(true);
+  const error = ref<string | null>(null);
+  const range = ref<{ start: number; end: number } | null>(null);
+  const hoverT = ref<number | null>(null);
 
   async function load() {
-    loading.value = true
-    error.value = null
-    range.value = null
-    hoverT.value = null
-    track.value = null
+    loading.value = true;
+    error.value = null;
+    range.value = null;
+    hoverT.value = null;
+    track.value = null;
     try {
-      track.value = await api.track(toValue(workoutId))
+      track.value = await api.track(toValue(workoutId));
     } catch (e) {
-      error.value = (e as Error).message
+      error.value = (e as Error).message;
     } finally {
-      loading.value = false
+      loading.value = false;
     }
   }
 
-  onMounted(load)
-  watch(() => toValue(workoutId), load)
+  onMounted(load);
+  watch(() => toValue(workoutId), load);
 
   const totalDuration = computed(() => {
-    const points = track.value?.points ?? []
+    const points = track.value?.points ?? [];
     for (let i = points.length - 1; i >= 0; i--) {
-      const t = points[i].t
-      if (t != null) return t
+      const t = points[i].t;
+      if (t != null) return t;
     }
-    return 0
-  })
+    return 0;
+  });
 
   const filteredPoints = computed<TrackPoint[]>(() => {
-    if (!track.value) return []
-    if (!range.value) return track.value.points
-    const { start, end } = range.value
-    return track.value.points.filter(
-      (p) => p.t != null && p.t >= start && p.t <= end,
-    )
-  })
+    if (!track.value) return [];
+    if (!range.value) return track.value.points;
+    const { start, end } = range.value;
+    return track.value.points.filter((p) => p.t != null && p.t >= start && p.t <= end);
+  });
 
-  const xs = computed(() => filteredPoints.value.map((p) => p.t ?? 0))
+  const xs = computed(() => filteredPoints.value.map((p) => p.t ?? 0));
 
   const hoverPoint = computed<TrackPoint | null>(() => {
-    if (!track.value || hoverT.value == null) return null
-    return nearestPointByT(track.value.points, hoverT.value)
-  })
+    if (!track.value || hoverT.value == null) return null;
+    return nearestPointByT(track.value.points, hoverT.value);
+  });
 
   return {
     track,
@@ -67,5 +65,5 @@ export function useTrack(workoutId: MaybeRefOrGetter<number>) {
     filteredPoints,
     xs,
     hoverPoint,
-  }
+  };
 }

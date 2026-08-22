@@ -7,7 +7,7 @@ Applies repo-wide. Child files (`hub/AGENTS.md`, `ui/AGENTS.md`) add local rules
 - Read the closest `AGENTS.md` for the area you touch.
 - Find tooling commands in [`README.md`](README.md) and the `[tasks]` table of [`pixi.toml`](pixi.toml). Every command is a `pixi run <task>`; do not add a `justfile` or other task runner.
 - This project uses **pixi** exclusively for env + dependencies; do not introduce `pip`/`venv`/`uv`/`poetry`/`conda` workflows.
-- Run relevant hooks/tests locally before opening a PR.
+- Run relevant hooks/tests locally before opening a PR (`pixi run lint`, plus `pixi run test` / `pixi run ui-test` as needed).
 - PR title: `type(scope): Imperative summary`. All CI checks must pass before merge.
 - Avoid redundant comments that restate what obvious code already expresses.
 

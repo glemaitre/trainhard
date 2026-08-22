@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-
 TP_ATHLETE = {
     "athleteId": 4242,
     "firstName": "Pat",
@@ -35,7 +34,6 @@ TP_WORKOUT = {
 
 
 class FakeTPClient:
-
     def __init__(self, cookie: str, timeout: float = 30.0) -> None:
         self.cookie = cookie
         self.timeout = timeout
@@ -60,16 +58,12 @@ class FakeTPClient:
         assert athlete_id == TP_ATHLETE["athleteId"]
         return dict(TP_SETTINGS)
 
-    async def get_workouts(
-        self, athlete_id: int, start: str, end: str
-    ) -> list[dict[str, Any]]:
+    async def get_workouts(self, athlete_id: int, start: str, end: str) -> list[dict[str, Any]]:
         _ = start, end
         assert athlete_id == TP_ATHLETE["athleteId"]
         return [dict(TP_WORKOUT)]
 
-    async def get_workout_details(
-        self, athlete_id: int, workout_id: int
-    ) -> dict[str, Any] | None:
+    async def get_workout_details(self, athlete_id: int, workout_id: int) -> dict[str, Any] | None:
         _ = athlete_id, workout_id
         return None
 

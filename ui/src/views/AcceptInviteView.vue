@@ -1,72 +1,66 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { api } from '../lib/api'
-import {
-  currentUser,
-  defaultRouteForUser,
-  loadCurrentUser,
-  register,
-  setToken,
-} from '../lib/auth'
+import { computed, onMounted, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
+import { api } from "../lib/api";
+import { currentUser, defaultRouteForUser, loadCurrentUser, setToken } from "../lib/auth";
 
-const route = useRoute()
-const router = useRouter()
-const token = computed(() => String(route.params.token ?? ''))
+const route = useRoute();
+const router = useRouter();
+const token = computed(() => String(route.params.token ?? ""));
 
 const peek = ref<{
-  kind: string
-  inviter_display: string | null
-  athlete_display: string | null
-  invitee_email: string | null
-  expires_at: string
-  accepted_at: string | null
-} | null>(null)
-const loading = ref(true)
-const error = ref<string | null>(null)
-const submitting = ref(false)
+  kind: string;
+  inviter_display: string | null;
+  athlete_display: string | null;
+  invitee_email: string | null;
+  expires_at: string;
+  accepted_at: string | null;
+} | null>(null);
+const loading = ref(true);
+const error = ref<string | null>(null);
+const submitting = ref(false);
 
-const email = ref('')
-const password = ref('')
-const role = ref<'athlete' | 'coach' | 'both'>('athlete')
+const email = ref("");
+const password = ref("");
+const role = ref<"athlete" | "coach" | "both">("athlete");
 
 const kindLabel = computed(() => {
-  if (!peek.value) return ''
-  return peek.value.kind === 'coach_invites_athlete'
-    ? 'Coach invited you to join a workspace'
-    : 'Athlete invited you to coach their workspace'
-})
+  if (!peek.value) return "";
+  return peek.value.kind === "coach_invites_athlete"
+    ? "Coach invited you to join a workspace"
+    : "Athlete invited you to coach their workspace";
+});
 
 onMounted(async () => {
   try {
-    peek.value = await api.peekInvitation(token.value)
-    if (peek.value.invitee_email) email.value = peek.value.invitee_email
-    await loadCurrentUser()
+    peek.value = await api.peekInvitation(token.value);
+    if (peek.value.invitee_email) email.value = peek.value.invitee_email;
+    await loadCurrentUser();
   } catch (e) {
-    error.value = (e as Error).message
+    error.value = (e as Error).message;
   } finally {
-    loading.value = false
+    loading.value = false;
   }
-})
+});
 
 async function acceptLoggedIn() {
-  submitting.value = true
-  error.value = null
+  submitting.value = true;
+  error.value = null;
   try {
-    const resp = await api.acceptInvitation({ raw_token: token.value })
-    if (resp.access_token) setToken(resp.access_token)
-    currentUser.value = resp.user
-    await router.replace(defaultRouteForUser(resp.user))
+    const resp = await api.acceptInvitation({ raw_token: token.value });
+    if (resp.access_token) setToken(resp.access_token);
+    currentUser.value = resp.user;
+    await router.replace(defaultRouteForUser(resp.user));
   } catch (e) {
-    error.value = (e as Error).message
+    error.value = (e as Error).message;
   } finally {
-    submitting.value = false
+    submitting.value = false;
   }
 }
 
 async function acceptWithRegister() {
-  submitting.value = true
-  error.value = null
+  submitting.value = true;
+  error.value = null;
   try {
     const resp = await api.acceptInvitation({
       raw_token: token.value,
@@ -75,14 +69,14 @@ async function acceptWithRegister() {
         password: password.value,
         role: role.value,
       },
-    })
-    if (resp.access_token) setToken(resp.access_token)
-    currentUser.value = resp.user
-    await router.replace(defaultRouteForUser(resp.user))
+    });
+    if (resp.access_token) setToken(resp.access_token);
+    currentUser.value = resp.user;
+    await router.replace(defaultRouteForUser(resp.user));
   } catch (e) {
-    error.value = (e as Error).message
+    error.value = (e as Error).message;
   } finally {
-    submitting.value = false
+    submitting.value = false;
   }
 }
 </script>
@@ -99,16 +93,23 @@ async function acceptWithRegister() {
           <p class="text-muted">{{ kindLabel }}</p>
           <dl class="peek-dl">
             <dt>From</dt>
-            <dd>{{ peek.inviter_display ?? 'Unknown' }}</dd>
+            <dd>{{ peek.inviter_display ?? "Unknown" }}</dd>
             <dt>Workspace</dt>
-            <dd>{{ peek.athlete_display ?? 'Unnamed workspace' }}</dd>
+            <dd>{{ peek.athlete_display ?? "Unnamed workspace" }}</dd>
             <dt>Expires</dt>
             <dd>{{ new Date(peek.expires_at).toLocaleString() }}</dd>
           </dl>
           <p v-if="error" class="error">{{ error }}</p>
           <div v-if="currentUser" class="actions">
-            <p>Signed in as <strong>{{ currentUser.email }}</strong></p>
-            <button type="button" class="btn primary" :disabled="submitting" @click="acceptLoggedIn">
+            <p>
+              Signed in as <strong>{{ currentUser.email }}</strong>
+            </p>
+            <button
+              type="button"
+              class="btn primary"
+              :disabled="submitting"
+              @click="acceptLoggedIn"
+            >
               Accept as {{ currentUser.email }}
             </button>
           </div>
@@ -150,29 +151,35 @@ async function acceptWithRegister() {
   max-width: 480px;
   margin: 3rem auto;
 }
+
 .auth-card {
   padding: 1.5rem;
 }
+
 .peek-dl {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.35rem 1rem;
   margin: 1rem 0;
+  gap: 0.35rem 1rem;
+  grid-template-columns: auto 1fr;
 }
+
 .peek-dl dt {
   color: var(--content-tertiary);
 }
+
 .auth-form {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
   margin-top: 1rem;
+  gap: 0.85rem;
 }
+
 label {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
 }
+
 input,
 select {
   padding: 0.55rem 0.65rem;
@@ -181,6 +188,7 @@ select {
   background: var(--background-primary);
   color: var(--content-primary);
 }
+
 .footer-link {
   font-size: var(--text-size-body);
 }

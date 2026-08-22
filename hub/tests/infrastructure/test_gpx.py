@@ -4,7 +4,6 @@ import gzip
 from datetime import datetime
 
 import pytest
-
 from trainhard.infrastructure.activity import (
     parse_activity_from_bytes,
     parse_activity_track_from_bytes,

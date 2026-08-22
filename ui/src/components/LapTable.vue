@@ -1,22 +1,15 @@
 <script setup lang="ts">
-import Simplebar from 'simplebar-vue'
-import type { Lap } from '../lib/api'
-import {
-  fmtBpm,
-  fmtKm,
-  fmtNumber,
-  fmtSecondsAsHMS,
-  fmtSpeedKmh,
-  fmtWatts,
-} from '../lib/format'
+import Simplebar from "simplebar-vue";
+import type { Lap } from "../lib/api";
+import { fmtBpm, fmtKm, fmtNumber, fmtSecondsAsHMS, fmtSpeedKmh, fmtWatts } from "../lib/format";
 
 withDefaults(
   defineProps<{
-    laps: Lap[]
-    embedded?: boolean
+    laps: Lap[];
+    embedded?: boolean;
   }>(),
-  { embedded: false },
-)
+  { embedded: false }
+);
 </script>
 
 <template>
@@ -63,51 +56,62 @@ withDefaults(
 .lap-card {
   padding: 1.1rem 1.2rem 1.3rem;
 }
+
 .card-title {
-  font-weight: var(--font-weight-bold);
-  font-size: var(--text-size-base);
   margin-bottom: 0.7rem;
+  font-size: var(--text-size-base);
+  font-weight: var(--font-weight-bold);
 }
+
 .table-wrap {
   max-width: 100%;
 }
+
 table {
   width: 100%;
   border-collapse: collapse;
   font-size: var(--text-size-body-compact);
 }
+
 th,
 td {
-  text-align: right;
   padding: 0.45rem 0.6rem;
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
 }
+
+th {
+  border-bottom: 1px solid var(--border-primary);
+  color: var(--content-tertiary);
+  font-size: var(--text-size-table-heading);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-overline);
+  text-transform: uppercase;
+}
+
+tbody tr:hover {
+  background: var(--background-hover);
+}
+
+tbody tr + tr td {
+  border-top: 1px solid var(--border-muted);
+}
+
 th:first-child,
 td:first-child {
   text-align: left;
 }
-th {
-  font-weight: var(--font-weight-semibold);
-  font-size: var(--text-size-table-heading);
-  text-transform: uppercase;
-  letter-spacing: var(--tracking-overline);
-  color: var(--content-tertiary);
-  border-bottom: 1px solid var(--border-primary);
-}
-tbody tr:hover {
-  background: var(--background-hover);
-}
-tbody tr + tr td {
-  border-top: 1px solid var(--border-muted);
-}
-@media (max-width: 640px) {
+
+@media (width <= 640px) {
   .lap-card {
     padding: 0.85rem 0.9rem 1rem;
   }
+
   table {
     font-size: var(--text-size-annotation);
   }
+
   th,
   td {
     padding: 0.35rem 0.45rem;

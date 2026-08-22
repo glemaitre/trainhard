@@ -40,9 +40,7 @@ class _TokenCache:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
 
     def is_valid(self) -> bool:
-        return bool(self.access_token) and time.time() < (
-            self.expires_at - TOKEN_REFRESH_BUFFER_S
-        )
+        return bool(self.access_token) and time.time() < (self.expires_at - TOKEN_REFRESH_BUFFER_S)
 
     def clear(self) -> None:
         self.access_token = None
@@ -59,7 +57,7 @@ class TPClient:
         self._tokens = _TokenCache()
         self._last_request = 0.0
 
-    async def __aenter__(self) -> "TPClient":
+    async def __aenter__(self) -> TPClient:
         self._http = httpx.AsyncClient(timeout=self._timeout)
         return self
 
@@ -96,9 +94,7 @@ class TPClient:
             )
             log.debug("Token exchange -> HTTP %s", resp.status_code)
             if resp.status_code == 401:
-                raise TPAuthError(
-                    "Cookie rejected. Paste a fresh Production_tpAuth value."
-                )
+                raise TPAuthError("Cookie rejected. Paste a fresh Production_tpAuth value.")
             if resp.status_code != 200:
                 raise TPAPIError(
                     f"Token exchange failed: HTTP {resp.status_code} — {resp.text[:200]}"
@@ -110,9 +106,7 @@ class TPClient:
                 raise TPAPIError("Token response missing access_token field.")
             self._tokens.access_token = access
             self._tokens.expires_at = time.time() + int(token.get("expires_in", 3600))
-            log.debug(
-                "Access token acquired, expires in %ss", token.get("expires_in", 3600)
-            )
+            log.debug("Access token acquired, expires in %ss", token.get("expires_in", 3600))
 
     def _auth_headers(self) -> dict[str, str]:
         return {
@@ -145,43 +139,31 @@ class TPClient:
             return await self._request(method, endpoint, params=params, _retry=False)
         return resp
 
-    async def get_json(
-        self, endpoint: str, params: dict[str, Any] | None = None
-    ) -> Any:
+    async def get_json(self, endpoint: str, params: dict[str, Any] | None = None) -> Any:
         resp = await self._request("GET", endpoint, params=params)
         if resp.status_code == 404:
             return None
         if resp.status_code != 200:
-            raise TPAPIError(
-                f"GET {endpoint} -> HTTP {resp.status_code}: {resp.text[:200]}"
-            )
+            raise TPAPIError(f"GET {endpoint} -> HTTP {resp.status_code}: {resp.text[:200]}")
         return resp.json()
 
-    async def get_bytes(
-        self, endpoint: str
-    ) -> tuple[bytes, str | None, str | None]:
+    async def get_bytes(self, endpoint: str) -> tuple[bytes, str | None, str | None]:
         """Return (content, content_type, content_disposition)."""
         await self._ensure_token()
         assert self._http is not None
         await self._throttle()
         headers = {**self._auth_headers(), "Accept": "*/*"}
-        resp = await self._http.request(
-            "GET", f"{TP_API_BASE}{endpoint}", headers=headers
-        )
+        resp = await self._http.request("GET", f"{TP_API_BASE}{endpoint}", headers=headers)
         if resp.status_code == 401:
             self._tokens.clear()
             await self._ensure_token()
             await self._throttle()
             headers = {**self._auth_headers(), "Accept": "*/*"}
-            resp = await self._http.request(
-                "GET", f"{TP_API_BASE}{endpoint}", headers=headers
-            )
+            resp = await self._http.request("GET", f"{TP_API_BASE}{endpoint}", headers=headers)
         if resp.status_code == 404:
             raise TPAPIError(f"File not found: {endpoint}")
         if resp.status_code != 200:
-            raise TPAPIError(
-                f"GET {endpoint} -> HTTP {resp.status_code}: {resp.text[:200]}"
-            )
+            raise TPAPIError(f"GET {endpoint} -> HTTP {resp.status_code}: {resp.text[:200]}")
         return (
             resp.content,
             resp.headers.get("Content-Type"),
@@ -203,9 +185,7 @@ class TPClient:
             return []
         return athletes
 
-    async def get_workouts(
-        self, athlete_id: int, start: str, end: str
-    ) -> list[dict[str, Any]]:
+    async def get_workouts(self, athlete_id: int, start: str, end: str) -> list[dict[str, Any]]:
         endpoint = f"/fitness/v6/athletes/{athlete_id}/workouts/{start}/{end}"
         data = await self.get_json(endpoint)
         if data is None:
@@ -216,16 +196,12 @@ class TPClient:
             return data["workouts"]
         return []
 
-    async def get_workout_details(
-        self, athlete_id: int, workout_id: int
-    ) -> dict[str, Any] | None:
+    async def get_workout_details(self, athlete_id: int, workout_id: int) -> dict[str, Any] | None:
         endpoint = f"/fitness/v6/athletes/{athlete_id}/workouts/{workout_id}/details"
         data = await self.get_json(endpoint)
         return data if isinstance(data, dict) else None
 
-    async def get_athlete_settings(
-        self, athlete_id: int
-    ) -> dict[str, Any] | None:
+    async def get_athlete_settings(self, athlete_id: int) -> dict[str, Any] | None:
         """Return raw athlete settings: FTP, threshold HR, max HR, weight,
         and the full power / heart-rate / pace zone tables.
         """
@@ -236,8 +212,5 @@ class TPClient:
     async def download_workout_file(
         self, athlete_id: int, workout_id: int, file_id: str | int
     ) -> tuple[bytes, str | None, str | None]:
-        endpoint = (
-            f"/fitness/v6/athletes/{athlete_id}/workouts/{workout_id}"
-            f"/rawfiledata/{file_id}"
-        )
+        endpoint = f"/fitness/v6/athletes/{athlete_id}/workouts/{workout_id}/rawfiledata/{file_id}"
         return await self.get_bytes(endpoint)

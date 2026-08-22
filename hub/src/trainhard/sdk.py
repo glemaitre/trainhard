@@ -89,7 +89,7 @@ class Ride:
         )
 
     @classmethod
-    def _from_api(cls, workout: dict[str, Any], track: dict[str, Any]) -> "Ride":
+    def _from_api(cls, workout: dict[str, Any], track: dict[str, Any]) -> Ride:
         points = track.get("points") or []
         track_df = pd.DataFrame(points)
         if track_df.empty:
@@ -103,11 +103,7 @@ class Ride:
 
         ride_data = workout.get("ride") or {}
         start_time = ride_data.get("start_time")
-        if (
-            start_time
-            and "t" in track_df.columns
-            and track_df["t"].notna().any()
-        ):
+        if start_time and "t" in track_df.columns and track_df["t"].notna().any():
             start_ts = pd.to_datetime(start_time)
             track_df["timestamp"] = start_ts + pd.to_timedelta(
                 track_df["t"].astype("float64"), unit="s"
@@ -120,17 +116,21 @@ class Ride:
         if not laps_df.empty and not track_laps.empty:
             track_laps = track_laps.rename(columns={"index": "lap_index"})
             extra_cols = [
-                c for c in ("lap_index", "start_t", "end_t", "duration_s")
+                c
+                for c in ("lap_index", "start_t", "end_t", "duration_s")
                 if c in track_laps.columns
             ]
             if "lap_index" in laps_df.columns and "lap_index" in extra_cols:
-                laps_df = laps_df.merge(
-                    track_laps[extra_cols], on="lap_index", how="left"
-                )
+                laps_df = laps_df.merge(track_laps[extra_cols], on="lap_index", how="left")
 
         metadata_keys = (
-            "workout_day", "title", "description", "sport",
-            "completed", "coach_comments", "athlete_comments",
+            "workout_day",
+            "title",
+            "description",
+            "sport",
+            "completed",
+            "coach_comments",
+            "athlete_comments",
         )
         metadata = {k: workout.get(k) for k in metadata_keys}
 
@@ -166,9 +166,7 @@ class Client:
         self._base_url = base_url.rstrip("/")
         self._token = token
         headers = {"Authorization": f"Bearer {token}"} if token else None
-        self._http = httpx.Client(
-            base_url=self._base_url, timeout=timeout, headers=headers
-        )
+        self._http = httpx.Client(base_url=self._base_url, timeout=timeout, headers=headers)
 
     def login(self, email: str, password: str) -> None:
         """Authenticate and store the Bearer token for subsequent requests."""
@@ -178,9 +176,7 @@ class Client:
                 data={"username": email, "password": password},
             )
         except httpx.RequestError as exc:
-            raise LocalApiError(
-                f"Cannot reach trainhard API at {self._base_url}: {exc}"
-            ) from exc
+            raise LocalApiError(f"Cannot reach trainhard API at {self._base_url}: {exc}") from exc
         if resp.status_code >= 400:
             raise LocalApiError(
                 f"POST /api/auth/token -> HTTP {resp.status_code}: {resp.text[:200]}"
@@ -192,7 +188,7 @@ class Client:
         self._token = token
         self._http.headers["Authorization"] = f"Bearer {token}"
 
-    def __enter__(self) -> "Client":
+    def __enter__(self) -> Client:
         return self
 
     def __exit__(self, *exc: Any) -> None:
@@ -261,9 +257,7 @@ class Client:
             params["period"] = period
         if not exclude_outliers:
             params["exclude_outliers"] = "false"
-        payload = self._get(
-            f"/api/athletes/{athlete_id}/power-curve", params=params
-        )
+        payload = self._get(f"/api/athletes/{athlete_id}/power-curve", params=params)
         df = pd.DataFrame(payload.get("points") or [])
         df.attrs["athlete_id"] = payload.get("athlete_id")
         df.attrs["start"] = payload.get("start")
@@ -362,11 +356,8 @@ class Client:
             resp = self._http.get(path, params=params)
         except httpx.RequestError as exc:
             raise LocalApiError(
-                f"Cannot reach trainhard API at {self._base_url}: {exc}. "
-                "Is `pixi run api` running?"
+                f"Cannot reach trainhard API at {self._base_url}: {exc}. Is `pixi run api` running?"
             ) from exc
         if resp.status_code >= 400:
-            raise LocalApiError(
-                f"GET {path} -> HTTP {resp.status_code}: {resp.text[:200]}"
-            )
+            raise LocalApiError(f"GET {path} -> HTTP {resp.status_code}: {resp.text[:200]}")
         return resp.json()

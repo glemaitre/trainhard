@@ -4,7 +4,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
-
 from trainhard.infrastructure.database.models import Workout
 from trainhard.infrastructure.database.session import session_scope
 
@@ -62,9 +61,7 @@ def test_tp_credentials_list_and_import(
     assert imported.json()["tp_athlete_id"] == TP_ATHLETE_ID
     assert imported.json()["first_name"] == "Pat"
 
-    listed_again = client.get(
-        "/api/users/me/tp-athletes", headers=_headers(registered_user)
-    )
+    listed_again = client.get("/api/users/me/tp-athletes", headers=_headers(registered_user))
     assert listed_again.json()[0]["coached_by_me"] is True
     assert listed_again.json()[0]["workspace_id"] == workspace_id
 

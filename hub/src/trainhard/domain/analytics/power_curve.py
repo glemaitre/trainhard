@@ -23,11 +23,31 @@ import pandas as pd
 # regression. Changing this is a backfill: `pixi run trainhard power-curve
 # backfill --force`.
 DURATIONS_S: tuple[int, ...] = (
-    1, 5, 10, 20, 30,
-    60, 120,
-    180, 210, 240, 270, 300, 330, 360, 390, 420,
-    600, 1200, 1800, 2700,
-    3600, 5400, 7200, 10800, 14400,
+    1,
+    5,
+    10,
+    20,
+    30,
+    60,
+    120,
+    180,
+    210,
+    240,
+    270,
+    300,
+    330,
+    360,
+    390,
+    420,
+    600,
+    1200,
+    1800,
+    2700,
+    3600,
+    5400,
+    7200,
+    10800,
+    14400,
 )
 
 # Histogram: 200 bins of 10 W, spanning 0–2000 W.
@@ -47,9 +67,7 @@ class PowerCurvePoint:
     histogram: list[int]
 
 
-def hampel_filter(
-    values: np.ndarray, *, window: int = 7, k: float = 5.0
-) -> np.ndarray:
+def hampel_filter(values: np.ndarray, *, window: int = 7, k: float = 5.0) -> np.ndarray:
     """Replace samples that deviate far from a local median with that median.
 
     Standard Hampel identifier — robust to isolated power-meter spikes while
@@ -226,16 +244,14 @@ def aggregate_histograms(
     """
     by_dur: dict[int, list[tuple[list[int], float, int]]] = {}
     for duration_s, hist, max_power, samples in rows:
-        by_dur.setdefault(duration_s, []).append(
-            (list(hist), float(max_power), int(samples))
-        )
+        by_dur.setdefault(duration_s, []).append((list(hist), float(max_power), int(samples)))
 
     agg: dict[int, dict[str, Any]] = {}
     excluded: dict[int, int] = {}
     for duration_s, group in by_dur.items():
         if exclude_outliers and len(group) >= 4:
             mask = _iqr_outlier_mask([m for _, m, _ in group], k=iqr_k)
-            kept = [g for g, is_out in zip(group, mask) if not is_out]
+            kept = [g for g, is_out in zip(group, mask, strict=False) if not is_out]
             excluded[duration_s] = sum(mask)
         else:
             kept = list(group)
@@ -263,9 +279,7 @@ def aggregate_histograms(
     return agg, excluded
 
 
-def percentiles_from_hist(
-    hist: list[int], quantiles: tuple[float, ...]
-) -> list[float | None]:
+def percentiles_from_hist(hist: list[int], quantiles: tuple[float, ...]) -> list[float | None]:
     """Estimate percentiles from a binned histogram using bin centres.
 
     Resolution is one bin (= ``BIN_WIDTH_W`` watts).
@@ -369,11 +383,7 @@ def compute_map(
     upper_band_offset = 2.0 * residual_sd
 
     cand_pts = sorted(
-        [
-            (d, p)
-            for d, p in points
-            if candidate_min_s <= d <= candidate_max_s and p > 0
-        ],
+        [(d, p) for d, p in points if candidate_min_s <= d <= candidate_max_s and p > 0],
         key=lambda x: x[0],
     )
 
@@ -457,9 +467,7 @@ class FtpEstimate:
     fit_max_s: int
 
 
-def _fit_cp_two_param(
-    durations: np.ndarray, powers: np.ndarray
-) -> CpTwoParam | None:
+def _fit_cp_two_param(durations: np.ndarray, powers: np.ndarray) -> CpTwoParam | None:
     """Linear regression P = W'·(1/t) + CP."""
     if durations.size < 2:
         return None
@@ -526,9 +534,7 @@ def _fit_cp_three_param(
         return None
     ss_tot = float(np.sum((powers - powers.mean()) ** 2))
     r_squared = 1.0 - ss_res / ss_tot if ss_tot > 0 else 0.0
-    return CpThreeParam(
-        cp=cp, w_prime_j=w_prime, k_s=float(k), r_squared=float(r_squared)
-    )
+    return CpThreeParam(cp=cp, w_prime_j=w_prime, k_s=float(k), r_squared=float(r_squared))
 
 
 def compute_ftp(
@@ -553,7 +559,7 @@ def compute_ftp(
     by_duration = {int(d): float(p) for d, p in points if p > 0}
 
     ftp_20min = by_duration[1200] * 0.95 if 1200 in by_duration else None
-    ftp_60min = by_duration[3600] if 3600 in by_duration else None
+    ftp_60min = by_duration.get(3600)
 
     fit_pts = sorted(
         [(d, p) for d, p in by_duration.items() if fit_min_s <= d <= fit_max_s],

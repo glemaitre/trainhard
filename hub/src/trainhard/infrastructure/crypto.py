@@ -13,9 +13,7 @@ def _fernet(key: str) -> Fernet:
     try:
         return Fernet(key.encode())
     except Exception as exc:
-        raise SecretCryptoError(
-            "TRAINHARD_SECRET_KEY is not a valid Fernet key"
-        ) from exc
+        raise SecretCryptoError("TRAINHARD_SECRET_KEY is not a valid Fernet key") from exc
 
 
 def encrypt(plain: str, key: str) -> str:
@@ -26,6 +24,4 @@ def decrypt(token: str, key: str) -> str:
     try:
         return _fernet(key).decrypt(token.encode()).decode()
     except InvalidToken as exc:
-        raise SecretCryptoError(
-            "Could not decrypt stored secret (wrong key?)"
-        ) from exc
+        raise SecretCryptoError("Could not decrypt stored secret (wrong key?)") from exc

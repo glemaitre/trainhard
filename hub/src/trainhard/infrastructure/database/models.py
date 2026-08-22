@@ -31,21 +31,15 @@ class Base(DeclarativeBase):
 
 class User(Base):
     __tablename__ = "users"
-    __table_args__ = (
-        CheckConstraint("is_coach OR is_athlete", name="user_has_role"),
-    )
+    __table_args__ = (CheckConstraint("is_coach OR is_athlete", name="user_has_role"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     hashed_password: Mapped[str] = mapped_column(String(255))
     is_coach: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     is_athlete: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     disabled: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -54,22 +48,20 @@ class User(Base):
 
     tp_cookie_encrypted: Mapped[str | None] = mapped_column(Text)
     tp_cookie_set_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    tp_cookie_last_used_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
+    tp_cookie_last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tp_user_id: Mapped[int | None] = mapped_column(BigInteger)
     tp_user_email: Mapped[str | None] = mapped_column(String(255))
 
-    owned_athlete: Mapped["Athlete | None"] = relationship(
+    owned_athlete: Mapped[Athlete | None] = relationship(
         back_populates="owner",
         foreign_keys="Athlete.owner_user_id",
         uselist=False,
     )
-    coach_links: Mapped[list["CoachAthlete"]] = relationship(
+    coach_links: Mapped[list[CoachAthlete]] = relationship(
         back_populates="coach",
         foreign_keys="CoachAthlete.coach_user_id",
     )
-    sent_invitations: Mapped[list["Invitation"]] = relationship(
+    sent_invitations: Mapped[list[Invitation]] = relationship(
         back_populates="inviter",
         foreign_keys="Invitation.inviter_user_id",
     )
@@ -80,12 +72,8 @@ class Athlete(Base):
 
     __tablename__ = "athletes"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
-    tp_athlete_id: Mapped[int | None] = mapped_column(
-        BigInteger, unique=True, index=True
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    tp_athlete_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, index=True)
     owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -104,16 +92,14 @@ class Athlete(Base):
     # Local athlete settings (FTP, zones, demographics). TrainingPeaks
     # ride sync does not overwrite this blob.
     settings: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
-    settings_synced_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True)
-    )
+    settings_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    owner: Mapped["User | None"] = relationship(
+    owner: Mapped[User | None] = relationship(
         back_populates="owned_athlete",
         foreign_keys=[owner_user_id],
     )
-    workouts: Mapped[list["Workout"]] = relationship(back_populates="athlete")
-    coach_links: Mapped[list["CoachAthlete"]] = relationship(
+    workouts: Mapped[list[Workout]] = relationship(back_populates="athlete")
+    coach_links: Mapped[list[CoachAthlete]] = relationship(
         back_populates="athlete",
     )
 
@@ -135,11 +121,11 @@ class CoachAthlete(Base):
         DateTime(timezone=True), server_default=func.now()
     )
 
-    coach: Mapped["User"] = relationship(
+    coach: Mapped[User] = relationship(
         back_populates="coach_links",
         foreign_keys=[coach_user_id],
     )
-    athlete: Mapped["Athlete"] = relationship(
+    athlete: Mapped[Athlete] = relationship(
         back_populates="coach_links",
         foreign_keys=[athlete_id],
     )
@@ -148,9 +134,7 @@ class CoachAthlete(Base):
 class Invitation(Base):
     __tablename__ = "invitations"
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
     kind: Mapped[str] = mapped_column(String(40))
     inviter_user_id: Mapped[uuid.UUID] = mapped_column(
@@ -166,11 +150,11 @@ class Invitation(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
 
-    inviter: Mapped["User"] = relationship(
+    inviter: Mapped[User] = relationship(
         back_populates="sent_invitations",
         foreign_keys=[inviter_user_id],
     )
-    athlete: Mapped["Athlete"] = relationship(foreign_keys=[athlete_id])
+    athlete: Mapped[Athlete] = relationship(foreign_keys=[athlete_id])
 
 
 class Workout(Base):
@@ -218,13 +202,11 @@ class Workout(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
-    athlete: Mapped["Athlete"] = relationship(back_populates="workouts")
-    files: Mapped[list["WorkoutFile"]] = relationship(
+    athlete: Mapped[Athlete] = relationship(back_populates="workouts")
+    files: Mapped[list[WorkoutFile]] = relationship(
         back_populates="workout", cascade="all, delete-orphan"
     )
-    rides: Mapped[list["Ride"]] = relationship(
-        back_populates="workout", cascade="all, delete-orphan"
-    )
+    rides: Mapped[list[Ride]] = relationship(back_populates="workout", cascade="all, delete-orphan")
 
 
 class WorkoutFile(Base):
@@ -239,16 +221,14 @@ class WorkoutFile(Base):
     file_name: Mapped[str | None] = mapped_column(String(255))
     file_path: Mapped[str | None] = mapped_column(Text)
     content: Mapped[bytes | None] = mapped_column(LargeBinary)
-    storage_backend: Mapped[str] = mapped_column(
-        String(16), default="db", server_default="db"
-    )
+    storage_backend: Mapped[str] = mapped_column(String(16), default="db", server_default="db")
     content_type: Mapped[str | None] = mapped_column(String(120))
     size_bytes: Mapped[int | None] = mapped_column(BigInteger)
     downloaded_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
 
-    workout: Mapped["Workout"] = relationship(back_populates="files")
+    workout: Mapped[Workout] = relationship(back_populates="files")
 
 
 class Ride(Base):
@@ -288,11 +268,9 @@ class Ride(Base):
 
     raw_session: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
-    workout: Mapped["Workout"] = relationship(back_populates="rides")
-    laps: Mapped[list["RideLap"]] = relationship(
-        back_populates="ride", cascade="all, delete-orphan"
-    )
-    power_curve: Mapped[list["RidePowerCurve"]] = relationship(
+    workout: Mapped[Workout] = relationship(back_populates="rides")
+    laps: Mapped[list[RideLap]] = relationship(back_populates="ride", cascade="all, delete-orphan")
+    power_curve: Mapped[list[RidePowerCurve]] = relationship(
         back_populates="ride", cascade="all, delete-orphan"
     )
 
@@ -320,7 +298,7 @@ class RidePowerCurve(Base):
     samples_count: Mapped[int] = mapped_column(Integer)
     histogram: Mapped[list[int]] = mapped_column(JSON)
 
-    ride: Mapped["Ride"] = relationship(back_populates="power_curve")
+    ride: Mapped[Ride] = relationship(back_populates="power_curve")
 
 
 class RideLap(Base):
@@ -352,7 +330,7 @@ class RideLap(Base):
 
     raw_lap: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
-    ride: Mapped["Ride"] = relationship(back_populates="laps")
+    ride: Mapped[Ride] = relationship(back_populates="laps")
 
 
 class PlannedWorkout(Base):
@@ -386,6 +364,4 @@ class PlannedWorkout(Base):
 
     notes: Mapped[str | None] = mapped_column(Text)
 
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -1,38 +1,38 @@
-import { ref } from 'vue'
+import { ref } from "vue";
 
 export interface BreadcrumbLink {
-  label: string
-  to: string
+  label: string;
+  to: string;
 }
 
 export interface BreadcrumbAthlete extends BreadcrumbLink {
-  athleteId: string
+  athleteId: string;
 }
 
 export interface BreadcrumbSelectOption {
-  key: string
-  label: string
-  icon?: string
-  disabled?: boolean
+  key: string;
+  label: string;
+  icon?: string;
+  disabled?: boolean;
 }
 
 export interface BreadcrumbSelect {
-  activeKey: string
-  label: string
-  options: BreadcrumbSelectOption[]
-  select: (key: string) => void
+  activeKey: string;
+  label: string;
+  options: BreadcrumbSelectOption[];
+  select: (key: string) => void;
 }
 
 export interface Breadcrumb {
-  parent?: BreadcrumbLink
-  athlete?: BreadcrumbAthlete
-  current?: string
-  tab?: BreadcrumbSelect
-  block?: BreadcrumbSelect
+  parent?: BreadcrumbLink;
+  athlete?: BreadcrumbAthlete;
+  current?: string;
+  tab?: BreadcrumbSelect;
+  block?: BreadcrumbSelect;
 }
 
 interface WorkspaceCrumbItem extends BreadcrumbSelectOption {
-  parentKey?: string
+  parentKey?: string;
 }
 
 /**
@@ -42,12 +42,12 @@ export function workspaceCrumbSelects(
   items: WorkspaceCrumbItem[],
   activeTab: string,
   activeBlock: string | null,
-  select: (key: string) => void,
-): Pick<Breadcrumb, 'tab' | 'block'> {
-  const tabs = items.filter((item) => item.parentKey == null)
-  const activeTabItem = tabs.find((item) => item.key === activeTab)
-  const children = items.filter((item) => item.parentKey === activeTab)
-  const activeChild = children.find((item) => item.key === activeBlock)
+  select: (key: string) => void
+): Pick<Breadcrumb, "tab" | "block"> {
+  const tabs = items.filter((item) => item.parentKey == null);
+  const activeTabItem = tabs.find((item) => item.key === activeTab);
+  const children = items.filter((item) => item.parentKey === activeTab);
+  const activeChild = children.find((item) => item.key === activeBlock);
   return {
     tab: activeTabItem
       ? {
@@ -65,19 +65,19 @@ export function workspaceCrumbSelects(
           select,
         }
       : undefined,
-  }
+  };
 }
 
-const crumb = ref<Breadcrumb | null>(null)
+const crumb = ref<Breadcrumb | null>(null);
 
 export function useBreadcrumb() {
-  return { crumb }
+  return { crumb };
 }
 
 export function setCrumb(next: Breadcrumb | null): void {
-  crumb.value = next
+  crumb.value = next;
 }
 
 export function clearCrumb(): void {
-  crumb.value = null
+  crumb.value = null;
 }

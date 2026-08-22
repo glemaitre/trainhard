@@ -1,55 +1,54 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { createMemoryHistory, createRouter } from 'vue-router'
-import { describe, expect, it } from 'vitest'
-import ComponentsView from './ComponentsView.vue'
+import { flushPromises, mount } from "@vue/test-utils";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { describe, expect, it } from "vitest";
+import ComponentsView from "./ComponentsView.vue";
 
-async function mountCatalog(hash = '') {
+async function mountCatalog(hash = "") {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/components', name: 'components', component: ComponentsView },
-      { path: '/athletes', component: { template: '<div />' } },
-      { path: '/athletes/:athleteId', component: { template: '<div />' } },
-      { path: '/coach/profile', component: { template: '<div />' } },
+      { path: "/components", name: "components", component: ComponentsView },
+      { path: "/athletes", component: { template: "<div />" } },
+      { path: "/athletes/:athleteId", component: { template: "<div />" } },
+      { path: "/coach/profile", component: { template: "<div />" } },
     ],
-  })
-  await router.push(`/components${hash}`)
-  await router.isReady()
+  });
+  await router.push(`/components${hash}`);
+  await router.isReady();
 
   const wrapper = mount(ComponentsView, {
     global: { plugins: [router] },
-  })
-  return { wrapper, router }
+  });
+  return { wrapper, router };
 }
 
-describe('ComponentsView', () => {
-  it('renders the catalog heading and primitive tabs', async () => {
-    const { wrapper } = await mountCatalog()
+describe("ComponentsView", () => {
+  it("renders the catalog heading and primitive tabs", async () => {
+    const { wrapper } = await mountCatalog();
 
-    expect(wrapper.get('h1').text()).toBe('Components library')
-    expect(wrapper.findAll('.tab').map((tab) => tab.text())).toEqual([
-      'Dropdown',
-      'Breadcrumb',
-      'User menu',
-      'Workspace',
-      'Typography',
-    ])
-    expect(wrapper.text()).toContain('Short menu (left align)')
-    expect(wrapper.text()).toContain('Open menu')
-  })
+    expect(wrapper.get("h1").text()).toBe("Components library");
+    expect(wrapper.findAll(".tab").map((tab) => tab.text())).toEqual([
+      "Dropdown",
+      "Breadcrumb",
+      "User menu",
+      "Workspace",
+      "Card",
+      "Typography",
+    ]);
+    expect(wrapper.text()).toContain("Short menu (left align)");
+    expect(wrapper.text()).toContain("Open menu");
+  });
 
-  it('switches playgrounds from the hash', async () => {
-    const { wrapper, router } = await mountCatalog()
+  it("switches playgrounds from the hash", async () => {
+    const { wrapper, router } = await mountCatalog();
 
-    const typography = wrapper
-      .findAll('.tab')
-      .find((tab) => tab.text() === 'Typography')
-    await typography!.trigger('click')
-    await flushPromises()
+    const typography = wrapper.findAll(".tab").find((tab) => tab.text() === "Typography");
+    await typography!.trigger("click");
+    await flushPromises();
 
-    expect(router.currentRoute.value.hash).toBe('#typography')
-    expect(wrapper.text()).toContain('--text-size-base')
-    expect(wrapper.text()).toContain('--font-weight-semibold')
-    expect(wrapper.text()).not.toContain('Open menu')
-  })
-})
+    expect(router.currentRoute.value.hash).toBe("#typography");
+    expect(wrapper.text()).toContain("--text-size-base");
+    expect(wrapper.text()).toContain("--font-weight-semibold");
+    expect(wrapper.text()).not.toContain("Open menu");
+  });
+});

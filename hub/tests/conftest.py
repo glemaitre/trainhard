@@ -7,11 +7,10 @@ import uuid
 from collections.abc import Iterator
 
 import pytest
+from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
-
-from cryptography.fernet import Fernet
 
 # Isolate tests from the developer's .env secrets.
 os.environ["TRAINHARD_JWT_SECRET"] = "test-jwt-secret-please-do-not-use-in-prod-32"
@@ -108,8 +107,6 @@ def registered_user(client: TestClient) -> dict[str, str]:
 def fake_tp(monkeypatch: pytest.MonkeyPatch) -> type:
     from .infrastructure.fakes import FakeTPClient
 
-    monkeypatch.setattr(
-        "trainhard.interfaces.http.routers.users.TPClient", FakeTPClient
-    )
+    monkeypatch.setattr("trainhard.interfaces.http.routers.users.TPClient", FakeTPClient)
     monkeypatch.setattr("trainhard.domain.ingest.sync.TPClient", FakeTPClient)
     return FakeTPClient

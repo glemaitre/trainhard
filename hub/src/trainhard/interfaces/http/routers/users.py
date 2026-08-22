@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from trainhard.common.config import Settings
 from trainhard.domain.identity.service import (
     UserSummary,
     create_workspace,
@@ -19,12 +20,16 @@ from trainhard.domain.identity.service import (
     resolve_tp_cookie,
     user_summary,
 )
-from trainhard.interfaces.http.deps import get_current_active_user, get_session
-from trainhard.infrastructure.trainingpeaks.client import TPAuthError, TPClient
-from trainhard.common.config import Settings
-from trainhard.infrastructure.crypto import encrypt
 from trainhard.domain.ingest.sync import upsert_athlete
-from trainhard.infrastructure.database.models import Athlete, CoachAthlete, User, Workout
+from trainhard.infrastructure.crypto import encrypt
+from trainhard.infrastructure.database.models import (
+    Athlete,
+    CoachAthlete,
+    User,
+    Workout,
+)
+from trainhard.infrastructure.trainingpeaks.client import TPAuthError, TPClient
+from trainhard.interfaces.http.deps import get_current_active_user, get_session
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -100,9 +105,10 @@ def _load_coach_cookie(session: Session, user: User) -> str:
 
 
 def _athlete_detail_out(session: Session, row: Athlete) -> AthleteDetailOut:
-    workout_count = session.scalar(
-        select(func.count(Workout.workout_id)).where(Workout.athlete_id == row.id)
-    ) or 0
+    workout_count = (
+        session.scalar(select(func.count(Workout.workout_id)).where(Workout.athlete_id == row.id))
+        or 0
+    )
     last_workout_synced_at = session.scalar(
         select(func.max(Workout.synced_at)).where(Workout.athlete_id == row.id)
     )
@@ -131,9 +137,7 @@ def _tp_athlete_out(
     workspace_id: uuid.UUID | None = None
     if row is not None:
         workspace_id = row.id
-        coached_by_me = (
-            session.get(CoachAthlete, (coach_user_id, row.id)) is not None
-        )
+        coached_by_me = session.get(CoachAthlete, (coach_user_id, row.id)) is not None
     return TpAthleteOut(
         tp_athlete_id=tp_id,
         first_name=tp_payload.get("firstName"),

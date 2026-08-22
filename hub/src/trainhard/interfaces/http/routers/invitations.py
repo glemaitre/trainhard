@@ -12,12 +12,6 @@ from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from trainhard.domain.invitations.service import (
-    accept_invitation,
-    create_invitation,
-    peek_invitation,
-    register_and_accept,
-)
 from trainhard.domain.exceptions import UnauthorizedError
 from trainhard.domain.identity.service import (
     InvitationKind,
@@ -29,8 +23,14 @@ from trainhard.domain.identity.service import (
     hash_invite_token,
     user_summary,
 )
-from trainhard.interfaces.http.deps import get_current_active_user, get_session
+from trainhard.domain.invitations.service import (
+    accept_invitation,
+    create_invitation,
+    peek_invitation,
+    register_and_accept,
+)
 from trainhard.infrastructure.database.models import Invitation, User
+from trainhard.interfaces.http.deps import get_current_active_user, get_session
 
 router = APIRouter(prefix="/api/invitations", tags=["invitations"])
 optional_oauth2 = OAuth2PasswordBearer(tokenUrl="/api/auth/token", auto_error=False)
@@ -186,9 +186,7 @@ def accept_invite(
     current_user: Annotated[User | None, Depends(get_optional_user)] = None,
 ) -> AcceptOut:
     token_hash = hash_invite_token(body.raw_token)
-    invitation = session.scalar(
-        select(Invitation).where(Invitation.token_hash == token_hash)
-    )
+    invitation = session.scalar(select(Invitation).where(Invitation.token_hash == token_hash))
     if invitation is None:
         raise HTTPException(status_code=404, detail="Invitation not found")
 

@@ -27,7 +27,12 @@ from trainhard.domain.identity.service import (
     hash_invite_token,
     user_summary,
 )
-from trainhard.infrastructure.database.models import Athlete, CoachAthlete, Invitation, User
+from trainhard.infrastructure.database.models import (
+    Athlete,
+    CoachAthlete,
+    Invitation,
+    User,
+)
 
 
 def accept_invitation(
@@ -59,9 +64,7 @@ def accept_invitation(
         if session.get(CoachAthlete, (user.id, athlete.id)) is not None:
             pass
         else:
-            session.add(
-                CoachAthlete(coach_user_id=user.id, athlete_id=athlete.id)
-            )
+            session.add(CoachAthlete(coach_user_id=user.id, athlete_id=athlete.id))
         user.is_coach = True
     else:
         raise DomainError("Unknown invitation kind")
@@ -105,9 +108,11 @@ def create_invitation(
     if athlete is None:
         raise NotFoundError("Workspace not found")
 
-    if kind == "coach_invites_athlete":
-        if session.get(CoachAthlete, (inviter.id, athlete_id)) is None:
-            session.add(CoachAthlete(coach_user_id=inviter.id, athlete_id=athlete_id))
+    if (
+        kind == "coach_invites_athlete"
+        and session.get(CoachAthlete, (inviter.id, athlete_id)) is None
+    ):
+        session.add(CoachAthlete(coach_user_id=inviter.id, athlete_id=athlete_id))
 
     raw_token = generate_invite_token()
     invitation = Invitation(
@@ -125,9 +130,7 @@ def create_invitation(
 
 def peek_invitation(session: Session, raw_token: str) -> dict:
     token_hash = hash_invite_token(raw_token)
-    invitation = session.scalar(
-        select(Invitation).where(Invitation.token_hash == token_hash)
-    )
+    invitation = session.scalar(select(Invitation).where(Invitation.token_hash == token_hash))
     if invitation is None:
         raise NotFoundError("Invitation not found")
     inviter = session.get(User, invitation.inviter_user_id)
@@ -151,9 +154,7 @@ def register_and_accept(
     role: RoleChoice,
 ) -> tuple[User, str]:
     token_hash = hash_invite_token(raw_token)
-    invitation = session.scalar(
-        select(Invitation).where(Invitation.token_hash == token_hash)
-    )
+    invitation = session.scalar(select(Invitation).where(Invitation.token_hash == token_hash))
     if invitation is None:
         raise NotFoundError("Invitation not found")
     try:

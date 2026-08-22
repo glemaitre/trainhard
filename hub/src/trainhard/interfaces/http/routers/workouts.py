@@ -1,4 +1,5 @@
 """Workout detail, track, and ride power curve."""
+
 from __future__ import annotations
 
 from typing import Annotated
@@ -29,6 +30,7 @@ from trainhard.interfaces.http.schemas import (
 
 router = APIRouter()
 
+
 @router.get("/api/workouts/{workout_id}", response_model=WorkoutDetailOut)
 def workout_detail(
     workout_id: int,
@@ -37,15 +39,11 @@ def workout_detail(
 ) -> WorkoutDetailOut:
     w = _require_workout_access(session, workout_id, current_user)
     ath = session.get(Athlete, w.athlete_id)
-    ride_row = session.scalar(
-        select(Ride).where(Ride.workout_id == workout_id)
-    )
+    ride_row = session.scalar(select(Ride).where(Ride.workout_id == workout_id))
     ride_out: RideOut | None = None
     if ride_row is not None:
         laps = session.scalars(
-            select(RideLap)
-            .where(RideLap.ride_id == ride_row.id)
-            .order_by(RideLap.lap_index)
+            select(RideLap).where(RideLap.ride_id == ride_row.id).order_by(RideLap.lap_index)
         ).all()
         ride_out = RideOut(
             sport=ride_row.sport,
@@ -127,9 +125,7 @@ def workout_track(
     storage = get_fit_storage()
     _require_workout_access(session, workout_id, current_user)
     wf = session.scalar(
-        select(WorkoutFile)
-        .where(WorkoutFile.workout_id == workout_id)
-        .order_by(WorkoutFile.id)
+        select(WorkoutFile).where(WorkoutFile.workout_id == workout_id).order_by(WorkoutFile.id)
     )
     if wf is None:
         raise HTTPException(
@@ -147,9 +143,7 @@ def workout_track(
     parsed = parse_activity_track_from_bytes(data, max_points=max_points)
 
     candidates = ("alt", "speed", "power", "hr", "cadence", "temp")
-    available = [
-        m for m in candidates if any(p.get(m) is not None for p in parsed.points)
-    ]
+    available = [m for m in candidates if any(p.get(m) is not None for p in parsed.points)]
     return TrackOut(
         points=[TrackPoint(**p) for p in parsed.points],
         laps=[TrackLap(**lp) for lp in parsed.laps],

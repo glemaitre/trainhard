@@ -1,63 +1,62 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import WorkspaceLayout, {
-  type WorkspaceNavItem,
-} from '../../components/WorkspaceLayout.vue'
+import { computed, ref } from "vue";
+import ExpandableCard from "../../components/ExpandableCard.vue";
+import WorkspaceLayout, { type WorkspaceNavItem } from "../../components/WorkspaceLayout.vue";
 
-const refreshing = ref(false)
+const refreshing = ref(false);
 
 const items = computed<WorkspaceNavItem[]>(() => [
-  { key: 'overview', label: 'Overview', icon: 'fa-solid fa-circle-info' },
+  { key: "overview", label: "Overview", icon: "fa-solid fa-circle-info" },
   {
-    key: 'analysis',
-    label: 'Analysis',
-    icon: 'fa-solid fa-chart-line',
+    key: "analysis",
+    label: "Analysis",
+    icon: "fa-solid fa-chart-line",
     action: {
-      icon: refreshing.value ? 'fa-solid fa-rotate fa-spin' : 'fa-solid fa-rotate',
-      label: refreshing.value ? 'Refreshing…' : 'Refresh data',
+      icon: refreshing.value ? "fa-solid fa-rotate fa-spin" : "fa-solid fa-rotate",
+      label: refreshing.value ? "Refreshing…" : "Refresh data",
       disabled: refreshing.value,
     },
   },
   {
-    key: 'power-curve',
-    label: 'Power curve',
-    parentKey: 'analysis',
-    icon: 'fa-solid fa-bolt',
+    key: "power-curve",
+    label: "Power curve",
+    parentKey: "analysis",
+    icon: "fa-solid fa-bolt",
   },
   {
-    key: 'heart-rate',
-    label: 'Heart rate',
-    parentKey: 'analysis',
-    icon: 'fa-solid fa-heart-pulse',
+    key: "heart-rate",
+    label: "Heart rate",
+    parentKey: "analysis",
+    icon: "fa-solid fa-heart-pulse",
   },
   {
-    key: 'laps',
-    label: 'Laps',
-    icon: 'fa-solid fa-flag-checkered',
+    key: "laps",
+    label: "Laps",
+    icon: "fa-solid fa-flag-checkered",
     disabled: true,
   },
-])
+]);
 
-const activeTab = ref('analysis')
-const activeAnchor = ref<string | null>('power-curve')
+const activeTab = ref("analysis");
+const activeAnchor = ref<string | null>("power-curve");
 
 function onAction() {
-  refreshing.value = true
+  refreshing.value = true;
   setTimeout(() => {
-    refreshing.value = false
-  }, 1200)
+    refreshing.value = false;
+  }, 1200);
 }
 
 function onSelect(key: string) {
-  const item = items.value.find((candidate) => candidate.key === key)
-  if (!item || item.disabled) return
+  const item = items.value.find((candidate) => candidate.key === key);
+  if (!item || item.disabled) return;
   if (!item.parentKey) {
-    activeTab.value = key
-    activeAnchor.value = key === 'analysis' ? 'power-curve' : null
-    return
+    activeTab.value = key;
+    activeAnchor.value = key === "analysis" ? "power-curve" : null;
+    return;
   }
-  activeTab.value = item.parentKey
-  activeAnchor.value = key
+  activeTab.value = item.parentKey;
+  activeAnchor.value = key;
 }
 </script>
 
@@ -73,33 +72,33 @@ function onSelect(key: string) {
         @select="onSelect"
         @action="onAction"
       >
-        <article
+        <ExpandableCard
           v-if="activeTab === 'overview'"
           id="block-overview"
-          class="card"
           data-block-key="overview"
+          title="Overview"
+          icon="fa-solid fa-circle-info"
         >
-          <h3>Overview</h3>
           <p>Tab with no side-panel children. The panel hides entirely.</p>
-        </article>
+        </ExpandableCard>
 
         <template v-else>
-          <article
+          <ExpandableCard
             id="block-power-curve"
-            class="card"
             data-block-key="power-curve"
+            title="Power curve"
+            icon="fa-solid fa-bolt"
           >
-            <h3>Power curve</h3>
             <p>Anchor card. Use the side panel to jump here.</p>
-          </article>
-          <article
+          </ExpandableCard>
+          <ExpandableCard
             id="block-heart-rate"
-            class="card"
             data-block-key="heart-rate"
+            title="Heart rate"
+            icon="fa-solid fa-heart-pulse"
           >
-            <h3>Heart rate</h3>
             <p>Second anchor card for the Analysis tab.</p>
-          </article>
+          </ExpandableCard>
         </template>
       </WorkspaceLayout>
     </div>
@@ -110,9 +109,9 @@ function onSelect(key: string) {
 .playground {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
   padding: 1.5rem 0 2.5rem;
   color: var(--content-primary);
+  gap: 1rem;
 }
 
 h2 {
@@ -122,26 +121,16 @@ h2 {
 }
 
 .frame {
+  overflow: hidden;
   height: 28rem;
   min-height: 28rem;
-  overflow: hidden;
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-primary);
 }
 
-.card {
-  margin: 1rem 0;
-  padding: 1rem 1.1rem;
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-md);
-  background: var(--background-card);
-}
-
-h3 {
-  margin: 0 0 0.4rem;
-  font-size: var(--text-size-card-title);
-  font-weight: var(--font-weight-semibold);
+.frame :deep(.expandable-card + .expandable-card) {
+  margin-top: 1rem;
 }
 
 p {

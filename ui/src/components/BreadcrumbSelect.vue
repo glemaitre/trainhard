@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import type { BreadcrumbSelect } from '../composables/useBreadcrumb'
-import DropdownMenu from './DropdownMenu.vue'
+import type { BreadcrumbSelect } from "../composables/useBreadcrumb";
+import DropdownMenu from "./DropdownMenu.vue";
 
 defineProps<{
-  select: BreadcrumbSelect
-  label: string
-}>()
+  select: BreadcrumbSelect;
+  label: string;
+}>();
 </script>
 
 <template>
@@ -36,8 +36,8 @@ defineProps<{
         role="menuitem"
         @click="
           () => {
-            close()
-            select.select(option.key)
+            close();
+            select.select(option.key);
           }
         "
       >
@@ -53,7 +53,6 @@ defineProps<{
   display: inline-flex;
   max-width: min(14rem, 25vw);
   align-items: center;
-  gap: 0.4rem;
   padding: 0.4rem 0.5rem;
   border: 0;
   border-radius: var(--radius-sm);
@@ -62,6 +61,7 @@ defineProps<{
   cursor: pointer;
   font: inherit;
   font-weight: var(--font-weight-medium);
+  gap: 0.4rem;
   white-space: nowrap;
 }
 
@@ -72,8 +72,8 @@ defineProps<{
 }
 
 .breadcrumb-trigger span {
-  min-width: 0;
   overflow: hidden;
+  min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -84,17 +84,12 @@ defineProps<{
   transition: transform 0.15s ease;
 }
 
-.breadcrumb-trigger.open i {
-  transform: rotate(180deg);
-}
-
 .breadcrumb-option {
   display: flex;
   width: 100%;
-  min-height: 2.75rem;
   max-width: calc(100vw - 3rem);
+  min-height: 2.75rem;
   align-items: center;
-  gap: 0.55rem;
   padding: 0.55rem 0.7rem;
   border: 0;
   border-radius: var(--radius-sm);
@@ -102,6 +97,7 @@ defineProps<{
   color: var(--content-secondary);
   cursor: pointer;
   font: inherit;
+  gap: 0.55rem;
   text-align: left;
   white-space: nowrap;
 }
@@ -113,6 +109,15 @@ defineProps<{
   text-align: center;
 }
 
+.breadcrumb-trigger.open i {
+  transform: rotate(180deg);
+}
+
+.breadcrumb-option:disabled {
+  color: var(--content-muted);
+  cursor: not-allowed;
+}
+
 .breadcrumb-option:hover:not(:disabled) {
   background: var(--background-hover);
   color: var(--color-brand);
@@ -121,10 +126,5 @@ defineProps<{
 .breadcrumb-option.selected {
   color: var(--color-brand);
   font-weight: var(--font-weight-semibold);
-}
-
-.breadcrumb-option:disabled {
-  color: var(--content-muted);
-  cursor: not-allowed;
 }
 </style>

@@ -11,10 +11,7 @@ from pathlib import Path
 import typer
 from sqlalchemy import func, select, text
 
-from trainhard.infrastructure.trainingpeaks.client import TPClient
 from trainhard.common.config import Settings
-from trainhard.infrastructure.database.session import get_engine, init_schema, session_scope
-from trainhard.domain.invitations.service import create_invitation
 from trainhard.domain.identity.service import (
     RoleChoice,
     create_user_with_roles,
@@ -26,12 +23,17 @@ from trainhard.domain.ingest.sync import (
     backfill_power_curves,
     sync_athlete_window,
 )
+from trainhard.domain.invitations.service import create_invitation
 from trainhard.infrastructure.database.models import Athlete, User, WorkoutFile
-from trainhard.infrastructure.storage import get_fit_storage
-
-app = typer.Typer(
-    no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False
+from trainhard.infrastructure.database.session import (
+    get_engine,
+    init_schema,
+    session_scope,
 )
+from trainhard.infrastructure.storage import get_fit_storage
+from trainhard.infrastructure.trainingpeaks.client import TPClient
+
+app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
 db_app = typer.Typer(no_args_is_help=True, help="Database lifecycle helpers")
 athletes_app = typer.Typer(no_args_is_help=True, help="Coached athletes")
 pc_app = typer.Typer(no_args_is_help=True, help="Power-curve maintenance")
@@ -70,9 +72,7 @@ def _configure_logging(verbose: bool) -> None:
 
 @app.callback()
 def main(
-    verbose: bool = typer.Option(
-        False, "-v", "--verbose", help="Log at DEBUG instead of INFO"
-    ),
+    verbose: bool = typer.Option(False, "-v", "--verbose", help="Log at DEBUG instead of INFO"),
 ) -> None:
     """TrainingPeaks mirror: sync, analyse, serve."""
     _configure_logging(verbose)
@@ -137,8 +137,7 @@ def files_migrate_to_db(
             stats["migrated"] += 1
 
     typer.echo(
-        f"migrated={stats['migrated']} missing={stats['missing']} "
-        f"skipped={stats['skipped']}"
+        f"migrated={stats['migrated']} missing={stats['missing']} skipped={stats['skipped']}"
     )
 
 
@@ -208,9 +207,7 @@ def sync(
     athlete: str | None = typer.Option(
         None, "--athlete", help="Athlete name (first/last/full) or athlete_id"
     ),
-    all_athletes: bool = typer.Option(
-        False, "--all", help="Sync every athlete you coach"
-    ),
+    all_athletes: bool = typer.Option(False, "--all", help="Sync every athlete you coach"),
 ) -> None:
     """Download workouts + FIT files for the date range and parse into Postgres."""
     if not all_athletes and not athlete:
@@ -249,8 +246,7 @@ def sync(
     )
 
     typer.echo(
-        f"Done. athletes={stats['athletes']} "
-        f"workouts={stats['workouts']} files={stats['files']}"
+        f"Done. athletes={stats['athletes']} workouts={stats['workouts']} files={stats['files']}"
     )
 
 
@@ -264,9 +260,7 @@ def users_create(
     password = typer.prompt("Password", hide_input=True, confirmation_prompt=True)
     try:
         with session_scope() as session:
-            user = create_user_with_roles(
-                session, email=email, password=password, role=role
-            )
+            user = create_user_with_roles(session, email=email, password=password, role=role)
             summary = user_summary(session, user)
     except ValueError as exc:
         typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)

@@ -15,7 +15,8 @@ from trainhard.domain.exceptions import DomainError, UnauthorizedError
 from trainhard.domain.identity.service import decode_access_token, get_user_by_id
 from trainhard.infrastructure.database.models import User
 from trainhard.infrastructure.database.session import session_scope
-from trainhard.infrastructure.storage import FitFileStorage, get_fit_storage as _fit_storage
+from trainhard.infrastructure.storage import FitFileStorage
+from trainhard.infrastructure.storage import get_fit_storage as _fit_storage
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/token")
 

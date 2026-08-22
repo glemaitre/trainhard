@@ -5,9 +5,7 @@ import uuid
 from fastapi.testclient import TestClient
 
 
-def test_create_and_accept_invitation(
-    client: TestClient, registered_user: dict[str, str]
-) -> None:
+def test_create_and_accept_invitation(client: TestClient, registered_user: dict[str, str]) -> None:
     headers = {"Authorization": f"Bearer {registered_user['token']}"}
     created = client.post(
         "/api/invitations",
@@ -38,19 +36,11 @@ def test_create_and_accept_invitation(
     assert user["owned_athlete_id"]
     assert accepted.json()["access_token"]
 
-    invitee_headers = {
-        "Authorization": f"Bearer {accepted.json()['access_token']}"
-    }
+    invitee_headers = {"Authorization": f"Bearer {accepted.json()['access_token']}"}
     invitee_athletes = client.get("/api/athletes", headers=invitee_headers)
     assert invitee_athletes.status_code == 200
-    assert any(
-        a["athlete_id"] == user["owned_athlete_id"]
-        for a in invitee_athletes.json()
-    )
+    assert any(a["athlete_id"] == user["owned_athlete_id"] for a in invitee_athletes.json())
 
     coach_athletes = client.get("/api/athletes", headers=headers)
     assert coach_athletes.status_code == 200
-    assert any(
-        a["athlete_id"] == user["owned_athlete_id"]
-        for a in coach_athletes.json()
-    )
+    assert any(a["athlete_id"] == user["owned_athlete_id"] for a in coach_athletes.json())

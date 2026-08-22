@@ -1,27 +1,27 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import UserMenu from '../../components/UserMenu.vue'
-import type { UserSummary, ViewMode } from '../../lib/auth'
+import { ref } from "vue";
+import UserMenu from "../../components/UserMenu.vue";
+import type { UserSummary, ViewMode } from "../../lib/auth";
 
 const fixtureUser: UserSummary = {
-  id: 'user-1',
-  email: 'coach.athlete@example.com',
+  id: "user-1",
+  email: "coach.athlete@example.com",
   is_coach: true,
   is_athlete: true,
-  owned_athlete_id: 'athlete-1',
-  coach_athlete_ids: ['athlete-1'],
-}
+  owned_athlete_id: "athlete-1",
+  coach_athlete_ids: ["athlete-1"],
+};
 
-const viewMode = ref<ViewMode>('coach')
-const lastEvent = ref('none')
+const viewMode = ref<ViewMode>("coach");
+const lastEvent = ref("none");
 
 function onLogout() {
-  lastEvent.value = 'logout'
+  lastEvent.value = "logout";
 }
 
 function onViewMode(mode: ViewMode) {
-  viewMode.value = mode
-  lastEvent.value = `view-mode:${mode}`
+  viewMode.value = mode;
+  lastEvent.value = `view-mode:${mode}`;
 }
 </script>
 
@@ -45,9 +45,9 @@ function onViewMode(mode: ViewMode) {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 1rem;
   padding: 1.5rem 0 2.5rem;
   color: var(--content-primary);
+  gap: 1rem;
 }
 
 h2 {
@@ -58,8 +58,8 @@ h2 {
 
 .bar {
   display: flex;
-  justify-content: flex-end;
   width: 100%;
+  justify-content: flex-end;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-sm);

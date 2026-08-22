@@ -20,7 +20,12 @@ pixi run db-setup
 # 3. Configure auth
 cp .env.example .env
 # Generate TRAINHARD_JWT_SECRET and TRAINHARD_SECRET_KEY (see comments in the file)
+
+# 4. Optional: install git hooks (ruff, prettier, eslint, stylelint, vue-tsc)
+pixi run pre-commit install
 ```
+
+Lint the whole tree with `pixi run lint` (same checks as CI). First-time UI lint needs `pixi run ui-install`.
 
 ## Daily usage
 

@@ -17,7 +17,7 @@ from datetime import date, timedelta
 
 # Defaults match TrainingPeaks' Performance Manager.
 CTL_TAU_DEFAULT = 42  # days — "fitness" time constant
-ATL_TAU_DEFAULT = 7   # days — "fatigue" time constant
+ATL_TAU_DEFAULT = 7  # days — "fatigue" time constant
 
 
 @dataclass
