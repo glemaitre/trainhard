@@ -1,0 +1,57 @@
+exclude: |
+  (?x)
+  (\.pgdata/)|
+  (^ui/dist/)|
+  (^ui/node_modules/)|
+  (tsconfig\.tsbuildinfo$)
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: check-added-large-files
+      - id: check-merge-conflict
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+
+  - repo: https://github.com/crate-ci/typos
+    rev: v1.36.0
+    hooks:
+      - id: typos
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.14.0
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: prettier
+        language: system
+        name: Use prettier to format ui code.
+        entry: bash -c "cd ui && npm run format"
+        files: ^ui/
+        require_serial: true
+      - id: stylelint
+        language: system
+        name: Use stylelint to lint CSS.
+        entry: bash -c "cd ui && npm run style-lint"
+        files: ^ui/
+        require_serial: true
+      - id: tsc
+        language: system
+        name: Use vue-tsc to typecheck ui code.
+        entry: bash -c "cd ui && npm run type-check"
+        files: ^ui/
+        require_serial: true
+      - id: eslint
+        language: system
+        name: Use eslint to lint ui code.
+        entry: bash -c "cd ui && npm run lint"
+        files: ^ui/
+        require_serial: true

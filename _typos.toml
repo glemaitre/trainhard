@@ -1,0 +1,21 @@
+[default]
+extend-ignore-re = [
+  "(?Rm)^.*(#|//)\\s*spellchecker:disable-line$",
+]
+
+[default.extend-words]
+ATL = "ATL"
+CTL = "CTL"
+FIT = "FIT"
+FTP = "FTP"
+HRmax = "HRmax"
+MAP = "MAP"
+PMC = "PMC"
+TSS = "TSS"
+TP = "TP"
+trainhard = "trainhard"
+TrainingPeaks = "TrainingPeaks"
+Lemaitre = "Lemaitre"
+glemaitre = "glemaitre"
+probabl = "probabl"
+simplebar = "simplebar"
