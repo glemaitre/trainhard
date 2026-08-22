@@ -13,6 +13,11 @@ const athlete: AthleteDetail = {
   settings: null,
   settings_synced_at: null,
   last_workout_synced_at: null,
+  ftp_watts: null,
+  map_watts: null,
+  ftp_source: null,
+  map_source: null,
+  thresholds_updated_at: null,
 };
 
 function mountSettings(editAthlete = vi.fn().mockResolvedValue(undefined)) {

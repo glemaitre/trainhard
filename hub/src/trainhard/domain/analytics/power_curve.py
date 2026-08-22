@@ -12,7 +12,7 @@ rides: bin counts sum, and percentiles fall out of the combined CDF.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 import numpy as np
@@ -210,52 +210,66 @@ def has_power_data(records: list[dict[str, Any]]) -> bool:
 # ---- Aggregation ----------------------------------------------------------
 
 
-def _iqr_outlier_mask(values: list[float], k: float = 1.5) -> list[bool]:
-    """Tukey upper-fence outlier detection.
+MIN_RIDES_FOR_FENCE: int = 4
 
-    Returns ``True`` for entries that exceed ``Q3 + k * IQR``. Needs at least
-    4 values to fire; below that everything is kept.
+
+def outlier_fences(
+    rows: list[tuple[int, float]],
+    *,
+    iqr_k: float = 1.5,
+) -> dict[int, float]:
+    """Per-duration Tukey upper fence (``Q3 + iqr_k * IQR``) on ride peaks.
+
+    ``rows`` is ``(duration_s, max_power)`` over the athlete's *whole* history.
+    Durations backed by fewer than :data:`MIN_RIDES_FOR_FENCE` rides get no
+    fence — too little data to tell a sensor spike from a good day.
+
+    The fence has to come from the full history rather than from the rides
+    inside a requested window. A window-local fence classifies the same ride
+    differently depending on what else the window contains, which lets a long
+    window report a *lower* peak than a shorter window nested inside it.
     """
-    if len(values) < 4:
-        return [False] * len(values)
-    arr = np.asarray(values, dtype=np.float64)
-    q1, q3 = np.percentile(arr, [25.0, 75.0])
-    upper = q3 + k * (q3 - q1)
-    return [bool(v > upper) for v in values]
+    by_dur: dict[int, list[float]] = {}
+    for duration_s, max_power in rows:
+        by_dur.setdefault(int(duration_s), []).append(float(max_power))
+
+    fences: dict[int, float] = {}
+    for duration_s, values in by_dur.items():
+        if len(values) < MIN_RIDES_FOR_FENCE:
+            continue
+        q1, q3 = np.percentile(np.asarray(values, dtype=np.float64), [25.0, 75.0])
+        fences[duration_s] = float(q3 + iqr_k * (q3 - q1))
+    return fences
 
 
 def aggregate_histograms(
-    rows: list[tuple[int, list[int], float, int]],
+    rows: list[tuple[int, list[int], float, int, date]],
     *,
-    exclude_outliers: bool = True,
-    iqr_k: float = 1.5,
+    fences: dict[int, float] | None = None,
 ) -> tuple[dict[int, dict[str, Any]], dict[int, int]]:
     """Combine per-ride curves into a per-duration aggregate.
 
-    ``rows`` is an iterable of ``(duration_s, histogram, max_power, samples)``
-    tuples. Bin counts sum across rows; ``max_power`` is the max-of-maxes.
+    ``rows`` is an iterable of ``(duration_s, histogram, max_power, samples,
+    day)`` tuples. Bin counts sum across rows; ``max_power`` is the
+    max-of-maxes and ``best_day`` the day of the ride that holds it.
 
-    When ``exclude_outliers`` is True, each duration's bucket is Tukey-filtered
-    on ``max_power``: rides whose value exceeds ``Q3 + iqr_k * IQR`` are
-    dropped *entirely* for that duration (their histogram does not contribute
-    either). This guards the peak and percentile bands against sensor spikes.
+    ``fences`` comes from :func:`outlier_fences`. A ride whose peak exceeds its
+    duration's fence is dropped *entirely* for that duration (its histogram
+    does not contribute either), which guards the peak and percentile bands
+    against sensor spikes. Pass ``None`` to keep every ride.
 
     Returns ``(aggregate, outliers_per_duration)``.
     """
-    by_dur: dict[int, list[tuple[list[int], float, int]]] = {}
-    for duration_s, hist, max_power, samples in rows:
-        by_dur.setdefault(duration_s, []).append((list(hist), float(max_power), int(samples)))
+    by_dur: dict[int, list[tuple[list[int], float, int, date]]] = {}
+    for duration_s, hist, max_power, samples, day in rows:
+        by_dur.setdefault(duration_s, []).append((list(hist), float(max_power), int(samples), day))
 
     agg: dict[int, dict[str, Any]] = {}
     excluded: dict[int, int] = {}
     for duration_s, group in by_dur.items():
-        if exclude_outliers and len(group) >= 4:
-            mask = _iqr_outlier_mask([m for _, m, _ in group], k=iqr_k)
-            kept = [g for g, is_out in zip(group, mask, strict=False) if not is_out]
-            excluded[duration_s] = sum(mask)
-        else:
-            kept = list(group)
-            excluded[duration_s] = 0
+        fence = fences.get(duration_s) if fences is not None else None
+        kept = list(group) if fence is None else [g for g in group if g[1] <= fence]
+        excluded[duration_s] = len(group) - len(kept)
 
         if not kept:
             continue
@@ -263,15 +277,17 @@ def aggregate_histograms(
         entry: dict[str, Any] = {
             "histogram": [0] * NBINS,
             "max_power": 0.0,
+            "best_day": None,
             "samples_count": 0,
             "ride_count": 0,
         }
-        for hist, max_power, samples in kept:
+        for hist, max_power, samples, day in kept:
             h = entry["histogram"]
             for i in range(min(NBINS, len(hist))):
                 h[i] += int(hist[i])
             if max_power > entry["max_power"]:
                 entry["max_power"] = max_power
+                entry["best_day"] = day
             entry["samples_count"] += samples
             entry["ride_count"] += 1
         agg[duration_s] = entry

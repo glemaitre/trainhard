@@ -30,6 +30,7 @@ from trainhard.infrastructure.database.models import (
 )
 from trainhard.infrastructure.trainingpeaks.client import TPAuthError, TPClient
 from trainhard.interfaces.http.deps import get_current_active_user, get_session
+from trainhard.interfaces.http.schemas import AthleteDetailOut
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -58,18 +59,6 @@ class TpAthleteOut(BaseModel):
     email: str | None
     workspace_id: uuid.UUID | None
     coached_by_me: bool
-
-
-class AthleteDetailOut(BaseModel):
-    athlete_id: uuid.UUID
-    tp_athlete_id: int | None = None
-    first_name: str | None
-    last_name: str | None
-    email: str | None
-    workout_count: int
-    settings: dict[str, Any] | None
-    settings_synced_at: datetime | None
-    last_workout_synced_at: datetime | None
 
 
 def _tp_credentials_out(user: User) -> TpCredentialsOut:
@@ -122,6 +111,11 @@ def _athlete_detail_out(session: Session, row: Athlete) -> AthleteDetailOut:
         settings=row.settings,
         settings_synced_at=row.settings_synced_at,
         last_workout_synced_at=last_workout_synced_at,
+        ftp_watts=row.ftp_watts,
+        map_watts=row.map_watts,
+        ftp_source=row.ftp_source,
+        map_source=row.map_source,
+        thresholds_updated_at=row.thresholds_updated_at,
     )
 
 

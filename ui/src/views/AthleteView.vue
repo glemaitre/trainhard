@@ -10,9 +10,11 @@ import {
   type AthleteMap,
   type AthletePmc,
   type AthletePowerCurve,
+  type FtpMethod,
+  type FtpSource,
+  type MapSource,
 } from "../lib/api";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
-import AthleteProfile from "../components/AthleteProfile.vue";
 import AthleteSettings from "../components/AthleteSettings.vue";
 import RolesCard from "../components/RolesCard.vue";
 import SentInvitationsCard from "../components/SentInvitationsCard.vue";
@@ -28,14 +30,25 @@ import PlanningCalendar from "../components/PlanningCalendar.vue";
 import PlanningSummary from "../components/PlanningSummary.vue";
 import PlanningForecasting from "../components/PlanningForecasting.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
-import { defaultGroup } from "../lib/zones";
+import ProfilePowerZonesCard from "../components/ProfilePowerZonesCard.vue";
+import ChartLegendSelect from "../components/ChartLegendSelect.vue";
+import TimeWindowSelect from "../components/TimeWindowSelect.vue";
+import PowerCurveWindows from "../components/PowerCurveWindows.vue";
+import {
+  timeWindowLabel,
+  timeWindowParams,
+  timeWindowRangeLabels,
+  type TimeWindow,
+} from "../lib/timeWindow";
+import {
+  cssVar,
+  defaultPowerCurveWindows,
+  windowIdentity,
+  type PowerCurveWindow,
+} from "../lib/powerCurveWindows";
+import { defaultGroup, MAP_FROM_FTP_RATIO } from "../lib/zones";
 import { clearCrumb, setCrumb, workspaceCrumbSelects } from "../composables/useBreadcrumb";
 import { getViewMode, resolveViewMode, currentUser, viewMode, patchRoles } from "../lib/auth";
-
-// Coefficient used to derive MAP from FTP when the user wants the Grappe
-// column anchored on FTP. The 0.79 ratio matches Grappe's reference value
-// for FTP ≈ 79% of MAP.
-const MAP_FROM_FTP_RATIO = 0.79;
 
 const props = defineProps<{ athleteId: string }>();
 
@@ -64,7 +77,7 @@ const LEGACY_SUBITEM_TO_SECTION: Record<string, string> = {
   "planning-forecast": "planning",
 };
 const LEGACY_BLOCK_KEYS: Record<string, string> = {
-  overview: "performance-settings",
+  overview: "fitness-status",
   summary: "weekly-training-summary",
 };
 
@@ -121,6 +134,151 @@ async function loadPmc() {
 watch(pmcPeriod, () => {
   if (activeSection.value === "performance") loadPmc();
 });
+
+// Profile charts carry their own window selector, inline in the chart corner.
+const profilePmcWindow = ref<TimeWindow>({ preset: "3m" });
+const profilePmcData = ref<AthletePmc | null>(null);
+const profilePmcLoading = ref(false);
+const profilePmcError = ref<string | null>(null);
+
+async function loadProfilePmc() {
+  if (!athlete.value) return;
+  profilePmcLoading.value = true;
+  profilePmcError.value = null;
+  try {
+    profilePmcData.value = await api.athletePmc(athlete.value.athlete_id, {
+      ...timeWindowParams(profilePmcWindow.value),
+      forecastDays: 0,
+    });
+  } catch (e) {
+    profilePmcError.value = (e as Error).message;
+  } finally {
+    profilePmcLoading.value = false;
+  }
+}
+
+watch(profilePmcWindow, () => {
+  if (activeSection.value === "profile") loadProfilePmc();
+});
+
+type ProfilePcSeries = PowerCurveWindow & {
+  data: AthletePowerCurve | null;
+  loading: boolean;
+  error: string | null;
+};
+
+const profilePcSeries = ref<ProfilePcSeries[]>(
+  defaultPowerCurveWindows().map((item) => ({
+    ...item,
+    data: null,
+    loading: false,
+    error: null,
+  }))
+);
+
+const profilePcWindows = computed({
+  get: (): PowerCurveWindow[] =>
+    profilePcSeries.value.map(({ id, window, color }) => ({ id, window, color })),
+  set: (next) => applyProfilePcWindows(next),
+});
+
+const profilePcLegendSeries = computed(() =>
+  profilePcSeries.value.map((item) => ({
+    color: cssVar(item.color),
+    range: timeWindowRangeLabels(item.window),
+  }))
+);
+
+const profilePcChartWindows = computed(() =>
+  profilePcSeries.value.map((item) => ({
+    id: item.id,
+    label: timeWindowLabel(item.window),
+    colorToken: item.color,
+    points: item.data?.points ?? [],
+  }))
+);
+
+const profilePcRideCounts = computed(() => {
+  const counts: Record<string, number> = {};
+  for (const item of profilePcSeries.value) {
+    if (item.data) counts[item.id] = item.data.ride_count;
+  }
+  return counts;
+});
+
+const profilePcHasChart = computed(() =>
+  profilePcSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
+);
+
+const profilePcLoading = computed(
+  () =>
+    profilePcSeries.value.some((item) => item.loading) &&
+    !profilePcSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
+);
+
+const profilePcError = computed(() => {
+  if (profilePcHasChart.value) return null;
+  return profilePcSeries.value.find((item) => item.error)?.error ?? null;
+});
+
+function applyProfilePcWindows(next: PowerCurveWindow[]) {
+  const prevById = new Map(profilePcSeries.value.map((item) => [item.id, item]));
+  profilePcSeries.value = next.map((item) => {
+    const prev = prevById.get(item.id);
+    const same = prev != null && windowIdentity(prev.window) === windowIdentity(item.window);
+    return {
+      id: item.id,
+      window: item.window,
+      color: item.color,
+      data: same ? prev.data : null,
+      loading: same ? prev.loading : false,
+      error: same ? prev.error : null,
+    };
+  });
+  for (const item of next) {
+    const prev = prevById.get(item.id);
+    if (!prev || windowIdentity(prev.window) !== windowIdentity(item.window)) {
+      void loadProfilePowerCurveSeries(item.id);
+    }
+  }
+}
+
+async function loadProfilePowerCurveSeries(id: string) {
+  if (!athlete.value) return;
+  const index = profilePcSeries.value.findIndex((item) => item.id === id);
+  if (index < 0) return;
+  const series = profilePcSeries.value[index];
+  const params = timeWindowParams(series.window);
+  if (series.window.preset === "custom" && params.start == null) {
+    profilePcSeries.value[index] = { ...series, data: null, loading: false, error: null };
+    return;
+  }
+  profilePcSeries.value[index] = { ...series, loading: true, error: null };
+  try {
+    const data = await api.athletePowerCurve(athlete.value.athlete_id, params);
+    const current = profilePcSeries.value.findIndex((item) => item.id === id);
+    if (current < 0) return;
+    profilePcSeries.value[current] = {
+      ...profilePcSeries.value[current],
+      data,
+      loading: false,
+      error: null,
+    };
+  } catch (e) {
+    const current = profilePcSeries.value.findIndex((item) => item.id === id);
+    if (current < 0) return;
+    profilePcSeries.value[current] = {
+      ...profilePcSeries.value[current],
+      data: null,
+      loading: false,
+      error: (e as Error).message,
+    };
+  }
+}
+
+async function loadProfilePowerCurve() {
+  await Promise.all(profilePcSeries.value.map((item) => loadProfilePowerCurveSeries(item.id)));
+}
 
 // --- Power curve (loaded on first click) ---
 // '3m' | '6m' | 'ytd' | a year encoded as its 4-digit string ('2025', '2024'…).
@@ -219,19 +377,67 @@ async function loadFtp() {
 // All three Power-curve subviews share the same pcPeriod selector. On
 // change, refresh them in parallel.
 watch(pcPeriod, () => {
-  if (activeSection.value !== "performance") return;
-  loadPowerCurve();
-  loadMap();
-  loadFtp();
+  if (activeSection.value === "performance") {
+    loadPowerCurve();
+    loadMap();
+    loadFtp();
+  }
 });
+
+const profileEstimatePeriod = ref<PmcPeriod>("3m");
+const profileMapData = ref<AthleteMap | null>(null);
+const profileMapLoading = ref(false);
+const profileMapError = ref<string | null>(null);
+const profileFtpData = ref<AthleteFtp | null>(null);
+const profileFtpLoading = ref(false);
+const profileFtpError = ref<string | null>(null);
+const thresholdsSaving = ref(false);
+
+async function loadProfileEstimates() {
+  if (!athlete.value) return;
+  const opts = { period: profileEstimatePeriod.value };
+  profileMapLoading.value = true;
+  profileFtpLoading.value = true;
+  profileMapError.value = null;
+  profileFtpError.value = null;
+  try {
+    const [map, ftp] = await Promise.all([
+      api.athleteMap(athlete.value.athlete_id, opts),
+      api.athleteFtp(athlete.value.athlete_id, opts),
+    ]);
+    profileMapData.value = map;
+    profileFtpData.value = ftp;
+  } catch (e) {
+    profileMapError.value = (e as Error).message;
+    profileFtpError.value = (e as Error).message;
+  } finally {
+    profileMapLoading.value = false;
+    profileFtpLoading.value = false;
+  }
+}
+
+watch(profileEstimatePeriod, () => {
+  if (activeSection.value === "profile") loadProfileEstimates();
+});
+
+async function saveThresholds(body: {
+  ftp_watts: number | null;
+  map_watts: number | null;
+  ftp_source: FtpSource | null;
+  map_source: MapSource | null;
+}) {
+  thresholdsSaving.value = true;
+  try {
+    athlete.value = await api.editAthlete(props.athleteId, body);
+  } finally {
+    thresholdsSaving.value = false;
+  }
+}
 
 // --- Zones method picker ---
 // Which value anchors each zones column. 'manual' lets the user type a value
 // directly; 'tp' pulls from the TrainingPeaks-synced settings; on the MAP
 // side, 'ftp' derives MAP from the currently-active FTP / 0.79.
-type FtpMethod = "ftp_20min" | "ftp_60min" | "ftp_cp2" | "ftp_cp3";
-type FtpSource = FtpMethod | "manual" | "tp";
-type MapSource = "estimate" | "manual" | "ftp";
 const FTP_METHOD_LABELS: Record<FtpMethod, string> = {
   ftp_20min: "20-min × 0.95",
   ftp_60min: "60-min direct",
@@ -588,6 +794,11 @@ watch(
       if (!ftpData.value && !ftpLoading.value) loadFtp();
       if (!hrData.value && !hrLoading.value) loadHrMax();
     }
+    if (section === "profile") {
+      if (!profilePcSeries.value.some((item) => item.data || item.loading)) loadProfilePowerCurve();
+      if (!profileMapData.value && !profileMapLoading.value) loadProfileEstimates();
+      if (!profilePmcData.value && !profilePmcLoading.value) loadProfilePmc();
+    }
   },
   { immediate: true }
 );
@@ -596,8 +807,20 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
   const items: WorkspaceNavItem[] = [
     { key: "profile", label: "Profile", icon: "fa-solid fa-user" },
     {
-      key: "performance-settings",
-      label: "Performance settings",
+      key: "fitness-status",
+      label: "Fitness status",
+      parentKey: "profile",
+      icon: "fa-solid fa-heart-pulse",
+    },
+    {
+      key: "power-zones",
+      label: "Power zones",
+      parentKey: "profile",
+      icon: "fa-solid fa-layer-group",
+    },
+    {
+      key: "profile-power-curve",
+      label: "Power curve",
       parentKey: "profile",
       icon: "fa-solid fa-bolt",
     },
@@ -785,9 +1008,114 @@ function pcPeriodLabel(p: string): string {
   >
     <div class="athlete-content">
       <template v-if="activeSection === 'profile'">
-        <div id="block-performance-settings" data-block-key="performance-settings" class="block">
-          <AthleteProfile :athlete="athlete" :edit-athlete="editAthlete" @updated="load" />
+        <ExpandableCard
+          id="block-fitness-status"
+          data-block-key="fitness-status"
+          class="block"
+          title="Fitness status"
+          icon="fa-solid fa-heart-pulse"
+          resize-key="profile-fitness-status"
+          :resizable="!!profilePmcData && profilePmcData.points.length > 0"
+        >
+          <template v-if="!profilePmcData || profilePmcData.points.length === 0" #actions>
+            <ChartLegendSelect
+              title="Fitness–Fatigue"
+              :range="timeWindowRangeLabels(profilePmcWindow)"
+            >
+              <template #default="{ close }">
+                <TimeWindowSelect v-model="profilePmcWindow" @done="close" />
+              </template>
+            </ChartLegendSelect>
+          </template>
+          <p v-if="profilePmcLoading" class="state-line text-muted">Loading fitness status…</p>
+          <p v-else-if="profilePmcError" class="state-line error">{{ profilePmcError }}</p>
+          <PmcChart
+            v-else-if="profilePmcData && profilePmcData.points.length > 0"
+            :points="profilePmcData.points"
+            :forecast-start="null"
+          >
+            <template #selectors>
+              <ChartLegendSelect
+                title="Fitness–Fatigue"
+                :range="timeWindowRangeLabels(profilePmcWindow)"
+              >
+                <template #info>
+                  <button type="button" class="legend-info-btn" aria-label="Model details">
+                    <i class="fa-solid fa-circle-info" aria-hidden="true" />
+                  </button>
+                  <span class="legend-tooltip" role="tooltip">
+                    Fitness–fatigue model · τ<sub>CTL</sub>={{ profilePmcData.tau_ctl }}d ·
+                    τ<sub>ATL</sub>={{ profilePmcData.tau_atl }}d ·
+                    {{ profilePmcData.ride_count }} TSS-bearing workouts.
+                  </span>
+                </template>
+                <template #default="{ close }">
+                  <TimeWindowSelect v-model="profilePmcWindow" @done="close" />
+                </template>
+              </ChartLegendSelect>
+            </template>
+          </PmcChart>
+          <p v-else class="state-line text-muted">
+            No TSS data yet for this athlete. Sync some workouts first.
+          </p>
+        </ExpandableCard>
+        <div id="block-power-zones" data-block-key="power-zones" class="block">
+          <ProfilePowerZonesCard
+            :stored-ftp="athlete.ftp_watts"
+            :stored-map="athlete.map_watts"
+            :stored-ftp-source="athlete.ftp_source"
+            :stored-map-source="athlete.map_source"
+            :ftp-data="profileFtpData"
+            :map-data="profileMapData"
+            :ftp-loading="profileFtpLoading"
+            :map-loading="profileMapLoading"
+            :ftp-error="profileFtpError"
+            :map-error="profileMapError"
+            :tp-ftp="tpFtp"
+            :estimate-period="profileEstimatePeriod"
+            :saving="thresholdsSaving"
+            @update:estimate-period="profileEstimatePeriod = $event"
+            @save="saveThresholds"
+          />
         </div>
+        <ExpandableCard
+          id="block-profile-power-curve"
+          data-block-key="profile-power-curve"
+          class="block"
+          title="Power curve"
+          icon="fa-solid fa-bolt"
+          resize-key="profile-power-curve"
+          :resizable="profilePcHasChart"
+        >
+          <template v-if="!profilePcHasChart" #actions>
+            <ChartLegendSelect title="Mean Max Power" :series="profilePcLegendSeries" scrollable>
+              <template #default>
+                <PowerCurveWindows v-model="profilePcWindows" :ride-counts="profilePcRideCounts" />
+              </template>
+            </ChartLegendSelect>
+          </template>
+          <p v-if="profilePcLoading" class="state-line text-muted">Loading power curve…</p>
+          <p v-else-if="profilePcError" class="state-line error">{{ profilePcError }}</p>
+          <PowerCurveCompare
+            v-else-if="profilePcHasChart"
+            :ride="null"
+            :athlete="null"
+            :windows="profilePcChartWindows"
+            :heading="false"
+          >
+            <template #selectors>
+              <ChartLegendSelect title="Mean Max Power" :series="profilePcLegendSeries" scrollable>
+                <template #default>
+                  <PowerCurveWindows
+                    v-model="profilePcWindows"
+                    :ride-counts="profilePcRideCounts"
+                  />
+                </template>
+              </ChartLegendSelect>
+            </template>
+          </PowerCurveCompare>
+          <p v-else class="state-line text-muted">No rides with power data in this window.</p>
+        </ExpandableCard>
         <template v-if="isOwnProfile">
           <div id="block-roles" data-block-key="roles" class="block">
             <RolesCard :user="currentUser" :save-roles="saveRoles" />

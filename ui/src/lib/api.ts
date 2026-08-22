@@ -42,6 +42,10 @@ export interface AthleteSettings {
   [key: string]: unknown;
 }
 
+export type FtpSource = FtpMethod | "manual" | "tp";
+export type MapSource = "estimate" | "manual" | "ftp";
+export type FtpMethod = "ftp_20min" | "ftp_60min" | "ftp_cp2" | "ftp_cp3";
+
 export interface AthleteDetail {
   athlete_id: string;
   tp_athlete_id: number | null;
@@ -52,6 +56,11 @@ export interface AthleteDetail {
   settings: AthleteSettings | null;
   settings_synced_at: string | null;
   last_workout_synced_at: string | null;
+  ftp_watts: number | null;
+  map_watts: number | null;
+  ftp_source: FtpSource | null;
+  map_source: MapSource | null;
+  thresholds_updated_at: string | null;
 }
 
 export interface AthleteEditPayload {
@@ -60,6 +69,10 @@ export interface AthleteEditPayload {
   email?: string | null;
   tp_athlete_id?: number | null;
   settings_patch?: Record<string, unknown>;
+  ftp_watts?: number | null;
+  map_watts?: number | null;
+  ftp_source?: FtpSource | null;
+  map_source?: MapSource | null;
 }
 
 export interface WorkoutSummary {
@@ -168,6 +181,8 @@ export interface AthletePowerCurvePoint {
   p90: number | null;
   p95: number | null;
   p99: number | null;
+  /** Day of the ride holding `max_power`. */
+  best_day: string | null;
   samples_count: number;
   ride_count: number;
 }

@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { defaultGroup, sortedZoneRows } from "./zones";
+import {
+  defaultGroup,
+  fmtZoneWatts,
+  POWER_ZONE_ROWS,
+  sortedZoneRows,
+  zoneWattBounds,
+} from "./zones";
 import type { ZoneGroup } from "./api";
 
 describe("defaultGroup", () => {
@@ -24,5 +30,36 @@ describe("sortedZoneRows", () => {
     ];
     expect(sortedZoneRows(zones).map((z) => z.label)).toEqual(["Z1", "Z2"]);
     expect(zones[0].label).toBe("Z2");
+  });
+});
+
+describe("Coggan and Grappe specs", () => {
+  it("defines seven paired zones", () => {
+    expect(POWER_ZONE_ROWS.map((r) => r.coggan.key)).toEqual([
+      "Z1",
+      "Z2",
+      "Z3",
+      "Z4",
+      "Z5",
+      "Z6",
+      "Z7",
+    ]);
+    expect(POWER_ZONE_ROWS.map((r) => r.grappe.key)).toEqual([
+      "I1",
+      "I2",
+      "I3",
+      "I4",
+      "I5",
+      "I6",
+      "I7",
+    ]);
+  });
+
+  it("converts percent bounds to watts", () => {
+    const tempo = POWER_ZONE_ROWS[2].coggan;
+    expect(zoneWattBounds(tempo, 250).min).toBeCloseTo(0.76 * 250);
+    expect(zoneWattBounds(tempo, 250).max).toBeCloseTo(0.9 * 250);
+    expect(fmtZoneWatts(tempo, 250)).toBe("190–225 W");
+    expect(fmtZoneWatts(POWER_ZONE_ROWS[0].coggan, 250)).toBe("<138 W");
   });
 });

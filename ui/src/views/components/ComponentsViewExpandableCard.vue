@@ -1,8 +1,13 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import ExpandableCard from "../../components/ExpandableCard.vue";
+import MenuSelect from "../../components/MenuSelect.vue";
 
 const period = ref("3m");
+const periodOptions = [
+  { value: "3m", label: "Last 3 months" },
+  { value: "6m", label: "Last 6 months" },
+];
 </script>
 
 <template>
@@ -18,13 +23,7 @@ const period = ref("3m");
         <i class="fa-solid fa-circle-info extra" aria-hidden="true" />
       </template>
       <template #actions>
-        <label class="pmc-period">
-          <span class="pmc-period-label">Window</span>
-          <select v-model="period" class="pmc-period-select">
-            <option value="3m">Last 3 months</option>
-            <option value="6m">Last 6 months</option>
-          </select>
-        </label>
+        <MenuSelect v-model="period" label="Window" :options="periodOptions" />
       </template>
       <p>Header actions sit on the right. Title extras sit next to the title.</p>
     </ExpandableCard>
@@ -35,6 +34,16 @@ const period = ref("3m");
       <template #expandableContent>
         <p>Secondary details appear after See more.</p>
       </template>
+    </ExpandableCard>
+
+    <h2>Resizable pane</h2>
+    <ExpandableCard
+      title="Plot"
+      icon="fa-solid fa-chart-area"
+      resizable
+      resize-key="components-demo"
+    >
+      <div class="resizable-body">Drag the handle below to resize, double-click to reset.</div>
     </ExpandableCard>
   </section>
 </template>
@@ -62,5 +71,16 @@ p {
 
 .extra {
   color: var(--content-tertiary);
+}
+
+.resizable-body {
+  display: flex;
+  height: var(--chart-height, 200px);
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--border-primary);
+  border-radius: var(--radius-md);
+  color: var(--content-secondary);
+  font-size: var(--text-size-body);
 }
 </style>

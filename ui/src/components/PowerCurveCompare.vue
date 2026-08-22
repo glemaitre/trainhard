@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, useSlots } from "vue";
 import { Line } from "vue-chartjs";
 import {
   CategoryScale,
   type ChartData,
   Chart as ChartJS,
   type ChartOptions,
+  type Plugin,
   Filler,
   LinearScale,
   LineElement,
@@ -17,7 +18,20 @@ import {
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
 import type { RidePowerCurve, AthletePowerCurve } from "../lib/api";
-import { readThemeToken } from "../lib/theme";
+import { readThemeToken, type ThemeToken } from "../lib/theme";
+import { formatIsoDay } from "../lib/timeWindow";
+import {
+  POWER_ZONE_ROWS,
+  ZONE_COLOR_TOKENS,
+  zoneSpec,
+  zoneWattBounds,
+  type ZoneDisplay,
+  type ZoneSystem,
+} from "../lib/zones";
+import ChartSelectorBar, {
+  CHART_SELECTOR_BAR_GAP,
+  CHART_SELECTOR_BAR_PADDING,
+} from "./ChartSelectorBar.vue";
 
 ChartJS.register(
   CategoryScale,
@@ -36,7 +50,27 @@ const props = defineProps<{
   athleteLabel?: string;
   /** When `false`, no title row is shown inside the chart frame. Default label is "Power curve". */
   heading?: string | false;
+  ftp?: number | null;
+  map?: number | null;
+  zoneSystem?: ZoneSystem | null;
+  /** Overlay MMP curves for extra time windows. Replaces the single athlete series. */
+  windows?: {
+    id: string;
+    label: string;
+    colorToken: ThemeToken;
+    points: { duration_s: number; max_power: number; best_day?: string | null }[];
+  }[];
 }>();
+
+const zoneDisplay = defineModel<ZoneDisplay>("zoneDisplay", { default: "none" });
+
+const slots = useSlots();
+const hasSelectorBar = computed(() => Boolean(slots.selectors));
+const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
+
+function onSelectorBarHeight(px: number) {
+  selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
+}
 
 const { resolved } = useTheme();
 
@@ -50,8 +84,72 @@ const chartTheme = computed(() => {
     ride: readThemeToken("--data-brand"),
     rideFill: readThemeToken("--data-brand-fill"),
     grid: readThemeToken("--data-grid"),
+    ink: readThemeToken("--data-ink"),
+    zoneFills: ZONE_COLOR_TOKENS.map((token) => readThemeToken(token)),
   };
 });
+
+const activeZoneSystem = computed<ZoneSystem | null>(() => {
+  if (zoneDisplay.value !== "none") return zoneDisplay.value;
+  return props.zoneSystem ?? null;
+});
+
+const zoneAnchor = computed(() => {
+  if (activeZoneSystem.value === "coggan") return props.ftp ?? null;
+  if (activeZoneSystem.value === "grappe") return props.map ?? null;
+  return null;
+});
+
+const zoneBands = computed(() => {
+  const anchor = zoneAnchor.value;
+  const system = activeZoneSystem.value;
+  if (anchor == null || system == null) return [];
+  return POWER_ZONE_ROWS.map((row, i) => ({
+    key: zoneSpec(row, system).key,
+    label: row.label,
+    ...zoneWattBounds(zoneSpec(row, system), anchor),
+    fill: chartTheme.value.zoneFills[i],
+  }));
+});
+
+const zoneBandsPlugin: Plugin<"line"> = {
+  id: "zoneWattBands",
+  beforeDraw(chart) {
+    const bands = zoneBands.value;
+    if (bands.length === 0) return;
+    const yScale = chart.scales.y;
+    const { left, right, top, bottom } = chart.chartArea;
+    const ctx = chart.ctx;
+    ctx.save();
+    for (const band of bands) {
+      const yMax = band.max == null ? yScale.max : band.max;
+      const yMin = band.min == null ? yScale.min : band.min;
+      const pyTop = Math.max(top, yScale.getPixelForValue(yMax));
+      const pyBot = Math.min(bottom, yScale.getPixelForValue(yMin));
+      if (pyBot <= pyTop) continue;
+      ctx.globalAlpha = 0.16;
+      ctx.fillStyle = band.fill;
+      ctx.fillRect(left, pyTop, right - left, pyBot - pyTop);
+    }
+    const anchor = zoneAnchor.value;
+    if (anchor != null) {
+      const py = yScale.getPixelForValue(anchor);
+      if (py >= top && py <= bottom) {
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = chartTheme.value.ink;
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(left, py);
+        ctx.lineTo(right, py);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  },
+};
+
+const chartPlugins = [zoneBandsPlugin];
 
 const showHeading = computed(() => props.heading !== false);
 
@@ -69,11 +167,35 @@ function fmtDurationShort(secs: number): string {
 }
 
 const chartData = computed<ChartData<"line">>(() => {
+  void chartTheme.value;
   const datasets: any[] = [];
-  if (props.athlete) {
+  if (props.windows && props.windows.length > 0) {
+    for (const series of props.windows) {
+      if (series.points.length === 0) continue;
+      datasets.push({
+        label: series.label,
+        data: series.points.map((p) => ({
+          x: p.duration_s,
+          y: p.max_power,
+          day: p.best_day ?? null,
+        })),
+        borderColor: readThemeToken(series.colorToken),
+        backgroundColor: "transparent",
+        borderWidth: 2,
+        pointRadius: 2.5,
+        pointHoverRadius: 5,
+        tension: 0.25,
+        fill: false,
+      });
+    }
+  } else if (props.athlete) {
     datasets.push({
       label: props.athleteLabel ?? "Best (last 3 months)",
-      data: props.athlete.points.map((p) => ({ x: p.duration_s, y: p.max_power })),
+      data: props.athlete.points.map((p) => ({
+        x: p.duration_s,
+        y: p.max_power,
+        day: p.best_day,
+      })),
       borderColor: chartTheme.value.aggregate,
       backgroundColor: chartTheme.value.aggregateFill,
       borderWidth: 1.8,
@@ -122,7 +244,8 @@ const options = computed<ChartOptions<"line">>(() => ({
   interaction: { mode: "index", intersect: false },
   layout: {
     padding: {
-      top: 40,
+      // The bar overhangs the frame; the plot clears it by the shared amount.
+      top: hasSelectorBar.value ? selectorBarHeight.value : 40,
       right: 10,
       left: 4,
       bottom: 4,
@@ -143,6 +266,7 @@ const options = computed<ChartOptions<"line">>(() => ({
       },
     },
     y: {
+      min: zoneBands.value.length > 0 ? 0 : undefined,
       title: { display: true, text: "Power (W)" },
       grid: { color: chartTheme.value.grid },
     },
@@ -154,8 +278,13 @@ const options = computed<ChartOptions<"line">>(() => ({
     tooltip: {
       callbacks: {
         title: (items: TooltipItem<"line">[]) => fmtDurationShort(items[0].parsed.x ?? 0),
-        label: (ctx: TooltipItem<"line">) =>
-          `${ctx.dataset.label}: ${Math.round(ctx.parsed.y ?? 0)} W`,
+        // The colour box already says which curve this is, so name the day the
+        // effort was ridden instead of repeating the window.
+        label: (ctx: TooltipItem<"line">) => {
+          const watts = `${Math.round(ctx.parsed.y ?? 0)} W`;
+          const day = (ctx.raw as { day?: string | null } | null)?.day;
+          return day ? `${watts} · ${formatIsoDay(day)}` : `${ctx.dataset.label}: ${watts}`;
+        },
       },
     },
   },
@@ -163,13 +292,17 @@ const options = computed<ChartOptions<"line">>(() => ({
 </script>
 
 <template>
-  <div class="pc-chart">
+  <div class="pc-chart" :data-zone-system="activeZoneSystem ?? 'none'">
     <div v-if="showHeading" class="chart-header">
       <span class="dot" aria-hidden="true" />
       <span class="title">{{ headingText }}</span>
     </div>
+    <!-- Outside the padded wrap, so the bar meets the figure's own border. -->
+    <ChartSelectorBar v-if="hasSelectorBar" @height="onSelectorBarHeight">
+      <slot name="selectors" />
+    </ChartSelectorBar>
     <div class="pc-chart-wrap">
-      <div class="pc-chart-overlay">
+      <div v-if="!hasSelectorBar" class="pc-chart-overlay">
         <div class="pc-legend-inline">
           <div v-if="ride" class="pc-leg-row">
             <span class="legend-swatch ride" aria-hidden="true" />
@@ -196,7 +329,7 @@ const options = computed<ChartOptions<"line">>(() => ({
           </div>
         </div>
       </div>
-      <Line :data="chartData" :options="options" />
+      <Line :data="chartData" :options="options" :plugins="chartPlugins" />
     </div>
   </div>
 </template>
@@ -204,8 +337,12 @@ const options = computed<ChartOptions<"line">>(() => ({
 <style scoped>
 /* Same header + wrap pattern as MetricChart.vue and ElevationBrushPanel.vue */
 .pc-chart {
+  position: relative;
   display: flex;
-  height: clamp(320px, 60vh, 480px);
+
+  /* Clips the corner bar to the rounded border it is flush with. */
+  overflow: hidden;
+  height: var(--chart-height, clamp(320px, 60vh, 480px));
   box-sizing: border-box;
   flex-direction: column;
   padding: 0.85rem 1rem 0.9rem;

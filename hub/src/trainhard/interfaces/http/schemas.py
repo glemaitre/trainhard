@@ -15,11 +15,17 @@ from trainhard.domain.identity.service import (
 )
 from trainhard.infrastructure.database.models import Athlete, User, Workout
 
+FtpSource = Literal["ftp_20min", "ftp_60min", "ftp_cp2", "ftp_cp3", "tp", "manual"]
+MapSource = Literal["estimate", "ftp", "manual"]
+
 
 def _athlete_ftp_from_settings(ath: Athlete | None) -> float | None:
-    """Pull FTP from the TrainingPeaks-synced powerZones, mirroring the
-    frontend's "TrainingPeaks zones" source option in the zones picker."""
-    if ath is None or not ath.settings:
+    """Canonical FTP: stored `ftp_watts`, then TrainingPeaks powerZones.threshold."""
+    if ath is None:
+        return None
+    if isinstance(ath.ftp_watts, (int, float)) and ath.ftp_watts > 0:
+        return float(ath.ftp_watts)
+    if not ath.settings:
         return None
     groups = ath.settings.get("powerZones") or []
     if not groups:
@@ -69,6 +75,11 @@ class AthleteDetailOut(BaseModel):
     settings: dict[str, Any] | None
     settings_synced_at: datetime | None
     last_workout_synced_at: datetime | None
+    ftp_watts: float | None = None
+    map_watts: float | None = None
+    ftp_source: str | None = None
+    map_source: str | None = None
+    thresholds_updated_at: datetime | None = None
 
 
 class AthleteEditIn(BaseModel):
@@ -79,6 +90,10 @@ class AthleteEditIn(BaseModel):
     email: str | None = None
     tp_athlete_id: int | None | Literal["unchanged"] = "unchanged"
     settings_patch: dict[str, Any] | None = None
+    ftp_watts: float | None = None
+    map_watts: float | None = None
+    ftp_source: FtpSource | None = None
+    map_source: MapSource | None = None
 
 
 class WorkoutSummaryOut(BaseModel):
@@ -223,6 +238,8 @@ class PowerCurvePoint(BaseModel):
     p90: float | None
     p95: float | None
     p99: float | None
+    # Day of the ride holding ``max_power``.
+    best_day: date | None
     samples_count: int
     ride_count: int
 

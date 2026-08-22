@@ -273,6 +273,10 @@
   --workspace-collapse-duration: 0.2s;
   --workspace-collapse-easing: ease-in-out;
   --page-padding: 0.75rem;
+
+  /* Plot height a resizable ExpandableCard sets inline on its pane. Left
+   * invalid here so charts fall back to their responsive default. */
+  --chart-height: initial;
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 14px;

@@ -19,8 +19,8 @@ def _owned_id(client: TestClient, user: dict[str, str]) -> uuid.UUID:
     return uuid.UUID(me.json()["owned_athlete_id"])
 
 
-def _seed_training(athlete_id: uuid.UUID) -> int:
-    """Insert one workout + ride + power-curve rows; return workout_id."""
+def _seed_training(athlete_id: uuid.UUID) -> tuple[int, date]:
+    """Insert one workout + ride + power-curve rows; return (workout_id, day)."""
     workout_id = uuid.uuid4().int % 2_000_000_000 + 1_000_000
     day = date.today() - timedelta(days=2)
     hist = [0] * NBINS
@@ -63,12 +63,12 @@ def _seed_training(athlete_id: uuid.UUID) -> int:
                     histogram=list(hist),
                 )
             )
-    return workout_id
+    return workout_id, day
 
 
 def test_pmc_hr_max_and_power_curve(client: TestClient, registered_user: dict[str, str]) -> None:
     athlete_id = _owned_id(client, registered_user)
-    workout_id = _seed_training(athlete_id)
+    workout_id, workout_day = _seed_training(athlete_id)
     headers = _headers(registered_user)
 
     pmc = client.get(
@@ -96,6 +96,7 @@ def test_pmc_hr_max_and_power_curve(client: TestClient, registered_user: dict[st
     durations = {p["duration_s"] for p in curve.json()["points"]}
     assert {1200, 3600} <= durations
     assert curve.json()["ride_count"] == 1
+    assert {p["best_day"] for p in curve.json()["points"]} == {workout_day.isoformat()}
 
     ftp = client.get(
         f"/api/athletes/{athlete_id}/ftp",

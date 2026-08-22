@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import { ref, useSlots, watch } from "vue";
+import { computed, ref, toRef, useSlots, watch } from "vue";
+import {
+  MAX_CARD_HEIGHT,
+  MIN_CARD_HEIGHT,
+  useStoredCardHeight,
+} from "../composables/useStoredCardHeight";
 
 const {
   title,
@@ -7,6 +12,8 @@ const {
   isExpandable = true,
   hideToggleButton = false,
   flush = false,
+  resizable = false,
+  resizeKey = undefined,
 } = defineProps<{
   title: string;
   icon: string;
@@ -14,6 +21,10 @@ const {
   hideToggleButton?: boolean;
   /** Drop inner-pane padding (maps, edge-to-edge tables). */
   flush?: boolean;
+  /** Show a drag handle that sets the pane's `--chart-height`. */
+  resizable?: boolean;
+  /** Storage key the dragged height is remembered under. */
+  resizeKey?: string;
 }>();
 
 const emit = defineEmits<{
@@ -22,6 +33,46 @@ const emit = defineEmits<{
 
 const slots = useSlots();
 const isExpanded = ref(false);
+const pane = ref<HTMLElement | null>(null);
+
+const { height, setHeight, reset: resetHeight } = useStoredCardHeight(toRef(() => resizeKey));
+
+const paneStyle = computed(() =>
+  height.value === null ? undefined : { "--chart-height": `${height.value}px` }
+);
+
+// Until the first drag the pane is on its responsive default, so the gesture
+// starts from whatever it currently measures rather than a fixed number.
+function currentHeight(): number {
+  return height.value ?? Math.round(pane.value?.getBoundingClientRect().height || MIN_CARD_HEIGHT);
+}
+
+function onPointerDown(event: PointerEvent) {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  const startY = event.clientY;
+  const startHeight = currentHeight();
+  const target = event.currentTarget as HTMLElement;
+  target.setPointerCapture?.(event.pointerId);
+
+  const onMove = (move: PointerEvent) => setHeight(startHeight + (move.clientY - startY));
+  const onUp = () => {
+    target.removeEventListener("pointermove", onMove);
+    target.removeEventListener("pointerup", onUp);
+    target.removeEventListener("pointercancel", onUp);
+  };
+
+  target.addEventListener("pointermove", onMove);
+  target.addEventListener("pointerup", onUp);
+  target.addEventListener("pointercancel", onUp);
+}
+
+function onKeydown(event: KeyboardEvent) {
+  const step = event.key === "ArrowUp" ? -32 : event.key === "ArrowDown" ? 32 : 0;
+  if (step === 0) return;
+  event.preventDefault();
+  setHeight(currentHeight() + step);
+}
 
 function expand() {
   isExpanded.value = true;
@@ -61,8 +112,26 @@ defineExpose({ expand, collapse });
       <slot name="prelude" />
     </div>
 
-    <div v-if="slots.default" class="pane" :class="{ flush }">
+    <div v-if="slots.default" ref="pane" class="pane" :class="{ flush }" :style="paneStyle">
       <slot />
+    </div>
+
+    <div
+      v-if="resizable"
+      class="resize-handle"
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Resize plot height"
+      :aria-valuenow="height ?? undefined"
+      :aria-valuemin="MIN_CARD_HEIGHT"
+      :aria-valuemax="MAX_CARD_HEIGHT"
+      tabindex="0"
+      title="Drag to resize, double-click to reset"
+      @pointerdown="onPointerDown"
+      @dblclick="resetHeight"
+      @keydown="onKeydown"
+    >
+      <span class="grip" aria-hidden="true" />
     </div>
 
     <div v-if="slots.expandableContent" class="expandable">
@@ -155,6 +224,34 @@ defineExpose({ expand, collapse });
 .pane.flush {
   overflow: hidden;
   padding: 0;
+}
+
+.resize-handle {
+  display: flex;
+  height: 0.9rem;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.grip {
+  width: 2.5rem;
+  height: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--border-primary);
+  transition: background 0.15s ease;
+}
+
+.resize-handle:hover .grip,
+.resize-handle:focus-visible .grip {
+  background: var(--color-brand);
+}
+
+.resize-handle:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
 }
 
 .more {

@@ -94,6 +94,13 @@ class Athlete(Base):
     settings: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     settings_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # User-confirmed MAP/FTP used by Profile cards and planned-workout TSS.
+    ftp_watts: Mapped[float | None] = mapped_column(Float)
+    map_watts: Mapped[float | None] = mapped_column(Float)
+    ftp_source: Mapped[str | None] = mapped_column(String(32))
+    map_source: Mapped[str | None] = mapped_column(String(32))
+    thresholds_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     owner: Mapped[User | None] = relationship(
         back_populates="owned_athlete",
         foreign_keys=[owner_user_id],

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -88,6 +88,11 @@ def athlete_detail(
         settings=row.settings,
         settings_synced_at=row.settings_synced_at,
         last_workout_synced_at=last_workout_synced_at,
+        ftp_watts=row.ftp_watts,
+        map_watts=row.map_watts,
+        ftp_source=row.ftp_source,
+        map_source=row.map_source,
+        thresholds_updated_at=row.thresholds_updated_at,
     )
 
 
@@ -109,6 +114,11 @@ def _athlete_detail_out(session: Session, row: Athlete) -> AthleteDetailOut:
         settings=row.settings,
         settings_synced_at=row.settings_synced_at,
         last_workout_synced_at=last_workout_synced_at,
+        ftp_watts=row.ftp_watts,
+        map_watts=row.map_watts,
+        ftp_source=row.ftp_source,
+        map_source=row.map_source,
+        thresholds_updated_at=row.thresholds_updated_at,
     )
 
 
@@ -149,6 +159,18 @@ def edit_athlete(
 
     if body.settings_patch is not None:
         row.settings = {**(row.settings or {}), **body.settings_patch}
+
+    threshold_fields = ("ftp_watts", "map_watts", "ftp_source", "map_source")
+    if fields & set(threshold_fields):
+        if "ftp_watts" in fields:
+            row.ftp_watts = body.ftp_watts
+        if "map_watts" in fields:
+            row.map_watts = body.map_watts
+        if "ftp_source" in fields:
+            row.ftp_source = body.ftp_source
+        if "map_source" in fields:
+            row.map_source = body.map_source
+        row.thresholds_updated_at = datetime.now(UTC)
 
     session.add(row)
     try:

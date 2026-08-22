@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, useSlots } from "vue";
 import { Chart } from "vue-chartjs";
 import {
   BarController,
   BarElement,
   CategoryScale,
   type ChartData,
+  type ChartEvent,
   type ChartOptions,
   Chart as ChartJS,
   Filler,
@@ -21,6 +22,7 @@ import {
 import { useTheme } from "../composables/useTheme";
 import type { PmcPoint } from "../lib/api";
 import { readThemeNumber, readThemeToken } from "../lib/theme";
+import ChartSelectorBar, { CHART_SELECTOR_BAR_PADDING } from "./ChartSelectorBar.vue";
 
 ChartJS.register(
   BarController,
@@ -42,6 +44,9 @@ const props = defineProps<{
   // visually distinguish "what we have" from "what the model projects".
   forecastStart?: string | null;
 }>();
+
+const slots = useSlots();
+const hasSelectorBar = computed(() => Boolean(slots.selectors));
 
 const { resolved } = useTheme();
 
@@ -162,15 +167,25 @@ const chartData = computed<ChartData<"bar" | "line">>(() => ({
   ],
 }));
 
+function setCursor(event: ChartEvent, cursor: string) {
+  const target = event.native?.target;
+  if (target instanceof HTMLElement) target.style.cursor = cursor;
+}
+
 const options = computed<ChartOptions<"bar" | "line">>(() => ({
   responsive: true,
   maintainAspectRatio: false,
   animation: false,
   interaction: { mode: "index", intersect: false },
+  // Keeps the plot clear of the corner selector bar, which overhangs the frame.
+  layout: { padding: { top: hasSelectorBar.value ? CHART_SELECTOR_BAR_PADDING : 0 } },
   plugins: {
     legend: {
       position: "bottom",
       labels: { usePointStyle: true, boxWidth: 10, font: { size: chartTheme.value.fontLegend } },
+      // Legend entries toggle their series, so they should read as clickable.
+      onHover: (event) => setCursor(event, "pointer"),
+      onLeave: (event) => setCursor(event, "default"),
     },
     tooltip: {
       callbacks: {
@@ -240,7 +255,10 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
 </script>
 
 <template>
-  <div class="pmc-chart">
+  <div class="pmc-chart" :class="{ framed: hasSelectorBar }">
+    <ChartSelectorBar v-if="hasSelectorBar">
+      <slot name="selectors" />
+    </ChartSelectorBar>
     <Chart type="bar" :data="chartData" :options="options" />
   </div>
 </template>
@@ -248,6 +266,16 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
 <style scoped>
 .pmc-chart {
   position: relative;
-  height: clamp(280px, 55vh, 420px);
+  height: var(--chart-height, clamp(280px, 55vh, 420px));
+}
+
+/* Frame matching PowerCurveCompare, so the corner bar has a border to sit on. */
+.pmc-chart.framed {
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: 0.85rem 1rem 0.9rem;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--background-card);
 }
 </style>
