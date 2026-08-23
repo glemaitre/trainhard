@@ -60,7 +60,12 @@ const props = defineProps<{
     colorToken: ThemeToken;
     points: { duration_s: number; max_power: number; best_day?: string | null }[];
   }[];
+  /** Y-axis unit. Heart-rate curves reuse this chart with `bpm`. */
+  unit?: "W" | "bpm";
 }>();
+
+const unitSuffix = computed(() => (props.unit === "bpm" ? "bpm" : "W"));
+const yAxisTitle = computed(() => (props.unit === "bpm" ? "Heart rate (bpm)" : "Power (W)"));
 
 const zoneDisplay = defineModel<ZoneDisplay>("zoneDisplay", { default: "none" });
 
@@ -267,7 +272,7 @@ const options = computed<ChartOptions<"line">>(() => ({
     },
     y: {
       min: zoneBands.value.length > 0 ? 0 : undefined,
-      title: { display: true, text: "Power (W)" },
+      title: { display: true, text: yAxisTitle.value },
       grid: { color: chartTheme.value.grid },
     },
   },
@@ -281,9 +286,9 @@ const options = computed<ChartOptions<"line">>(() => ({
         // The colour box already says which curve this is, so name the day the
         // effort was ridden instead of repeating the window.
         label: (ctx: TooltipItem<"line">) => {
-          const watts = `${Math.round(ctx.parsed.y ?? 0)} W`;
+          const value = `${Math.round(ctx.parsed.y ?? 0)} ${unitSuffix.value}`;
           const day = (ctx.raw as { day?: string | null } | null)?.day;
-          return day ? `${watts} · ${formatIsoDay(day)}` : `${ctx.dataset.label}: ${watts}`;
+          return day ? `${value} · ${formatIsoDay(day)}` : `${ctx.dataset.label}: ${value}`;
         },
       },
     },

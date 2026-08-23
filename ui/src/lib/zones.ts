@@ -118,6 +118,93 @@ export const POWER_ZONE_ROWS: PowerZoneRow[] = [
   },
 ];
 
+export interface HrZoneRow {
+  key: string;
+  label: string;
+  frenchName: string;
+  englishName: string;
+  // null for either bound means open-ended (<upper or >lower). Both null
+  // means "not significant" — HR can't track these efforts (I6, I7).
+  lower: number | null;
+  upper: number | null;
+  significant: boolean;
+  sensation: string;
+}
+
+/** Grappe ESIE heart-rate zones, as fractions of HRmax. */
+export const HR_ZONE_ROWS: HrZoneRow[] = [
+  {
+    key: "I1",
+    label: "Recovery",
+    frenchName: "Intensité légère",
+    englishName: "Light / Recovery",
+    lower: null,
+    upper: 0.75,
+    significant: true,
+    sensation: "Relaxed, easy conversation",
+  },
+  {
+    key: "I2",
+    label: "Endurance",
+    frenchName: "Intensité moyenne",
+    englishName: "Fundamental Endurance",
+    lower: 0.75,
+    upper: 0.85,
+    significant: true,
+    sensation: "Exhaustion after 3–4 h, easy conversation",
+  },
+  {
+    key: "I3",
+    label: "Tempo",
+    frenchName: "Intensité soutenue",
+    englishName: "Tempo",
+    lower: 0.85,
+    upper: 0.92,
+    significant: true,
+    sensation: "Progressive muscle pain, difficult conversation",
+  },
+  {
+    key: "I4",
+    label: "Threshold",
+    frenchName: "Intensité seuil",
+    englishName: "Threshold",
+    lower: 0.92,
+    upper: 0.96,
+    significant: true,
+    sensation: "Difficult conversation, exhaustion after 20 min",
+  },
+  {
+    key: "I5",
+    label: "VO₂max",
+    frenchName: "Intensité sure-critique",
+    englishName: "VO₂max",
+    lower: 0.96,
+    upper: 1.0,
+    significant: true,
+    sensation: "Conversation impossible, exhaustion after 5 min",
+  },
+  {
+    key: "I6",
+    label: "Anaerobic",
+    frenchName: "Intensité sous-maximale",
+    englishName: "Anaerobic",
+    lower: null,
+    upper: null,
+    significant: false,
+    sensation: "Extreme suffering, maximal muscle pain",
+  },
+  {
+    key: "I7",
+    label: "Sprint",
+    frenchName: "Intensité maximale",
+    englishName: "Sprint",
+    lower: null,
+    upper: null,
+    significant: false,
+    sensation: "Feeling of apnea",
+  },
+];
+
 /** Theme tokens for Coggan/Grappe bands, ordered Z1–Z7 / I1–I7. */
 export const ZONE_COLOR_TOKENS = [
   "--data-slate",

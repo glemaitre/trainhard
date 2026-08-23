@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { Line } from "vue-chartjs";
 import {
   CategoryScale,
@@ -18,6 +18,12 @@ import {
 import { useTheme } from "../composables/useTheme";
 import type { AthleteFtp } from "../lib/api";
 import { readThemeToken } from "../lib/theme";
+import ChartLegendSelect from "./ChartLegendSelect.vue";
+import ChartSelectorBar, {
+  CHART_SELECTOR_BAR_GAP,
+  CHART_SELECTOR_BAR_PADDING,
+} from "./ChartSelectorBar.vue";
+import ChartSeriesLegend, { type ChartSeriesLegendItem } from "./ChartSeriesLegend.vue";
 
 ChartJS.register(
   CategoryScale,
@@ -47,6 +53,32 @@ const chartTheme = computed(() => {
     grid: readThemeToken("--data-grid"),
   };
 });
+
+const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
+
+function onSelectorBarHeight(px: number) {
+  selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
+}
+
+const legendItems = computed<ChartSeriesLegendItem[]>(() => [
+  ...(props.data.cp2
+    ? [
+        { label: "2-param CP fit", color: "var(--data-sky)", shape: "line" as const },
+        { label: "CP (2-param)", color: "var(--data-sky-muted)", shape: "dashed" as const },
+      ]
+    : []),
+  ...(props.data.cp3
+    ? [
+        { label: "3-param Morton fit", color: "var(--data-purple)", shape: "line" as const },
+        { label: "CP (3-param)", color: "var(--data-purple-muted)", shape: "dashed" as const },
+      ]
+    : []),
+  {
+    label: `Record powers (${props.data.fit_min_s / 60}–${props.data.fit_max_s / 60} min)`,
+    color: "var(--data-ink)",
+    shape: "point",
+  },
+]);
 
 function fmtDurationShort(secs: number): string {
   if (secs < 60) return `${Math.round(secs)}s`;
@@ -147,7 +179,8 @@ const options = computed<ChartOptions<"line">>(() => ({
   maintainAspectRatio: false,
   animation: false,
   interaction: { mode: "nearest", intersect: true },
-  layout: { padding: { top: 12, right: 14, left: 4, bottom: 4 } },
+  // The corner bar overhangs the frame; the plot clears it by the shared amount.
+  layout: { padding: { top: selectorBarHeight.value, right: 14, left: 4, bottom: 4 } },
   scales: {
     x: {
       type: "logarithmic",
@@ -258,7 +291,16 @@ const conversionPct = computed(() => Math.round(props.data.cp_to_ftp_ratio * 100
       </p>
     </div>
     <div class="chart-wrap">
-      <Line :data="chartData" :options="options" />
+      <ChartSelectorBar @height="onSelectorBarHeight">
+        <ChartLegendSelect title="FTP">
+          <template #default>
+            <ChartSeriesLegend :items="legendItems" />
+          </template>
+        </ChartLegendSelect>
+      </ChartSelectorBar>
+      <div class="plot">
+        <Line :data="chartData" :options="options" />
+      </div>
     </div>
   </div>
 </template>
@@ -328,8 +370,23 @@ const conversionPct = computed(() => Math.round(props.data.cp_to_ftp_ratio * 100
   background: var(--data-purple);
 }
 
+/* Same framing as the other plots, so the corner bar has a border to sit on. */
 .chart-wrap {
   position: relative;
-  height: clamp(320px, 55vh, 460px);
+  display: flex;
+  overflow: hidden;
+  height: var(--chart-height, clamp(320px, 55vh, 460px));
+  box-sizing: border-box;
+  flex-direction: column;
+  padding: 0.85rem 1rem 0.9rem;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--background-card);
+}
+
+.plot {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
 }
 </style>

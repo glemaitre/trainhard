@@ -13,6 +13,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trainhard.common.config import Settings
+from trainhard.domain.analytics.hr_curve import (
+    build_1hz_hr_series,
+    compute_hr_curve,
+    has_hr_data,
+)
 from trainhard.domain.analytics.power_curve import (
     build_1hz_power_series,
     compute_power_curve,
@@ -22,6 +27,7 @@ from trainhard.infrastructure.activity import parse_activity_from_bytes
 from trainhard.infrastructure.database.models import (
     Athlete,
     Ride,
+    RideHrCurve,
     RideLap,
     RidePowerCurve,
     Workout,
@@ -198,6 +204,37 @@ def _power_curve_rows(ride: Ride, workout_id: int, parsed: ParsedFit) -> list[Ri
     ]
 
 
+def _hr_curve_rows(ride: Ride, workout_id: int, parsed: ParsedFit) -> list[RideHrCurve]:
+    if not has_hr_data(parsed.records):
+        return []
+    hr_1hz = build_1hz_hr_series(parsed.records, parsed.start_time)
+    if hr_1hz.size == 0:
+        return []
+    return [
+        RideHrCurve(
+            ride=ride,
+            workout_id=workout_id,
+            duration_s=point.duration_s,
+            max_hr=point.max_hr,
+            samples_count=point.samples_count,
+            histogram=point.histogram,
+        )
+        for point in compute_hr_curve(hr_1hz)
+    ]
+
+
+def _copy_ride_hr_to_workout(session: Session, workout_id: int, ride: Ride) -> None:
+    workout = session.get(Workout, workout_id)
+    if workout is None:
+        return
+    if ride.max_heart_rate is not None and (
+        workout.max_hr is None or ride.max_heart_rate > workout.max_hr
+    ):
+        workout.max_hr = ride.max_heart_rate
+    if ride.avg_heart_rate is not None and workout.avg_hr is None:
+        workout.avg_hr = ride.avg_heart_rate
+
+
 def _store_ride(session: Session, workout_id: int, workout_file_id: int, parsed: ParsedFit) -> None:
     # Replace existing ride for this file
     existing = session.scalar(select(Ride).where(Ride.workout_file_id == workout_file_id))
@@ -212,7 +249,10 @@ def _store_ride(session: Session, workout_id: int, workout_file_id: int, parsed:
         ride.laps.append(_lap_from_dict(i, lap))
     for pc in _power_curve_rows(ride, workout_id, parsed):
         ride.power_curve.append(pc)
+    for row in _hr_curve_rows(ride, workout_id, parsed):
+        ride.hr_curve.append(row)
     session.add(ride)
+    _copy_ride_hr_to_workout(session, workout_id, ride)
 
 
 async def sync_workout_files(
@@ -308,6 +348,47 @@ def backfill_power_curves(
             session.flush()
             for pc in _power_curve_rows(ride, ride.workout_id, parsed):
                 ride.power_curve.append(pc)
+            stats["computed"] += 1
+    return stats
+
+
+def backfill_hr_curves(
+    workout_ids: list[int] | None = None,
+    *,
+    force: bool = False,
+) -> dict[str, int]:
+    """Recompute HR curves and copy ride max/avg HR onto the parent workout."""
+    stats = {"considered": 0, "computed": 0, "skipped": 0, "missing": 0}
+    storage = get_fit_storage()
+
+    with session_scope() as session:
+        stmt = select(Ride, WorkoutFile).join(
+            WorkoutFile,
+            WorkoutFile.id == Ride.workout_file_id,
+        )
+        if workout_ids:
+            stmt = stmt.where(Ride.workout_id.in_(workout_ids))
+        for ride, wf in session.execute(stmt).all():
+            stats["considered"] += 1
+            _copy_ride_hr_to_workout(session, ride.workout_id, ride)
+            try:
+                raw = storage.get(wf)
+            except FileNotFoundError:
+                stats["missing"] += 1
+                continue
+            if not force and ride.hr_curve:
+                stats["skipped"] += 1
+                continue
+            try:
+                parsed = parse_activity_from_bytes(raw)
+            except Exception:
+                log.exception("parse failed for workout_file %s", wf.id)
+                continue
+            for old in list(ride.hr_curve):
+                session.delete(old)
+            session.flush()
+            for row in _hr_curve_rows(ride, ride.workout_id, parsed):
+                ride.hr_curve.append(row)
             stats["computed"] += 1
     return stats
 

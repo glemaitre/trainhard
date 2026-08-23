@@ -9,7 +9,7 @@ const items: WorkspaceNavItem[] = [
   { key: "planning", label: "Planning", disabled: true },
   { key: "summary", label: "Summary", parentKey: "training" },
   { key: "calendar", label: "Calendar", parentKey: "training", disabled: true },
-  { key: "overview", label: "Overview", parentKey: "profile" },
+  { key: "overview", label: "Overview", parentKey: "profile", icon: "fa-solid fa-chart-pie" },
 ];
 
 type Listener = (event: MediaQueryListEvent) => void;
@@ -68,10 +68,10 @@ describe("WorkspaceLayout", () => {
       "Summary",
       "Calendar",
     ]);
-    expect(wrapper.get(".panel-title").text()).toBe("Menu");
+    expect(wrapper.find(".panel-title").exists()).toBe(false);
     expect(wrapper.get(".workspace-body").classes()).toContain("with-panel");
     expect(wrapper.find(".workspace-bar .panel-toggle").exists()).toBe(false);
-    expect(wrapper.get(".panel-header .panel-toggle").attributes("aria-expanded")).toBe("true");
+    expect(wrapper.get(".panel-footer .panel-toggle").attributes("aria-expanded")).toBe("true");
     expect(wrapper.find(".workspace-panel").classes()).not.toContain("drawer");
     expect(wrapper.find('[data-testid="workspace-backdrop"]').exists()).toBe(false);
   });
@@ -95,24 +95,30 @@ describe("WorkspaceLayout", () => {
     expect(wrapper.get(".workspace-body").classes()).not.toContain("with-panel");
   });
 
-  it("folds the desktop panel into a persistent rail and expands it again", async () => {
+  it("folds the desktop panel into an icon rail and expands it again", async () => {
     stubViewport(false);
-    const wrapper = mountLayout();
-    const toggle = wrapper.get(".panel-header .panel-toggle");
+    const wrapper = mountLayout({ activeTab: "profile" });
+    const toggle = wrapper.get(".panel-footer .panel-toggle");
 
     expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(toggle.text()).toBe("Collapse sidebar");
     await toggle.trigger("click");
 
     expect(wrapper.get(".workspace-panel").classes()).toContain("collapsed");
     expect(wrapper.get(".workspace-body").classes()).toContain("panel-collapsed");
-    expect(wrapper.find(".panel-item").exists()).toBe(false);
-    expect(wrapper.get(".panel-title").text()).toBe("Menu");
 
-    const expand = wrapper.get(".rail-toggle");
+    // The rail keeps one entry per child, icon only.
+    const railItem = wrapper.get(".panel-item");
+    expect(railItem.text()).toBe("");
+    expect(railItem.get(".panel-icon").classes()).toContain("fa-chart-pie");
+    expect(railItem.attributes("title")).toBe("Overview");
+
+    const expand = wrapper.get(".panel-footer .panel-toggle");
     expect(expand.attributes("aria-expanded")).toBe("false");
+    expect(expand.attributes("aria-label")).toBe("Expand sidebar");
     await expand.trigger("click");
     expect(wrapper.get(".workspace-panel").classes()).not.toContain("collapsed");
-    expect(wrapper.findAll(".panel-item")).toHaveLength(2);
+    expect(wrapper.get(".panel-item").text()).toBe("Overview");
   });
 
   it("notifies responsive charts when the desktop panel width changes", async () => {
@@ -120,7 +126,7 @@ describe("WorkspaceLayout", () => {
     const dispatch = vi.spyOn(window, "dispatchEvent");
     const wrapper = mountLayout();
 
-    await wrapper.get(".panel-header .panel-toggle").trigger("click");
+    await wrapper.get(".panel-footer .panel-toggle").trigger("click");
 
     expect(dispatch.mock.calls.some(([event]) => event.type === "resize")).toBe(true);
   });

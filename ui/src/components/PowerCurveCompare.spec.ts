@@ -151,4 +151,22 @@ describe("PowerCurveCompare tooltip", () => {
 
     expect(text).toBe("This ride: 400 W");
   });
+
+  it("labels values in bpm when the heart-rate unit is selected", () => {
+    const wrapper = mount(PowerCurveCompare, {
+      props: { ride: null, athlete, heading: false, unit: "bpm" },
+    });
+    const options = wrapper.findComponent(Line).props("options") as {
+      scales: { y: { title: { text: string } } };
+      plugins: { tooltip: { callbacks: { label: (item: unknown) => string } } };
+    };
+    expect(options.scales.y.title.text).toContain("bpm");
+    const text = options.plugins.tooltip.callbacks.label({
+      parsed: { y: 185 },
+      raw: { x: 60, y: 185, day: "2026-03-12" },
+      dataset: { label: "Last 3 months" },
+    });
+    expect(text).toContain("bpm");
+    expect(text).not.toContain(" W");
+  });
 });

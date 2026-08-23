@@ -1,17 +1,17 @@
-// Per-card plot height, remembered across reloads.
+// Per-plot height, remembered across reloads.
 //
-// `null` means "never resized": the card leaves its content on the responsive
-// default rather than pinning it to a pixel value.
+// `null` means "never resized": the plot stays on its responsive default
+// rather than pinning to a pixel value.
 
 import { ref, watch, type Ref } from "vue";
 
-export const MIN_CARD_HEIGHT = 240;
-export const MAX_CARD_HEIGHT = 900;
+export const MIN_PLOT_HEIGHT = 240;
+export const MAX_PLOT_HEIGHT = 900;
 
-const STORAGE_PREFIX = "trainhard-card-height:";
+const STORAGE_PREFIX = "trainhard-plot-height:";
 
-export function clampCardHeight(px: number): number {
-  return Math.round(Math.min(MAX_CARD_HEIGHT, Math.max(MIN_CARD_HEIGHT, px)));
+export function clampPlotHeight(px: number): number {
+  return Math.round(Math.min(MAX_PLOT_HEIGHT, Math.max(MIN_PLOT_HEIGHT, px)));
 }
 
 function read(key: string): number | null {
@@ -19,7 +19,7 @@ function read(key: string): number | null {
     const raw = localStorage.getItem(STORAGE_PREFIX + key);
     if (raw === null) return null;
     const parsed = Number(raw);
-    return Number.isFinite(parsed) ? clampCardHeight(parsed) : null;
+    return Number.isFinite(parsed) ? clampPlotHeight(parsed) : null;
   } catch {
     /* storage may be disabled */
     return null;
@@ -35,7 +35,7 @@ function write(key: string, height: number | null) {
   }
 }
 
-export function useStoredCardHeight(key: Ref<string | undefined>) {
+export function useStoredPlotHeight(key: Ref<string | undefined>) {
   const height = ref<number | null>(key.value ? read(key.value) : null);
 
   watch(key, (next) => {
@@ -43,7 +43,7 @@ export function useStoredCardHeight(key: Ref<string | undefined>) {
   });
 
   function setHeight(px: number) {
-    height.value = clampCardHeight(px);
+    height.value = clampPlotHeight(px);
     if (key.value) write(key.value, height.value);
   }
 

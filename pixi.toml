@@ -29,8 +29,10 @@ db-setup = { depends-on = ["pg-init", "pg-start", "db-create"], cmd = "python -m
 trainhard = "python -m trainhard"
 alembic = "alembic"
 
-# Backend API + Vue dev server.
-api = "uvicorn trainhard.interfaces.http.app:app --reload --host 127.0.0.1 --port 8000"
+# Apply pending Alembic revisions, then start the API (uvicorn --reload
+# restarts on new revision files; startup runs upgrade head again).
+migrate = "python -m trainhard db init"
+api = { depends-on = ["migrate"], cmd = "uvicorn trainhard.interfaces.http.app:app --reload --host 127.0.0.1 --port 8000" }
 ui-install = { cmd = "npm install", cwd = "ui" }
 ui = { cmd = "npm run dev", cwd = "ui" }
 ui-build = { cmd = "npm run build", cwd = "ui" }

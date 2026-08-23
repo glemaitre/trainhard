@@ -42,9 +42,10 @@ export interface AthleteSettings {
   [key: string]: unknown;
 }
 
-export type FtpSource = FtpMethod | "manual" | "tp";
+export type FtpSource = FtpMethod | "manual" | "tp" | "map";
 export type MapSource = "estimate" | "manual" | "ftp";
 export type FtpMethod = "ftp_20min" | "ftp_60min" | "ftp_cp2" | "ftp_cp3";
+export type HrSource = "window_3m" | "window_6m" | "window_1y" | "observed" | "tp" | "manual";
 
 export interface AthleteDetail {
   athlete_id: string;
@@ -60,6 +61,8 @@ export interface AthleteDetail {
   map_watts: number | null;
   ftp_source: FtpSource | null;
   map_source: MapSource | null;
+  hr_max_bpm: number | null;
+  hr_source: HrSource | null;
   thresholds_updated_at: string | null;
 }
 
@@ -73,6 +76,8 @@ export interface AthleteEditPayload {
   map_watts?: number | null;
   ftp_source?: FtpSource | null;
   map_source?: MapSource | null;
+  hr_max_bpm?: number | null;
+  hr_source?: HrSource | null;
 }
 
 export interface WorkoutSummary {
@@ -266,6 +271,40 @@ export interface AthleteHrMax {
     "6m": HrMaxWindow;
     "1y": HrMaxWindow;
   };
+  observed?: HrMaxWindow | null;
+}
+
+export interface AthleteHrCurvePoint {
+  duration_s: number;
+  max_hr: number;
+  p50: number | null;
+  p90: number | null;
+  p95: number | null;
+  p99: number | null;
+  best_day: string | null;
+  samples_count: number;
+  ride_count: number;
+}
+export interface AthleteHrCurve {
+  athlete_id: string;
+  start: string | null;
+  end: string | null;
+  period: string | null;
+  ride_count: number;
+  excluded_outliers: number;
+  exclude_outliers: boolean;
+  points: AthleteHrCurvePoint[];
+}
+
+export interface AthleteHrDistribution {
+  athlete_id: string;
+  start: string | null;
+  end: string | null;
+  period: string | null;
+  ride_count: number;
+  bin_width_bpm: number;
+  total_seconds: number;
+  seconds_per_bpm: number[];
 }
 
 export interface CpTwoParam {
@@ -532,7 +571,55 @@ export const api = {
     deleteRequest(`/api/athletes/${athleteId}/planned-workouts/${plannedId}`),
   athleteActivityYears: (athleteId: string) =>
     get<number[]>(`/api/athletes/${athleteId}/activity-years`),
-  athleteHrMax: (athleteId: string) => get<AthleteHrMax>(`/api/athletes/${athleteId}/hr-max`),
+  athleteHrMax: (
+    athleteId: string,
+    opts: {
+      period?: "3m" | "6m" | "1y" | "all";
+      start?: string;
+      end?: string;
+    } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.period) params.set("period", opts.period);
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    const qs = params.toString();
+    return get<AthleteHrMax>(`/api/athletes/${athleteId}/hr-max${qs ? `?${qs}` : ""}`);
+  },
+  athleteHrCurve: (
+    athleteId: string,
+    opts: {
+      period?: "3m" | "6m" | "1y" | "all";
+      start?: string;
+      end?: string;
+      excludeOutliers?: boolean;
+    } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.period) params.set("period", opts.period);
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
+    const qs = params.toString();
+    return get<AthleteHrCurve>(`/api/athletes/${athleteId}/hr-curve${qs ? `?${qs}` : ""}`);
+  },
+  athleteHrDistribution: (
+    athleteId: string,
+    opts: {
+      period?: "3m" | "6m" | "1y" | "all";
+      start?: string;
+      end?: string;
+    } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.period) params.set("period", opts.period);
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    const qs = params.toString();
+    return get<AthleteHrDistribution>(
+      `/api/athletes/${athleteId}/hr-distribution${qs ? `?${qs}` : ""}`
+    );
+  },
   athleteMap: (
     athleteId: string,
     opts: {

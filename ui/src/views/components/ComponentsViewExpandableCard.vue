@@ -2,6 +2,7 @@
 import { ref } from "vue";
 import ExpandableCard from "../../components/ExpandableCard.vue";
 import MenuSelect from "../../components/MenuSelect.vue";
+import ResizablePlot from "../../components/ResizablePlot.vue";
 
 const period = ref("3m");
 const periodOptions = [
@@ -36,14 +37,16 @@ const periodOptions = [
       </template>
     </ExpandableCard>
 
-    <h2>Resizable pane</h2>
-    <ExpandableCard
-      title="Plot"
-      icon="fa-solid fa-chart-area"
-      resizable
-      resize-key="components-demo"
-    >
-      <div class="resizable-body">Drag the handle below to resize, double-click to reset.</div>
+    <h2>Resizable plot</h2>
+    <ExpandableCard title="Plot" icon="fa-solid fa-chart-area">
+      <ResizablePlot storage-key="components-demo">
+        <div class="resizable-body">Drag the handle below to resize, double-click to reset.</div>
+      </ResizablePlot>
+      <template #expandableContent>
+        <ResizablePlot storage-key="components-demo-details">
+          <div class="resizable-body">A plot in the details pane resizes on its own.</div>
+        </ResizablePlot>
+      </template>
     </ExpandableCard>
   </section>
 </template>

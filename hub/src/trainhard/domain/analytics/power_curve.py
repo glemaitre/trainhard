@@ -246,6 +246,7 @@ def aggregate_histograms(
     rows: list[tuple[int, list[int], float, int, date]],
     *,
     fences: dict[int, float] | None = None,
+    n_bins: int = NBINS,
 ) -> tuple[dict[int, dict[str, Any]], dict[int, int]]:
     """Combine per-ride curves into a per-duration aggregate.
 
@@ -275,7 +276,7 @@ def aggregate_histograms(
             continue
 
         entry: dict[str, Any] = {
-            "histogram": [0] * NBINS,
+            "histogram": [0] * n_bins,
             "max_power": 0.0,
             "best_day": None,
             "samples_count": 0,
@@ -283,7 +284,7 @@ def aggregate_histograms(
         }
         for hist, max_power, samples, day in kept:
             h = entry["histogram"]
-            for i in range(min(NBINS, len(hist))):
+            for i in range(min(n_bins, len(hist))):
                 h[i] += int(hist[i])
             if max_power > entry["max_power"]:
                 entry["max_power"] = max_power
@@ -295,11 +296,20 @@ def aggregate_histograms(
     return agg, excluded
 
 
-def percentiles_from_hist(hist: list[int], quantiles: tuple[float, ...]) -> list[float | None]:
+def percentiles_from_hist(
+    hist: list[int],
+    quantiles: tuple[float, ...],
+    *,
+    centers: np.ndarray | None = None,
+    n_bins: int | None = None,
+) -> list[float | None]:
     """Estimate percentiles from a binned histogram using bin centres.
 
-    Resolution is one bin (= ``BIN_WIDTH_W`` watts).
+    Resolution is one bin. Power curves default to watt bins; callers can
+    pass HR (or other) centres when aggregating a different quantity.
     """
+    bin_centers = BIN_CENTERS if centers is None else centers
+    bins = NBINS if n_bins is None else n_bins
     total = sum(hist)
     if total == 0:
         return [None] * len(quantiles)
@@ -308,9 +318,9 @@ def percentiles_from_hist(hist: list[int], quantiles: tuple[float, ...]) -> list
     for q in quantiles:
         target = q * total
         idx = int(np.searchsorted(cum, target, side="left"))
-        if idx >= NBINS:
-            idx = NBINS - 1
-        out.append(float(BIN_CENTERS[idx]))
+        if idx >= bins:
+            idx = bins - 1
+        out.append(float(bin_centers[idx]))
     return out
 
 

@@ -13,6 +13,7 @@ const props = withDefaults(
     modelValue: string;
     options: MenuSelectOption[];
     label?: string;
+    ariaLabel?: string;
     placeholder?: string;
     align?: "left" | "right";
   }>(),
@@ -41,7 +42,7 @@ const selectedLabel = computed(
           type="button"
           class="trigger"
           :class="{ open }"
-          :aria-label="label ? `${label}: ${selectedLabel}` : selectedLabel"
+          :aria-label="ariaLabel ?? (label ? `${label}: ${selectedLabel}` : selectedLabel)"
           @click="toggle"
         >
           <span>{{ selectedLabel }}</span>

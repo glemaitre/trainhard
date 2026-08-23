@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { Line } from "vue-chartjs";
 import {
   CategoryScale,
@@ -18,6 +18,12 @@ import {
 import { useTheme } from "../composables/useTheme";
 import type { AthleteMap } from "../lib/api";
 import { readThemeToken } from "../lib/theme";
+import ChartLegendSelect from "./ChartLegendSelect.vue";
+import ChartSelectorBar, {
+  CHART_SELECTOR_BAR_GAP,
+  CHART_SELECTOR_BAR_PADDING,
+} from "./ChartSelectorBar.vue";
+import ChartSeriesLegend, { type ChartSeriesLegendItem } from "./ChartSeriesLegend.vue";
 
 ChartJS.register(
   CategoryScale,
@@ -51,6 +57,12 @@ const chartTheme = computed(() => {
     grid: readThemeToken("--data-grid"),
   };
 });
+
+const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
+
+function onSelectorBarHeight(px: number) {
+  selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
+}
 
 function fmtDurationShort(secs: number): string {
   if (secs < 60) return `${Math.round(secs)}s`;
@@ -193,7 +205,8 @@ const options = computed<ChartOptions<"line">>(() => ({
   animation: false,
   interaction: { mode: "nearest", intersect: true },
   layout: {
-    padding: { top: 12, right: 14, left: 4, bottom: 4 },
+    // The corner bar overhangs the frame; the plot clears it by the shared amount.
+    padding: { top: selectorBarHeight.value, right: 14, left: 4, bottom: 4 },
   },
   scales: {
     x: {
@@ -225,6 +238,18 @@ const options = computed<ChartOptions<"line">>(() => ({
   },
 }));
 
+const legendItems = computed<ChartSeriesLegendItem[]>(() => [
+  { label: "Regression", color: "var(--data-slate-dark)", shape: "line" },
+  { label: "Band (± 2·SD)", color: "var(--data-bar-muted)", shape: "dashed" },
+  { label: "Fit window (10 min – 4 h)", color: "var(--data-ink)", shape: "point" },
+  { label: "Anaerobic (above band)", color: "var(--data-brand)", shape: "point" },
+  { label: "Candidate inside band", color: "var(--data-slate)", shape: "point" },
+  { label: "Below band", color: "var(--data-slate-darker)", shape: "point" },
+  ...(props.data.map_power != null
+    ? [{ label: "MAP point", color: "var(--data-endurance)", shape: "point" as const }]
+    : []),
+]);
+
 const equation = computed(() => {
   const d = props.data;
   if (d.slope == null || d.intercept == null) return "";
@@ -238,35 +263,61 @@ const equation = computed(() => {
 <template>
   <div class="map-chart">
     <div class="readout">
-      <div class="readout-row">
-        <span v-if="data.map_power != null" class="readout-pill primary">
-          MAP = {{ Math.round(data.map_power) }} W
-        </span>
-        <span v-if="data.map_duration_s != null" class="readout-pill">
-          T<sub>MAP</sub> = {{ fmtDurationShort(data.map_duration_s) }}
-        </span>
-        <span
-          v-if="data.r_squared != null"
-          class="readout-pill ghost"
-          :title="`Residual SD = ${data.residual_sd?.toFixed(1)} W`"
-        >
-          R² = {{ data.r_squared.toFixed(3) }}
-        </span>
-        <span v-if="data.map_power == null && data.slope != null" class="readout-pill warn">
-          No deflection found in 3–7 min window
-        </span>
-      </div>
-      <div v-if="equation" class="readout-eq">{{ equation }}</div>
-    </div>
-    <div class="legend">
-      <span class="leg"><span class="dot fit" /> Fit (10 min – 4 h)</span>
-      <span class="leg"><span class="dot above" /> Anaerobic (above band)</span>
-      <span class="leg"><span class="dot inband" /> In band</span>
-      <span v-if="data.map_power != null" class="leg"> <span class="dot map" /> MAP point </span>
-      <span class="leg"><span class="dash" /> Regression ± 2·SD</span>
+      <table class="methods">
+        <thead>
+          <tr>
+            <th>Method</th>
+            <th class="num">MAP</th>
+            <th class="num">T<sub>MAP</sub></th>
+            <th class="num">R²</th>
+            <th class="num">Residual SD</th>
+            <th class="num">Fit window</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Pinot &amp; Grappe (2014)</td>
+            <td class="num">
+              <span v-if="data.map_power != null">{{ Math.round(data.map_power) }} W</span>
+              <span v-else class="muted">—</span>
+            </td>
+            <td class="num">
+              <span v-if="data.map_duration_s != null">
+                {{ fmtDurationShort(data.map_duration_s) }}
+              </span>
+              <span v-else class="muted">—</span>
+            </td>
+            <td class="num">
+              <span v-if="data.r_squared != null">{{ data.r_squared.toFixed(3) }}</span>
+              <span v-else class="muted">—</span>
+            </td>
+            <td class="num">
+              <span v-if="data.residual_sd != null">{{ data.residual_sd.toFixed(1) }} W</span>
+              <span v-else class="muted">—</span>
+            </td>
+            <td class="num">
+              {{ fmtDurationShort(data.fit_min_s) }}–{{ fmtDurationShort(data.fit_max_s) }}
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-if="data.map_power == null && data.slope != null" class="hint">
+        No deflection found in the
+        {{ fmtDurationShort(data.candidate_min_s) }}–{{ fmtDurationShort(data.candidate_max_s) }}
+        candidate window.
+      </p>
     </div>
     <div class="chart-wrap">
-      <Line :data="chartData" :options="options" />
+      <ChartSelectorBar @height="onSelectorBarHeight">
+        <ChartLegendSelect :title="equation ? `MAP - ${equation}` : 'MAP'">
+          <template #default>
+            <ChartSeriesLegend :items="legendItems" />
+          </template>
+        </ChartLegendSelect>
+      </ChartSelectorBar>
+      <div class="plot">
+        <Line :data="chartData" :options="options" />
+      </div>
     </div>
   </div>
 </template>
@@ -284,100 +335,58 @@ const equation = computed(() => {
   gap: 0.3rem;
 }
 
-.readout-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
+.methods {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-size-table);
 }
 
-.readout-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.25rem 0.55rem;
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-sm);
+.methods th,
+.methods td {
+  padding: 0.32rem 0.55rem;
+  border-bottom: 1px solid var(--border-primary);
+  text-align: left;
+}
+
+.methods th {
   background: var(--background-tertiary);
-  color: var(--content-primary);
-  font-size: var(--text-size-control);
+  color: var(--content-secondary);
   font-weight: var(--font-weight-semibold);
 }
 
-.readout-pill.primary {
-  border-color: var(--color-brand);
-  background: var(--color-brand);
-  color: var(--content-inverse);
+.methods td.num,
+.methods th.num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 
-.readout-pill.ghost {
-  background: transparent;
-  color: var(--content-secondary);
-  font-weight: var(--font-weight-medium);
-}
-
-.readout-pill.warn {
-  border-color: var(--data-brand-muted);
-  background: var(--background-brand-muted);
-  color: var(--color-brand);
-  font-weight: var(--font-weight-medium);
-}
-
-.readout-eq {
+.muted {
   color: var(--content-tertiary);
-  font-family: var(--font-family-mono);
-  font-size: var(--text-size-caption);
 }
 
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  color: var(--content-secondary);
+.hint {
+  margin: 0;
+  color: var(--content-tertiary);
   font-size: var(--text-size-annotation);
-  gap: 0.85rem;
 }
 
-.leg {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.dot {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-}
-
-.dot.fit {
-  background: var(--data-ink);
-}
-
-.dot.above {
-  background: var(--data-brand);
-}
-
-.dot.inband {
-  background: var(--data-slate);
-}
-
-.dot.map {
-  width: 8px;
-  height: 8px;
-  box-sizing: content-box;
-  border: 2px solid var(--border-inverse);
-  background: var(--data-endurance);
-}
-
-.dash {
-  display: inline-block;
-  width: 24px;
-  border-top: 2px dashed var(--data-reference);
-  vertical-align: middle;
-}
-
+/* Same framing as the other plots, so the corner bar has a border to sit on. */
 .chart-wrap {
   position: relative;
-  height: clamp(320px, 60vh, 480px);
+  display: flex;
+  overflow: hidden;
+  height: var(--chart-height, clamp(320px, 60vh, 480px));
+  box-sizing: border-box;
+  flex-direction: column;
+  padding: 0.85rem 1rem 0.9rem;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--background-card);
+}
+
+.plot {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
 }
 </style>

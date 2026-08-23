@@ -7,6 +7,7 @@ import {
   onMounted,
   ref,
   useId,
+  watch,
 } from "vue";
 import Simplebar from "simplebar-vue";
 
@@ -41,12 +42,25 @@ const drawerOpen = ref(false);
 
 const tablist = ref<HTMLElement | null>(null);
 const mainScroller = ref<ComponentPublicInstance | null>(null);
+const panelItems = ref<HTMLElement | null>(null);
+const panelFooter = ref<HTMLElement | null>(null);
+const panelWidth = ref<number | null>(null);
 
 const tabs = computed(() => props.items.filter((item) => item.parentKey == null));
 const children = computed(() => props.items.filter((item) => item.parentKey === props.activeTab));
 const hasChildren = computed(() => children.value.length > 0);
 const panelVisible = computed(() => hasChildren.value && (!isMobile.value || drawerOpen.value));
 const panelExpanded = computed(() => (isMobile.value ? drawerOpen.value : !desktopCollapsed.value));
+// Folded to the icon rail: labels are dropped but every entry keeps its icon.
+const railCollapsed = computed(() => !isMobile.value && desktopCollapsed.value);
+const toggleLabel = computed(() => {
+  if (isMobile.value) return "Close sidebar";
+  return railCollapsed.value ? "Expand sidebar" : "Collapse sidebar";
+});
+const toggleIcon = computed(() => {
+  if (isMobile.value) return "fa-xmark";
+  return railCollapsed.value ? "fa-chevron-right" : "fa-chevron-left";
+});
 // Keyboard entry point for the tablist: the active tab, or the first one when
 // `activeTab` matches nothing.
 const focusableTabKey = computed(
@@ -115,6 +129,32 @@ function onKeydown(event: KeyboardEvent) {
 let mql: MediaQueryList | null = null;
 let resizeTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** Width the element wants for its content, ignoring the width we feed back. */
+function naturalWidth(element: HTMLElement | null): number {
+  if (!element) return 0;
+  const { width, minWidth } = element.style;
+  element.style.width = "max-content";
+  element.style.minWidth = "0";
+  const measured = element.getBoundingClientRect().width;
+  element.style.width = width;
+  element.style.minWidth = minWidth;
+  return measured;
+}
+
+// The submenu lives inside SimpleBar's absolutely positioned scroller, so the
+// panel can't size itself to its content. Measure both the entries and the
+// footer toggle so neither is ever the cramped one.
+async function measurePanel() {
+  await nextTick();
+  if (!panelVisible.value || railCollapsed.value) return;
+  const width = Math.ceil(
+    Math.max(naturalWidth(panelItems.value), naturalWidth(panelFooter.value))
+  );
+  if (width > 0) panelWidth.value = width;
+}
+
+watch([children, panelVisible, railCollapsed], () => void measurePanel());
+
 function notifyLayoutResize() {
   void nextTick(() => window.dispatchEvent(new Event("resize")));
   if (resizeTimer) clearTimeout(resizeTimer);
@@ -128,6 +168,9 @@ onMounted(() => {
   mql = window.matchMedia?.(MOBILE_QUERY) ?? null;
   mql?.addEventListener("change", onViewportChange);
   document.addEventListener("keydown", onKeydown);
+  void measurePanel();
+  // Labels shift once the workspace font swaps in.
+  void document.fonts?.ready.then(() => void measurePanel());
 });
 
 onBeforeUnmount(() => {
@@ -157,8 +200,8 @@ defineExpose({
         :class="{ open: drawerOpen }"
         :aria-expanded="drawerOpen"
         :aria-controls="panelId"
-        :aria-label="drawerOpen ? 'Close section menu' : 'Open section menu'"
-        :title="drawerOpen ? 'Close section menu' : 'Open section menu'"
+        :aria-label="drawerOpen ? 'Close sidebar' : 'Open sidebar'"
+        :title="drawerOpen ? 'Close sidebar' : 'Open sidebar'"
         @click="togglePanel"
       >
         <i class="fa-solid fa-bars" aria-hidden="true" />
@@ -202,6 +245,7 @@ defineExpose({
         'with-panel': hasChildren && !isMobile,
         'panel-collapsed': hasChildren && !isMobile && desktopCollapsed,
       }"
+      :style="panelWidth ? { '--workspace-panel-width': `${panelWidth}px` } : undefined"
     >
       <div
         v-if="isMobile && drawerOpen"
@@ -214,42 +258,11 @@ defineExpose({
         v-if="panelVisible"
         :id="panelId"
         class="workspace-panel"
-        :class="{ drawer: isMobile, collapsed: !isMobile && desktopCollapsed }"
+        :class="{ drawer: isMobile, collapsed: railCollapsed }"
         aria-label="Section contents"
       >
-        <div class="panel-header">
-          <h2 class="panel-title">Menu</h2>
-          <button
-            v-if="isMobile || !desktopCollapsed"
-            type="button"
-            class="panel-toggle"
-            :aria-expanded="panelExpanded"
-            :aria-controls="panelId"
-            :aria-label="isMobile ? 'Close section menu' : 'Collapse section menu'"
-            :title="isMobile ? 'Close section menu' : 'Collapse section menu'"
-            @click="togglePanel"
-          >
-            <i
-              :class="['fa-solid', isMobile ? 'fa-xmark' : 'fa-chevron-left']"
-              aria-hidden="true"
-            />
-          </button>
-          <button
-            v-else
-            type="button"
-            class="panel-toggle rail-toggle"
-            :aria-expanded="false"
-            :aria-controls="panelId"
-            aria-label="Expand section menu"
-            title="Expand section menu"
-            @click="togglePanel"
-          >
-            <i class="fa-solid fa-chevron-right" aria-hidden="true" />
-          </button>
-        </div>
-
-        <Simplebar v-if="isMobile || !desktopCollapsed" class="panel-scroller">
-          <div class="panel-items">
+        <Simplebar class="panel-scroller">
+          <div ref="panelItems" class="panel-items">
             <button
               v-for="child in children"
               :key="child.key"
@@ -258,13 +271,30 @@ defineExpose({
               :class="{ active: child.key === activeAnchor }"
               :aria-current="child.key === activeAnchor ? 'true' : undefined"
               :disabled="child.disabled"
+              :aria-label="railCollapsed ? child.label : undefined"
+              :title="railCollapsed ? child.label : undefined"
               @click="selectChild(child)"
             >
               <i v-if="child.icon" :class="['panel-icon', child.icon]" aria-hidden="true" />
-              <span>{{ child.label }}</span>
+              <span v-if="!railCollapsed">{{ child.label }}</span>
             </button>
           </div>
         </Simplebar>
+
+        <div ref="panelFooter" class="panel-footer">
+          <button
+            type="button"
+            class="panel-toggle footer-toggle"
+            :aria-expanded="panelExpanded"
+            :aria-controls="panelId"
+            :aria-label="toggleLabel"
+            :title="toggleLabel"
+            @click="togglePanel"
+          >
+            <i :class="['fa-solid', toggleIcon]" aria-hidden="true" />
+            <span v-if="!railCollapsed">{{ toggleLabel }}</span>
+          </button>
+        </div>
       </nav>
 
       <main class="workspace-main" role="tabpanel" :aria-labelledby="tabId(activeTab)">
@@ -437,47 +467,11 @@ defineExpose({
   transition: width var(--workspace-collapse-duration) var(--workspace-collapse-easing);
 }
 
-.panel-header {
-  display: flex;
-  min-height: 3rem;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.5rem 0.65rem 0.5rem 1.1rem;
-  border-bottom: 1px solid var(--border-muted);
-  gap: 0.5rem;
-}
-
-.panel-title {
-  overflow: hidden;
-  margin: 0;
-  color: var(--content-tertiary);
-  font-size: var(--text-size-overline);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-overline);
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
-/* Folded rail: the toggle sits on top and the title turns on its side so the
- * panel stays labelled at 48px wide. */
-.workspace-panel.collapsed .panel-header {
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  padding: 0.65rem 0;
-  border-bottom: 0;
-}
-
-.workspace-panel.collapsed .panel-title {
-  order: 1;
-  writing-mode: vertical-rl;
-}
-
+/* This box and .panel-footer are measured at their content width and fed back
+ * as the panel width, so entries and the toggle always fit on one line. */
 .panel-items {
   display: flex;
+  max-width: var(--workspace-panel-max-width);
   flex-direction: column;
   padding: 0.5rem 0;
 }
@@ -506,7 +500,13 @@ defineExpose({
     color 0.12s ease,
     background 0.12s ease,
     border-color 0.12s ease;
-  white-space: normal;
+  white-space: nowrap;
+}
+
+.panel-item span {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 
 .panel-item:disabled {
@@ -527,6 +527,35 @@ defineExpose({
 
 .panel-item.active .panel-icon {
   color: var(--color-brand);
+}
+
+/* Folded rail: only the icons remain, so entries centre inside the 48px strip. */
+.workspace-panel.collapsed .panel-item {
+  justify-content: center;
+  padding: 0.5rem 0;
+}
+
+.panel-footer {
+  display: flex;
+  max-width: var(--workspace-panel-max-width);
+  flex: 0 0 auto;
+  padding: 0.4rem 0.5rem;
+  border-top: 1px solid var(--border-muted);
+}
+
+.footer-toggle {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 0 0.6rem;
+  font: inherit;
+  font-size: var(--text-size-control);
+  gap: 0.6rem;
+  white-space: nowrap;
+}
+
+.workspace-panel.collapsed .footer-toggle {
+  justify-content: center;
+  padding: 0;
 }
 
 .workspace-main {

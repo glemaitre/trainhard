@@ -2,10 +2,14 @@
 import { computed } from "vue";
 import { fmtZoneWatts, POWER_ZONE_ROWS } from "../lib/zones";
 
-const props = defineProps<{
-  ftp: number | null;
-  map: number | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    ftp: number | null;
+    map: number | null;
+    showSummary?: boolean;
+  }>(),
+  { showSummary: true }
+);
 
 const ratio = computed(() =>
   props.ftp != null && props.map != null && props.map > 0 ? props.ftp / props.map : null
@@ -14,7 +18,7 @@ const ratio = computed(() =>
 
 <template>
   <div class="zones">
-    <div class="anchor-row">
+    <div v-if="showSummary" class="anchor-row">
       <span v-if="ftp != null" class="anchor-pill">FTP {{ Math.round(ftp) }} W</span>
       <span v-else class="anchor-pill ghost">FTP not set</span>
       <span v-if="map != null" class="anchor-pill">MAP {{ Math.round(map) }} W</span>

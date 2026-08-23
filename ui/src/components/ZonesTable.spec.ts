@@ -16,4 +16,13 @@ describe("ZonesTable", () => {
     expect(wrapper.text()).toContain("Set MAP and FTP");
     expect(wrapper.find("table").exists()).toBe(false);
   });
+
+  it("can hide the threshold summary when the card header already shows it", () => {
+    const wrapper = mount(ZonesTable, {
+      props: { ftp: 250, map: 320, showSummary: false },
+    });
+    expect(wrapper.find(".anchor-row").exists()).toBe(false);
+    expect(wrapper.text()).toContain("Coggan");
+    expect(wrapper.text()).toContain("Grappe");
+  });
 });

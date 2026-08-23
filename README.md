@@ -58,7 +58,7 @@ Theme is taken from [glemaitre/gravly](https://github.com/glemaitre/gravly)
 pixi run ui-install
 
 # Run the backend API and the Vue dev server in two separate terminals
-pixi run api            # FastAPI on http://127.0.0.1:8000
+pixi run api            # FastAPI on http://127.0.0.1:8000 (applies Alembic migrations on start/reload)
 pixi run ui             # Vite on  http://127.0.0.1:5173
 ```
 

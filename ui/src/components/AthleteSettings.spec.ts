@@ -17,6 +17,8 @@ const athlete: AthleteDetail = {
   map_watts: null,
   ftp_source: null,
   map_source: null,
+  hr_max_bpm: null,
+  hr_source: null,
   thresholds_updated_at: null,
 };
 

@@ -15,8 +15,9 @@ from trainhard.domain.identity.service import (
 )
 from trainhard.infrastructure.database.models import Athlete, User, Workout
 
-FtpSource = Literal["ftp_20min", "ftp_60min", "ftp_cp2", "ftp_cp3", "tp", "manual"]
+FtpSource = Literal["ftp_20min", "ftp_60min", "ftp_cp2", "ftp_cp3", "tp", "map", "manual"]
 MapSource = Literal["estimate", "ftp", "manual"]
+HrSource = Literal["window_3m", "window_6m", "window_1y", "observed", "tp", "manual"]
 
 
 def _athlete_ftp_from_settings(ath: Athlete | None) -> float | None:
@@ -79,6 +80,8 @@ class AthleteDetailOut(BaseModel):
     map_watts: float | None = None
     ftp_source: str | None = None
     map_source: str | None = None
+    hr_max_bpm: float | None = None
+    hr_source: str | None = None
     thresholds_updated_at: datetime | None = None
 
 
@@ -94,6 +97,8 @@ class AthleteEditIn(BaseModel):
     map_watts: float | None = None
     ftp_source: FtpSource | None = None
     map_source: MapSource | None = None
+    hr_max_bpm: float | None = None
+    hr_source: HrSource | None = None
 
 
 class WorkoutSummaryOut(BaseModel):
@@ -380,6 +385,43 @@ class HrMaxOut(BaseModel):
     athlete_id: uuid.UUID
     # Keyed by '3m' / '6m' / '1y' — matches the periods the UI shows.
     periods: dict[str, HrMaxWindowOut]
+    # Filled when the request also asked for a specific period / start / end.
+    observed: HrMaxWindowOut | None = None
+
+
+class HrCurvePoint(BaseModel):
+    duration_s: int
+    max_hr: float
+    p50: float | None
+    p90: float | None
+    p95: float | None
+    p99: float | None
+    best_day: date | None
+    samples_count: int
+    ride_count: int
+
+
+class HrCurveOut(BaseModel):
+    athlete_id: uuid.UUID
+    start: date | None
+    end: date | None
+    period: str | None
+    ride_count: int
+    excluded_outliers: int
+    exclude_outliers: bool
+    points: list[HrCurvePoint]
+
+
+class HrDistributionOut(BaseModel):
+    athlete_id: uuid.UUID
+    start: date | None
+    end: date | None
+    period: str | None
+    ride_count: int
+    bin_width_bpm: int
+    total_seconds: int
+    # Seconds recorded in each 1 bpm bin; index i covers [i, i+1) bpm.
+    seconds_per_bpm: list[int]
 
 
 class PmcPointOut(BaseModel):

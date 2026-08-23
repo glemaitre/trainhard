@@ -92,6 +92,8 @@ def athlete_detail(
         map_watts=row.map_watts,
         ftp_source=row.ftp_source,
         map_source=row.map_source,
+        hr_max_bpm=row.hr_max_bpm,
+        hr_source=row.hr_source,
         thresholds_updated_at=row.thresholds_updated_at,
     )
 
@@ -118,6 +120,8 @@ def _athlete_detail_out(session: Session, row: Athlete) -> AthleteDetailOut:
         map_watts=row.map_watts,
         ftp_source=row.ftp_source,
         map_source=row.map_source,
+        hr_max_bpm=row.hr_max_bpm,
+        hr_source=row.hr_source,
         thresholds_updated_at=row.thresholds_updated_at,
     )
 
@@ -160,7 +164,14 @@ def edit_athlete(
     if body.settings_patch is not None:
         row.settings = {**(row.settings or {}), **body.settings_patch}
 
-    threshold_fields = ("ftp_watts", "map_watts", "ftp_source", "map_source")
+    threshold_fields = (
+        "ftp_watts",
+        "map_watts",
+        "ftp_source",
+        "map_source",
+        "hr_max_bpm",
+        "hr_source",
+    )
     if fields & set(threshold_fields):
         if "ftp_watts" in fields:
             row.ftp_watts = body.ftp_watts
@@ -170,6 +181,10 @@ def edit_athlete(
             row.ftp_source = body.ftp_source
         if "map_source" in fields:
             row.map_source = body.map_source
+        if "hr_max_bpm" in fields:
+            row.hr_max_bpm = body.hr_max_bpm
+        if "hr_source" in fields:
+            row.hr_source = body.hr_source
         row.thresholds_updated_at = datetime.now(UTC)
 
     session.add(row)

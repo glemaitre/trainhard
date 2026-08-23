@@ -1,95 +1,15 @@
 <script setup lang="ts">
-defineProps<{
-  hrMax: number;
-}>();
+import { HR_ZONE_ROWS, type HrZoneRow } from "../lib/zones";
 
-interface HrZone {
-  key: string;
-  label: string;
-  frenchName: string;
-  englishName: string;
-  // null for either bound means open-ended (<upper or >lower). Both null
-  // means "not significant" — HR can't track these efforts (I6, I7).
-  lower: number | null;
-  upper: number | null;
-  significant: boolean;
-  sensation: string;
-}
+withDefaults(
+  defineProps<{
+    hrMax: number;
+    showSummary?: boolean;
+  }>(),
+  { showSummary: true }
+);
 
-const ZONES: HrZone[] = [
-  {
-    key: "I1",
-    label: "Recovery",
-    frenchName: "Intensité légère",
-    englishName: "Light / Recovery",
-    lower: null,
-    upper: 0.75,
-    significant: true,
-    sensation: "Relaxed, easy conversation",
-  },
-  {
-    key: "I2",
-    label: "Endurance",
-    frenchName: "Intensité moyenne",
-    englishName: "Fundamental Endurance",
-    lower: 0.75,
-    upper: 0.85,
-    significant: true,
-    sensation: "Exhaustion after 3–4 h, easy conversation",
-  },
-  {
-    key: "I3",
-    label: "Tempo",
-    frenchName: "Intensité soutenue",
-    englishName: "Tempo",
-    lower: 0.85,
-    upper: 0.92,
-    significant: true,
-    sensation: "Progressive muscle pain, difficult conversation",
-  },
-  {
-    key: "I4",
-    label: "Threshold",
-    frenchName: "Intensité seuil",
-    englishName: "Threshold",
-    lower: 0.92,
-    upper: 0.96,
-    significant: true,
-    sensation: "Difficult conversation, exhaustion after 20 min",
-  },
-  {
-    key: "I5",
-    label: "VO₂max",
-    frenchName: "Intensité sure-critique",
-    englishName: "VO₂max",
-    lower: 0.96,
-    upper: 1.0,
-    significant: true,
-    sensation: "Conversation impossible, exhaustion after 5 min",
-  },
-  {
-    key: "I6",
-    label: "Anaerobic",
-    frenchName: "Intensité sous-maximale",
-    englishName: "Anaerobic",
-    lower: null,
-    upper: null,
-    significant: false,
-    sensation: "Extreme suffering, maximal muscle pain",
-  },
-  {
-    key: "I7",
-    label: "Sprint",
-    frenchName: "Intensité maximale",
-    englishName: "Sprint",
-    lower: null,
-    upper: null,
-    significant: false,
-    sensation: "Feeling of apnea",
-  },
-];
-
-function fmtBpm(z: HrZone, hrMax: number): string {
+function fmtBpm(z: HrZoneRow, hrMax: number): string {
   if (!z.significant) return "N/S";
   if (z.lower === null && z.upper !== null) {
     return `<${Math.round(z.upper * hrMax)} bpm`;
@@ -102,7 +22,7 @@ function fmtBpm(z: HrZone, hrMax: number): string {
   }
   return "";
 }
-function fmtPct(z: HrZone): string {
+function fmtPct(z: HrZoneRow): string {
   if (!z.significant) return "N/S";
   if (z.lower === null && z.upper !== null) return `<${Math.round(z.upper * 100)}%`;
   if (z.upper === null && z.lower !== null) return `>${Math.round(z.lower * 100)}%`;
@@ -115,7 +35,7 @@ function fmtPct(z: HrZone): string {
 
 <template>
   <div class="hr-zones">
-    <div class="anchor-row">
+    <div v-if="showSummary" class="anchor-row">
       <span class="anchor-pill">HRmax {{ Math.round(hrMax) }} bpm</span>
       <span class="anchor-pill ghost">Grappe ESIE — % of HRmax</span>
     </div>
@@ -130,7 +50,7 @@ function fmtPct(z: HrZone): string {
         </tr>
       </thead>
       <tbody>
-        <tr v-for="z in ZONES" :key="z.key" :class="{ 'not-significant': !z.significant }">
+        <tr v-for="z in HR_ZONE_ROWS" :key="z.key" :class="{ 'not-significant': !z.significant }">
           <td class="effort">{{ z.label }}</td>
           <td class="zone-key" :title="`${z.frenchName} / ${z.englishName}`">
             {{ z.key }}

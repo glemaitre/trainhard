@@ -46,3 +46,13 @@ def test_patch_athlete_thresholds(client: TestClient, registered_user: dict[str,
     fetched = client.get(f"/api/athletes/{athlete_id}", headers=headers)
     assert fetched.json()["ftp_watts"] == 280
     assert fetched.json()["map_watts"] == 355
+
+    hr = client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={"hr_max_bpm": 191, "hr_source": "observed"},
+    )
+    assert hr.status_code == 200, hr.text
+    assert hr.json()["hr_max_bpm"] == 191
+    assert hr.json()["hr_source"] == "observed"
+    assert hr.json()["thresholds_updated_at"] is not None

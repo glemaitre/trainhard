@@ -10,6 +10,9 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from trainhard.domain.analytics.hr_curve import BIN_CENTERS as HR_BIN_CENTERS
+from trainhard.domain.analytics.hr_curve import BIN_WIDTH_BPM as HR_BIN_WIDTH_BPM
+from trainhard.domain.analytics.hr_curve import NBINS as HR_NBINS
 from trainhard.domain.analytics.pmc import ATL_TAU_DEFAULT, CTL_TAU_DEFAULT, compute_pmc
 from trainhard.domain.analytics.power_curve import (
     CP_TO_FTP_RATIO,
@@ -23,6 +26,7 @@ from trainhard.domain.analytics.power_curve import (
 from trainhard.domain.identity.service import require_athlete_access
 from trainhard.infrastructure.database.models import (
     PlannedWorkout,
+    RideHrCurve,
     RidePowerCurve,
     User,
     Workout,
@@ -33,6 +37,9 @@ from trainhard.interfaces.http.schemas import (
     CpTwoParamOut,
     FtpFitPoint,
     FtpOut,
+    HrCurveOut,
+    HrCurvePoint,
+    HrDistributionOut,
     HrMaxOut,
     HrMaxWindowOut,
     MapCandidatePoint,
@@ -50,6 +57,10 @@ from trainhard.interfaces.http.schemas import (
 
 router = APIRouter()
 
+# The 1-second curve point holds the raw 1 Hz sample histogram, so its bin
+# counts are seconds spent at that heart rate.
+HR_DISTRIBUTION_DURATION_S = 1
+
 
 def _history_fences(session: Session, athlete_id: uuid.UUID) -> dict[int, float]:
     """Outlier fences over every ride we hold for the athlete.
@@ -66,17 +77,68 @@ def _history_fences(session: Session, athlete_id: uuid.UUID) -> dict[int, float]
     return outlier_fences([(d, mp) for d, mp in session.execute(stmt).all()])
 
 
+def _hr_history_fences(session: Session, athlete_id: uuid.UUID) -> dict[int, float]:
+    stmt = (
+        select(RideHrCurve.duration_s, RideHrCurve.max_hr)
+        .join(Workout, RideHrCurve.workout_id == Workout.workout_id)
+        .where(Workout.athlete_id == athlete_id)
+    )
+    return outlier_fences([(d, hr) for d, hr in session.execute(stmt).all()])
+
+
+def _hr_max_for_range(
+    session: Session,
+    athlete_id: uuid.UUID,
+    start: date | None,
+    end: date,
+) -> HrMaxWindowOut:
+    stmt = (
+        select(Workout.workout_id, Workout.workout_day, Workout.max_hr)
+        .where(Workout.athlete_id == athlete_id)
+        .where(Workout.max_hr.is_not(None))
+        .where(Workout.workout_day <= end)
+    )
+    if start is not None:
+        stmt = stmt.where(Workout.workout_day >= start)
+    rows = session.execute(stmt).all()
+    if not rows:
+        return HrMaxWindowOut(
+            start=start or end,
+            end=end,
+            hr_max=None,
+            workout_count=0,
+            best_workout_id=None,
+            best_day=None,
+        )
+    best_wid, best_day, best_hr = max(rows, key=lambda x: (float(x[2]), x[1]))
+    return HrMaxWindowOut(
+        start=start or min(d for _wid, d, _hr in rows),
+        end=end,
+        hr_max=float(best_hr),
+        workout_count=len(rows),
+        best_workout_id=int(best_wid),
+        best_day=best_day,
+    )
+
+
 @router.get("/api/athletes/{athlete_id}/hr-max", response_model=HrMaxOut)
 def athlete_hr_max(
     athlete_id: uuid.UUID,
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
+    start: date | None = None,
+    end: date | None = None,
+    period: Literal["3m", "6m", "1y", "all"] | None = Query(
+        default=None,
+        description="Shortcut window for the extra `observed` slot — "
+        "overrides start/end when set. The 3m/6m/1y periods are always returned.",
+    ),
 ) -> HrMaxOut:
     """HRmax over the last 3 months / 6 months / 1 year.
 
     Picks the highest ``Workout.max_hr`` in each window; ties broken by
-    most recent date. One query for the longest window, filtered in
-    Python for the shorter ones.
+    most recent date. When ``period`` / ``start`` / ``end`` are given, also
+    fills ``observed`` for that window.
     """
     today = date.today()
     windows: dict[str, date] = {
@@ -98,11 +160,11 @@ def athlete_hr_max(
         .order_by(Workout.workout_day)
     ).all()
 
-    def stats_since(start: date) -> HrMaxWindowOut:
-        filtered = [(wid, d, hr) for wid, d, hr in rows if d >= start]
+    def stats_since(start_day: date) -> HrMaxWindowOut:
+        filtered = [(wid, d, hr) for wid, d, hr in rows if d >= start_day]
         if not filtered:
             return HrMaxWindowOut(
-                start=start,
+                start=start_day,
                 end=today,
                 hr_max=None,
                 workout_count=0,
@@ -111,7 +173,7 @@ def athlete_hr_max(
             )
         best_wid, best_day, best_hr = max(filtered, key=lambda x: (float(x[2]), x[1]))
         return HrMaxWindowOut(
-            start=start,
+            start=start_day,
             end=today,
             hr_max=float(best_hr),
             workout_count=len(filtered),
@@ -119,9 +181,15 @@ def athlete_hr_max(
             best_day=best_day,
         )
 
+    observed = None
+    if period is not None or start is not None or end is not None:
+        resolved_start, resolved_end = _resolve_period(period, start, end)
+        observed = _hr_max_for_range(session, athlete_id, resolved_start, resolved_end or today)
+
     return HrMaxOut(
         athlete_id=athlete_id,
-        periods={key: stats_since(start) for key, start in windows.items()},
+        periods={key: stats_since(start_day) for key, start_day in windows.items()},
+        observed=observed,
     )
 
 
@@ -240,6 +308,167 @@ def athlete_power_curve(
         excluded_outliers=sum(excluded.values()),
         exclude_outliers=exclude_outliers,
         points=points,
+    )
+
+
+@router.get("/api/athletes/{athlete_id}/hr-curve", response_model=HrCurveOut)
+def athlete_hr_curve(
+    athlete_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+    start: date | None = None,
+    end: date | None = None,
+    period: Literal["3m", "6m", "1y", "all"] | None = Query(
+        default=None,
+        description="Shortcut window — overrides start/end when set.",
+    ),
+    exclude_outliers: bool = Query(
+        default=True,
+        description="Tukey-fence filter rides whose per-duration peak is "
+        "an outlier against the athlete's whole history. Default ON.",
+    ),
+) -> HrCurveOut:
+    resolved_start, resolved_end = _resolve_period(period, start, end)
+    require_athlete_access(session, athlete_id, current_user)
+    stmt = (
+        select(
+            RideHrCurve.duration_s,
+            RideHrCurve.histogram,
+            RideHrCurve.max_hr,
+            RideHrCurve.samples_count,
+            RideHrCurve.workout_id,
+            Workout.workout_day,
+        )
+        .join(Workout, RideHrCurve.workout_id == Workout.workout_id)
+        .where(Workout.athlete_id == athlete_id)
+    )
+    if resolved_start is not None:
+        stmt = stmt.where(Workout.workout_day >= resolved_start)
+    if resolved_end is not None:
+        stmt = stmt.where(Workout.workout_day <= resolved_end)
+    rows = session.execute(stmt).all()
+
+    if not rows:
+        return HrCurveOut(
+            athlete_id=athlete_id,
+            start=resolved_start,
+            end=resolved_end,
+            period=period,
+            ride_count=0,
+            excluded_outliers=0,
+            exclude_outliers=exclude_outliers,
+            points=[],
+        )
+
+    agg, excluded = aggregate_histograms(
+        [(d, h, mh, sc, day) for d, h, mh, sc, _wid, day in rows],
+        fences=_hr_history_fences(session, athlete_id) if exclude_outliers else None,
+        n_bins=HR_NBINS,
+    )
+    ride_ids = {wid for _d, _h, _mh, _sc, wid, _day in rows}
+    sorted_durations = sorted(agg.keys())
+    raw_max = [agg[d]["max_power"] for d in sorted_durations]
+    raw_p50: list[float | None] = [None] * len(sorted_durations)
+    raw_p90: list[float | None] = [None] * len(sorted_durations)
+    raw_p95: list[float | None] = [None] * len(sorted_durations)
+    raw_p99: list[float | None] = [None] * len(sorted_durations)
+    for i, d in enumerate(sorted_durations):
+        p50, p90, p95, p99 = percentiles_from_hist(
+            agg[d]["histogram"],
+            (0.50, 0.90, 0.95, 0.99),
+            centers=HR_BIN_CENTERS,
+            n_bins=HR_NBINS,
+        )
+        raw_p50[i], raw_p90[i], raw_p95[i], raw_p99[i] = p50, p90, p95, p99
+
+    capped_max = enforce_monotonic_decreasing(raw_max)
+
+    def _cap(series: list[float | None]) -> list[float | None]:
+        filled = [v if v is not None else 0.0 for v in series]
+        capped = enforce_monotonic_decreasing(filled)
+        return [c if s is not None else None for c, s in zip(capped, series, strict=False)]
+
+    capped_p50 = _cap(raw_p50)
+    capped_p90 = _cap(raw_p90)
+    capped_p95 = _cap(raw_p95)
+    capped_p99 = _cap(raw_p99)
+    best_days = [agg[d]["best_day"] for d in sorted_durations]
+    for i in range(1, len(best_days)):
+        if capped_max[i] != raw_max[i]:
+            best_days[i] = best_days[i - 1]
+
+    points = [
+        HrCurvePoint(
+            duration_s=d,
+            max_hr=capped_max[i],
+            p50=capped_p50[i],
+            p90=capped_p90[i],
+            p95=capped_p95[i],
+            p99=capped_p99[i],
+            best_day=best_days[i],
+            samples_count=agg[d]["samples_count"],
+            ride_count=agg[d]["ride_count"],
+        )
+        for i, d in enumerate(sorted_durations)
+    ]
+    return HrCurveOut(
+        athlete_id=athlete_id,
+        start=resolved_start,
+        end=resolved_end,
+        period=period,
+        ride_count=len(ride_ids),
+        excluded_outliers=sum(excluded.values()),
+        exclude_outliers=exclude_outliers,
+        points=points,
+    )
+
+
+@router.get("/api/athletes/{athlete_id}/hr-distribution", response_model=HrDistributionOut)
+def athlete_hr_distribution(
+    athlete_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+    start: date | None = None,
+    end: date | None = None,
+    period: Literal["3m", "6m", "1y", "all"] | None = Query(
+        default=None,
+        description="Shortcut window — overrides start/end when set.",
+    ),
+) -> HrDistributionOut:
+    """Seconds spent at each heart rate over the window.
+
+    The 1-second point of each ride's stored curve is the raw 1 Hz sample
+    histogram, so its bin counts are seconds. Summing them across rides
+    gives time-at-heart-rate, which the UI folds into zones.
+    """
+    resolved_start, resolved_end = _resolve_period(period, start, end)
+    require_athlete_access(session, athlete_id, current_user)
+    stmt = (
+        select(RideHrCurve.histogram, RideHrCurve.workout_id)
+        .join(Workout, RideHrCurve.workout_id == Workout.workout_id)
+        .where(Workout.athlete_id == athlete_id)
+        .where(RideHrCurve.duration_s == HR_DISTRIBUTION_DURATION_S)
+    )
+    if resolved_start is not None:
+        stmt = stmt.where(Workout.workout_day >= resolved_start)
+    if resolved_end is not None:
+        stmt = stmt.where(Workout.workout_day <= resolved_end)
+    rows = session.execute(stmt).all()
+
+    seconds = [0] * HR_NBINS
+    for histogram, _wid in rows:
+        for i in range(min(HR_NBINS, len(histogram))):
+            seconds[i] += int(histogram[i])
+
+    return HrDistributionOut(
+        athlete_id=athlete_id,
+        start=resolved_start,
+        end=resolved_end,
+        period=period,
+        ride_count=len({wid for _h, wid in rows}),
+        bin_width_bpm=HR_BIN_WIDTH_BPM,
+        total_seconds=sum(seconds),
+        seconds_per_bpm=seconds,
     )
 
 

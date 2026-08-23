@@ -99,6 +99,8 @@ class Athlete(Base):
     map_watts: Mapped[float | None] = mapped_column(Float)
     ftp_source: Mapped[str | None] = mapped_column(String(32))
     map_source: Mapped[str | None] = mapped_column(String(32))
+    hr_max_bpm: Mapped[float | None] = mapped_column(Float)
+    hr_source: Mapped[str | None] = mapped_column(String(32))
     thresholds_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     owner: Mapped[User | None] = relationship(
@@ -280,6 +282,9 @@ class Ride(Base):
     power_curve: Mapped[list[RidePowerCurve]] = relationship(
         back_populates="ride", cascade="all, delete-orphan"
     )
+    hr_curve: Mapped[list[RideHrCurve]] = relationship(
+        back_populates="ride", cascade="all, delete-orphan"
+    )
 
 
 class RidePowerCurve(Base):
@@ -306,6 +311,27 @@ class RidePowerCurve(Base):
     histogram: Mapped[list[int]] = mapped_column(JSON)
 
     ride: Mapped[Ride] = relationship(back_populates="power_curve")
+
+
+class RideHrCurve(Base):
+    """One row per (ride, duration) holding max + histogram of rolling-mean HR."""
+
+    __tablename__ = "ride_hr_curve"
+    __table_args__ = (UniqueConstraint("ride_id", "duration_s"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ride_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("rides.id", ondelete="CASCADE"), index=True
+    )
+    workout_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("workouts.workout_id", ondelete="CASCADE"), index=True
+    )
+    duration_s: Mapped[int] = mapped_column(Integer, index=True)
+    max_hr: Mapped[float] = mapped_column(Float)
+    samples_count: Mapped[int] = mapped_column(Integer)
+    histogram: Mapped[list[int]] = mapped_column(JSON)
+
+    ride: Mapped[Ride] = relationship(back_populates="hr_curve")
 
 
 class RideLap(Base):

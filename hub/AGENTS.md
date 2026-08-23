@@ -35,7 +35,7 @@ Data flow: CLI or HTTP → ingest use case → `TPClient` → upsert ORM rows �
 
 Auth: local JWT (OAuth2 password). TrainingPeaks is optional, linked via `athletes.tp_athlete_id`. Coaches store an encrypted `Production_tpAuth` cookie. No SMTP — invite links are copied by hand.
 
-Schema changes: Alembic revision + `pixi run trainhard db init` (`alembic upgrade head`). Destructive reset: `pixi run db-reset`.
+Schema changes: Alembic revision under `migrations/versions/`. `pixi run api` (and FastAPI startup) runs `alembic upgrade head`, so a new revision is applied when the reloader restarts. Destructive reset: `pixi run db-reset`.
 
 ## Tests
 

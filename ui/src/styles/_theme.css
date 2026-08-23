@@ -268,14 +268,17 @@
   );
   --navbar-height: 60px;
   --workspace-tab-height: 52px;
+
+  /* Fallback until WorkspaceLayout measures its widest submenu entry. */
   --workspace-panel-width: 272px;
+  --workspace-panel-max-width: 340px;
   --workspace-panel-rail-width: 48px;
   --workspace-collapse-duration: 0.2s;
   --workspace-collapse-easing: ease-in-out;
   --page-padding: 0.75rem;
 
-  /* Plot height a resizable ExpandableCard sets inline on its pane. Left
-   * invalid here so charts fall back to their responsive default. */
+  /* Plot height a ResizablePlot sets inline on its slot wrapper. Left invalid
+   * here so charts fall back to their responsive default. */
   --chart-height: initial;
   --radius-sm: 6px;
   --radius-md: 10px;
