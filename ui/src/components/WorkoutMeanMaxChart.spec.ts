@@ -1,0 +1,43 @@
+import { mount } from "@vue/test-utils";
+import { describe, expect, it, vi } from "vitest";
+import type { RidePowerCurve } from "../lib/api";
+import WorkoutMeanMaxChart from "./WorkoutMeanMaxChart.vue";
+
+vi.mock("vue-chartjs", () => ({
+  Line: {
+    name: "Line",
+    props: ["data", "options", "plugins"],
+    template: '<div class="line-chart-stub" />',
+  },
+}));
+
+const ride: RidePowerCurve = {
+  workout_id: 7,
+  athlete_id: "a1",
+  points: [{ duration_s: 60, max_power: 400, samples_count: 60 }],
+};
+
+describe("WorkoutMeanMaxChart", () => {
+  it("keeps the ride first and exposes editable comparison windows", async () => {
+    const wrapper = mount(WorkoutMeanMaxChart, {
+      props: {
+        title: "Mean Max Power",
+        unit: "W",
+        ride,
+        rideRange: { start: "Aug 19, 2026", end: "Aug 19, 2026" },
+        windows: [{ id: "pcw-1", window: { preset: "3m" }, color: "--data-sky" }],
+        series: [{ id: "pcw-1", color: "--data-sky", points: [], rideCount: 4 }],
+        allowComparisons: true,
+      },
+    });
+
+    const legendRows = wrapper.findAll("[data-dropdown-trigger] .series");
+    expect(legendRows).toHaveLength(2);
+    expect(legendRows[0].text()).toContain("Aug 19, 2026");
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    expect(wrapper.findAll(".curve")[0].text()).toContain("This ride");
+    await wrapper.get('[aria-label^="Remove curve"]').trigger("click");
+    expect(wrapper.emitted("update:windows")?.[0]).toEqual([[]]);
+  });
+});
