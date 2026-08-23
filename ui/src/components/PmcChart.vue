@@ -1,16 +1,28 @@
+<script lang="ts">
+import type { ChartSeriesToggleItem } from "./ChartSeriesToggle.vue";
+
+/** Curves this chart can draw, for a legend section owned by the parent. */
+export const PMC_SERIES: ChartSeriesToggleItem[] = [
+  { value: "TSS", label: "TSS", color: "var(--data-bar-muted)", shape: "bar" },
+  { value: "Fitness (CTL)", label: "Fitness (CTL)", color: "var(--data-brand)" },
+  { value: "Fatigue (ATL)", label: "Fatigue (ATL)", color: "var(--data-negative)" },
+  { value: "Form (TSB)", label: "Form (TSB)", color: "var(--data-positive)", shape: "dashed" },
+];
+
+export const PMC_SERIES_ALL = PMC_SERIES.map((item) => item.value);
+</script>
+
 <script setup lang="ts">
-import { computed, useSlots } from "vue";
+import { computed, ref, useSlots } from "vue";
 import { Chart } from "vue-chartjs";
 import {
   BarController,
   BarElement,
   CategoryScale,
   type ChartData,
-  type ChartEvent,
   type ChartOptions,
   Chart as ChartJS,
   Filler,
-  Legend,
   LinearScale,
   LineController,
   LineElement,
@@ -22,7 +34,10 @@ import {
 import { useTheme } from "../composables/useTheme";
 import type { PmcPoint } from "../lib/api";
 import { readThemeNumber, readThemeToken } from "../lib/theme";
-import ChartSelectorBar, { CHART_SELECTOR_BAR_PADDING } from "./ChartSelectorBar.vue";
+import ChartSelectorBar, {
+  CHART_SELECTOR_BAR_GAP,
+  CHART_SELECTOR_BAR_PADDING,
+} from "./ChartSelectorBar.vue";
 
 ChartJS.register(
   BarController,
@@ -33,22 +48,32 @@ ChartJS.register(
   LineElement,
   PointElement,
   Filler,
-  Legend,
   Tooltip
 );
 
-const props = defineProps<{
-  points: PmcPoint[];
-  // First ISO day that is forecast (zero-TSS extrapolation). Points with
-  // `day >= forecastStart` are rendered dashed on the CTL/ATL/TSB lines to
-  // visually distinguish "what we have" from "what the model projects".
-  forecastStart?: string | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    points: PmcPoint[];
+    // First ISO day that is forecast (zero-TSS extrapolation). Points with
+    // `day >= forecastStart` are rendered dashed on the CTL/ATL/TSB lines to
+    // visually distinguish "what we have" from "what the model projects".
+    forecastStart?: string | null;
+    /** Curves to draw, picked in the parent's legend. */
+    series?: string[];
+  }>(),
+  { series: () => PMC_SERIES_ALL }
+);
 
 const slots = useSlots();
 const hasSelectorBar = computed(() => Boolean(slots.selectors));
 
 const { resolved } = useTheme();
+
+const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
+
+function onSelectorBarHeight(px: number) {
+  selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
+}
 
 // Chart.js only accepts literal colors, so tokens are resolved when the config
 // is built. Touching `resolved` makes the reads re-run on a live theme switch.
@@ -63,7 +88,6 @@ const chartTheme = computed(() => {
     grid: readThemeToken("--data-grid"),
     fontTick: readThemeNumber("--chart-font-size-tick"),
     fontAxis: readThemeNumber("--chart-font-size-axis"),
-    fontLegend: readThemeNumber("--chart-font-size-legend"),
     weightSemibold: readThemeNumber("--font-weight-semibold"),
   };
 });
@@ -98,9 +122,8 @@ function forecastDash(ctx: ScriptableLineSegmentContext): number[] | undefined {
   return ctx.p1DataIndex >= fi ? [5, 4] : undefined;
 }
 
-const chartData = computed<ChartData<"bar" | "line">>(() => ({
-  labels: labels.value,
-  datasets: [
+const chartData = computed<ChartData<"bar" | "line">>(() => {
+  const datasets: ChartData<"bar" | "line">["datasets"] = [
     {
       type: "bar" as const,
       label: "TSS",
@@ -164,13 +187,14 @@ const chartData = computed<ChartData<"bar" | "line">>(() => ({
           forecastIndex.value >= 0 && ctx.p1DataIndex >= forecastIndex.value ? [2, 3] : [5, 4],
       },
     },
-  ],
-}));
-
-function setCursor(event: ChartEvent, cursor: string) {
-  const target = event.native?.target;
-  if (target instanceof HTMLElement) target.style.cursor = cursor;
-}
+  ];
+  return {
+    labels: labels.value,
+    datasets: datasets.filter(
+      (dataset) => typeof dataset.label === "string" && props.series.includes(dataset.label)
+    ),
+  };
+});
 
 const options = computed<ChartOptions<"bar" | "line">>(() => ({
   responsive: true,
@@ -178,15 +202,9 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
   animation: false,
   interaction: { mode: "index", intersect: false },
   // Keeps the plot clear of the corner selector bar, which overhangs the frame.
-  layout: { padding: { top: hasSelectorBar.value ? CHART_SELECTOR_BAR_PADDING : 0 } },
+  layout: { padding: { top: hasSelectorBar.value ? selectorBarHeight.value : 0 } },
   plugins: {
-    legend: {
-      position: "bottom",
-      labels: { usePointStyle: true, boxWidth: 10, font: { size: chartTheme.value.fontLegend } },
-      // Legend entries toggle their series, so they should read as clickable.
-      onHover: (event) => setCursor(event, "pointer"),
-      onLeave: (event) => setCursor(event, "default"),
-    },
+    legend: { display: false },
     tooltip: {
       callbacks: {
         title: (items: TooltipItem<"bar" | "line">[]) => {
@@ -255,8 +273,8 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
 </script>
 
 <template>
-  <div class="pmc-chart" :class="{ framed: hasSelectorBar }">
-    <ChartSelectorBar v-if="hasSelectorBar">
+  <div class="pmc-chart framed">
+    <ChartSelectorBar v-if="hasSelectorBar" @height="onSelectorBarHeight">
       <slot name="selectors" />
     </ChartSelectorBar>
     <Chart type="bar" :data="chartData" :options="options" />

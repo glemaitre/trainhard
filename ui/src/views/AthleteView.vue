@@ -20,12 +20,13 @@ import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceL
 import AthleteSettings from "../components/AthleteSettings.vue";
 import RolesCard from "../components/RolesCard.vue";
 import SentInvitationsCard from "../components/SentInvitationsCard.vue";
-import PmcChart from "../components/PmcChart.vue";
+import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "../components/PmcChart.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
 import ProfileHrCard from "../components/ProfileHrCard.vue";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
 import ChartLegendSelect from "../components/ChartLegendSelect.vue";
+import ChartSeriesToggle from "../components/ChartSeriesToggle.vue";
 import TimeWindowSelect from "../components/TimeWindowSelect.vue";
 import SyncProgressLog from "../components/SyncProgressLog.vue";
 import FitnessWeeklySummary from "../components/FitnessWeeklySummary.vue";
@@ -148,6 +149,7 @@ function scrollToBlockKey(key: string) {
 
 // Profile charts carry their own window selector, inline in the chart corner.
 const profilePmcWindow = ref<TimeWindow>({ preset: "3m" });
+const profilePmcSeries = ref<string[]>([...PMC_SERIES_ALL]);
 const profilePmcData = ref<AthletePmc | null>(null);
 const profilePmcLoading = ref(false);
 const profilePmcError = ref<string | null>(null);
@@ -1031,7 +1033,11 @@ async function onSelect(key: string) {
             storage-key="profile-fitness-status"
             label="Resize fitness status height"
           >
-            <PmcChart :points="profilePmcData.points" :forecast-start="null">
+            <PmcChart
+              :points="profilePmcData.points"
+              :forecast-start="null"
+              :series="profilePmcSeries"
+            >
               <template #selectors>
                 <ChartLegendSelect
                   title="Fitness–Fatigue"
@@ -1049,6 +1055,7 @@ async function onSelect(key: string) {
                   </template>
                   <template #default="{ close }">
                     <TimeWindowSelect v-model="profilePmcWindow" @done="close" />
+                    <ChartSeriesToggle v-model="profilePmcSeries" :items="PMC_SERIES" />
                   </template>
                 </ChartLegendSelect>
               </template>

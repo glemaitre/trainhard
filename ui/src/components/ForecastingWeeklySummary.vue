@@ -3,7 +3,8 @@ import { computed, onMounted, ref } from "vue";
 import type { AthletePmc, PlannedWorkout, WorkoutSummary } from "../lib/api";
 import { fmtDuration, fmtKm } from "../lib/format";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
-import PmcChart from "./PmcChart.vue";
+import ChartSeriesToggle from "./ChartSeriesToggle.vue";
+import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "./PmcChart.vue";
 import { addDaysIso, formatIsoDay, todayIso } from "../lib/timeWindow";
 
 type View = "chart" | "table";
@@ -38,6 +39,7 @@ interface WeekRow {
 }
 
 const view = ref<View>("chart");
+const visibleSeries = ref<string[]>([...PMC_SERIES_ALL]);
 const range = ref<DateRange | null>(null);
 const draftStart = ref("");
 const draftEnd = ref("");
@@ -300,27 +302,35 @@ onMounted(() => {
           </button>
         </div>
         <div class="legend-frame" data-dropdown-anchor>
-          <ChartLegendSelect title="Time of interest" :range="rangeLabels">
+          <ChartLegendSelect title="Forecast" :range="rangeLabels">
             <template #default="{ close }">
-              <div class="range-menu">
-                <span>From</span>
-                <input v-model="draftStart" type="date" :max="draftEnd" aria-label="From" />
-                <span>to</span>
-                <input v-model="draftEnd" type="date" :min="draftStart" aria-label="To" />
-                <button
-                  type="button"
-                  class="apply"
-                  :disabled="!draftValid"
-                  @click="
-                    () => {
-                      applyDraft();
-                      close();
-                    }
-                  "
-                >
-                  Apply
-                </button>
-              </div>
+              <section class="range-section">
+                <h3 class="heading">Time of interest</h3>
+                <div class="range-menu">
+                  <span>From</span>
+                  <input v-model="draftStart" type="date" :max="draftEnd" aria-label="From" />
+                  <span>to</span>
+                  <input v-model="draftEnd" type="date" :min="draftStart" aria-label="To" />
+                  <button
+                    type="button"
+                    class="apply"
+                    :disabled="!draftValid"
+                    @click="
+                      () => {
+                        applyDraft();
+                        close();
+                      }
+                    "
+                  >
+                    Apply
+                  </button>
+                </div>
+              </section>
+              <ChartSeriesToggle
+                v-if="view === 'chart'"
+                v-model="visibleSeries"
+                :items="PMC_SERIES"
+              />
             </template>
           </ChartLegendSelect>
         </div>
@@ -336,9 +346,12 @@ onMounted(() => {
       role="tabpanel"
       aria-labelledby="forecast-view-chart"
     >
-      <div v-if="pmc && pmc.points.length > 0" class="chart-frame">
-        <PmcChart :points="pmc.points" :forecast-start="pmc.forecast_start" />
-      </div>
+      <PmcChart
+        v-if="pmc && pmc.points.length > 0"
+        :points="pmc.points"
+        :forecast-start="pmc.forecast_start"
+        :series="visibleSeries"
+      />
       <p v-else class="state">No TSS data yet for this athlete. Sync some workouts first.</p>
     </div>
 
@@ -483,10 +496,26 @@ onMounted(() => {
   color: var(--content-negative);
 }
 
+.range-section {
+  display: flex;
+  min-width: 14rem;
+  flex-direction: column;
+  padding-bottom: 0.35rem;
+}
+
+.range-section .heading {
+  padding: 0.6rem 0.8rem 0.4rem;
+  margin: 0;
+  color: var(--content-primary);
+  font-size: var(--text-size-body);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* Indented under the heading, so the row reads as belonging to the section. */
 .range-menu {
   display: flex;
   align-items: center;
-  padding: 0.5rem 0.8rem;
+  padding: 0.35rem 1rem 0.35rem 1.6rem;
   color: var(--content-secondary);
   gap: 0.35rem;
   white-space: nowrap;
@@ -521,14 +550,6 @@ onMounted(() => {
 }
 
 /* Frame matching PmcChart and PowerCurveCompare on the other cards. */
-.chart-frame {
-  box-sizing: border-box;
-  padding: 0.85rem 1rem 0.9rem;
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-md);
-  background: var(--background-card);
-}
-
 .table-wrap {
   max-width: 100%;
   border: 1px solid var(--border-primary);

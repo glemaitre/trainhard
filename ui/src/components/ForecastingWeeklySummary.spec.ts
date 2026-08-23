@@ -101,6 +101,29 @@ describe("ForecastingWeeklySummary", () => {
     expect(loadPlanned).toHaveBeenCalledWith("2026-01-01", "2026-02-01");
   });
 
+  it("keeps the time window and the curves in one legend", async () => {
+    const wrapper = mountSummary();
+    await flushPromises();
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+
+    expect(wrapper.findAll('[role="menu"] h3').map((heading) => heading.text())).toEqual([
+      "Time of interest",
+      "Curves",
+    ]);
+
+    const fatigue = wrapper
+      .findAll('[role="menuitemcheckbox"]')
+      .find((item) => item.text().includes("Fatigue"))!;
+    await fatigue.trigger("click");
+
+    expect(wrapper.getComponent({ name: "PmcChart" }).props("series")).toEqual([
+      "TSS",
+      "Fitness (CTL)",
+      "Form (TSB)",
+    ]);
+  });
+
   it("stores a range the athlete applies", async () => {
     const wrapper = mountSummary();
     await flushPromises();

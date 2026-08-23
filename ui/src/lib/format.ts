@@ -40,6 +40,38 @@ export function fmtBpm(value: number | null | undefined): string {
   return `${Math.round(value)} bpm`;
 }
 
+/**
+ * When an activity happened, e.g. "Wed, Aug 19, 2026, 5:26 AM". Falls back to
+ * the calendar day alone when there is no recorded start time.
+ */
+export function fmtActivityWhen(
+  startTime: string | null | undefined,
+  day: string | null | undefined
+): string {
+  if (startTime) {
+    const at = new Date(startTime);
+    if (!Number.isNaN(at.getTime())) {
+      return at.toLocaleString(undefined, {
+        weekday: "short",
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+        hour: "numeric",
+        minute: "2-digit",
+      });
+    }
+  }
+  const parts = day ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(day) : null;
+  if (!parts) return "";
+  const at = new Date(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3]));
+  return at.toLocaleDateString(undefined, {
+    weekday: "short",
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
+}
+
 // Maps a TrainingPeaks sport family to a FontAwesome 6 icon class.
 const SPORT_ICON: Record<string, string> = {
   Bike: "fa-solid fa-bicycle",

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { Line } from "vue-chartjs";
 import {
   CategoryScale,
@@ -15,12 +15,16 @@ import {
 import { useTheme } from "../composables/useTheme";
 import { fmtChartTime } from "../lib/metrics";
 import { readThemeToken, type ThemeToken } from "../lib/theme";
+import { CHART_SELECTOR_BAR_GAP, CHART_SELECTOR_BAR_PADDING } from "./ChartSelectorBar.vue";
+import PlotHintLegend from "./PlotHintLegend.vue";
 
 ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Title, Tooltip, Filler);
 
 const props = withDefaults(
   defineProps<{
     title: string;
+    /** Optional note behind an info glyph next to the legend title. */
+    hint?: string;
     colorToken: ThemeToken;
     fillColorToken: ThemeToken;
     unit?: string;
@@ -37,6 +41,12 @@ const emit = defineEmits<{
 }>();
 
 const { resolved } = useTheme();
+
+const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
+
+function onSelectorBarHeight(px: number) {
+  selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
+}
 
 // Chart.js only accepts literal colors, so tokens are resolved when the config
 // is built. Touching `resolved` makes the reads re-run on a live theme switch.
@@ -71,6 +81,8 @@ const options = computed(() => ({
   maintainAspectRatio: false,
   animation: false as const,
   interaction: { mode: "index" as const, intersect: false },
+  // Keeps the plot clear of the corner legend, which overhangs the frame.
+  layout: { padding: { top: selectorBarHeight.value } },
   onHover: (_event: unknown, elements: { index: number }[]) => {
     if (elements.length === 0) return;
     const idx = elements[0].index;
@@ -109,51 +121,38 @@ const options = computed(() => ({
 </script>
 
 <template>
-  <div class="metric-chart" @mouseleave="emit('hover', null)">
-    <div class="chart-header">
-      <span class="dot" :style="{ background: `var(${colorToken})` }" />
-      <span class="title">{{ title }}</span>
-      <span v-if="unit" class="unit text-muted">{{ unit }}</span>
-    </div>
-    <div class="chart-wrap" :style="{ height: `${height}px` }">
+  <div class="metric-chart" :style="{ height: `${height}px` }" @mouseleave="emit('hover', null)">
+    <PlotHintLegend :title="title" :hint="hint" @height="onSelectorBarHeight" />
+    <div class="plot">
       <Line :data="chartData" :options="options" />
     </div>
   </div>
 </template>
 
 <style scoped>
+/* Same framing as the profile plots, so the corner bar has a border to sit on. */
 .metric-chart {
+  position: relative;
+  display: flex;
+
+  /* Clips the corner bar to the rounded border it is flush with. */
+  overflow: hidden;
+  box-sizing: border-box;
+  flex-direction: column;
   padding: 0.85rem 1rem 0.9rem;
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
 }
 
-.chart-header {
-  display: flex;
-  align-items: baseline;
-  margin-bottom: 0.3rem;
-  gap: 0.5rem;
+/* The legend is a label, so it must not swallow hover over the plot. */
+.metric-chart :deep(.chart-selector-bar) {
+  pointer-events: none;
 }
 
-.dot {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  transform: translateY(-1px);
-}
-
-.title {
-  font-size: var(--text-size-chart-title);
-  font-weight: var(--font-weight-semibold);
-}
-
-.unit {
-  font-size: var(--text-size-caption);
-}
-
-.chart-wrap {
+.plot {
   position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
 }
 </style>

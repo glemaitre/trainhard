@@ -50,6 +50,27 @@ describe("PowerCurveWindows", () => {
     expect(removed.map((item) => item.window.preset)).toEqual(["3m"]);
   });
 
+  it("keeps a fixed ride first while all comparison curves remain removable", async () => {
+    const wrapper = mount(PowerCurveWindows, {
+      props: {
+        modelValue: defaultPowerCurveWindows(),
+        fixedCurve: {
+          label: "This ride",
+          color: "--data-brand",
+          range: { start: "Aug 19, 2026", end: "Aug 19, 2026" },
+        },
+        reservedColors: ["--data-brand"],
+      },
+    });
+
+    expect(wrapper.findAll(".curve")[0].classes()).toContain("fixed");
+    expect(wrapper.findAll(".curve")[0].text()).toContain("This ride");
+    expect(wrapper.get('[aria-label^="Remove curve"]').attributes("disabled")).toBeUndefined();
+
+    await wrapper.get('[aria-label^="Remove curve"]').trigger("click");
+    expect(wrapper.emitted("update:modelValue")?.[0]).toEqual([[]]);
+  });
+
   it("hides add once six windows are present", () => {
     const windows: PowerCurveWindow[] = [
       { id: "a", window: { preset: "3m" }, color: "--data-brand" },

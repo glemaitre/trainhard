@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { PowerZoneTimeRow } from "../lib/powerZoneTimeDistribution";
 import type { ThemeToken } from "../lib/theme";
 import { fmtSecondsAsHMS } from "../lib/format";
+import { CHART_SELECTOR_BAR_GAP, CHART_SELECTOR_BAR_PADDING } from "./ChartSelectorBar.vue";
+import PlotHintLegend from "./PlotHintLegend.vue";
 
 const props = withDefaults(
   defineProps<{
+    title: string;
+    hint?: string;
     rows: PowerZoneTimeRow[];
     totalSeconds: number;
     /** Header for the "range" column. Defaults to power. */
@@ -21,6 +25,12 @@ const props = withDefaults(
     emptyMessage: "No power samples with timing in this track window.",
   }
 );
+
+const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
+
+function onSelectorBarHeight(px: number) {
+  selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
+}
 
 /** Show duration inside the colored bar when the share is wide enough to fit text. */
 const INNER_LABEL_MIN_PROP = 0.11;
@@ -47,7 +57,8 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
 </script>
 
 <template>
-  <div class="zone-dist">
+  <div class="zone-dist" :style="{ paddingTop: `calc(0.85rem + ${selectorBarHeight}px)` }">
+    <PlotHintLegend :title="title" :hint="hint" @height="onSelectorBarHeight" />
     <table class="zone-table">
       <thead>
         <tr>
@@ -92,8 +103,19 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
 
 <style scoped>
 .zone-dist {
+  position: relative;
+  overflow: hidden;
   width: 100%;
   min-width: 0;
+  box-sizing: border-box;
+  padding: 0.85rem 1rem 0.9rem;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--background-card);
+}
+
+.zone-dist :deep(.chart-selector-bar) {
+  pointer-events: none;
 }
 
 .zone-table {

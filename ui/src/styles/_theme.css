@@ -254,6 +254,7 @@
   --brush-grip-ring: var(--palette-white-85);
   --brush-divider: var(--palette-white-70);
   --map-route: var(--data-brand);
+  --map-route-selected: var(--data-brand-selected);
   --map-start: var(--data-positive);
   --map-end: var(--data-negative);
   --map-cursor: var(--palette-slate-800);

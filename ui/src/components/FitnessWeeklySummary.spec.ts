@@ -83,6 +83,38 @@ async function selectMarchWindow(wrapper: ReturnType<typeof mountSummary>["wrapp
   await selectWindow(wrapper, "2026-03-01", "2026-03-31");
 }
 
+const CHART_SIZE = { width: 600, height: 300 };
+
+type ExternalTooltip = (context: {
+  chart: { width: number; height: number };
+  tooltip: {
+    opacity: number;
+    caretX: number;
+    caretY: number;
+    dataPoints: { dataIndex: number }[];
+  };
+}) => void;
+
+/** Drives the external tooltip on the one week that carries the fixtures. */
+async function hoverWeek(
+  wrapper: ReturnType<typeof mountSummary>["wrapper"],
+  caret: { caretX: number; caretY: number }
+) {
+  const bar = wrapper.findComponent(Bar);
+  const data = bar.props("data") as { datasets: { data: number[] }[] };
+  const options = bar.props("options") as ChartOptions<"bar">;
+  const external = options.plugins?.tooltip?.external as unknown as ExternalTooltip;
+  external({
+    chart: CHART_SIZE,
+    tooltip: {
+      opacity: 1,
+      ...caret,
+      dataPoints: [{ dataIndex: data.datasets[0].data.findIndex((value) => value > 0) }],
+    },
+  });
+  await flushPromises();
+}
+
 describe("FitnessWeeklySummary", () => {
   it("loads lazily on mount and defaults to the chart", async () => {
     const { wrapper, loadWorkouts, loadPmc } = mountSummary();
@@ -137,17 +169,16 @@ describe("FitnessWeeklySummary", () => {
     expect(secondPageRows[1].get(".week").text()).toBe("Jan 5 – Jan 11, 2026");
   });
 
-  it("titles the chart legend with the selected week and metric", async () => {
+  it("titles the chart legend with the plotted metric only", async () => {
     const { wrapper } = mountSummary();
     await flushPromises();
     await selectMarchWindow(wrapper);
 
     const legend = wrapper.get(".chart-frame [data-dropdown-trigger]");
-    expect(legend.text()).toContain("Training");
-    expect(legend.text()).toContain("Mar 30, 2026");
-    expect(legend.text()).toContain("Apr 5, 2026");
-    expect(legend.text()).toContain("· Distance (km)");
-    expect(wrapper.find(".selected-summary").exists()).toBe(false);
+    expect(legend.text()).toContain("Distance (km)");
+    expect(legend.text()).not.toContain("Training");
+    expect(legend.text()).not.toContain("from");
+    expect(wrapper.find(".bar-stats").exists()).toBe(false);
   });
 
   it("picks the plotted metric from the chart legend", async () => {
@@ -167,25 +198,63 @@ describe("FitnessWeeklySummary", () => {
     expect(wrapper.find(".metric-option").exists()).toBe(false);
   });
 
-  it("reports the whole week in the chart tooltip", async () => {
+  it("reports the whole week in the chart tooltip with icons", async () => {
     const { wrapper } = mountSummary();
     await flushPromises();
     await selectMarchWindow(wrapper);
 
-    const options = wrapper.findComponent(Bar).props("options") as ChartOptions<"bar">;
-    const label = options.plugins?.tooltip?.callbacks?.label as unknown as (item: {
-      dataIndex: number;
-    }) => string[] | string;
-    const lines = Array.from({ length: 6 }, (_, index) => label({ dataIndex: index })).flat();
+    await hoverWeek(wrapper, { caretX: 40, caretY: 200 });
 
-    expect(lines).toContain("Workouts: 2");
-    expect(lines).toContain("Time: 2h00");
-    expect(lines).toContain("Distance: 52.0 km");
-    expect(lines).toContain("Elevation: 750 m");
-    expect(lines).toContain("TSS: 92");
-    expect(lines).toContain("Fitness: 50.2");
-    expect(lines).toContain("Fatigue: 54.3");
-    expect(lines).toContain("Form: -4.1");
+    const tooltip = wrapper.get(".chart-tooltip");
+    expect(tooltip.text()).toContain("Workouts");
+    expect(tooltip.text()).toContain("2");
+    expect(tooltip.text()).toContain("Time");
+    expect(tooltip.text()).toContain("2h00");
+    expect(tooltip.text()).toContain("Distance");
+    expect(tooltip.text()).toContain("52.0 km");
+    expect(tooltip.text()).toContain("Elevation");
+    expect(tooltip.text()).toContain("750 m");
+    expect(tooltip.text()).toContain("TSS");
+    expect(tooltip.text()).toContain("92");
+    expect(tooltip.text()).toContain("Fitness");
+    expect(tooltip.text()).toContain("50.2");
+    expect(tooltip.text()).toContain("Fatigue");
+    expect(tooltip.text()).toContain("54.3");
+    expect(tooltip.text()).toContain("Form");
+    expect(tooltip.text()).toContain("-4.1");
+    expect(tooltip.find(".fa-person-biking").exists()).toBe(true);
+    expect(tooltip.find(".fa-clock").exists()).toBe(true);
+    expect(tooltip.find(".fa-route").exists()).toBe(true);
+    expect(tooltip.find(".fa-mountain").exists()).toBe(true);
+    expect(tooltip.find(".fa-bolt").exists()).toBe(true);
+    expect(tooltip.find(".fa-heart-pulse").exists()).toBe(true);
+    expect(tooltip.find(".fa-battery-half").exists()).toBe(true);
+    expect(tooltip.find(".fa-gauge-high").exists()).toBe(true);
+  });
+
+  it("keeps the chart tooltip inside the plot, which clips overflow", async () => {
+    const { wrapper } = mountSummary();
+    await flushPromises();
+    await selectMarchWindow(wrapper);
+    await hoverWeek(wrapper, { caretX: 300, caretY: 200 });
+
+    const box = wrapper.get(".chart-tooltip").element as HTMLElement;
+    Object.defineProperty(box, "offsetWidth", { value: 200, configurable: true });
+    Object.defineProperty(box, "offsetHeight", { value: 180, configurable: true });
+
+    // Room above the bar: centred on the caret, sitting on top of it.
+    await hoverWeek(wrapper, { caretX: 300, caretY: 250 });
+    expect(box.style.left).toBe("200px");
+    expect(box.style.top).toBe("62px");
+
+    // Tall bar against the right edge: drops below the caret, held inside.
+    await hoverWeek(wrapper, { caretX: 590, caretY: 20 });
+    expect(box.style.left).toBe("400px");
+    expect(box.style.top).toBe("28px");
+
+    // Short bar against the left edge: held inside.
+    await hoverWeek(wrapper, { caretX: 10, caretY: 250 });
+    expect(box.style.left).toBe("0px");
   });
 
   it("uses one custom time window for chart and table data", async () => {

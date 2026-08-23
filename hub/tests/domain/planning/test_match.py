@@ -5,7 +5,6 @@ from datetime import date
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
-
 from trainhard.domain.planning.match import match_workouts_to_plans
 from trainhard.infrastructure.database.models import PlannedWorkout, Workout
 
@@ -24,9 +23,7 @@ def _wid() -> int:
     return uuid.uuid4().int % 2_000_000_000 + 1_000_000
 
 
-def _workout(
-    athlete_id: uuid.UUID, workout_id: int, day: date, title: str
-) -> Workout:
+def _workout(athlete_id: uuid.UUID, workout_id: int, day: date, title: str) -> Workout:
     return Workout(
         workout_id=workout_id,
         athlete_id=athlete_id,

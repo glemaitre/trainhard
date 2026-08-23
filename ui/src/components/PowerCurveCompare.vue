@@ -61,11 +61,15 @@ const props = defineProps<{
     points: { duration_s: number; max_power: number; best_day?: string | null }[];
   }[];
   /** Y-axis unit. Heart-rate curves reuse this chart with `bpm`. */
-  unit?: "W" | "bpm";
+  unit?: "W" | "bpm" | "rpm";
 }>();
 
-const unitSuffix = computed(() => (props.unit === "bpm" ? "bpm" : "W"));
-const yAxisTitle = computed(() => (props.unit === "bpm" ? "Heart rate (bpm)" : "Power (W)"));
+const unitSuffix = computed(() =>
+  props.unit === "bpm" ? "bpm" : props.unit === "rpm" ? "rpm" : "W"
+);
+const yAxisTitle = computed(() =>
+  props.unit === "bpm" ? "Heart rate (bpm)" : props.unit === "rpm" ? "Cadence (rpm)" : "Power (W)"
+);
 
 const zoneDisplay = defineModel<ZoneDisplay>("zoneDisplay", { default: "none" });
 
@@ -174,6 +178,19 @@ function fmtDurationShort(secs: number): string {
 const chartData = computed<ChartData<"line">>(() => {
   void chartTheme.value;
   const datasets: any[] = [];
+  if (props.ride) {
+    datasets.push({
+      label: "This ride",
+      data: props.ride.points.map((p) => ({ x: p.duration_s, y: p.max_power })),
+      borderColor: chartTheme.value.ride,
+      backgroundColor: chartTheme.value.rideFill,
+      borderWidth: 2,
+      pointRadius: 3,
+      pointHoverRadius: 5.5,
+      tension: 0.25,
+      fill: true,
+    });
+  }
   if (props.windows && props.windows.length > 0) {
     for (const series of props.windows) {
       if (series.points.length === 0) continue;
@@ -209,19 +226,6 @@ const chartData = computed<ChartData<"line">>(() => {
       pointHoverRadius: 5,
       tension: 0.25,
       fill: false,
-    });
-  }
-  if (props.ride) {
-    datasets.push({
-      label: "This ride",
-      data: props.ride.points.map((p) => ({ x: p.duration_s, y: p.max_power })),
-      borderColor: chartTheme.value.ride,
-      backgroundColor: chartTheme.value.rideFill,
-      borderWidth: 2,
-      pointRadius: 3,
-      pointHoverRadius: 5.5,
-      tension: 0.25,
-      fill: true,
     });
   }
   return { datasets };

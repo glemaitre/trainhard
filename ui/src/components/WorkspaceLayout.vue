@@ -474,9 +474,10 @@ defineExpose({
   gap: 0.25rem 1rem;
 }
 
-/* Same inline padding as .workspace-content, so the heading lines up with the cards. */
+/* Content-column inset plus ExpandableCard's 0.25rem chrome and 1rem header
+ * padding, so the title and date line up with the card titles. */
 .workspace-bar.aligned .bar-heading {
-  padding: 0 var(--page-padding);
+  padding: 0 calc(var(--page-padding) + 1.25rem);
 }
 
 .bar-title {
@@ -501,7 +502,7 @@ defineExpose({
 
 .bar-title-icon {
   flex-shrink: 0;
-  color: var(--content-tertiary);
+  color: inherit;
   font-size: var(--text-size-nav-relative);
 }
 

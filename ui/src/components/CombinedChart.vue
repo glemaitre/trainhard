@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { Line } from "vue-chartjs";
 import {
   CategoryScale,
   type ChartOptions,
   Chart as ChartJS,
   Filler,
-  Legend,
   LinearScale,
   LineElement,
   PointElement,
@@ -18,17 +17,14 @@ import { useTheme } from "../composables/useTheme";
 import type { TrackPoint } from "../lib/api";
 import { METRIC_SPECS, fmtChartTime, type MetricSpec } from "../lib/metrics";
 import { readThemeToken } from "../lib/theme";
+import ChartLegendSelect from "./ChartLegendSelect.vue";
+import ChartSelectorBar, {
+  CHART_SELECTOR_BAR_GAP,
+  CHART_SELECTOR_BAR_PADDING,
+} from "./ChartSelectorBar.vue";
+import ChartSeriesToggle, { type ChartSeriesToggleItem } from "./ChartSeriesToggle.vue";
 
-ChartJS.register(
-  CategoryScale,
-  LinearScale,
-  LineElement,
-  PointElement,
-  Title,
-  Tooltip,
-  Legend,
-  Filler
-);
+ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Title, Tooltip, Filler);
 
 const props = defineProps<{
   points: TrackPoint[];
@@ -41,6 +37,13 @@ const emit = defineEmits<{
 
 const { resolved } = useTheme();
 
+const selectedMetrics = ref<string[]>(METRIC_SPECS.map((spec) => spec.key));
+const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
+
+function onSelectorBarHeight(px: number) {
+  selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
+}
+
 // Chart.js only accepts literal colors, so tokens are resolved when the config
 // is built. Touching `resolved` makes the reads re-run on a live theme switch.
 const chartTheme = computed(() => {
@@ -51,8 +54,20 @@ const chartTheme = computed(() => {
   };
 });
 
-const visibleSpecs = computed<MetricSpec[]>(() =>
+const availableSpecs = computed<MetricSpec[]>(() =>
   METRIC_SPECS.filter((m) => props.availableMetrics.includes(m.key))
+);
+
+const visibleSpecs = computed(() =>
+  availableSpecs.value.filter((spec) => selectedMetrics.value.includes(spec.key))
+);
+
+const seriesItems = computed<ChartSeriesToggleItem[]>(() =>
+  availableSpecs.value.map((spec) => ({
+    value: spec.key,
+    label: `${spec.label} (${spec.unit})`,
+    color: `var(${spec.colorToken})`,
+  }))
 );
 
 const xs = computed(() => props.points.map((p) => p.t ?? 0));
@@ -103,16 +118,14 @@ const options = computed<ChartOptions<"line">>(() => {
     maintainAspectRatio: false,
     animation: false as const,
     interaction: { mode: "index" as const, intersect: false },
+    layout: { padding: { top: selectorBarHeight.value } },
     onHover: (_event: unknown, elements: { index: number }[]) => {
       if (elements.length === 0) return;
       const t = xs.value[elements[0].index];
       if (typeof t === "number") emit("hover", t);
     },
     plugins: {
-      legend: {
-        position: "bottom" as const,
-        labels: { usePointStyle: true, boxWidth: 10 },
-      },
+      legend: { display: false },
       tooltip: {
         callbacks: {
           title: (items: TooltipItem<"line">[]) => fmtChartTime(items[0].parsed.x ?? 0),
@@ -126,7 +139,11 @@ const options = computed<ChartOptions<"line">>(() => {
 
 <template>
   <div class="combined-chart" @mouseleave="emit('hover', null)">
-    <div class="hint text-muted">Click a legend entry to show or hide that metric.</div>
+    <ChartSelectorBar @height="onSelectorBarHeight">
+      <ChartLegendSelect title="Measurements">
+        <ChartSeriesToggle v-model="selectedMetrics" :items="seriesItems" />
+      </ChartLegendSelect>
+    </ChartSelectorBar>
     <div class="chart-wrap">
       <Line :data="chartData" :options="options" />
     </div>
@@ -135,15 +152,13 @@ const options = computed<ChartOptions<"line">>(() => {
 
 <style scoped>
 .combined-chart {
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
   padding: 0.85rem 1rem 1rem;
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
-}
-
-.hint {
-  margin-bottom: 0.35rem;
-  font-size: var(--text-size-caption);
 }
 
 .chart-wrap {

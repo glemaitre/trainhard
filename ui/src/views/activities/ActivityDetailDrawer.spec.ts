@@ -52,7 +52,13 @@ async function mountDrawer(activity = activities[0]) {
       plugins: [router],
       stubs: {
         PlannedSessionDetail: { template: '<div class="planned-detail" />' },
-        WorkoutView: { template: '<div class="workout-detail" />' },
+        WorkoutView: {
+          template: '<div class="workout-detail" />',
+          emits: ["when"],
+          setup(_: unknown, { emit }: { emit: (event: "when", label: string) => void }) {
+            emit("when", "Mon, Aug 24, 2026, 5:26 AM");
+          },
+        },
       },
     },
     attachTo: document.body,
@@ -87,6 +93,21 @@ describe("ActivityDetailDrawer", () => {
     toolbarButton("Next activity").click();
     await flushPromises();
     expect(wrapper.emitted("select")?.[0]).toEqual([activities[1]]);
+  });
+
+  it("labels the title row with the start time reported by the workout", async () => {
+    await mountDrawer(activities[1]);
+
+    const when = document.body.querySelector(".drawer-title .when")!;
+    expect(when.textContent).toBe("Mon, Aug 24, 2026, 5:26 AM");
+  });
+
+  it("falls back to the planned day when there is no start time", async () => {
+    await mountDrawer();
+
+    const when = document.body.querySelector(".drawer-title .when")!;
+    expect(when.textContent).toContain("2026");
+    expect(when.textContent).not.toContain(":");
   });
 
   it("expands to the canonical planned-session page", async () => {

@@ -9,11 +9,26 @@ vi.mock("../lib/api", () => ({
     track: vi.fn(),
     ridePowerCurve: vi.fn(),
     athletePowerCurve: vi.fn(),
+    athleteHrCurve: vi.fn(),
+  },
+}));
+
+vi.mock("vue-chartjs", () => ({
+  Line: {
+    name: "Line",
+    props: ["data", "options", "plugins"],
+    template: '<div class="line-chart-stub" />',
+  },
+  Bar: {
+    name: "Bar",
+    props: ["data", "options", "plugins"],
+    template: '<div class="bar-chart-stub" />',
   },
 }));
 
 import {
   api,
+  type AthleteDetail,
   type AthletePowerCurve,
   type Lap,
   type RidePowerCurve,
@@ -21,6 +36,9 @@ import {
   type WorkoutDetail,
 } from "../lib/api";
 import { clearCrumb, setCrumb, useBreadcrumb } from "../composables/useBreadcrumb";
+import CombinedChart from "../components/CombinedChart.vue";
+import MetricChart from "../components/MetricChart.vue";
+import MetricRangeSelector from "../components/MetricRangeSelector.vue";
 import WorkoutView from "./WorkoutView.vue";
 
 const lap: Lap = {
@@ -90,11 +108,51 @@ function workoutDetail(workoutId: number): WorkoutDetail {
 }
 
 const track: Track = {
-  points: [],
-  laps: [],
+  points: [
+    {
+      t: 0,
+      d: 0,
+      lat: null,
+      lng: null,
+      alt: 100,
+      speed: null,
+      power: 180,
+      hr: 120,
+      cadence: 80,
+      temp: null,
+    },
+    {
+      t: 1800,
+      d: 15000,
+      lat: null,
+      lng: null,
+      alt: 150,
+      speed: null,
+      power: 220,
+      hr: 145,
+      cadence: 88,
+      temp: null,
+    },
+    {
+      t: 3600,
+      d: 30000,
+      lat: null,
+      lng: null,
+      alt: 100,
+      speed: null,
+      power: 200,
+      hr: 135,
+      cadence: 84,
+      temp: null,
+    },
+  ],
+  laps: [
+    { index: 0, start_t: 0, end_t: 1800, duration_s: 1800, distance_m: 15000 },
+    { index: 1, start_t: 1800, end_t: 3600, duration_s: 1800, distance_m: 15000 },
+  ],
   has_gps: false,
   bounds: null,
-  available_metrics: [],
+  available_metrics: ["alt", "power", "hr", "cadence"],
 };
 
 const ridePowerCurve: RidePowerCurve = {
@@ -102,6 +160,30 @@ const ridePowerCurve: RidePowerCurve = {
   athlete_id: "a1",
   points: [{ duration_s: 60, max_power: 400, samples_count: 1 }],
 };
+
+function athleteWithZones(): AthleteDetail {
+  return {
+    athlete_id: "a1",
+    tp_athlete_id: null,
+    first_name: "Ada",
+    last_name: "Lovelace",
+    email: null,
+    workout_count: 1,
+    settings: {
+      powerZones: [{ workoutTypeId: 0, zones: [{ label: "Endurance", minimum: 0, maximum: 250 }] }],
+      heartRateZones: [{ workoutTypeId: 0, zones: [{ label: "Easy", minimum: 0, maximum: 150 }] }],
+    },
+    settings_synced_at: null,
+    last_workout_synced_at: null,
+    ftp_watts: 250,
+    map_watts: null,
+    ftp_source: null,
+    map_source: null,
+    hr_max_bpm: 180,
+    hr_source: null,
+    thresholds_updated_at: null,
+  };
+}
 
 const athletePowerCurve: AthletePowerCurve = {
   athlete_id: "a1",
@@ -152,13 +234,15 @@ async function mountWorkout(options: { embedded?: boolean; workoutId?: string } 
 }
 
 function cardTitles(wrapper: VueWrapper): string[] {
-  return wrapper.findAll(".expandable-card .title-text").map((title) => title.text());
+  return wrapper
+    .findAll(".expandable-card")
+    .map((candidate) => candidate.get(".title-text").text());
 }
 
 function card(wrapper: VueWrapper, title: string) {
   return wrapper
     .findAll(".expandable-card")
-    .find((candidate) => candidate.find(".title-text").text() === title)!;
+    .find((candidate) => candidate.get(".title-text").text() === title)!;
 }
 
 function clickPowerView(wrapper: VueWrapper, label: string) {
@@ -184,6 +268,28 @@ beforeEach(() => {
   vi.mocked(api.track).mockResolvedValue(track);
   vi.mocked(api.ridePowerCurve).mockResolvedValue(ridePowerCurve);
   vi.mocked(api.athletePowerCurve).mockResolvedValue(athletePowerCurve);
+  vi.mocked(api.athleteHrCurve).mockResolvedValue({
+    athlete_id: "a1",
+    start: null,
+    end: null,
+    period: "3m",
+    ride_count: 4,
+    excluded_outliers: 0,
+    exclude_outliers: true,
+    points: [
+      {
+        duration_s: 60,
+        max_hr: 175,
+        p50: null,
+        p90: null,
+        p95: null,
+        p99: null,
+        best_day: "2026-03-01",
+        samples_count: 1,
+        ride_count: 1,
+      },
+    ],
+  });
 });
 
 afterEach(() => {
@@ -192,10 +298,10 @@ afterEach(() => {
 });
 
 describe("WorkoutView", () => {
-  it("stacks overview, power, heart rate and laps", async () => {
+  it("stacks overview, power, heart rate, cadence and laps", async () => {
     const { wrapper } = await mountWorkout();
 
-    expect(cardTitles(wrapper)).toEqual(["Overview", "Power", "Heart rate", "Laps"]);
+    expect(cardTitles(wrapper)).toEqual(["Overview", "Power", "Heart rate", "Cadence", "Laps"]);
     expect(wrapper.get(".bar-heading .bar-title").text()).toBe("Sweet spot 7");
     expect(card(wrapper, "Laps").find(".lap-embedded").exists()).toBe(true);
   });
@@ -206,8 +312,14 @@ describe("WorkoutView", () => {
     expect(wrapper.find(".workspace").exists()).toBe(true);
     expect(wrapper.findAll(".panel-item").map((item) => item.text())).toEqual([
       "Overview",
+      "Map",
+      "Measurements",
       "Power",
+      "Range selection",
       "Heart rate",
+      "Range selection",
+      "Cadence",
+      "Range selection",
       "Laps",
     ]);
 
@@ -234,6 +346,20 @@ describe("WorkoutView", () => {
     expect(router.currentRoute.value.query.section).toBe("calendar");
   });
 
+  it("opens the overview pane when a section is picked in the panel", async () => {
+    const { wrapper } = await mountWorkout();
+    const overview = card(wrapper, "Overview");
+
+    expect(overview.find("#block-overview-map").exists()).toBe(false);
+
+    await panelItem(wrapper, "Map").trigger("click");
+    await flushPromises();
+
+    expect(overview.find("#block-overview-map").exists()).toBe(true);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(panelItem(wrapper, "Map").attributes("aria-current")).toBe("true");
+  });
+
   it("disables the panel links whose card is missing", async () => {
     vi.mocked(api.workout).mockResolvedValue({ ...workoutDetail(7), ride: null });
     const { wrapper } = await mountWorkout();
@@ -242,7 +368,15 @@ describe("WorkoutView", () => {
       .findAll(".panel-item")
       .filter((item) => item.attributes("disabled") !== undefined)
       .map((item) => item.text());
-    expect(disabled).toEqual(["Power", "Heart rate", "Laps"]);
+    expect(disabled).toEqual([
+      "Power",
+      "Range selection",
+      "Heart rate",
+      "Range selection",
+      "Cadence",
+      "Range selection",
+      "Laps",
+    ]);
   });
 
   it("drops the workspace shell and the title block when embedded", async () => {
@@ -252,7 +386,7 @@ describe("WorkoutView", () => {
     expect(wrapper.find(".panel-item").exists()).toBe(false);
     expect(wrapper.find(".bar-heading").exists()).toBe(false);
     expect(wrapper.text()).not.toContain("Sweet spot 7");
-    expect(cardTitles(wrapper)).toEqual(["Overview", "Power", "Heart rate", "Laps"]);
+    expect(cardTitles(wrapper)).toEqual(["Overview", "Power", "Heart rate", "Cadence", "Laps"]);
   });
 
   it("shows the notes column and the summary stats in the overview body", async () => {
@@ -280,15 +414,100 @@ describe("WorkoutView", () => {
     const overview = card(wrapper, "Overview");
 
     expect(overview.find(".map-block").exists()).toBe(false);
-    expect(overview.find(".metric-controls").exists()).toBe(false);
+    expect(overview.find(".section-heading").exists()).toBe(false);
 
     await overview.find(".more").trigger("click");
 
     expect(overview.find(".map-block").exists()).toBe(true);
-    expect(overview.find(".metric-controls").exists()).toBe(true);
+    expect(overview.findComponent(CombinedChart).exists()).toBe(true);
+    expect(overview.findComponent(MetricRangeSelector).exists()).toBe(false);
+    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual([
+      "Map",
+      "Measurements",
+    ]);
+    expect(overview.get("[data-dropdown-trigger]").text()).toContain("Measurements");
+    expect(overview.text()).not.toContain("Click a legend entry");
+    expect(overview.text()).not.toContain("Single chart");
+    expect(overview.text()).not.toContain("Multiple charts");
+    expect(overview.text()).not.toContain("Uniform bins");
   });
 
-  it("loads both power curves over three months and switches to the distribution", async () => {
+  it("shows the ride curve as the main content of each metric card", async () => {
+    const { wrapper } = await mountWorkout();
+
+    expect(wrapper.findAll('[role="tooltip"]').map((tooltip) => tooltip.text())).toEqual([
+      "Open See more to select a portion of this activity.",
+      "Open See more to select a portion of this activity.",
+      "Open See more to select a portion of this activity.",
+    ]);
+    expect(card(wrapper, "Power").findComponent(MetricChart).props("ys")).toEqual([180, 220, 200]);
+    expect(card(wrapper, "Heart rate").findComponent(MetricChart).props("ys")).toEqual([
+      120, 145, 135,
+    ]);
+    expect(card(wrapper, "Cadence").findComponent(MetricChart).props("ys")).toEqual([80, 88, 84]);
+  });
+
+  it("puts the ride-curve legend on each distribution pane", async () => {
+    vi.mocked(api.athlete).mockResolvedValue(athleteWithZones());
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+    const heartRate = card(wrapper, "Heart rate");
+    const cadence = card(wrapper, "Cadence");
+
+    await clickPowerView(wrapper, "Distribution");
+    await heartRate
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Distribution")!
+      .trigger("click");
+    await cadence
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Distribution")!
+      .trigger("click");
+
+    expect(power.find(".legend-title").text()).toBe("Power");
+    expect(heartRate.find(".legend-title").text()).toBe("Heart rate");
+    expect(cadence.find(".legend-title").text()).toBe("Cadence");
+    expect([power, heartRate, cadence].map((pane) => pane.get('[role="tooltip"]').text())).toEqual([
+      "Open See more to select a portion of this activity.",
+      "Open See more to select a portion of this activity.",
+      "Open See more to select a portion of this activity.",
+    ]);
+  });
+
+  it("keeps each metric range independent and filters the ride curve", async () => {
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+    const heartRate = card(wrapper, "Heart rate");
+    const cadence = card(wrapper, "Cadence");
+
+    await power.find(".more").trigger("click");
+    await heartRate.find(".more").trigger("click");
+    await cadence.find(".more").trigger("click");
+
+    expect(power.findComponent(MetricRangeSelector).exists()).toBe(true);
+    expect(power.find("h2").text()).toBe("Range selection");
+    expect(power.text()).not.toContain("Selected power statistics");
+    expect(heartRate.find("h2").text()).toBe("Range selection");
+    expect(cadence.find("h2").text()).toBe("Range selection");
+    expect(power.find(".map-block").exists()).toBe(true);
+    expect(power.find(".lap-seg").exists()).toBe(false);
+    expect(power.findAll('[role="tooltip"]').map((tooltip) => tooltip.text())).toEqual([
+      "Open See more to select a portion of this activity.",
+      "Drag the handles to analyse a portion of this activity.",
+    ]);
+
+    power.findComponent(MetricRangeSelector).vm.$emit("update:range", {
+      start: 1000,
+      end: 2000,
+    });
+    await wrapper.vm.$nextTick();
+
+    expect(power.findComponent(MetricChart).props("xs")).toEqual([1800]);
+    expect(heartRate.findComponent(MetricChart).props("xs")).toEqual([0, 1800, 3600]);
+    expect(cadence.findComponent(MetricChart).props("xs")).toEqual([0, 1800, 3600]);
+  });
+
+  it("loads comparison curves and gives each mean-max plot the profile legend", async () => {
     const { wrapper } = await mountWorkout();
 
     expect(api.ridePowerCurve).toHaveBeenCalledWith(7);
@@ -296,16 +515,29 @@ describe("WorkoutView", () => {
     expect(api.athletePowerCurve).toHaveBeenCalledWith("a1", { period: "3m" });
 
     const power = card(wrapper, "Power");
-    expect(power.find("#power-panel-curve").exists()).toBe(true);
-    expect(power.find("select").exists()).toBe(false);
-    expect(power.text()).not.toContain("Compare with");
-    expect(power.findComponent({ name: "PowerCurveCompare" }).props("athleteLabel")).toBe(
-      "Best (last 3 months)"
-    );
+    expect(power.find("#power-panel-ride").exists()).toBe(true);
+
+    await clickPowerView(wrapper, "Mean max");
+    expect(power.find("#power-panel-meanmax").exists()).toBe(true);
+    expect(power.get("[data-dropdown-trigger]").text()).toContain("Mean Max Power");
+    expect(power.findAll("[data-dropdown-trigger] .series")).toHaveLength(2);
+
+    const heartRate = card(wrapper, "Heart rate");
+    await heartRate
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Mean max")!
+      .trigger("click");
+    expect(heartRate.get("[data-dropdown-trigger]").text()).toContain("Mean Max Heart Rate");
+
+    const cadence = card(wrapper, "Cadence");
+    await cadence
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Mean max")!
+      .trigger("click");
+    expect(cadence.get("[data-dropdown-trigger]").text()).toContain("Mean Max Cadence");
 
     await clickPowerView(wrapper, "Distribution");
-
-    expect(power.find("#power-panel-curve").exists()).toBe(false);
+    expect(power.find("#power-panel-meanmax").exists()).toBe(false);
     expect(power.find("#power-panel-distribution").text()).toContain("No power zones");
   });
 
@@ -340,10 +572,13 @@ describe("WorkoutView", () => {
     await flushPromises();
     releaseStale({ ...ridePowerCurve, workout_id: 99 });
     await flushPromises();
+    await clickPowerView(wrapper, "Mean max");
 
     expect(
-      card(wrapper, "Power").findComponent({ name: "PowerCurveCompare" }).props("ride")
-    ).toMatchObject({ workout_id: ridePowerCurve.workout_id });
+      card(wrapper, "Power").findComponent({ name: "WorkoutMeanMaxChart" }).props("ride")
+    ).toMatchObject({
+      workout_id: ridePowerCurve.workout_id,
+    });
   });
 });
 

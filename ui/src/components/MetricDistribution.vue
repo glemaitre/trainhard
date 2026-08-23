@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import { Bar } from "vue-chartjs";
 import {
   BarElement,
@@ -13,11 +13,15 @@ import { useTheme } from "../composables/useTheme";
 import type { ZoneRow } from "../lib/api";
 import { readThemeNumber, readThemeToken, type ThemeToken } from "../lib/theme";
 import { sortedZoneRows } from "../lib/zones";
+import { CHART_SELECTOR_BAR_GAP, CHART_SELECTOR_BAR_PADDING } from "./ChartSelectorBar.vue";
+import PlotHintLegend from "./PlotHintLegend.vue";
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Tooltip);
 
 const props = withDefaults(
   defineProps<{
+    title?: string;
+    hint?: string;
     values: (number | null)[];
     colorToken: ThemeToken;
     fillColorToken: ThemeToken;
@@ -26,10 +30,16 @@ const props = withDefaults(
     binMode?: "uniform" | "zones";
     zones?: ZoneRow[] | null;
   }>(),
-  { height: 160, binMode: "uniform", zones: null }
+  { title: "Distribution", height: 160, binMode: "uniform", zones: null }
 );
 
 const { resolved } = useTheme();
+
+const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
+
+function onSelectorBarHeight(px: number) {
+  selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
+}
 
 // Chart.js only accepts literal colors, so tokens are resolved when the config
 // is built. Touching `resolved` makes the reads re-run on a live theme switch.
@@ -237,6 +247,8 @@ const options = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
   animation: false as const,
+  // Keeps the plot clear of the corner legend, which overhangs the frame.
+  layout: { padding: { top: selectorBarHeight.value } },
   plugins: {
     legend: { display: false },
     tooltip: {
@@ -292,13 +304,9 @@ const options = computed(() => ({
 </script>
 
 <template>
-  <div class="metric-distribution">
-    <div class="dist-header">
-      <span class="dot" :style="{ background: `var(${colorToken})` }" />
-      <span class="title">Distribution</span>
-      <span v-if="unit" class="unit text-muted">{{ unit }}</span>
-    </div>
-    <div v-if="hasData" class="chart-wrap" :style="{ height: `${effectiveHeight}px` }">
+  <div class="metric-distribution" :style="{ height: `${effectiveHeight}px` }">
+    <PlotHintLegend :title="title" :hint="hint" @height="onSelectorBarHeight" />
+    <div v-if="hasData" class="plot">
       <Bar :data="chartData" :options="options" />
     </div>
     <p v-else class="dist-empty text-muted">No samples</p>
@@ -306,45 +314,35 @@ const options = computed(() => ({
 </template>
 
 <style scoped>
+/* Same framing as the profile plots, so the corner bar has a border to sit on. */
 .metric-distribution {
+  position: relative;
+  display: flex;
+
+  /* Clips the corner bar to the rounded border it is flush with. */
+  overflow: hidden;
   min-width: 0;
+  box-sizing: border-box;
+  flex-direction: column;
   padding: 0.85rem 1rem 0.9rem;
   border: 1px solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
 }
 
-.dist-header {
-  display: flex;
-  align-items: baseline;
-  margin-bottom: 0.3rem;
-  gap: 0.5rem;
+/* The legend is a label, so it must not swallow hover over the plot. */
+.metric-distribution :deep(.chart-selector-bar) {
+  pointer-events: none;
 }
 
-.dot {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  transform: translateY(-1px);
-}
-
-.title {
-  font-size: var(--text-size-chart-title);
-  font-weight: var(--font-weight-semibold);
-}
-
-.unit {
-  font-size: var(--text-size-caption);
-}
-
-.chart-wrap {
+.plot {
   position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
 }
 
 .dist-empty {
-  padding: 2.5rem 0;
-  margin: 0;
+  margin: auto;
   font-size: var(--text-size-supporting);
   text-align: center;
 }

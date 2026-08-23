@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import { Bar } from "vue-chartjs";
 import {
   BarController,
@@ -9,9 +9,8 @@ import {
   type ChartOptions,
   Chart as ChartJS,
   LinearScale,
-  type Plugin,
   Tooltip,
-  type TooltipItem,
+  type TooltipModel,
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
 import type { AthletePmc, PmcPoint, WorkoutSummary } from "../lib/api";
@@ -30,8 +29,14 @@ ChartJS.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip)
 type View = "chart" | "table";
 type Metric = "time" | "distance" | "elevation";
 const TABLE_PAGE_SIZE = 10;
-/** Height of the three-stat block, so a short bar can carry it above instead. */
-const BAR_STATS_HEIGHT = 58;
+/** Space between the hovered bar and the tooltip box. */
+const TOOLTIP_GAP = 8;
+
+interface TooltipStat {
+  icon: string;
+  label: string;
+  value: string;
+}
 
 interface WeekRow {
   key: string;
@@ -66,9 +71,11 @@ const workouts = ref<WorkoutSummary[]>([]);
 const pmcPoints = ref<PmcPoint[]>([]);
 const loading = ref(false);
 const error = ref<string | null>(null);
-const selectedWeekIdx = ref<number | null>(null);
 const tablePage = ref(1);
+const chartTooltip = ref<{ title: string; stats: TooltipStat[] } | null>(null);
+const tooltipPos = ref({ left: 0, top: 0 });
 const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
+const tooltipEl = ref<HTMLElement | null>(null);
 let loadId = 0;
 
 function onSelectorBarHeight(px: number) {
@@ -165,9 +172,7 @@ const weeks = computed<WeekRow[]>(() => {
 const chartTheme = computed(() => {
   void resolved.value;
   return {
-    brand: readThemeToken("--data-brand"),
     brandMuted: readThemeToken("--data-brand-muted"),
-    brandSelected: readThemeToken("--data-brand-selected"),
     brandBorderMuted: readThemeToken("--data-brand-border-muted"),
     slate: readThemeToken("--data-slate"),
     grid: readThemeToken("--data-grid"),
@@ -200,18 +205,42 @@ function weekRange(row: WeekRow): string {
   return `${shortDate(row.start)} – ${longDate(row.end)}`;
 }
 
-/** Same figures as a table row, so hovering a bar tells the whole week. */
-function weekTooltipLines(row: WeekRow): string[] {
+function weekTooltipStats(row: WeekRow): TooltipStat[] {
   return [
-    `Workouts: ${row.workoutCount}`,
-    `Time: ${fmtDuration(row.timeH)}`,
-    `Distance: ${fmtKm(row.distanceM)}`,
-    `Elevation: ${fmtInt(row.elevationM)} m`,
-    `TSS: ${fmtInt(row.tss)}`,
-    `Fitness: ${fmtDecimal(row.ctl)}`,
-    `Fatigue: ${fmtDecimal(row.atl)}`,
-    `Form: ${fmtSigned(row.tsb)}`,
+    { icon: "fa-solid fa-person-biking", label: "Workouts", value: String(row.workoutCount) },
+    { icon: "fa-solid fa-clock", label: "Time", value: fmtDuration(row.timeH) },
+    { icon: "fa-solid fa-route", label: "Distance", value: fmtKm(row.distanceM) },
+    { icon: "fa-solid fa-mountain", label: "Elevation", value: `${fmtInt(row.elevationM)} m` },
+    { icon: "fa-solid fa-bolt", label: "TSS", value: fmtInt(row.tss) },
+    { icon: "fa-solid fa-heart-pulse", label: "Fitness", value: fmtDecimal(row.ctl) },
+    { icon: "fa-solid fa-battery-half", label: "Fatigue", value: fmtDecimal(row.atl) },
+    { icon: "fa-solid fa-gauge-high", label: "Form", value: fmtSigned(row.tsb) },
   ];
+}
+
+/**
+ * Keeps the box within the canvas, which the frame clips: it sits above the
+ * bar when there is room, below it otherwise, and never past a side.
+ */
+async function renderWeekTooltip(context: { chart: ChartJS; tooltip: TooltipModel<"bar"> }) {
+  const { chart, tooltip } = context;
+  const index = tooltip.dataPoints?.[0]?.dataIndex ?? -1;
+  const row = weeks.value[index];
+  if (tooltip.opacity === 0 || !row) {
+    chartTooltip.value = null;
+    return;
+  }
+  chartTooltip.value = { title: weekRange(row), stats: weekTooltipStats(row) };
+  // Measured on the freshly rendered box, still before the browser paints.
+  await nextTick();
+  const box = tooltipEl.value;
+  if (!box) return;
+  const above = tooltip.caretY - box.offsetHeight - TOOLTIP_GAP;
+  tooltipPos.value = {
+    left: clamp(tooltip.caretX - box.offsetWidth / 2, 0, chart.width - box.offsetWidth),
+    top:
+      above >= 0 ? above : clamp(tooltip.caretY + TOOLTIP_GAP, 0, chart.height - box.offsetHeight),
+  };
 }
 
 const chartData = computed<ChartData<"bar">>(() => ({
@@ -220,14 +249,8 @@ const chartData = computed<ChartData<"bar">>(() => ({
     {
       label: metricLabel.value,
       data: weeks.value.map(metricValue),
-      backgroundColor: weeks.value.map((_, index) =>
-        index === selectedWeekIdx.value ? chartTheme.value.brand : chartTheme.value.brandMuted
-      ),
-      borderColor: weeks.value.map((_, index) =>
-        index === selectedWeekIdx.value
-          ? chartTheme.value.brandSelected
-          : chartTheme.value.brandBorderMuted
-      ),
+      backgroundColor: chartTheme.value.brandMuted,
+      borderColor: chartTheme.value.brandBorderMuted,
       borderWidth: 1,
       borderRadius: 2,
       barPercentage: 0.92,
@@ -240,25 +263,12 @@ const chartOptions = computed<ChartOptions<"bar">>(() => ({
   responsive: true,
   maintainAspectRatio: false,
   animation: false,
-  onClick: (_event, elements) => {
-    if (elements[0]) selectedWeekIdx.value = elements[0].index;
-  },
-  // Keeps the plot clear of the corner selector bar, which overhangs the frame.
   layout: { padding: { top: selectorBarHeight.value, right: 10, left: 4, bottom: 4 } },
   plugins: {
     legend: { display: false },
     tooltip: {
-      displayColors: false,
-      callbacks: {
-        title: (items: TooltipItem<"bar">[]) => {
-          const row = weeks.value[items[0]?.dataIndex ?? -1];
-          return row ? weekRange(row) : "";
-        },
-        label: (item: TooltipItem<"bar">) => {
-          const row = weeks.value[item.dataIndex];
-          return row ? weekTooltipLines(row) : "";
-        },
-      },
+      enabled: false,
+      external: renderWeekTooltip,
     },
   },
   scales: {
@@ -289,52 +299,6 @@ const chartOptions = computed<ChartOptions<"bar">>(() => ({
   },
 }));
 
-const selectedSummary = computed(() => {
-  const index = selectedWeekIdx.value ?? weeks.value.length - 1;
-  return weeks.value[index] ?? null;
-});
-
-const selectedRange = computed(() => {
-  const row = selectedSummary.value;
-  if (!row) return timeWindowRangeLabels(window.value);
-  return { start: longDate(row.start), end: longDate(row.end) };
-});
-
-// The stats ride on the selected bar, so the overlay follows its drawn box.
-const selectedBar = ref<{ x: number; top: number; height: number } | null>(null);
-
-const trackSelectedBar: Plugin<"bar"> = {
-  id: "track-selected-bar",
-  afterDatasetsDraw(chart) {
-    const index = selectedWeekIdx.value ?? weeks.value.length - 1;
-    const element = chart.getDatasetMeta(0).data[index];
-    if (!element) {
-      selectedBar.value = null;
-      return;
-    }
-    const { x, y, base } = element.getProps(["x", "y", "base"], true) as {
-      x: number;
-      y: number;
-      base: number;
-    };
-    const next = { x, top: y, height: Math.max(0, base - y) };
-    const current = selectedBar.value;
-    if (current?.x === next.x && current.top === next.top && current.height === next.height) return;
-    selectedBar.value = next;
-  },
-};
-
-const chartPlugins = [trackSelectedBar];
-
-const barStatsInside = computed(() => (selectedBar.value?.height ?? 0) >= BAR_STATS_HEIGHT + 12);
-
-const barStatsStyle = computed(() => {
-  const bar = selectedBar.value;
-  if (!bar) return undefined;
-  const top = barStatsInside.value ? bar.top + 6 : Math.max(0, bar.top - BAR_STATS_HEIGHT - 4);
-  return { left: `${bar.x}px`, top: `${top}px` };
-});
-
 const tableWeeks = computed(() => [...weeks.value].reverse());
 const tablePageCount = computed(() =>
   Math.max(1, Math.ceil(tableWeeks.value.length / TABLE_PAGE_SIZE))
@@ -349,6 +313,10 @@ const tableRangeLabel = computed(() => {
   const end = Math.min(start + TABLE_PAGE_SIZE - 1, tableWeeks.value.length);
   return `${start}–${end} of ${tableWeeks.value.length} weeks`;
 });
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), Math.max(min, max));
+}
 
 function fmtInt(value: number): string {
   return Math.round(value).toLocaleString();
@@ -385,7 +353,6 @@ async function load() {
     if (currentLoad !== loadId) return;
     workouts.value = nextWorkouts;
     pmcPoints.value = pmc.points;
-    selectedWeekIdx.value = weeks.value.length > 0 ? weeks.value.length - 1 : null;
     tablePage.value = 1;
   } catch (cause) {
     if (currentLoad !== loadId) return;
@@ -450,7 +417,7 @@ watch(window, load, { deep: true, immediate: true });
     >
       <div class="chart-frame">
         <ChartSelectorBar @height="onSelectorBarHeight">
-          <ChartLegendSelect title="Training" :range="selectedRange" :suffix="metricLabel">
+          <ChartLegendSelect :title="metricLabel">
             <template #default="{ close }">
               <div class="metric-menu">
                 <button
@@ -476,25 +443,21 @@ watch(window, load, { deep: true, immediate: true });
           </ChartLegendSelect>
         </ChartSelectorBar>
         <div class="plot-area">
-          <Bar :data="chartData" :options="chartOptions" :plugins="chartPlugins" />
+          <Bar :data="chartData" :options="chartOptions" />
           <div
-            v-if="selectedSummary && barStatsStyle"
-            class="bar-stats"
-            :class="{ inside: barStatsInside }"
-            :style="barStatsStyle"
+            v-if="chartTooltip"
+            ref="tooltipEl"
+            class="chart-tooltip"
+            :style="{ left: `${tooltipPos.left}px`, top: `${tooltipPos.top}px` }"
           >
-            <span>
-              <i class="fa-solid fa-clock" aria-hidden="true" />
-              {{ fmtDuration(selectedSummary.timeH) }}
-            </span>
-            <span>
-              <i class="fa-solid fa-route" aria-hidden="true" />
-              {{ fmtKm(selectedSummary.distanceM) }}
-            </span>
-            <span>
-              <i class="fa-solid fa-mountain" aria-hidden="true" />
-              {{ fmtInt(selectedSummary.elevationM) }} m
-            </span>
+            <p class="title">{{ chartTooltip.title }}</p>
+            <ul>
+              <li v-for="stat in chartTooltip.stats" :key="stat.label">
+                <i :class="stat.icon" aria-hidden="true" />
+                <span>{{ stat.label }}</span>
+                <span class="value">{{ stat.value }}</span>
+              </li>
+            </ul>
           </div>
         </div>
       </div>
@@ -664,33 +627,51 @@ watch(window, load, { deep: true, immediate: true });
   height: 100%;
 }
 
-.bar-stats {
+.chart-tooltip {
   position: absolute;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
+  z-index: 2;
+  min-width: 11.5rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--background-primary);
+  box-shadow: var(--shadow-popover);
   color: var(--content-secondary);
   font-size: var(--text-size-caption);
-  font-variant-numeric: tabular-nums;
-  gap: 0.15rem;
   line-height: var(--line-height-snug);
   pointer-events: none;
-  transform: translateX(-50%);
   white-space: nowrap;
 }
 
-.bar-stats.inside {
-  color: var(--content-inverse);
+.chart-tooltip .title {
+  margin: 0 0 0.4rem;
+  color: var(--content-primary);
+  font-weight: var(--font-weight-semibold);
 }
 
-.bar-stats span {
-  display: inline-flex;
+.chart-tooltip ul {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0;
+  gap: 0.25rem;
+  list-style: none;
+}
+
+.chart-tooltip li {
+  display: grid;
   align-items: center;
-  gap: 0.3rem;
+  gap: 0.4rem;
+  grid-template-columns: 0.9rem minmax(0, 1fr) auto;
 }
 
-.bar-stats i {
+.chart-tooltip i {
   font-size: var(--text-size-tiny);
+  text-align: center;
+}
+
+.chart-tooltip .value {
+  font-variant-numeric: tabular-nums;
 }
 
 .metric-menu {

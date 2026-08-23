@@ -118,6 +118,35 @@ describe("PowerCurveCompare zone bands", () => {
     expect(wrapper.text()).not.toContain("Best");
     expect(wrapper.find(".pc-chart-overlay").exists()).toBe(false);
   });
+
+  it("keeps the workout curve before selectable comparison windows", () => {
+    const ride = {
+      workout_id: 7,
+      athlete_id: "a",
+      points: [{ duration_s: 60, max_power: 420, samples_count: 60 }],
+    };
+    const wrapper = mount(PowerCurveCompare, {
+      props: {
+        ride,
+        athlete: null,
+        heading: false,
+        windows: [
+          {
+            id: "comparison",
+            label: "Last 3 months",
+            colorToken: "--data-sky",
+            points: athlete.points,
+          },
+        ],
+      },
+      slots: { selectors: '<span class="window-select">Mean Max Power</span>' },
+    });
+    const data = wrapper.findComponent(Line).props("data") as {
+      datasets: { label: string }[];
+    };
+
+    expect(data.datasets.map((dataset) => dataset.label)).toEqual(["This ride", "Last 3 months"]);
+  });
 });
 
 describe("PowerCurveCompare tooltip", () => {

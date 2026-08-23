@@ -36,8 +36,11 @@ function nextId(existing: PowerCurveWindow[]): string {
   return `pcw-${n}`;
 }
 
-function nextColor(existing: PowerCurveWindow[]): ThemeToken {
-  const used = new Set(existing.map((item) => item.color));
+function nextColor(
+  existing: PowerCurveWindow[],
+  reservedColors: readonly ThemeToken[]
+): ThemeToken {
+  const used = new Set([...existing.map((item) => item.color), ...reservedColors]);
   return (
     POWER_CURVE_WINDOW_COLORS.find((token) => !used.has(token)) ?? POWER_CURVE_WINDOW_COLORS[0]
   );
@@ -66,11 +69,17 @@ export function nextPowerCurveWindow(existing: PowerCurveWindow[]): TimeWindow |
   return custom;
 }
 
-export function addPowerCurveWindow(existing: PowerCurveWindow[]): PowerCurveWindow[] | null {
+export function addPowerCurveWindow(
+  existing: PowerCurveWindow[],
+  reservedColors: readonly ThemeToken[] = []
+): PowerCurveWindow[] | null {
   const window = nextPowerCurveWindow(existing);
   if (window === null) return null;
   if (existing.some((item) => windowIdentity(item.window) === windowIdentity(window))) return null;
-  return [...existing, { id: nextId(existing), window, color: nextColor(existing) }];
+  return [
+    ...existing,
+    { id: nextId(existing), window, color: nextColor(existing, reservedColors) },
+  ];
 }
 
 export function defaultPowerCurveWindows(): PowerCurveWindow[] {

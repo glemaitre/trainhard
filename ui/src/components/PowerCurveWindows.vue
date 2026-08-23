@@ -6,18 +6,33 @@ import {
   windowIdentity,
   type PowerCurveWindow,
 } from "../lib/powerCurveWindows";
+import type { ThemeToken } from "../lib/theme";
 import { timeWindowRangeLabels, type TimeWindow } from "../lib/timeWindow";
 import TimeWindowSelect from "./TimeWindowSelect.vue";
 
 const windows = defineModel<PowerCurveWindow[]>({ required: true });
 
-const { rideCounts } = defineProps<{
+const {
+  rideCounts,
+  fixedCurve,
+  reservedColors = [],
+  allowAdd = true,
+} = defineProps<{
   rideCounts?: Record<string, number>;
+  fixedCurve?: {
+    label: string;
+    color: ThemeToken;
+    range: { start: string; end: string };
+  };
+  reservedColors?: ThemeToken[];
+  allowAdd?: boolean;
 }>();
 
 const expandedId = ref<string | null>(null);
 
-const canAdd = computed(() => windows.value.length < MAX_POWER_CURVE_WINDOWS);
+const canAdd = computed(
+  () => allowAdd && windows.value.length + (fixedCurve ? 1 : 0) < MAX_POWER_CURVE_WINDOWS
+);
 
 const rows = computed(() =>
   windows.value.map((item) => ({
@@ -27,7 +42,7 @@ const rows = computed(() =>
 );
 
 function remove(id: string) {
-  if (windows.value.length <= 1) return;
+  if (!fixedCurve && windows.value.length <= 1) return;
   windows.value = windows.value.filter((item) => item.id !== id);
   if (expandedId.value === id) expandedId.value = null;
 }
@@ -41,7 +56,7 @@ function setWindow(id: string, next: TimeWindow) {
 }
 
 function add() {
-  const next = addPowerCurveWindow(windows.value);
+  const next = addPowerCurveWindow(windows.value, reservedColors);
   if (!next) return;
   windows.value = next;
   expandedId.value = next[next.length - 1]?.id ?? null;
@@ -55,6 +70,26 @@ function toggleEditor(id: string) {
 <template>
   <section class="section">
     <h3 class="heading">Curves</h3>
+    <div v-if="fixedCurve" class="curve fixed">
+      <div class="row">
+        <div class="range">
+          <span
+            class="swatch"
+            :style="{ background: `var(${fixedCurve.color})` }"
+            aria-hidden="true"
+          />
+          <span class="fixed-label">{{ fixedCurve.label }}</span>
+          <span>from</span>
+          <span class="date" :style="{ color: `var(${fixedCurve.color})` }">
+            {{ fixedCurve.range.start }}
+          </span>
+          <span>to</span>
+          <span class="date" :style="{ color: `var(${fixedCurve.color})` }">
+            {{ fixedCurve.range.end }}
+          </span>
+        </div>
+      </div>
+    </div>
     <div v-for="item in rows" :key="item.id" class="curve">
       <div class="row">
         <button
@@ -80,7 +115,7 @@ function toggleEditor(id: string) {
         <button
           type="button"
           class="remove"
-          :disabled="windows.length <= 1"
+          :disabled="!fixedCurve && windows.length <= 1"
           :aria-label="`Remove curve from ${item.labels.start} to ${item.labels.end}`"
           @click="remove(item.id)"
         >
@@ -140,6 +175,11 @@ function toggleEditor(id: string) {
 
 .range i {
   font-size: var(--text-size-tiny);
+}
+
+.fixed-label {
+  color: var(--content-secondary);
+  font-weight: var(--font-weight-semibold);
 }
 
 .swatch {
