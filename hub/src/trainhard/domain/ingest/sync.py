@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import date, datetime
+from itertools import batched
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -39,6 +43,36 @@ from trainhard.infrastructure.storage import get_fit_storage
 from trainhard.infrastructure.trainingpeaks.client import TPClient
 
 log = logging.getLogger(__name__)
+
+ProgressKind = Literal["start", "listed", "item", "done", "error"]
+
+
+@dataclass(frozen=True)
+class SyncProgress:
+    kind: ProgressKind
+    message: str
+    integration: str | None = None
+    integrations: tuple[str, ...] | None = None
+    current: int | None = None
+    total: int | None = None
+    athletes: int | None = None
+    workouts: int | None = None
+    files: int | None = None
+
+
+OnProgress = Callable[[SyncProgress], Awaitable[None]]
+
+TP_INTEGRATION = "TrainingPeaks"
+
+# Most workouts in a window are already synced, so the run is dominated by the
+# read-only `details` round trip. Fetch them a batch at a time; the database work
+# that follows stays serial on the single session.
+DETAIL_BATCH_SIZE = 8
+
+
+async def _emit(on_progress: OnProgress | None, event: SyncProgress) -> None:
+    if on_progress is not None:
+        await on_progress(event)
 
 
 def _safe_filename(name: str) -> str:
@@ -260,10 +294,10 @@ async def sync_workout_files(
     tp_athlete_id: int,
     workspace_id: uuid.UUID,
     workout_id: int,
+    details: dict[str, Any] | None,
     session: Session,
 ) -> int:
     storage = get_fit_storage()
-    details = await client.get_workout_details(tp_athlete_id, workout_id)
     infos = _file_infos(details)
     if not infos:
         return 0
@@ -402,6 +436,7 @@ async def sync_athlete_window(
     settings: Settings,
     *,
     workspace_id: uuid.UUID | None = None,
+    on_progress: OnProgress | None = None,
 ) -> dict[str, int]:
     _ = settings
     stats = {"athletes": 0, "workouts": 0, "files": 0}
@@ -424,6 +459,16 @@ async def sync_athlete_window(
         if not targets:
             raise RuntimeError("No athletes matched. Use `trainhard athletes list` to see options.")
 
+        await _emit(
+            on_progress,
+            SyncProgress(
+                kind="start",
+                message="Syncing TrainingPeaks",
+                integration=TP_INTEGRATION,
+                integrations=(TP_INTEGRATION,),
+            ),
+        )
+
         for athlete in targets:
             tp_id = int(athlete["athleteId"])
             with session_scope() as session:
@@ -440,25 +485,73 @@ async def sync_athlete_window(
                     workspace_uuid = found.id
                 stats["athletes"] += 1
                 workouts = await client.get_workouts(tp_id, start.isoformat(), end.isoformat())
+                pending = [w for w in workouts if w.get("workoutId") is not None]
                 log.info(
                     "Athlete %s (tp=%s): %d workouts in range",
                     workspace_uuid,
                     tp_id,
-                    len(workouts),
+                    len(pending),
                 )
-                for w in workouts:
-                    if w.get("workoutId") is None:
-                        continue
-                    wid = _ensure_workout_stub(session, workspace_uuid, w)
-                    stats["workouts"] += 1
-                    session.flush()
-                    stats["files"] += await sync_workout_files(
-                        client,
-                        tp_id,
-                        workspace_uuid,
-                        wid,
-                        session,
+                await _emit(
+                    on_progress,
+                    SyncProgress(
+                        kind="listed",
+                        message=f"{len(pending)} workouts in range",
+                        integration=TP_INTEGRATION,
+                        current=0,
+                        total=len(pending),
+                    ),
+                )
+                index = 0
+                for batch in batched(pending, DETAIL_BATCH_SIZE):
+                    batch_details = await asyncio.gather(
+                        *(client.get_workout_details(tp_id, int(w["workoutId"])) for w in batch)
                     )
+                    for w, details in zip(batch, batch_details, strict=True):
+                        index += 1
+                        wid = _ensure_workout_stub(session, workspace_uuid, w)
+                        stats["workouts"] += 1
+                        session.flush()
+                        added = await sync_workout_files(
+                            client,
+                            tp_id,
+                            workspace_uuid,
+                            wid,
+                            details,
+                            session,
+                        )
+                        stats["files"] += added
+                        title = str(w.get("title") or "Workout")
+                        day = str(w.get("workoutDay") or w.get("startTimePlanned") or "").split(
+                            "T", 1
+                        )[0]
+                        detail = f"{added} new file(s)" if added else "already synced"
+                        label = f"{day} · {title}" if day else title
+                        await _emit(
+                            on_progress,
+                            SyncProgress(
+                                kind="item",
+                                message=f"{label} — {detail}",
+                                integration=TP_INTEGRATION,
+                                current=index,
+                                total=len(pending),
+                            ),
+                        )
+
+    await _emit(
+        on_progress,
+        SyncProgress(
+            kind="done",
+            message=(
+                f"Done. athletes={stats['athletes']} "
+                f"workouts={stats['workouts']} files={stats['files']}"
+            ),
+            integration=TP_INTEGRATION,
+            athletes=stats["athletes"],
+            workouts=stats["workouts"],
+            files=stats["files"],
+        ),
+    )
     return stats
 
 

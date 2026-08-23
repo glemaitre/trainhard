@@ -512,12 +512,68 @@ export interface CoachTpAthlete {
 
 export type SyncStats = Record<string, number>;
 
+export type SyncProgressKind = "start" | "listed" | "item" | "done" | "error";
+
+export interface SyncProgressEvent {
+  kind: SyncProgressKind;
+  message: string;
+  integration?: string | null;
+  integrations?: string[] | null;
+  current?: number | null;
+  total?: number | null;
+  athletes?: number | null;
+  workouts?: number | null;
+  files?: number | null;
+}
+
+async function readSseJsonStream<T>(resp: Response, onEvent: (event: T) => void): Promise<void> {
+  if (resp.body == null) {
+    throw new Error("No response body");
+  }
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() ?? "";
+    for (const part of parts) {
+      for (const line of part.split("\n")) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        onEvent(JSON.parse(trimmed.slice(5).trim()) as T);
+      }
+    }
+  }
+  const leftover = buffer.trim();
+  if (leftover.startsWith("data:")) {
+    onEvent(JSON.parse(leftover.slice(5).trim()) as T);
+  }
+}
+
 export const api = {
   athletes: () => get<Athlete[]>("/api/athletes"),
   athlete: (athleteId: string) => get<AthleteDetail>(`/api/athletes/${athleteId}`),
   editAthlete: (athleteId: string, body: AthleteEditPayload) =>
     patchJsonBody<AthleteDetail>(`/api/athletes/${athleteId}`, body),
   syncAthlete: (athleteId: string) => postJson<SyncStats>(`/api/athletes/${athleteId}/sync`),
+  syncAthleteStream: async (athleteId: string, onEvent: (event: SyncProgressEvent) => void) => {
+    const path = `/api/athletes/${athleteId}/sync/stream`;
+    const resp = await fetchAuthed(path, { method: "POST" });
+    if (!resp.ok) {
+      let msg = `POST ${path} -> HTTP ${resp.status}`;
+      try {
+        const j = (await resp.json()) as { detail?: unknown };
+        if (typeof j.detail === "string") msg = j.detail;
+      } catch {
+        /* ignore parse errors */
+      }
+      throw new Error(msg);
+    }
+    await readSseJsonStream<SyncProgressEvent>(resp, onEvent);
+  },
   workouts: (athleteId: string, start?: string, end?: string) => {
     const params = new URLSearchParams();
     if (start) params.set("start", start);

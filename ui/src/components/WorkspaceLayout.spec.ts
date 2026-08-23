@@ -149,42 +149,34 @@ describe("WorkspaceLayout", () => {
     expect(wrapper.emitted("select")).toHaveLength(2);
   });
 
-  it("emits action from the button sitting next to a tab, without selecting it", async () => {
+  it("emits action from the bar button without selecting a tab", async () => {
     stubViewport(false);
     const wrapper = mountLayout({
-      items: items.map((item) =>
-        item.key === "training"
-          ? { ...item, action: { icon: "fa-solid fa-rotate", label: "Sync activities" } }
-          : item
-      ),
+      action: { icon: "fa-solid fa-rotate", label: "Sync all integrations" },
     });
 
-    const action = wrapper.get(".tab-action");
-    expect(action.attributes("aria-label")).toBe("Sync activities");
+    const action = wrapper.get(".bar-action");
+    expect(action.attributes("aria-label")).toBe("Sync all integrations");
+    expect(action.text()).toContain("Sync all integrations");
+    expect(wrapper.get(".workspace-bar").element.lastElementChild).toBe(action.element);
+    expect(wrapper.find(".tab-slot .bar-action").exists()).toBe(false);
     await action.trigger("click");
 
-    expect(wrapper.emitted("action")).toEqual([["training"]]);
+    expect(wrapper.emitted("action")).toEqual([[]]);
     expect(wrapper.emitted("select")).toBeUndefined();
   });
 
-  it("ignores clicks on a disabled tab action", async () => {
+  it("ignores clicks on a disabled bar action", async () => {
     stubViewport(false);
     const wrapper = mountLayout({
-      items: items.map((item) =>
-        item.key === "training"
-          ? {
-              ...item,
-              action: {
-                icon: "fa-solid fa-rotate fa-spin",
-                label: "Syncing activities…",
-                disabled: true,
-              },
-            }
-          : item
-      ),
+      action: {
+        icon: "fa-solid fa-rotate fa-spin",
+        label: "Syncing all integrations…",
+        disabled: true,
+      },
     });
 
-    await wrapper.get(".tab-action").trigger("click");
+    await wrapper.get(".bar-action").trigger("click");
 
     expect(wrapper.emitted("action")).toBeUndefined();
   });

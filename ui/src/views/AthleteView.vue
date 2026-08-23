@@ -15,6 +15,7 @@ import {
   type FtpSource,
   type HrSource,
   type MapSource,
+  type SyncProgressEvent,
 } from "../lib/api";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
 import AthleteSettings from "../components/AthleteSettings.vue";
@@ -37,6 +38,7 @@ import ProfilePowerCard from "../components/ProfilePowerCard.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
 import ChartLegendSelect from "../components/ChartLegendSelect.vue";
 import TimeWindowSelect from "../components/TimeWindowSelect.vue";
+import SyncProgressLog from "../components/SyncProgressLog.vue";
 import {
   timeWindowLabel,
   timeWindowParams,
@@ -880,13 +882,19 @@ async function syncActivitiesFn() {
 
 const syncing = ref(false);
 const syncError = ref<string | null>(null);
+const syncLogOpen = ref(false);
+const syncLogRunning = ref(false);
+const syncLogIntegration = ref("TrainingPeaks");
+const syncLogCurrent = ref(0);
+const syncLogTotal = ref(0);
+let syncLogCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
 const syncAction = computed(() => {
   if (athlete.value?.tp_athlete_id == null) return undefined;
   if (syncing.value) {
     return {
       icon: "fa-solid fa-rotate fa-spin",
-      label: "Syncing activities…",
+      label: "Syncing all integrations…",
       disabled: true,
     };
   }
@@ -896,19 +904,52 @@ const syncAction = computed(() => {
       label: `Sync failed: ${syncError.value}`,
     };
   }
-  return { icon: "fa-solid fa-rotate", label: "Sync activities" };
+  return { icon: "fa-solid fa-rotate", label: "Sync all integrations" };
 });
 
+function applySyncProgress(event: SyncProgressEvent) {
+  if (event.integrations?.length) {
+    syncLogIntegration.value = event.integrations[0];
+  } else if (event.integration) {
+    syncLogIntegration.value = event.integration;
+  }
+  if (event.kind === "listed" || event.kind === "item") {
+    if (event.current != null) syncLogCurrent.value = event.current;
+    if (event.total != null) syncLogTotal.value = event.total;
+  }
+}
+
 async function syncActivities() {
+  if (syncLogCloseTimer != null) {
+    clearTimeout(syncLogCloseTimer);
+    syncLogCloseTimer = null;
+  }
   syncing.value = true;
   syncError.value = null;
+  syncLogOpen.value = true;
+  syncLogRunning.value = true;
+  syncLogCurrent.value = 0;
+  syncLogTotal.value = 0;
   try {
-    await syncActivitiesFn();
+    await api.syncAthleteStream(props.athleteId, (event) => {
+      applySyncProgress(event);
+      if (event.kind === "error") {
+        syncError.value = event.message;
+      }
+    });
+    if (syncError.value) return;
     await load();
+    syncLogCloseTimer = setTimeout(() => {
+      syncLogOpen.value = false;
+      syncLogCloseTimer = null;
+    }, 2500);
   } catch (e) {
     syncError.value = (e as Error).message;
   } finally {
+    syncLogRunning.value = false;
     syncing.value = false;
+    // The failure is spelled out on the bar button; a frozen bar adds nothing.
+    if (syncError.value) syncLogOpen.value = false;
   }
 }
 async function saveRoles(body: { is_coach: boolean; is_athlete: boolean }) {
@@ -972,6 +1013,7 @@ onMounted(load);
 onBeforeUnmount(() => {
   clearCrumb();
   scrollspyObserver?.disconnect();
+  if (syncLogCloseTimer != null) clearTimeout(syncLogCloseTimer);
 });
 watch(() => props.athleteId, load);
 watch([athlete, viewMode, activeSection, activeBlock], updateCrumb);
@@ -1027,7 +1069,7 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       key: "fitness-status",
       label: "Fitness",
       parentKey: "profile",
-      icon: "fa-solid fa-heart-pulse",
+      icon: "fa-solid fa-dumbbell",
     },
     {
       key: "power",
@@ -1063,7 +1105,6 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       key: "training",
       label: "Training",
       icon: "fa-solid fa-dumbbell",
-      action: syncAction.value,
     },
     {
       key: "weekly-training-summary",
@@ -1219,10 +1260,18 @@ function pcPeriodLabel(p: string): string {
     :active-tab="activeSection"
     :active-anchor="activeBlock"
     :items="workspaceItems"
+    :action="syncAction"
     aria-label="Athlete workspace"
     @select="onSelect"
     @action="syncActivities"
   >
+    <SyncProgressLog
+      :open="syncLogOpen"
+      :running="syncLogRunning"
+      :integration="syncLogIntegration"
+      :current="syncLogCurrent"
+      :total="syncLogTotal"
+    />
     <div class="athlete-content">
       <template v-if="activeSection === 'profile'">
         <ExpandableCard
@@ -1230,7 +1279,7 @@ function pcPeriodLabel(p: string): string {
           data-block-key="fitness-status"
           class="block"
           title="Fitness"
-          icon="fa-solid fa-heart-pulse"
+          icon="fa-solid fa-dumbbell"
         >
           <template v-if="!profilePmcData || profilePmcData.points.length === 0" #actions>
             <ChartLegendSelect

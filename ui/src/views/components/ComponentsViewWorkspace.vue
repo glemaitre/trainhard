@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import ExpandableCard from "../../components/ExpandableCard.vue";
+import SyncProgressLog from "../../components/SyncProgressLog.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../../components/WorkspaceLayout.vue";
 
 const refreshing = ref(false);
@@ -11,11 +12,6 @@ const items = computed<WorkspaceNavItem[]>(() => [
     key: "analysis",
     label: "Analysis",
     icon: "fa-solid fa-chart-line",
-    action: {
-      icon: refreshing.value ? "fa-solid fa-rotate fa-spin" : "fa-solid fa-rotate",
-      label: refreshing.value ? "Refreshing…" : "Refresh data",
-      disabled: refreshing.value,
-    },
   },
   {
     key: "power-curve",
@@ -39,6 +35,12 @@ const items = computed<WorkspaceNavItem[]>(() => [
 
 const activeTab = ref("analysis");
 const activeAnchor = ref<string | null>("power-curve");
+
+const action = computed(() => ({
+  icon: refreshing.value ? "fa-solid fa-rotate fa-spin" : "fa-solid fa-rotate",
+  label: refreshing.value ? "Refreshing…" : "Refresh data",
+  disabled: refreshing.value,
+}));
 
 function onAction() {
   refreshing.value = true;
@@ -68,10 +70,18 @@ function onSelect(key: string) {
         :active-tab="activeTab"
         :active-anchor="activeAnchor"
         :items="items"
+        :action="action"
         aria-label="Fixture workspace"
         @select="onSelect"
         @action="onAction"
       >
+        <SyncProgressLog
+          :open="refreshing"
+          :running="refreshing"
+          integration="TrainingPeaks"
+          :current="refreshing ? 1 : 0"
+          :total="3"
+        />
         <ExpandableCard
           v-if="activeTab === 'overview'"
           id="block-overview"

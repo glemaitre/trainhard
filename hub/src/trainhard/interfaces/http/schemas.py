@@ -432,6 +432,18 @@ class PmcPointOut(BaseModel):
     tsb: float
 
 
+class SyncProgressEvent(BaseModel):
+    kind: Literal["start", "listed", "item", "done", "error"]
+    message: str
+    integration: str | None = None
+    integrations: list[str] | None = None
+    current: int | None = None
+    total: int | None = None
+    athletes: int | None = None
+    workouts: int | None = None
+    files: int | None = None
+
+
 class PmcOut(BaseModel):
     athlete_id: uuid.UUID
     start: date | None

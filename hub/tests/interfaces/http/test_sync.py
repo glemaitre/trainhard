@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
@@ -151,6 +153,46 @@ def test_sync_inserts_workout_stub_without_overwriting_athlete(
     )
     assert workouts_again.json()[0]["title"] == "Local title"
     assert workouts_again.json()[0]["tss_actual"] == 99
+
+
+def _sse_events(body: str) -> list[dict]:
+    events: list[dict] = []
+    for block in body.split("\n\n"):
+        line = block.strip()
+        if line.startswith("data:"):
+            events.append(json.loads(line[5:].strip()))
+    return events
+
+
+def test_sync_stream_emits_listed_item_and_done(
+    client: TestClient, registered_user: dict[str, str], fake_tp: type
+) -> None:
+    _ = fake_tp
+    _save_cookie(client, registered_user)
+    imported = client.post(
+        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
+        headers=_headers(registered_user),
+    )
+    athlete_id = imported.json()["athlete_id"]
+
+    streamed = client.post(
+        f"/api/athletes/{athlete_id}/sync/stream",
+        headers=_headers(registered_user),
+    )
+    assert streamed.status_code == 200, streamed.text
+    assert "text/event-stream" in streamed.headers["content-type"]
+
+    events = _sse_events(streamed.text)
+    kinds = [event["kind"] for event in events]
+    assert "start" in kinds
+    listed = next(event for event in events if event["kind"] == "listed")
+    assert listed["total"] == 1
+    item = next(event for event in events if event["kind"] == "item")
+    assert item["current"] == 1
+    assert item["total"] == 1
+    assert TP_WORKOUT_TITLE in item["message"]
+    done = next(event for event in events if event["kind"] == "done")
+    assert done["workouts"] == 1
 
 
 def test_import_unknown_tp_athlete_is_404(

@@ -11,6 +11,12 @@ import {
 } from "vue";
 import Simplebar from "simplebar-vue";
 
+export interface WorkspaceBarAction {
+  icon: string;
+  label: string;
+  disabled?: boolean;
+}
+
 export interface WorkspaceNavItem {
   key: string;
   label: string;
@@ -19,8 +25,6 @@ export interface WorkspaceNavItem {
   disabled?: boolean;
   /** When set, the item is a submenu entry of the tab carrying this key. */
   parentKey?: string;
-  /** Icon button rendered next to the tab, e.g. a refresh shortcut. */
-  action?: { icon: string; label: string; disabled?: boolean };
 }
 
 const MOBILE_QUERY = "(max-width: 768px)";
@@ -29,9 +33,11 @@ const props = defineProps<{
   activeTab: string;
   activeAnchor?: string | null;
   items: WorkspaceNavItem[];
+  /** Optional control pinned to the far right of the tab bar. */
+  action?: WorkspaceBarAction;
 }>();
 
-const emit = defineEmits<{ select: [key: string]; action: [key: string] }>();
+const emit = defineEmits<{ select: [key: string]; action: [] }>();
 
 const id = `workspace-${useId()}`;
 const panelId = `${id}-panel`;
@@ -90,9 +96,9 @@ function selectTab(item: WorkspaceNavItem) {
   emit("select", item.key);
 }
 
-function runTabAction(item: WorkspaceNavItem) {
-  if (item.action?.disabled) return;
-  emit("action", item.key);
+function runAction() {
+  if (props.action?.disabled) return;
+  emit("action");
 }
 
 function selectChild(item: WorkspaceNavItem) {
@@ -224,19 +230,20 @@ defineExpose({
             <i v-if="tab.icon" :class="['tab-icon', tab.icon]" aria-hidden="true" />
             <span>{{ tab.label }}</span>
           </button>
-          <button
-            v-if="tab.action"
-            type="button"
-            class="tab-action"
-            :disabled="tab.action.disabled"
-            :aria-label="tab.action.label"
-            :title="tab.action.label"
-            @click="runTabAction(tab)"
-          >
-            <i :class="tab.action.icon" aria-hidden="true" />
-          </button>
         </div>
       </div>
+      <button
+        v-if="action"
+        type="button"
+        class="bar-action"
+        :disabled="action.disabled"
+        :aria-label="action.label"
+        :title="action.label"
+        @click="runAction"
+      >
+        <i :class="action.icon" aria-hidden="true" />
+        <span>{{ action.label }}</span>
+      </button>
     </div>
 
     <div
@@ -354,6 +361,7 @@ defineExpose({
 .tabs {
   display: flex;
   min-width: 0;
+  flex: 1 1 auto;
   flex-flow: row wrap;
   align-items: stretch;
   gap: 1rem;
@@ -362,32 +370,34 @@ defineExpose({
 .tab-slot {
   display: inline-flex;
   align-items: center;
-  gap: 0.15rem;
 }
 
-.tab-action {
+.bar-action {
   display: inline-flex;
-  width: 1.6rem;
-  height: 1.6rem;
+  flex-shrink: 0;
   align-items: center;
-  justify-content: center;
+  padding: 0.25rem 0.55rem;
   border: none;
   border-radius: var(--radius-sm);
+  margin-left: auto;
   background: transparent;
   color: var(--content-tertiary);
   cursor: pointer;
+  font: inherit;
   font-size: var(--text-size-nav-relative);
+  gap: 0.4rem;
   transition:
     color 0.12s ease,
     background 0.12s ease;
+  white-space: nowrap;
 }
 
-.tab-action:disabled {
+.bar-action:disabled {
   color: var(--content-muted);
   cursor: default;
 }
 
-.tab-action:hover:not(:disabled) {
+.bar-action:hover:not(:disabled) {
   background: var(--background-hover);
   color: var(--content-brand);
 }
