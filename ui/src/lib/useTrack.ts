@@ -13,19 +13,24 @@ export function useTrack(workoutId: MaybeRefOrGetter<number>) {
   const error = ref<string | null>(null);
   const range = ref<{ start: number; end: number } | null>(null);
   const hoverT = ref<number | null>(null);
+  let loadToken = 0;
 
   async function load() {
+    const token = ++loadToken;
     loading.value = true;
     error.value = null;
     range.value = null;
     hoverT.value = null;
     track.value = null;
     try {
-      track.value = await api.track(toValue(workoutId));
+      const next = await api.track(toValue(workoutId));
+      if (token !== loadToken) return;
+      track.value = next;
     } catch (e) {
+      if (token !== loadToken) return;
       error.value = (e as Error).message;
     } finally {
-      loading.value = false;
+      if (token === loadToken) loading.value = false;
     }
   }
 

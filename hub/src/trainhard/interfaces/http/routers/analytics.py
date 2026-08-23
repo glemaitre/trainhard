@@ -714,13 +714,14 @@ def athlete_pmc(
         .where(Workout.athlete_id == athlete_id)
         .where(Workout.workout_day.is_not(None))
     ).all()
-    planned_rows: list[tuple[date, float]] = []
+    planned_rows: list[tuple[date | None, float | None, int | None]] = []
     if include_planned:
         planned_rows = list(
             session.execute(
                 select(
                     PlannedWorkout.planned_day,
                     PlannedWorkout.estimated_tss,
+                    PlannedWorkout.completed_workout_id,
                 ).where(PlannedWorkout.athlete_id == athlete_id)
             ).all()
         )
@@ -747,8 +748,8 @@ def athlete_pmc(
     # forecast days replace the implicit zero — past PlannedWorkouts are
     # ignored since actual TSS already covers those days.
     planned_count = 0
-    for day, tss in planned_rows:
-        if day is None or tss is None:
+    for day, tss, completed_id in planned_rows:
+        if day is None or tss is None or completed_id is not None:
             continue
         if forecast_start is not None and day >= forecast_start:
             daily_tss[day] = daily_tss.get(day, 0.0) + float(tss)

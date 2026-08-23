@@ -11,12 +11,15 @@ export interface ChartLegendSeries {
 const {
   title,
   range,
+  suffix,
   series,
   scrollable = false,
 } = defineProps<{
   title: string;
   /** Formatted bounds on the title row when there is only one window. */
   range?: { start: string; end: string };
+  /** Trailing note on the title row, e.g. the plotted metric. */
+  suffix?: string;
   /** Extra windows listed under the title, each with its own colour. */
   series?: ChartLegendSeries[];
   scrollable?: boolean;
@@ -48,6 +51,7 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
               <span>to</span>
               <span class="date">{{ range.end }}</span>
             </template>
+            <span v-if="suffix">· {{ suffix }}</span>
             <i
               class="fa-solid"
               :class="open ? 'fa-chevron-up' : 'fa-chevron-down'"

@@ -195,6 +195,41 @@ def test_sync_stream_emits_listed_item_and_done(
     assert done["workouts"] == 1
 
 
+def test_sync_reports_plan_match_ambiguities(
+    client: TestClient, registered_user: dict[str, str], fake_tp: type
+) -> None:
+    _ = fake_tp
+    _save_cookie(client, registered_user)
+    imported = client.post(
+        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
+        headers=_headers(registered_user),
+    )
+    athlete_id = imported.json()["athlete_id"]
+    templates = client.get("/api/workout-templates", headers=_headers(registered_user))
+    template_id = templates.json()[0]["template_id"]
+    for _ in range(2):
+        created = client.post(
+            f"/api/athletes/{athlete_id}/planned-workouts",
+            headers=_headers(registered_user),
+            json={"template_id": template_id, "planned_day": TP_WORKOUT_DAY},
+        )
+        assert created.status_code == 200, created.text
+
+    streamed = client.post(
+        f"/api/athletes/{athlete_id}/sync/stream",
+        headers=_headers(registered_user),
+    )
+    assert streamed.status_code == 200, streamed.text
+    events = _sse_events(streamed.text)
+    done = next(event for event in events if event["kind"] == "done")
+    assert done["ambiguities"]
+    day = done["ambiguities"][0]
+    assert day["day"] == TP_WORKOUT_DAY
+    assert len(day["plans"]) == 2
+    assert len(day["workouts"]) == 1
+    assert day["workouts"][0]["id"] == TP_WORKOUT_ID
+
+
 def test_import_unknown_tp_athlete_is_404(
     client: TestClient, registered_user: dict[str, str], fake_tp: type
 ) -> None:

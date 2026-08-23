@@ -7,7 +7,13 @@ from fastapi.testclient import TestClient
 from trainhard.domain.analytics.hr_curve import NBINS as HR_NBINS
 from trainhard.domain.analytics.power_curve import NBINS
 from trainhard.domain.ingest.sync import _copy_ride_hr_to_workout
-from trainhard.infrastructure.database.models import Ride, RideHrCurve, RidePowerCurve, Workout
+from trainhard.infrastructure.database.models import (
+    PlannedWorkout,
+    Ride,
+    RideHrCurve,
+    RidePowerCurve,
+    Workout,
+)
 from trainhard.infrastructure.database.session import session_scope
 
 
@@ -225,3 +231,48 @@ def test_copy_ride_hr_onto_workout(client: TestClient, registered_user: dict[str
         assert workout is not None
         assert workout.max_hr == 191.0
         assert workout.avg_hr == 148.0
+
+
+def test_pmc_skips_linked_planned_tss(client: TestClient, registered_user: dict[str, str]) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    tomorrow = date.today() + timedelta(days=1)
+    workout_id = uuid.uuid4().int % 2_000_000_000 + 1_000_000
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=athlete_id,
+                workout_day=date.today() - timedelta(days=3),
+                title="Past",
+                tss_actual=40.0,
+            )
+        )
+        linked = PlannedWorkout(
+            athlete_id=athlete_id,
+            planned_day=tomorrow,
+            template_id=None,
+            estimated_tss=999.0,
+            estimated_duration_h=2.0,
+            estimated_if=0.9,
+            completed_workout_id=workout_id,
+        )
+        open_plan = PlannedWorkout(
+            athlete_id=athlete_id,
+            planned_day=tomorrow + timedelta(days=1),
+            template_id=None,
+            estimated_tss=55.0,
+            estimated_duration_h=1.0,
+            estimated_if=0.7,
+        )
+        session.add_all([linked, open_plan])
+
+    pmc = client.get(
+        f"/api/athletes/{athlete_id}/pmc",
+        headers=headers,
+        params={"period": "3m", "forecast_days": 7, "include_planned": "true"},
+    )
+    assert pmc.status_code == 200, pmc.text
+    by_day = {p["day"]: p["tss"] for p in pmc.json()["points"]}
+    assert by_day.get(tomorrow.isoformat(), 0) != 999.0
+    assert by_day.get((tomorrow + timedelta(days=1)).isoformat()) == 55.0

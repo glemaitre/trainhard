@@ -5,6 +5,7 @@ import CalendarPanel from "./CalendarPanel.vue";
 import LapTable from "./LapTable.vue";
 import TemplatePickerModal from "./TemplatePickerModal.vue";
 import dropdownSource from "./DropdownMenu.vue?raw";
+import forecastingCalendarSource from "./ForecastingCalendar.vue?raw";
 
 const wrappers: VueWrapper[] = [];
 
@@ -73,5 +74,13 @@ describe("scrollbar integrations", () => {
       "scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track)"
     );
     expect(dropdownSource).toContain(".dropdown-body::-webkit-scrollbar-thumb");
+  });
+
+  it("brand styles the native scrollers of the forecasting calendar", () => {
+    expect(forecastingCalendarSource).toContain(
+      "scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track)"
+    );
+    expect(forecastingCalendarSource).toContain(".grid-scroll::-webkit-scrollbar-thumb");
+    expect(forecastingCalendarSource).toContain(".chips::-webkit-scrollbar-thumb");
   });
 });

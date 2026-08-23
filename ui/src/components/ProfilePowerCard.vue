@@ -74,6 +74,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  expanded: [boolean];
   "update:estimateWindow": [TimeWindow];
   "update:powerCurveWindows": [PowerCurveWindow[]];
   save: [
@@ -85,6 +86,10 @@ const emit = defineEmits<{
     },
   ];
 }>();
+
+const card = ref<InstanceType<typeof ExpandableCard> | null>(null);
+
+defineExpose({ expand: () => card.value?.expand() });
 
 const view = ref<PowerView>("curve");
 const estimateView = ref<EstimateView>("ftp");
@@ -241,7 +246,12 @@ function save() {
 </script>
 
 <template>
-  <ExpandableCard title="Power" icon="fa-solid fa-bolt">
+  <ExpandableCard
+    ref="card"
+    title="Power"
+    icon="fa-solid fa-bolt"
+    @expanded="emit('expanded', $event)"
+  >
     <template #actions>
       <div class="header-actions">
         <div class="pills" aria-label="Saved power thresholds">
@@ -346,10 +356,15 @@ function save() {
 
     <template #expandableContent>
       <div class="define">
-        <section class="thresholds" aria-labelledby="power-thresholds-title">
+        <section
+          id="block-power-estimate"
+          class="thresholds"
+          data-block-key="power-estimate"
+          aria-labelledby="power-thresholds-title"
+        >
           <div class="section-heading">
-            <h2 id="power-thresholds-title">Estimate MAP and FTP</h2>
-            <div class="legend-frame">
+            <h2 id="power-thresholds-title">Set MAP and FTP</h2>
+            <div class="legend-frame" data-dropdown-anchor>
               <ChartLegendSelect
                 title="Time of interest"
                 :range="timeWindowRangeLabels(estimateWindow)"
@@ -470,7 +485,12 @@ function save() {
           </div>
         </section>
 
-        <section class="estimates" aria-labelledby="power-estimates-title">
+        <section
+          id="block-power-approach"
+          class="estimates"
+          data-block-key="power-approach"
+          aria-labelledby="power-estimates-title"
+        >
           <div class="section-heading">
             <h2 id="power-estimates-title">Estimation approach</h2>
             <div class="segmented" role="tablist" aria-label="Power estimation approach">
@@ -646,6 +666,7 @@ function save() {
   display: flex;
   flex-direction: column;
   gap: 0.8rem;
+  scroll-margin-top: 1rem;
 }
 
 .estimates {

@@ -21,7 +21,11 @@ from trainhard.domain.identity.service import (
 from trainhard.domain.ingest.sync import SyncProgress, sync_athlete_window
 from trainhard.infrastructure.database.models import User
 from trainhard.interfaces.http.deps import get_current_active_user, get_session
-from trainhard.interfaces.http.schemas import SyncProgressEvent
+from trainhard.interfaces.http.schemas import (
+    MatchAmbiguityOut,
+    MatchCandidateOut,
+    SyncProgressEvent,
+)
 
 router = APIRouter()
 
@@ -52,6 +56,22 @@ def _sse_data(event: SyncProgress) -> str:
         athletes=event.athletes,
         workouts=event.workouts,
         files=event.files,
+        ambiguities=(
+            [
+                MatchAmbiguityOut(
+                    day=item.day,
+                    plans=[
+                        MatchCandidateOut(id=c.id, title=c.title, tss=c.tss) for c in item.plans
+                    ],
+                    workouts=[
+                        MatchCandidateOut(id=c.id, title=c.title, tss=c.tss) for c in item.workouts
+                    ],
+                )
+                for item in event.ambiguities
+            ]
+            if event.ambiguities
+            else None
+        ),
     )
     return f"data: {payload.model_dump_json()}\n\n"
 

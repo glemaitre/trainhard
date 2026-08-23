@@ -7,31 +7,20 @@ import {
   type AthleteEditPayload,
   type AthleteFtp,
   type AthleteHrCurve,
-  type AthleteHrMax,
   type AthleteMap,
   type AthletePmc,
   type AthletePowerCurve,
-  type FtpMethod,
   type FtpSource,
   type HrSource,
   type MapSource,
+  type MatchAmbiguity,
   type SyncProgressEvent,
 } from "../lib/api";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
 import AthleteSettings from "../components/AthleteSettings.vue";
 import RolesCard from "../components/RolesCard.vue";
 import SentInvitationsCard from "../components/SentInvitationsCard.vue";
-import CalendarPanel from "../components/CalendarPanel.vue";
-import TrainingSummaryChart from "../components/TrainingSummaryChart.vue";
 import PmcChart from "../components/PmcChart.vue";
-import PowerCurveCompare from "../components/PowerCurveCompare.vue";
-import MapChart from "../components/MapChart.vue";
-import FtpChart from "../components/FtpChart.vue";
-import ZonesTable from "../components/ZonesTable.vue";
-import HrZonesTable from "../components/HrZonesTable.vue";
-import PlanningCalendar from "../components/PlanningCalendar.vue";
-import PlanningSummary from "../components/PlanningSummary.vue";
-import PlanningForecasting from "../components/PlanningForecasting.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
 import ProfileHrCard from "../components/ProfileHrCard.vue";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
@@ -39,10 +28,16 @@ import ResizablePlot from "../components/ResizablePlot.vue";
 import ChartLegendSelect from "../components/ChartLegendSelect.vue";
 import TimeWindowSelect from "../components/TimeWindowSelect.vue";
 import SyncProgressLog from "../components/SyncProgressLog.vue";
+import FitnessWeeklySummary from "../components/FitnessWeeklySummary.vue";
+import ForecastingCalendar from "../components/ForecastingCalendar.vue";
+import ForecastingWeeklySummary from "../components/ForecastingWeeklySummary.vue";
+import SessionTypesCard from "../components/SessionTypesCard.vue";
+import PlanMatchModal from "../components/PlanMatchModal.vue";
 import {
   timeWindowLabel,
   timeWindowParams,
   timeWindowRangeLabels,
+  todayIso,
   type TimeWindow,
 } from "../lib/timeWindow";
 import {
@@ -51,9 +46,11 @@ import {
   windowIdentity,
   type PowerCurveWindow,
 } from "../lib/powerCurveWindows";
-import { defaultGroup, MAP_FROM_FTP_RATIO } from "../lib/zones";
+import { defaultGroup } from "../lib/zones";
 import { clearCrumb, setCrumb, workspaceCrumbSelects } from "../composables/useBreadcrumb";
 import { getViewMode, resolveViewMode, currentUser, viewMode, patchRoles } from "../lib/auth";
+import type { ActivityDescriptor } from "../lib/activity";
+import ActivityDetailDrawer from "./activities/ActivityDetailDrawer.vue";
 
 const props = defineProps<{ athleteId: string }>();
 
@@ -66,24 +63,34 @@ const error = ref<string | null>(null);
 const activeSection = ref<string>("profile");
 const activeBlock = ref<string | null>(null);
 const workspace = ref<InstanceType<typeof WorkspaceLayout> | null>(null);
+const fitnessCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
+const powerCard = ref<InstanceType<typeof ProfilePowerCard> | null>(null);
+const hrCard = ref<InstanceType<typeof ProfileHrCard> | null>(null);
+const forecastingCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
+const selectedActivity = ref<ActivityDescriptor | null>(null);
+const drawerActivities = ref<ActivityDescriptor[]>([]);
 
-const TOP_SECTIONS = new Set(["profile", "training", "performance", "planning", "settings"]);
+const TOP_SECTIONS = new Set(["profile", "planning", "settings"]);
 const LEGACY_SUBITEM_TO_SECTION: Record<string, string> = {
   overview: "profile",
-  summary: "training",
-  calendar: "training",
-  manager: "performance",
-  "power-curve": "performance",
-  hr: "performance",
-  map: "performance",
-  ftp: "performance",
+  summary: "profile",
+  calendar: "planning",
+  manager: "profile",
+  "power-curve": "profile",
+  hr: "profile",
+  map: "profile",
+  ftp: "profile",
   "planning-summary": "planning",
   "planning-calendar": "planning",
   "planning-forecast": "planning",
 };
 const LEGACY_BLOCK_KEYS: Record<string, string> = {
   overview: "fitness-status",
-  summary: "weekly-training-summary",
+  summary: "fitness-weekly",
+  calendar: "forecasting",
+  "planning-summary": "forecasting-weekly",
+  "planning-calendar": "forecasting",
+  "planning-forecast": "forecasting",
   "power-zones": "power",
   "profile-power-curve": "power",
 };
@@ -108,39 +115,36 @@ function syncRouteState(scrollToBlock = false) {
   activeSection.value = sectionFromRoute();
   activeBlock.value = blockFromRoute();
   if (scrollToBlock && activeBlock.value) {
-    nextTick(() => {
-      workspace.value?.scrollElement
-        ?.querySelector<HTMLElement>(`#block-${activeBlock.value}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const key = activeBlock.value;
+    void nextTick(async () => {
+      await revealBlock(key);
+      scrollToBlockKey(key);
     });
   }
 }
 
-// --- Manager: Performance Manager Chart (loaded on first click) ---
-const pmcData = ref<AthletePmc | null>(null);
-const pmcLoading = ref(false);
-const pmcError = ref<string | null>(null);
-type PmcPeriod = "3m" | "6m" | "1y" | "all";
-const pmcPeriod = ref<PmcPeriod>("3m");
-
-async function loadPmc() {
-  if (!athlete.value) return;
-  pmcLoading.value = true;
-  pmcError.value = null;
-  try {
-    pmcData.value = await api.athletePmc(athlete.value.athlete_id, {
-      period: pmcPeriod.value,
-    });
-  } catch (e) {
-    pmcError.value = (e as Error).message;
-  } finally {
-    pmcLoading.value = false;
-  }
+function cardForBlock(key: string): { expand: () => void } | null {
+  if (key === "fitness-status") return fitnessCard.value;
+  if (key === "power") return powerCard.value;
+  if (key === "heart-rate") return hrCard.value;
+  if (key === "forecasting") return forecastingCard.value;
+  return null;
 }
 
-watch(pmcPeriod, () => {
-  if (activeSection.value === "performance") loadPmc();
-});
+/** Opens the "See more" pane owning an anchor, so there is something to scroll to. */
+async function revealBlock(key: string): Promise<void> {
+  const parentKey = workspaceItems.value.find((item) => item.key === key)?.parentKey;
+  const parent = workspaceItems.value.find((item) => item.key === parentKey);
+  if (!parent?.parentKey) return;
+  cardForBlock(parent.key)?.expand();
+  await nextTick();
+}
+
+function scrollToBlockKey(key: string) {
+  workspace.value?.scrollElement
+    ?.querySelector<HTMLElement>(`#block-${key}`)
+    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
 
 // Profile charts carry their own window selector, inline in the chart corner.
 const profilePmcWindow = ref<TimeWindow>({ preset: "3m" });
@@ -406,110 +410,6 @@ async function loadProfileHrCurve() {
   await Promise.all(profileHrSeries.value.map((item) => loadProfileHrCurveSeries(item.id)));
 }
 
-// --- Power curve (loaded on first click) ---
-// '3m' | '6m' | 'ytd' | a year encoded as its 4-digit string ('2025', '2024'…).
-const pcPeriod = ref<string>("3m");
-const pcData = ref<AthletePowerCurve | null>(null);
-const pcLoading = ref(false);
-const pcError = ref<string | null>(null);
-const activityYears = ref<number[] | null>(null);
-
-const currentYear = new Date().getFullYear();
-
-// Years that aren't the current year — current year is already covered by 'ytd'.
-const historicalYears = computed(() =>
-  (activityYears.value ?? []).filter((y) => y !== currentYear)
-);
-
-function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-async function loadActivityYears() {
-  if (!athlete.value || activityYears.value !== null) return;
-  try {
-    activityYears.value = await api.athleteActivityYears(athlete.value.athlete_id);
-  } catch {
-    activityYears.value = [];
-  }
-}
-
-// pcPeriod -> { period | start, end } shared by power-curve and MAP loaders.
-// Specific years are encoded as their 4-digit string ('2025', '2024', …).
-function pcOptsFromPeriod(): Parameters<typeof api.athletePowerCurve>[1] {
-  const opts: Parameters<typeof api.athletePowerCurve>[1] = {};
-  const p = pcPeriod.value;
-  if (p === "3m" || p === "6m") {
-    opts.period = p;
-  } else if (p === "ytd") {
-    opts.start = `${currentYear}-01-01`;
-    opts.end = todayIso();
-  } else {
-    opts.start = `${p}-01-01`;
-    opts.end = `${p}-12-31`;
-  }
-  return opts;
-}
-
-async function loadPowerCurve() {
-  if (!athlete.value) return;
-  pcLoading.value = true;
-  pcError.value = null;
-  try {
-    pcData.value = await api.athletePowerCurve(athlete.value.athlete_id, pcOptsFromPeriod());
-  } catch (e) {
-    pcError.value = (e as Error).message;
-  } finally {
-    pcLoading.value = false;
-  }
-}
-
-// --- MAP (Pinot & Grappe) ---
-const mapData = ref<AthleteMap | null>(null);
-const mapLoading = ref(false);
-const mapError = ref<string | null>(null);
-
-async function loadMap() {
-  if (!athlete.value) return;
-  mapLoading.value = true;
-  mapError.value = null;
-  try {
-    mapData.value = await api.athleteMap(athlete.value.athlete_id, pcOptsFromPeriod());
-  } catch (e) {
-    mapError.value = (e as Error).message;
-  } finally {
-    mapLoading.value = false;
-  }
-}
-
-// --- FTP (4 methods) ---
-const ftpData = ref<AthleteFtp | null>(null);
-const ftpLoading = ref(false);
-const ftpError = ref<string | null>(null);
-
-async function loadFtp() {
-  if (!athlete.value) return;
-  ftpLoading.value = true;
-  ftpError.value = null;
-  try {
-    ftpData.value = await api.athleteFtp(athlete.value.athlete_id, pcOptsFromPeriod());
-  } catch (e) {
-    ftpError.value = (e as Error).message;
-  } finally {
-    ftpLoading.value = false;
-  }
-}
-
-// All three Power-curve subviews share the same pcPeriod selector. On
-// change, refresh them in parallel.
-watch(pcPeriod, () => {
-  if (activeSection.value === "performance") {
-    loadPowerCurve();
-    loadMap();
-    loadFtp();
-  }
-});
-
 const profileEstimateWindow = ref<TimeWindow>({ preset: "3m" });
 const profileMapData = ref<AthleteMap | null>(null);
 const profileMapLoading = ref(false);
@@ -643,152 +543,11 @@ async function saveHrMax(body: { hr_max_bpm: number | null; hr_source: HrSource 
   }
 }
 
-// --- Zones method picker ---
-// Which value anchors each zones column. 'manual' lets the user type a value
-// directly; 'tp' pulls from the TrainingPeaks-synced settings; on the MAP
-// side, 'ftp' derives MAP from the currently-active FTP / 0.79.
-const FTP_METHOD_LABELS: Record<FtpMethod, string> = {
-  ftp_20min: "20-min × 0.95",
-  ftp_60min: "60-min direct",
-  ftp_cp2: "CP (2-param)",
-  ftp_cp3: "CP (3-param Morton)",
-};
-const zonesFtpSource = ref<FtpMethod | "tp" | "manual" | null>(null);
-const zonesMapSource = ref<MapSource>("estimate");
-const zonesFtpManual = ref<number | null>(null);
-const zonesMapManual = ref<number | null>(null);
-
-// Values read from the athlete's TrainingPeaks-synced settings, if any.
+// TrainingPeaks-synced FTP, used by the Profile power card.
 const tpFtp = computed<number | null>(() => {
   const group = defaultGroup(athlete.value?.settings?.powerZones);
   const t = group?.threshold;
   return typeof t === "number" && t > 0 ? t : null;
-});
-const tpHrMax = computed<number | null>(() => {
-  const group = defaultGroup(athlete.value?.settings?.heartRateZones);
-  const m = group?.maximumHeartRate;
-  return typeof m === "number" && m > 0 ? m : null;
-});
-
-const availableFtpMethods = computed<FtpMethod[]>(() => {
-  const d = ftpData.value;
-  if (!d) return [];
-  const all: FtpMethod[] = ["ftp_20min", "ftp_60min", "ftp_cp2", "ftp_cp3"];
-  return all.filter((m) => d[m] != null);
-});
-
-// Pick a sensible default FTP source when ftpData first arrives or the
-// previously-selected method disappears (e.g. user narrows the period and
-// 60-min effort vanishes). Leaves 'manual' and 'tp' alone — those are
-// explicit user choices.
-watch(availableFtpMethods, (methods) => {
-  if (zonesFtpSource.value === "manual" || zonesFtpSource.value === "tp") return;
-  if (methods.length === 0) {
-    zonesFtpSource.value = null;
-  } else if (
-    zonesFtpSource.value === null ||
-    !methods.includes(zonesFtpSource.value as FtpMethod)
-  ) {
-    zonesFtpSource.value = methods[0];
-  }
-});
-
-// Seed the manual input with whatever FTP was just shown so the user starts
-// from a sensible value rather than a blank field.
-watch(zonesFtpSource, (source, prevSource) => {
-  if (source !== "manual" || zonesFtpManual.value !== null) return;
-  const d = ftpData.value;
-  if (prevSource === "tp" && tpFtp.value != null) {
-    zonesFtpManual.value = Math.round(tpFtp.value);
-    return;
-  }
-  if (
-    d &&
-    prevSource &&
-    prevSource !== "manual" &&
-    prevSource !== "tp" &&
-    d[prevSource as FtpMethod] != null
-  ) {
-    zonesFtpManual.value = Math.round(d[prevSource as FtpMethod] as number);
-  }
-});
-watch(zonesMapSource, (source) => {
-  if (source !== "manual" || zonesMapManual.value !== null) return;
-  // Seed from whatever the table was showing — the estimate, the TP value,
-  // or the FTP-derived value, in that order.
-  const seed =
-    mapData.value?.map_power ?? (tpFtp.value != null ? tpFtp.value / MAP_FROM_FTP_RATIO : null);
-  if (seed != null) zonesMapManual.value = Math.round(seed);
-});
-
-const zonesFtpValue = computed<number | null>(() => {
-  const source = zonesFtpSource.value;
-  if (source === null) return null;
-  if (source === "manual") {
-    return zonesFtpManual.value && zonesFtpManual.value > 0 ? zonesFtpManual.value : null;
-  }
-  if (source === "tp") return tpFtp.value;
-  return ftpData.value?.[source] ?? null;
-});
-
-const zonesMapValue = computed<number | null>(() => {
-  const source = zonesMapSource.value;
-  if (source === "manual") {
-    return zonesMapManual.value && zonesMapManual.value > 0 ? zonesMapManual.value : null;
-  }
-  if (source === "ftp") {
-    return zonesFtpValue.value != null ? zonesFtpValue.value / MAP_FROM_FTP_RATIO : null;
-  }
-  return mapData.value?.map_power ?? null;
-});
-
-// --- Heart rate ---
-const hrData = ref<AthleteHrMax | null>(null);
-const hrLoading = ref(false);
-const hrError = ref<string | null>(null);
-type HrZonesSource = "3m" | "6m" | "1y" | "manual" | "tp";
-const HR_SOURCE_LABELS: Record<Exclude<HrZonesSource, "manual" | "tp">, string> = {
-  "3m": "Last 3 months",
-  "6m": "Last 6 months",
-  "1y": "Last 12 months",
-};
-const hrSource = ref<HrZonesSource>("3m");
-const hrManual = ref<number | null>(null);
-
-async function loadHrMax() {
-  if (!athlete.value) return;
-  hrLoading.value = true;
-  hrError.value = null;
-  try {
-    hrData.value = await api.athleteHrMax(athlete.value.athlete_id);
-  } catch (e) {
-    hrError.value = (e as Error).message;
-  } finally {
-    hrLoading.value = false;
-  }
-}
-
-// Pre-fill the manual HR input from whatever was visible when the user
-// switches to "manual" — saves them typing.
-watch(hrSource, (source, prev) => {
-  if (source !== "manual" || hrManual.value !== null) return;
-  if (prev === "tp" && tpHrMax.value != null) {
-    hrManual.value = Math.round(tpHrMax.value);
-    return;
-  }
-  if (prev && prev !== "manual" && prev !== "tp" && hrData.value) {
-    const v = hrData.value.periods[prev].hr_max;
-    if (v != null) hrManual.value = Math.round(v);
-  }
-});
-
-const hrMaxValue = computed<number | null>(() => {
-  const s = hrSource.value;
-  if (s === "manual") {
-    return hrManual.value && hrManual.value > 0 ? hrManual.value : null;
-  }
-  if (s === "tp") return tpHrMax.value;
-  return hrData.value?.periods[s].hr_max ?? null;
 });
 
 function athleteDisplayName(): string {
@@ -917,6 +676,9 @@ function applySyncProgress(event: SyncProgressEvent) {
     if (event.current != null) syncLogCurrent.value = event.current;
     if (event.total != null) syncLogTotal.value = event.total;
   }
+  if (event.kind === "done" && event.ambiguities?.length) {
+    matchAmbiguities.value = event.ambiguities;
+  }
 }
 
 async function syncActivities() {
@@ -956,7 +718,12 @@ async function saveRoles(body: { is_coach: boolean; is_athlete: boolean }) {
   await patchRoles(body);
 }
 
+const matchAmbiguities = ref<MatchAmbiguity[]>([]);
+
 function loadWorkouts(start?: string, end?: string) {
+  return api.workouts(props.athleteId, start, end);
+}
+function loadWorkoutsRange(start: string, end: string) {
   return api.workouts(props.athleteId, start, end);
 }
 function loadPmcRange(start: string, end: string) {
@@ -971,18 +738,54 @@ function deletePlanned(id: number) {
 function loadTemplates() {
   return api.workoutTemplates();
 }
-async function createPlanned(body: { planned_day: string; template_id: string; notes?: string }) {
+function loadSessionTypes() {
+  return api.sessionTypes(props.athleteId);
+}
+async function createSessionType(body: Parameters<typeof api.createSessionType>[1]) {
+  await api.createSessionType(props.athleteId, body);
+}
+async function patchSessionType(id: number, body: Parameters<typeof api.patchSessionType>[2]) {
+  await api.patchSessionType(props.athleteId, id, body);
+}
+async function deleteSessionType(id: number) {
+  await api.deleteSessionType(props.athleteId, id);
+}
+async function createPlannedFromSession(body: { planned_day: string; session_type_id: number }) {
   await api.createPlannedWorkout(props.athleteId, body);
 }
-function loadForecast(period: "3m" | "6m" | "1y" | "all") {
+async function linkPlannedWorkout(plannedId: number, workoutId: number) {
+  await api.linkPlannedWorkout(props.athleteId, plannedId, workoutId);
+}
+function loadForecastRange(start: string, end: string) {
   return api.athletePmc(props.athleteId, {
-    period,
-    forecastDays: 56,
+    start,
+    end,
+    forecastDays: forecastDaysUntil(end),
     includePlanned: true,
   });
 }
 
+/** Days from today to `end`, within the bounds the PMC endpoint accepts. */
+function forecastDaysUntil(end: string): number {
+  const days = Math.ceil((Date.parse(end) - Date.parse(todayIso())) / 86_400_000);
+  return Math.min(60, Math.max(0, days));
+}
 let scrollspyObserver: IntersectionObserver | null = null;
+
+// A pane that just opened brings its own anchors into the page.
+async function onCardExpanded() {
+  await nextTick();
+  refreshScrollspy();
+}
+
+function openActivityDrawer(activity: ActivityDescriptor, activities: ActivityDescriptor[]) {
+  selectedActivity.value = activity;
+  drawerActivities.value = activities;
+}
+
+function closeActivityDrawer() {
+  selectedActivity.value = null;
+}
 
 function refreshScrollspy() {
   scrollspyObserver?.disconnect();
@@ -1038,14 +841,6 @@ watch(
   [activeSection, athlete],
   ([section, ath]) => {
     if (!ath) return;
-    if (section === "performance") {
-      if (!pmcData.value && !pmcLoading.value) loadPmc();
-      loadActivityYears();
-      if (!pcData.value && !pcLoading.value) loadPowerCurve();
-      if (!mapData.value && !mapLoading.value) loadMap();
-      if (!ftpData.value && !ftpLoading.value) loadFtp();
-      if (!hrData.value && !hrLoading.value) loadHrMax();
-    }
     if (section === "profile") {
       if (!profilePcSeries.value.some((item) => item.data || item.loading)) loadProfilePowerCurve();
       if (!profileHrSeries.value.some((item) => item.data || item.loading)) loadProfileHrCurve();
@@ -1072,16 +867,36 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       icon: "fa-solid fa-dumbbell",
     },
     {
+      key: "fitness-weekly",
+      label: "Weekly summary",
+      parentKey: "fitness-status",
+    },
+    {
       key: "power",
       label: "Power",
       parentKey: "profile",
       icon: "fa-solid fa-bolt",
     },
     {
+      key: "power-estimate",
+      label: "Set MAP and FTP",
+      parentKey: "power",
+    },
+    {
+      key: "power-approach",
+      label: "Estimation approach",
+      parentKey: "power",
+    },
+    {
       key: "heart-rate",
       label: "Heart rate",
       parentKey: "profile",
       icon: "fa-solid fa-heart-pulse",
+    },
+    {
+      key: "hr-max",
+      label: "Set HRmax",
+      parentKey: "heart-rate",
     },
   ];
   if (isOwnProfile.value) {
@@ -1102,97 +917,26 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
   }
   items.push(
     {
-      key: "training",
-      label: "Training",
-      icon: "fa-solid fa-dumbbell",
-    },
-    {
-      key: "weekly-training-summary",
-      label: "Weekly training summary",
-      parentKey: "training",
-      icon: "fa-solid fa-chart-column",
-    },
-    {
-      key: "weekly-summary",
-      label: "Weekly summary",
-      parentKey: "training",
-      icon: "fa-solid fa-chart-column",
-    },
-    {
-      key: "calendar",
-      label: "Calendar",
-      parentKey: "training",
-      icon: "fa-solid fa-calendar-days",
-    },
-    {
-      key: "performance",
-      label: "Performance",
-      icon: "fa-solid fa-gauge-high",
-    },
-    {
-      key: "manager",
-      label: "Performance manager",
-      parentKey: "performance",
-      icon: "fa-solid fa-chart-line",
-    },
-    {
-      key: "power-curve",
-      label: "Power curve",
-      parentKey: "performance",
-      icon: "fa-solid fa-bolt",
-    },
-    {
-      key: "map",
-      label: "MAP (Pinot & Grappe 2014)",
-      parentKey: "performance",
-      icon: "fa-solid fa-gauge-high",
-    },
-    {
-      key: "ftp",
-      label: "FTP",
-      parentKey: "performance",
-      icon: "fa-solid fa-stopwatch",
-    },
-    {
-      key: "training-zones",
-      label: "Training zones",
-      parentKey: "performance",
-      icon: "fa-solid fa-layer-group",
-    },
-    {
-      key: "hr",
-      label: "HRmax over recent windows",
-      parentKey: "performance",
-      icon: "fa-solid fa-heart-pulse",
-    },
-    {
-      key: "hr-zones",
-      label: "Heart rate zones (Grappe ESIE)",
-      parentKey: "performance",
-      icon: "fa-solid fa-layer-group",
-    },
-    {
       key: "planning",
       label: "Planning",
       icon: "fa-solid fa-clipboard-list",
     },
     {
-      key: "planning-summary",
-      label: "Planned TSS by week",
-      parentKey: "planning",
-      icon: "fa-solid fa-list-check",
-    },
-    {
-      key: "planning-calendar",
-      label: "Planning calendar",
-      parentKey: "planning",
-      icon: "fa-solid fa-calendar-plus",
-    },
-    {
-      key: "planning-forecast",
-      label: "Forecast",
+      key: "forecasting",
+      label: "Forecasting",
       parentKey: "planning",
       icon: "fa-solid fa-chart-line",
+    },
+    {
+      key: "forecasting-weekly",
+      label: "Forecast",
+      parentKey: "forecasting",
+    },
+    {
+      key: "session-types",
+      label: "Session types",
+      parentKey: "planning",
+      icon: "fa-solid fa-layer-group",
     },
     { key: "settings", label: "Settings", icon: "fa-solid fa-gear" },
     {
@@ -1221,32 +965,19 @@ async function onSelect(key: string) {
     workspace.value?.scrollElement?.scrollTo({ top: 0, behavior: "smooth" });
     return;
   }
-  const parent = item.parentKey;
-  const switched = activeSection.value !== parent;
-  activeSection.value = parent;
+  // A submenu entry sits under a tab; its own entries sit one level deeper.
+  const parent = workspaceItems.value.find((i) => i.key === item.parentKey);
+  const section = parent?.parentKey ?? item.parentKey;
+  const switched = activeSection.value !== section;
+  activeSection.value = section;
   activeBlock.value = key;
   await router.replace({
-    query: { ...route.query, section: parent },
+    query: { ...route.query, section },
     hash: `#${key}`,
   });
   if (switched) await nextTick();
-  workspace.value?.scrollElement
-    ?.querySelector<HTMLElement>(`#block-${key}`)
-    ?.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
-function periodLabel(p: PmcPeriod): string {
-  if (p === "3m") return "last 3 months";
-  if (p === "6m") return "last 6 months";
-  if (p === "1y") return "last 12 months";
-  return "all time";
-}
-
-function pcPeriodLabel(p: string): string {
-  if (p === "3m") return "last 3 months";
-  if (p === "6m") return "last 6 months";
-  if (p === "ytd") return `${currentYear} year-to-date`;
-  return p;
+  await revealBlock(key);
+  scrollToBlockKey(key);
 }
 </script>
 
@@ -1276,10 +1007,12 @@ function pcPeriodLabel(p: string): string {
       <template v-if="activeSection === 'profile'">
         <ExpandableCard
           id="block-fitness-status"
+          ref="fitnessCard"
           data-block-key="fitness-status"
           class="block"
           title="Fitness"
           icon="fa-solid fa-dumbbell"
+          @expanded="onCardExpanded"
         >
           <template v-if="!profilePmcData || profilePmcData.points.length === 0" #actions>
             <ChartLegendSelect
@@ -1324,9 +1057,16 @@ function pcPeriodLabel(p: string): string {
           <p v-else class="state-line text-muted">
             No TSS data yet for this athlete. Sync some workouts first.
           </p>
+          <template #expandableContent>
+            <div id="block-fitness-weekly" data-block-key="fitness-weekly">
+              <FitnessWeeklySummary :load-workouts="loadWorkouts" :load-pmc="loadPmcRange" />
+            </div>
+          </template>
         </ExpandableCard>
         <div id="block-power" data-block-key="power" class="block">
           <ProfilePowerCard
+            ref="powerCard"
+            @expanded="onCardExpanded"
             :stored-ftp="athlete.ftp_watts"
             :stored-map="athlete.map_watts"
             :stored-ftp-source="athlete.ftp_source"
@@ -1355,6 +1095,7 @@ function pcPeriodLabel(p: string): string {
         </div>
         <div id="block-heart-rate" data-block-key="heart-rate" class="block">
           <ProfileHrCard
+            ref="hrCard"
             :stored-hr-max="athlete.hr_max_bpm"
             :stored-hr-source="athlete.hr_source"
             :thresholds-updated-at="athlete.thresholds_updated_at"
@@ -1374,6 +1115,7 @@ function pcPeriodLabel(p: string): string {
             :hr-distribution-loading="profileHrDistributionLoading"
             :hr-distribution-error="profileHrDistributionError"
             :saving="thresholdsSaving"
+            @expanded="onCardExpanded"
             @update:estimate-window="profileHrEstimateWindow = $event"
             @update:hr-curve-windows="profileHrWindows = $event"
             @save="saveHrMax"
@@ -1393,367 +1135,50 @@ function pcPeriodLabel(p: string): string {
         </template>
       </template>
 
-      <template v-else-if="activeSection === 'training'">
-        <div
-          id="block-weekly-training-summary"
-          data-block-key="weekly-training-summary"
-          class="block"
-        >
-          <TrainingSummaryChart :athlete-id="props.athleteId" :load-workouts="loadWorkouts" />
-        </div>
-        <div id="block-weekly-summary" data-block-key="weekly-summary" class="block">
-          <CalendarPanel
-            :athlete-id="props.athleteId"
-            mode="weeks"
-            :load-workouts="loadWorkouts"
-            :load-pmc="loadPmcRange"
-          />
-        </div>
-        <div id="block-calendar" data-block-key="calendar" class="block">
-          <CalendarPanel
-            :athlete-id="props.athleteId"
-            mode="month"
-            :load-workouts="loadWorkouts"
-            :load-pmc="loadPmcRange"
-          />
-        </div>
-      </template>
-
-      <template v-else-if="activeSection === 'performance'">
-        <ExpandableCard
-          id="block-manager"
-          data-block-key="manager"
-          class="block"
-          title="Performance manager"
-          icon="fa-solid fa-chart-line"
-        >
-          <template v-if="pmcData && pmcData.points.length > 0" #title-extra>
-            <span class="pmc-info-wrap">
-              <button type="button" class="pmc-info-btn" aria-label="Model details">
-                <i class="fa-solid fa-circle-info" aria-hidden="true" />
-              </button>
-              <span class="pmc-tooltip" role="tooltip">
-                Fitness–fatigue model over {{ periodLabel(pmcPeriod) }} · τ<sub>CTL</sub>={{
-                  pmcData.tau_ctl
-                }}d · τ<sub>ATL</sub>={{ pmcData.tau_atl }}d · {{ pmcData.ride_count }} TSS-bearing
-                workouts.
-              </span>
-            </span>
-          </template>
-          <template #actions>
-            <label class="pmc-period">
-              <span class="pmc-period-label">Window</span>
-              <select v-model="pmcPeriod" class="pmc-period-select">
-                <option value="3m">Last 3 months</option>
-                <option value="6m">Last 6 months</option>
-                <option value="1y">Last 12 months</option>
-                <option value="all">All time</option>
-              </select>
-            </label>
-          </template>
-          <p v-if="pmcLoading" class="state-line text-muted">Loading PMC…</p>
-          <p v-else-if="pmcError" class="state-line error">{{ pmcError }}</p>
-          <PmcChart
-            v-else-if="pmcData && pmcData.points.length > 0"
-            :points="pmcData.points"
-            :forecast-start="pmcData.forecast_start"
-          />
-          <p v-else class="state-line text-muted">
-            No TSS data yet for this athlete. Sync some workouts first.
-          </p>
-        </ExpandableCard>
-
-        <div class="pc-toolbar">
-          <label class="pmc-period">
-            <span class="pmc-period-label">Window</span>
-            <select v-model="pcPeriod" class="pmc-period-select">
-              <option value="3m">Last 3 months</option>
-              <option value="6m">Last 6 months</option>
-              <option value="ytd">{{ currentYear }} year-to-date</option>
-              <option v-for="y in historicalYears" :key="y" :value="String(y)">
-                {{ y }}
-              </option>
-            </select>
-          </label>
-        </div>
-
-        <ExpandableCard
-          id="block-power-curve"
-          data-block-key="power-curve"
-          class="block"
-          title="Power curve"
-          icon="fa-solid fa-bolt"
-        >
-          <template v-if="pcData && pcData.points.length > 0" #title-extra>
-            <span class="pmc-info-wrap">
-              <button type="button" class="pmc-info-btn" aria-label="Aggregation details">
-                <i class="fa-solid fa-circle-info" aria-hidden="true" />
-              </button>
-              <span class="pmc-tooltip" role="tooltip">
-                Best power-duration curve over {{ pcPeriodLabel(pcPeriod) }} ·
-                {{ pcData.ride_count }} rides aggregated.
-              </span>
-            </span>
-          </template>
-          <p v-if="pcLoading" class="state-line text-muted">Loading power curve…</p>
-          <p v-else-if="pcError" class="state-line error">{{ pcError }}</p>
-          <PowerCurveCompare
-            v-else-if="pcData && pcData.points.length > 0"
-            :ride="null"
-            :athlete="pcData"
-            :athlete-label="`Best (${pcPeriodLabel(pcPeriod)})`"
-            :heading="false"
-          />
-          <p v-else class="state-line text-muted">No rides with power data in this window.</p>
-        </ExpandableCard>
-
-        <ExpandableCard
-          id="block-map"
-          data-block-key="map"
-          class="block"
-          title="MAP (Pinot & Grappe 2014)"
-          icon="fa-solid fa-gauge-high"
-        >
-          <template v-if="mapData && mapData.fit_points.length > 0" #title-extra>
-            <span class="pmc-info-wrap">
-              <button type="button" class="pmc-info-btn" aria-label="MAP method details">
-                <i class="fa-solid fa-circle-info" aria-hidden="true" />
-              </button>
-              <span class="pmc-tooltip" role="tooltip">
-                Log-linear fit of PO vs. ln(t) on 10 min – 4 h record powers, candidate scan over 3
-                – 7 min. MAP is the first candidate to re-enter the ±2·SD band of the regression ·
-                {{ mapData.ride_count }} rides aggregated.
-              </span>
-            </span>
-          </template>
-          <p v-if="mapLoading" class="state-line text-muted">Loading MAP regression…</p>
-          <p v-else-if="mapError" class="state-line error">{{ mapError }}</p>
-          <MapChart v-else-if="mapData && mapData.fit_points.length >= 3" :data="mapData" />
-          <p v-else class="state-line text-muted">
-            Not enough record powers in the 10 min – 4 h window to fit the regression. Try a wider
-            period.
-          </p>
-        </ExpandableCard>
-
-        <ExpandableCard
-          id="block-ftp"
-          data-block-key="ftp"
-          class="block"
-          title="FTP"
-          icon="fa-solid fa-stopwatch"
-        >
-          <template v-if="ftpData && ftpData.fit_points.length > 0" #title-extra>
-            <span class="pmc-info-wrap">
-              <button type="button" class="pmc-info-btn" aria-label="FTP method details">
-                <i class="fa-solid fa-circle-info" aria-hidden="true" />
-              </button>
-              <span class="pmc-tooltip" role="tooltip">
-                Four estimators: P<sub>20</sub>·0.95, direct P<sub>60</sub>, 2-param CP (linear
-                regression P = W'/t + CP on 3–20 min) and 3-param Morton P = W'/(t−k) + CP. FTP =
-                0.96 × CP for the CP methods · {{ ftpData.ride_count }} rides aggregated.
-              </span>
-            </span>
-          </template>
-          <p v-if="ftpLoading" class="state-line text-muted">Loading FTP estimate…</p>
-          <p v-else-if="ftpError" class="state-line error">{{ ftpError }}</p>
-          <FtpChart v-else-if="ftpData && ftpData.fit_points.length >= 2" :data="ftpData" />
-          <p v-else class="state-line text-muted">
-            Not enough record powers in the 3 – 20 min window to fit a CP model. Try a wider period.
-          </p>
-        </ExpandableCard>
-
-        <ExpandableCard
-          v-if="
-            zonesFtpValue !== null &&
-            (availableFtpMethods.length > 0 ||
-              zonesFtpSource === 'manual' ||
-              zonesFtpSource === 'tp')
-          "
-          id="block-training-zones"
-          data-block-key="training-zones"
-          class="block"
-          title="Training zones"
-          icon="fa-solid fa-layer-group"
-        >
-          <template #actions>
-            <div class="zones-controls">
-              <label class="pmc-period">
-                <span class="pmc-period-label">FTP from</span>
-                <select v-model="zonesFtpSource" class="pmc-period-select">
-                  <option v-for="m in availableFtpMethods" :key="m" :value="m">
-                    {{ FTP_METHOD_LABELS[m] }} ({{ Math.round(ftpData![m]!) }} W)
-                  </option>
-                  <option value="tp" :disabled="tpFtp === null">
-                    TrainingPeaks zones<template v-if="tpFtp !== null">
-                      ({{ Math.round(tpFtp) }} W)</template
-                    >
-                    <template v-else> (not synced)</template>
-                  </option>
-                  <option value="manual">Manual override…</option>
-                </select>
-                <input
-                  v-if="zonesFtpSource === 'manual'"
-                  v-model.number="zonesFtpManual"
-                  type="number"
-                  min="50"
-                  max="600"
-                  step="1"
-                  class="manual-input"
-                  aria-label="Manual FTP (W)"
-                />
-                <span v-if="zonesFtpSource === 'manual'" class="manual-unit">W</span>
-              </label>
-              <label class="pmc-period">
-                <span class="pmc-period-label">MAP from</span>
-                <select v-model="zonesMapSource" class="pmc-period-select">
-                  <option value="estimate">
-                    Pinot &amp; Grappe
-                    <template v-if="mapData?.map_power != null">
-                      ({{ Math.round(mapData.map_power) }} W)
-                    </template>
-                  </option>
-                  <option value="ftp" :disabled="zonesFtpValue === null">
-                    FTP / 0.79<template v-if="zonesFtpValue !== null">
-                      ({{ Math.round(zonesFtpValue / MAP_FROM_FTP_RATIO) }} W)</template
-                    >
-                  </option>
-                  <option value="manual">Manual override…</option>
-                </select>
-                <input
-                  v-if="zonesMapSource === 'manual'"
-                  v-model.number="zonesMapManual"
-                  type="number"
-                  min="100"
-                  max="800"
-                  step="1"
-                  class="manual-input"
-                  aria-label="Manual MAP (W)"
-                />
-                <span v-if="zonesMapSource === 'manual'" class="manual-unit">W</span>
-              </label>
-            </div>
-          </template>
-          <ZonesTable :ftp="zonesFtpValue" :map="zonesMapValue" />
-        </ExpandableCard>
-
-        <div id="block-hr" data-block-key="hr" class="block">
-          <p v-if="hrLoading" class="state-line text-muted">Loading HRmax…</p>
-          <p v-else-if="hrError" class="state-line error">{{ hrError }}</p>
-          <ExpandableCard
-            v-else-if="hrData"
-            title="HRmax over recent windows"
-            icon="fa-solid fa-heart-pulse"
-          >
-            <div class="hr-window-grid">
-              <div v-for="key in ['3m', '6m', '1y'] as const" :key="key" class="hr-window-card">
-                <div class="hr-window-label">
-                  {{ HR_SOURCE_LABELS[key] }}
-                </div>
-                <div v-if="hrData.periods[key].hr_max != null" class="hr-window-value">
-                  {{ Math.round(hrData.periods[key].hr_max!) }}
-                  <span class="hr-window-unit">bpm</span>
-                </div>
-                <div v-else class="hr-window-value muted">—</div>
-                <div class="hr-window-meta">
-                  <span v-if="hrData.periods[key].workout_count > 0">
-                    {{ hrData.periods[key].workout_count }} workouts
-                    <template v-if="hrData.periods[key].best_day">
-                      · best on
-                      <RouterLink
-                        v-if="hrData.periods[key].best_workout_id"
-                        :to="{
-                          name: 'workout',
-                          params: { workoutId: hrData.periods[key].best_workout_id },
-                        }"
-                        class="hr-best-link"
-                      >
-                        {{ hrData.periods[key].best_day }}
-                      </RouterLink>
-                      <template v-else>
-                        {{ hrData.periods[key].best_day }}
-                      </template>
-                    </template>
-                  </span>
-                  <span v-else class="muted">No HR-bearing workouts</span>
-                </div>
-              </div>
-            </div>
-          </ExpandableCard>
-        </div>
-
-        <ExpandableCard
-          v-if="hrData && hrMaxValue !== null"
-          id="block-hr-zones"
-          data-block-key="hr-zones"
-          class="block"
-          title="Heart rate zones (Grappe ESIE)"
-          icon="fa-solid fa-layer-group"
-        >
-          <template #actions>
-            <label class="pmc-period">
-              <span class="pmc-period-label">HRmax from</span>
-              <select v-model="hrSource" class="pmc-period-select">
-                <option
-                  v-for="key in ['3m', '6m', '1y'] as const"
-                  :key="key"
-                  :value="key"
-                  :disabled="hrData.periods[key].hr_max == null"
-                >
-                  {{ HR_SOURCE_LABELS[key] }}
-                  <template v-if="hrData.periods[key].hr_max != null">
-                    ({{ Math.round(hrData.periods[key].hr_max!) }} bpm)
-                  </template>
-                  <template v-else>(no data)</template>
-                </option>
-                <option value="tp" :disabled="tpHrMax === null">
-                  TrainingPeaks zones<template v-if="tpHrMax !== null">
-                    ({{ Math.round(tpHrMax) }} bpm)</template
-                  >
-                  <template v-else> (not synced)</template>
-                </option>
-                <option value="manual">Manual override…</option>
-              </select>
-              <input
-                v-if="hrSource === 'manual'"
-                v-model.number="hrManual"
-                type="number"
-                min="100"
-                max="230"
-                step="1"
-                class="manual-input"
-                aria-label="Manual HRmax (bpm)"
-              />
-              <span v-if="hrSource === 'manual'" class="manual-unit">bpm</span>
-            </label>
-          </template>
-          <HrZonesTable :hr-max="hrMaxValue" />
-        </ExpandableCard>
-      </template>
-
       <template v-else-if="activeSection === 'planning'">
-        <div id="block-planning-summary" data-block-key="planning-summary" class="block">
-          <PlanningSummary :athlete-id="props.athleteId" :load-planned="loadPlanned" />
-        </div>
-
         <ExpandableCard
-          id="block-planning-calendar"
-          data-block-key="planning-calendar"
+          id="block-forecasting"
+          ref="forecastingCard"
+          data-block-key="forecasting"
           class="block"
-          title="Planning calendar"
-          icon="fa-solid fa-calendar-plus"
+          title="Forecasting"
+          icon="fa-solid fa-chart-line"
+          @expanded="onCardExpanded"
         >
-          <PlanningCalendar
+          <ForecastingCalendar
             :athlete-id="props.athleteId"
             :load-planned="loadPlanned"
+            :load-workouts="loadWorkouts"
+            :load-session-types="loadSessionTypes"
             :delete-planned="deletePlanned"
-            :load-templates="loadTemplates"
-            :create-planned="createPlanned"
+            :create-planned="createPlannedFromSession"
+            @open-activity="openActivityDrawer"
           />
+          <template #expandableContent>
+            <div id="block-forecasting-weekly" data-block-key="forecasting-weekly">
+              <ForecastingWeeklySummary
+                :load-workouts="loadWorkoutsRange"
+                :load-planned="loadPlanned"
+                :load-pmc="loadForecastRange"
+              />
+            </div>
+          </template>
         </ExpandableCard>
-
-        <div id="block-planning-forecast" data-block-key="planning-forecast" class="block">
-          <PlanningForecasting :athlete-id="props.athleteId" :load-forecast="loadForecast" />
+        <div id="block-session-types" data-block-key="session-types" class="block">
+          <SessionTypesCard
+            :load-session-types="loadSessionTypes"
+            :load-templates="loadTemplates"
+            :create-session-type="createSessionType"
+            :patch-session-type="patchSessionType"
+            :delete-session-type="deleteSessionType"
+          />
         </div>
+        <PlanMatchModal
+          v-if="matchAmbiguities.length"
+          :ambiguities="matchAmbiguities"
+          :link-plan="linkPlannedWorkout"
+          @close="matchAmbiguities = []"
+        />
       </template>
 
       <template v-else-if="activeSection === 'settings'">
@@ -1766,6 +1191,13 @@ function pcPeriodLabel(p: string): string {
       </template>
     </div>
   </WorkspaceLayout>
+  <ActivityDetailDrawer
+    :open="selectedActivity != null"
+    :activity="selectedActivity"
+    :activities="drawerActivities"
+    @close="closeActivityDrawer"
+    @select="selectedActivity = $event"
+  />
 </template>
 
 <style scoped>

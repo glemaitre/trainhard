@@ -1,0 +1,624 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from "vue";
+import type { AthletePmc, PlannedWorkout, WorkoutSummary } from "../lib/api";
+import { fmtDuration, fmtKm } from "../lib/format";
+import ChartLegendSelect from "./ChartLegendSelect.vue";
+import PmcChart from "./PmcChart.vue";
+import { addDaysIso, formatIsoDay, todayIso } from "../lib/timeWindow";
+
+type View = "chart" | "table";
+
+interface DateRange {
+  start: string;
+  end: string;
+}
+
+const TABLE_PAGE_SIZE = 10;
+const STORAGE_KEY = "trainhard.forecast-range";
+/** How far ahead the default end looks for the last planned session. */
+const PROBE_DAYS = 365;
+
+const props = defineProps<{
+  loadWorkouts: (start: string, end: string) => Promise<WorkoutSummary[]>;
+  loadPlanned: (start: string, end: string) => Promise<PlannedWorkout[]>;
+  loadPmc: (start: string, end: string) => Promise<AthletePmc>;
+}>();
+
+interface WeekRow {
+  key: string;
+  start: Date;
+  end: Date;
+  sessions: number;
+  timeH: number;
+  distanceM: number;
+  tss: number;
+  ctl: number | null;
+  atl: number | null;
+  tsb: number | null;
+}
+
+const view = ref<View>("chart");
+const range = ref<DateRange | null>(null);
+const draftStart = ref("");
+const draftEnd = ref("");
+const loading = ref(false);
+const error = ref<string | null>(null);
+const workouts = ref<WorkoutSummary[]>([]);
+const planned = ref<PlannedWorkout[]>([]);
+const pmc = ref<AthletePmc | null>(null);
+const tablePage = ref(1);
+let loadId = 0;
+
+function parseIso(iso: string): Date {
+  const [year, month, day] = iso.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+function toIso(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+function addDays(date: Date, days: number): Date {
+  const copy = new Date(date);
+  copy.setDate(copy.getDate() + days);
+  return copy;
+}
+function weekStartMonday(date: Date): Date {
+  const copy = new Date(date);
+  const day = copy.getDay();
+  copy.setDate(copy.getDate() + (day === 0 ? -6 : 1 - day));
+  return copy;
+}
+function monthsAgoIso(months: number): string {
+  const date = new Date();
+  date.setMonth(date.getMonth() - months);
+  return toIso(date);
+}
+
+function readStoredRange(): DateRange | null {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DateRange>;
+    const { start, end } = parsed;
+    if (typeof start !== "string" || typeof end !== "string" || start > end) return null;
+    return { start, end };
+  } catch {
+    /* storage may be disabled, or hold something stale */
+    return null;
+  }
+}
+
+function writeStoredRange(value: DateRange) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
+  } catch {
+    /* ignore */
+  }
+}
+
+const today = new Date();
+today.setHours(0, 0, 0, 0);
+
+function dayContribution(iso: string): {
+  sessions: number;
+  timeH: number;
+  distanceM: number;
+  tss: number;
+} {
+  const day = parseIso(iso);
+  const isFuture = day > today;
+  const plans = planned.value.filter((p) => p.planned_day === iso);
+  const rides = workouts.value.filter((w) => w.workout_day === iso);
+  const linkedIds = new Set(
+    plans.map((p) => p.completed_workout_id).filter((id): id is number => id != null)
+  );
+  let sessions = 0;
+  let timeH = 0;
+  let distanceM = 0;
+  let tss = 0;
+  for (const p of plans) {
+    const ride = rides.find((w) => w.workout_id === p.completed_workout_id);
+    if (!isFuture && ride) {
+      sessions += 1;
+      timeH += ride.total_time_actual_h ?? ride.total_time_planned_h ?? p.estimated_duration_h;
+      distanceM += ride.distance_actual_m ?? ride.distance_planned_m ?? p.estimated_distance_m ?? 0;
+      tss += ride.tss_actual ?? ride.tss_planned ?? p.estimated_tss;
+    } else {
+      sessions += 1;
+      timeH += p.estimated_duration_h;
+      distanceM += p.estimated_distance_m ?? 0;
+      tss += p.estimated_tss;
+    }
+  }
+  if (!isFuture) {
+    for (const ride of rides) {
+      if (linkedIds.has(ride.workout_id)) continue;
+      sessions += 1;
+      timeH += ride.total_time_actual_h ?? ride.total_time_planned_h ?? 0;
+      distanceM += ride.distance_actual_m ?? ride.distance_planned_m ?? 0;
+      tss += ride.tss_actual ?? ride.tss_planned ?? 0;
+    }
+  }
+  return { sessions, timeH, distanceM, tss };
+}
+
+const weeks = computed<WeekRow[]>(() => {
+  if (!range.value) return [];
+  const rangeStart = parseIso(range.value.start);
+  const rangeEnd = parseIso(range.value.end);
+  const firstWeek = weekStartMonday(rangeStart);
+  const lastWeek = weekStartMonday(rangeEnd);
+  const points = pmc.value?.points ?? [];
+  const rows: WeekRow[] = [];
+  for (let cursor = firstWeek; cursor <= lastWeek; cursor = addDays(cursor, 7)) {
+    const start = new Date(cursor);
+    const end = addDays(start, 6);
+    let sessions = 0;
+    let timeH = 0;
+    let distanceM = 0;
+    let tss = 0;
+    for (let d = new Date(start); d <= end; d = addDays(d, 1)) {
+      const part = dayContribution(toIso(d));
+      sessions += part.sessions;
+      timeH += part.timeH;
+      distanceM += part.distanceM;
+      tss += part.tss;
+    }
+    const point = points.find((p) => p.day === toIso(end)) ?? null;
+    rows.push({
+      key: toIso(start),
+      start,
+      end,
+      sessions,
+      timeH,
+      distanceM,
+      tss,
+      ctl: point?.ctl ?? null,
+      atl: point?.atl ?? null,
+      tsb: point?.tsb ?? null,
+    });
+  }
+  return rows;
+});
+
+const tableWeeks = computed(() => [...weeks.value].reverse());
+const tablePageCount = computed(() =>
+  Math.max(1, Math.ceil(tableWeeks.value.length / TABLE_PAGE_SIZE))
+);
+const pagedWeeks = computed(() => {
+  const start = (tablePage.value - 1) * TABLE_PAGE_SIZE;
+  return tableWeeks.value.slice(start, start + TABLE_PAGE_SIZE);
+});
+const tableRangeLabel = computed(() => {
+  if (tableWeeks.value.length === 0) return "0 weeks";
+  const start = (tablePage.value - 1) * TABLE_PAGE_SIZE + 1;
+  const end = Math.min(start + TABLE_PAGE_SIZE - 1, tableWeeks.value.length);
+  return `${start}–${end} of ${tableWeeks.value.length} weeks`;
+});
+
+function shortDate(date: Date): string {
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+function weekRange(row: WeekRow): string {
+  return `${shortDate(row.start)} – ${shortDate(row.end)}`;
+}
+function fmtNum(value: number | null): string {
+  return value == null ? "—" : value.toFixed(1);
+}
+
+const rangeLabels = computed(() => ({
+  start: range.value ? formatIsoDay(range.value.start) : "—",
+  end: range.value ? formatIsoDay(range.value.end) : "—",
+}));
+
+const draftValid = computed(
+  () => draftStart.value !== "" && draftEnd.value !== "" && draftStart.value <= draftEnd.value
+);
+
+function applyDraft() {
+  if (!draftValid.value) return;
+  range.value = { start: draftStart.value, end: draftEnd.value };
+  writeStoredRange(range.value);
+  void load();
+}
+
+async function load() {
+  const current = ++loadId;
+  loading.value = true;
+  error.value = null;
+  try {
+    let active = range.value;
+    let plannedRows: PlannedWorkout[];
+    if (active) {
+      plannedRows = await props.loadPlanned(active.start, active.end);
+    } else {
+      // The default end is the last session on the calendar, so the window is
+      // only known once the planned rows are in.
+      const start = monthsAgoIso(3);
+      plannedRows = await props.loadPlanned(start, addDaysIso(todayIso(), PROBE_DAYS));
+      const end = plannedRows.reduce(
+        (last, row) => (row.planned_day > last ? row.planned_day : last),
+        todayIso()
+      );
+      active = { start, end };
+    }
+    const [nextWorkouts, nextPmc] = await Promise.all([
+      props.loadWorkouts(active.start, active.end),
+      props.loadPmc(active.start, active.end),
+    ]);
+    if (current !== loadId) return;
+    range.value = active;
+    draftStart.value = active.start;
+    draftEnd.value = active.end;
+    planned.value = plannedRows;
+    workouts.value = nextWorkouts;
+    pmc.value = nextPmc;
+    tablePage.value = 1;
+  } catch (e) {
+    if (current !== loadId) return;
+    error.value = (e as Error).message;
+  } finally {
+    if (current === loadId) loading.value = false;
+  }
+}
+
+onMounted(() => {
+  range.value = readStoredRange();
+  void load();
+});
+</script>
+
+<template>
+  <section class="weekly" aria-labelledby="forecast-weekly-title">
+    <div class="section-heading">
+      <h2 id="forecast-weekly-title">Forecast</h2>
+      <div class="heading-controls">
+        <div class="segmented" role="tablist" aria-label="Forecast view">
+          <button
+            id="forecast-view-chart"
+            type="button"
+            role="tab"
+            :class="{ active: view === 'chart' }"
+            :aria-selected="view === 'chart'"
+            aria-controls="forecast-panel-chart"
+            @click="view = 'chart'"
+          >
+            Chart
+          </button>
+          <button
+            id="forecast-view-table"
+            type="button"
+            role="tab"
+            :class="{ active: view === 'table' }"
+            :aria-selected="view === 'table'"
+            aria-controls="forecast-panel-table"
+            @click="view = 'table'"
+          >
+            Table
+          </button>
+        </div>
+        <div class="legend-frame" data-dropdown-anchor>
+          <ChartLegendSelect title="Time of interest" :range="rangeLabels">
+            <template #default="{ close }">
+              <div class="range-menu">
+                <span>From</span>
+                <input v-model="draftStart" type="date" :max="draftEnd" aria-label="From" />
+                <span>to</span>
+                <input v-model="draftEnd" type="date" :min="draftStart" aria-label="To" />
+                <button
+                  type="button"
+                  class="apply"
+                  :disabled="!draftValid"
+                  @click="
+                    () => {
+                      applyDraft();
+                      close();
+                    }
+                  "
+                >
+                  Apply
+                </button>
+              </div>
+            </template>
+          </ChartLegendSelect>
+        </div>
+      </div>
+    </div>
+
+    <p v-if="loading" class="state">Loading forecast…</p>
+    <p v-else-if="error" class="state error">{{ error }}</p>
+
+    <div
+      v-else-if="view === 'chart'"
+      id="forecast-panel-chart"
+      role="tabpanel"
+      aria-labelledby="forecast-view-chart"
+    >
+      <div v-if="pmc && pmc.points.length > 0" class="chart-frame">
+        <PmcChart :points="pmc.points" :forecast-start="pmc.forecast_start" />
+      </div>
+      <p v-else class="state">No TSS data yet for this athlete. Sync some workouts first.</p>
+    </div>
+
+    <div
+      v-else
+      id="forecast-panel-table"
+      class="table-wrap"
+      role="tabpanel"
+      aria-labelledby="forecast-view-table"
+    >
+      <table>
+        <thead>
+          <tr>
+            <th>Week</th>
+            <th class="num">Sessions</th>
+            <th class="num">Expected time</th>
+            <th class="num">Expected distance</th>
+            <th class="num">TSS</th>
+            <th class="num pmc">Fitness</th>
+            <th class="num pmc">Fatigue</th>
+            <th class="num pmc">Form</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="row in pagedWeeks" :key="row.key">
+            <td class="week">{{ weekRange(row) }}</td>
+            <td class="num">{{ row.sessions || "—" }}</td>
+            <td class="num">{{ row.timeH > 0 ? fmtDuration(row.timeH) : "—" }}</td>
+            <td class="num">{{ row.distanceM > 0 ? fmtKm(row.distanceM) : "—" }}</td>
+            <td class="num">{{ row.tss > 0 ? Math.round(row.tss) : "—" }}</td>
+            <td class="num pmc">{{ fmtNum(row.ctl) }}</td>
+            <td class="num pmc">{{ fmtNum(row.atl) }}</td>
+            <td class="num pmc">{{ fmtNum(row.tsb) }}</td>
+          </tr>
+        </tbody>
+      </table>
+      <nav v-if="tablePageCount > 1" class="pagination" aria-label="Forecast weeks pages">
+        <span>{{ tableRangeLabel }}</span>
+        <div class="page-actions">
+          <button
+            type="button"
+            aria-label="Previous page"
+            :disabled="tablePage === 1"
+            @click="tablePage -= 1"
+          >
+            <i class="fa-solid fa-chevron-left" aria-hidden="true" />
+          </button>
+          <span>Page {{ tablePage }} of {{ tablePageCount }}</span>
+          <button
+            type="button"
+            aria-label="Next page"
+            :disabled="tablePage === tablePageCount"
+            @click="tablePage += 1"
+          >
+            <i class="fa-solid fa-chevron-right" aria-hidden="true" />
+          </button>
+        </div>
+      </nav>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.weekly {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.section-heading,
+.heading-controls,
+.segmented,
+.pagination,
+.page-actions {
+  display: flex;
+  align-items: center;
+}
+
+.section-heading {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  color: var(--content-secondary);
+  font-size: var(--text-size-caption);
+  gap: 0.65rem 1rem;
+  line-height: var(--line-height-snug);
+}
+
+.section-heading h2 {
+  margin: 0;
+  color: var(--content-primary);
+  font-size: var(--text-size-section-title);
+  font-weight: var(--font-weight-semibold);
+}
+
+.heading-controls {
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.legend-frame {
+  display: inline-flex;
+  padding: 0.3rem 0.55rem;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--background-card);
+}
+
+.segmented {
+  width: fit-content;
+  padding: 0.2rem;
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  background: var(--background-secondary);
+}
+
+.segmented button {
+  padding: 0.35rem 0.8rem;
+  border: none;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: transparent;
+  color: var(--content-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-supporting);
+}
+
+.segmented button.active {
+  background: var(--color-brand);
+  color: var(--content-inverse);
+  font-weight: var(--font-weight-semibold);
+}
+
+.state {
+  padding: 1rem 0;
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-body);
+}
+
+.state.error {
+  color: var(--content-negative);
+}
+
+.range-menu {
+  display: flex;
+  align-items: center;
+  padding: 0.5rem 0.8rem;
+  color: var(--content-secondary);
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.range-menu input {
+  padding: 0.2rem 0.35rem;
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--background-primary);
+  color: var(--content-primary);
+  font: inherit;
+  font-size: var(--text-size-caption);
+}
+
+.apply {
+  padding: 0.25rem 0.6rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  margin-left: 0.15rem;
+  background: var(--background-brand);
+  color: var(--content-inverse);
+  font: inherit;
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-medium);
+}
+
+.apply:disabled {
+  background: var(--background-hover);
+  color: var(--content-muted);
+  cursor: not-allowed;
+}
+
+/* Frame matching PmcChart and PowerCurveCompare on the other cards. */
+.chart-frame {
+  box-sizing: border-box;
+  padding: 0.85rem 1rem 0.9rem;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--background-card);
+}
+
+.table-wrap {
+  max-width: 100%;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  min-width: 52rem;
+  border-collapse: collapse;
+  font-size: var(--text-size-body-compact);
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 0.55rem 0.8rem;
+  border-bottom: 1px solid var(--border-muted);
+}
+
+th {
+  background: var(--background-tertiary);
+  color: var(--content-tertiary);
+  font-size: var(--text-size-micro-sm);
+  font-weight: var(--font-weight-semibold);
+  text-align: left;
+  text-transform: uppercase;
+}
+
+tbody tr:last-child td {
+  border-bottom: none;
+}
+
+tbody tr:hover {
+  background: var(--background-hover);
+}
+
+.num {
+  text-align: right;
+}
+
+.week {
+  color: var(--content-secondary);
+  font-weight: var(--font-weight-semibold);
+  white-space: nowrap;
+}
+
+.pmc {
+  background: var(--data-track);
+}
+
+.pagination {
+  min-width: 52rem;
+  justify-content: space-between;
+  padding: 0.55rem 0.8rem;
+  background: var(--background-tertiary);
+  color: var(--content-secondary);
+  font-size: var(--text-size-supporting);
+  gap: 1rem;
+}
+
+.page-actions {
+  gap: 0.65rem;
+}
+
+.page-actions button {
+  display: inline-flex;
+  width: 1.75rem;
+  height: 1.75rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--background-card);
+  color: var(--content-secondary);
+  cursor: pointer;
+}
+
+.page-actions button:disabled {
+  color: var(--content-muted);
+  cursor: default;
+  opacity: 0.6;
+}
+
+@media (width <= 768px) {
+  .section-heading {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+</style>

@@ -23,7 +23,8 @@ export interface WorkspaceNavItem {
   /** Optional Font Awesome class (e.g. 'fa-solid fa-user'). */
   icon?: string;
   disabled?: boolean;
-  /** When set, the item is a submenu entry of the tab carrying this key. */
+  /** When set, the item is a submenu entry of the tab — or of the submenu
+   * entry — carrying this key. */
   parentKey?: string;
 }
 
@@ -33,11 +34,19 @@ const props = defineProps<{
   activeTab: string;
   activeAnchor?: string | null;
   items: WorkspaceNavItem[];
+  /** Optional control on the far left of the tab bar (e.g. Back). */
+  back?: { label?: string };
+  /** Optional title shown in the bar, after Back and before tabs. */
+  heading?: string;
+  /** Optional Font Awesome class rendered before the heading. */
+  headingIcon?: string;
+  /** Optional supporting line next to the heading (e.g. a date). */
+  detail?: string;
   /** Optional control pinned to the far right of the tab bar. */
   action?: WorkspaceBarAction;
 }>();
 
-const emit = defineEmits<{ select: [key: string]; action: [] }>();
+const emit = defineEmits<{ select: [key: string]; action: []; back: [] }>();
 
 const id = `workspace-${useId()}`;
 const panelId = `${id}-panel`;
@@ -52,10 +61,23 @@ const panelItems = ref<HTMLElement | null>(null);
 const panelFooter = ref<HTMLElement | null>(null);
 const panelWidth = ref<number | null>(null);
 
+const backLabel = computed(() => props.back?.label ?? "Back");
 const tabs = computed(() => props.items.filter((item) => item.parentKey == null));
-const children = computed(() => props.items.filter((item) => item.parentKey === props.activeTab));
+// Each child of the active tab, followed by its own entries indented under it.
+const children = computed(() =>
+  props.items
+    .filter((item) => item.parentKey === props.activeTab)
+    .flatMap((child) => [
+      { item: child, nested: false },
+      ...props.items
+        .filter((entry) => entry.parentKey === child.key)
+        .map((entry) => ({ item: entry, nested: true })),
+    ])
+);
 const hasChildren = computed(() => children.value.length > 0);
 const panelVisible = computed(() => hasChildren.value && (!isMobile.value || drawerOpen.value));
+// Mirror the body columns so the heading lines up with the content, not the panel.
+const barAligned = computed(() => !!props.heading && hasChildren.value && !isMobile.value);
 const panelExpanded = computed(() => (isMobile.value ? drawerOpen.value : !desktopCollapsed.value));
 // Folded to the icon rail: labels are dropped but every entry keeps its icon.
 const railCollapsed = computed(() => !isMobile.value && desktopCollapsed.value);
@@ -197,8 +219,17 @@ defineExpose({
 </script>
 
 <template>
-  <div class="workspace">
-    <div class="workspace-bar">
+  <div
+    class="workspace"
+    :style="panelWidth ? { '--workspace-panel-width': `${panelWidth}px` } : undefined"
+  >
+    <div
+      class="workspace-bar"
+      :class="{
+        aligned: barAligned,
+        'panel-collapsed': barAligned && desktopCollapsed,
+      }"
+    >
       <button
         v-if="hasChildren && isMobile"
         type="button"
@@ -213,7 +244,33 @@ defineExpose({
         <i class="fa-solid fa-bars" aria-hidden="true" />
       </button>
 
-      <div ref="tablist" class="tabs" role="tablist" aria-label="Workspace sections">
+      <button
+        v-if="back"
+        type="button"
+        class="bar-back"
+        :aria-label="backLabel"
+        :title="backLabel"
+        @click="emit('back')"
+      >
+        <i class="fa-solid fa-arrow-left" aria-hidden="true" />
+        <span>{{ backLabel }}</span>
+      </button>
+
+      <div v-if="heading" class="bar-heading">
+        <h1 class="bar-title">
+          <i v-if="headingIcon" :class="['bar-title-icon', headingIcon]" aria-hidden="true" />
+          <span>{{ heading }}</span>
+        </h1>
+        <p v-if="detail" class="bar-detail">{{ detail }}</p>
+      </div>
+
+      <div
+        v-if="tabs.length"
+        ref="tablist"
+        class="tabs"
+        role="tablist"
+        aria-label="Workspace sections"
+      >
         <div v-for="tab in tabs" :key="tab.key" class="tab-slot" role="presentation">
           <button
             :id="tabId(tab.key)"
@@ -252,7 +309,6 @@ defineExpose({
         'with-panel': hasChildren && !isMobile,
         'panel-collapsed': hasChildren && !isMobile && desktopCollapsed,
       }"
-      :style="panelWidth ? { '--workspace-panel-width': `${panelWidth}px` } : undefined"
     >
       <div
         v-if="isMobile && drawerOpen"
@@ -271,18 +327,23 @@ defineExpose({
         <Simplebar class="panel-scroller">
           <div ref="panelItems" class="panel-items">
             <button
-              v-for="child in children"
+              v-for="{ item: child, nested } in children"
               :key="child.key"
+              v-show="!nested || !railCollapsed"
               type="button"
               class="panel-item"
-              :class="{ active: child.key === activeAnchor }"
+              :class="{ active: child.key === activeAnchor, nested }"
               :aria-current="child.key === activeAnchor ? 'true' : undefined"
               :disabled="child.disabled"
               :aria-label="railCollapsed ? child.label : undefined"
               :title="railCollapsed ? child.label : undefined"
               @click="selectChild(child)"
             >
-              <i v-if="child.icon" :class="['panel-icon', child.icon]" aria-hidden="true" />
+              <i
+                v-if="child.icon && !nested"
+                :class="['panel-icon', child.icon]"
+                aria-hidden="true"
+              />
               <span v-if="!railCollapsed">{{ child.label }}</span>
             </button>
           </div>
@@ -304,7 +365,11 @@ defineExpose({
         </div>
       </nav>
 
-      <main class="workspace-main" role="tabpanel" :aria-labelledby="tabId(activeTab)">
+      <main
+        class="workspace-main"
+        :role="tabs.length ? 'tabpanel' : undefined"
+        :aria-labelledby="tabs.length ? tabId(activeTab) : undefined"
+      >
         <Simplebar ref="mainScroller" class="workspace-scroller">
           <div class="workspace-content">
             <slot />
@@ -336,6 +401,21 @@ defineExpose({
   gap: 0.5rem;
 }
 
+/* Heading mode: the bar takes the body columns, so the heading sits above the
+ * content rather than above the panel. */
+.workspace-bar.aligned {
+  display: grid;
+  padding: 0;
+  gap: 0;
+  grid-template-columns: var(--workspace-panel-width) minmax(0, 1fr);
+  transition: grid-template-columns var(--workspace-collapse-duration)
+    var(--workspace-collapse-easing);
+}
+
+.workspace-bar.aligned.panel-collapsed {
+  grid-template-columns: var(--workspace-panel-rail-width) minmax(0, 1fr);
+}
+
 .panel-toggle {
   display: inline-flex;
   width: 2rem;
@@ -356,6 +436,82 @@ defineExpose({
 .panel-toggle.open {
   background: var(--background-hover);
   color: var(--content-primary);
+}
+
+.bar-back {
+  display: inline-flex;
+  min-height: var(--workspace-tab-height);
+  flex-shrink: 0;
+  align-items: center;
+  padding: 0 0.25rem;
+  border: none;
+  background: transparent;
+  color: var(--content-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-control-lg);
+  gap: 0.45rem;
+  transition: color 0.12s ease;
+  white-space: nowrap;
+}
+
+.bar-back:hover {
+  color: var(--content-brand);
+}
+
+.workspace-bar.aligned .bar-back {
+  margin-left: var(--page-padding);
+  justify-self: start;
+}
+
+.bar-heading {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+/* Same inline padding as .workspace-content, so the heading lines up with the cards. */
+.workspace-bar.aligned .bar-heading {
+  padding: 0 var(--page-padding);
+}
+
+.bar-title {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  margin: 0;
+  color: var(--content-primary);
+  font-size: var(--text-size-workout-title);
+  font-weight: var(--font-weight-bold);
+  gap: 0.5rem;
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--line-height-heading);
+}
+
+.bar-title span {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bar-title-icon {
+  flex-shrink: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-nav-relative);
+}
+
+.bar-detail {
+  flex-shrink: 0;
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-overline);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--tracking-label);
 }
 
 .tabs {
@@ -517,6 +673,12 @@ defineExpose({
   overflow: hidden;
   min-width: 0;
   text-overflow: ellipsis;
+}
+
+/* Entries of a submenu entry, e.g. the sections behind a card's "See more". */
+.panel-item.nested {
+  padding-left: calc(2.2rem - 3px);
+  font-size: var(--text-size-supporting);
 }
 
 .panel-item:disabled {

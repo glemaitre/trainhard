@@ -22,7 +22,12 @@ const emit = defineEmits<{
 const root = ref<HTMLElement | null>(null);
 const panel = ref<HTMLElement | null>(null);
 const open = ref(false);
-const panelPosition = ref({ left: 0, top: 0, availableHeight: 0 });
+const panelPosition = ref<{
+  left: number | null;
+  right: number | null;
+  top: number;
+  availableHeight: number;
+}>({ left: 0, right: null, top: 0, availableHeight: 0 });
 const id = `dropdown-${useId()}`;
 const triggerId = `${id}-trigger`;
 const menuId = `${id}-menu`;
@@ -44,7 +49,8 @@ const bodyStyle = computed(() =>
 );
 
 const panelStyle = computed(() => ({
-  left: `${panelPosition.value.left}px`,
+  left: panelPosition.value.left === null ? "auto" : `${panelPosition.value.left}px`,
+  right: panelPosition.value.right === null ? "auto" : `${panelPosition.value.right}px`,
   top: `${panelPosition.value.top}px`,
   maxHeight: `${panelPosition.value.availableHeight}px`,
 }));
@@ -53,25 +59,47 @@ function triggerElement(): HTMLElement | null {
   return root.value?.querySelector<HTMLElement>("[data-dropdown-trigger]") ?? null;
 }
 
+/**
+ * The box the menu lines up with. Triggers are often wrapped in the frame that
+ * actually reads as the control — a legend frame, a chart corner bar — and the
+ * menu should hang off that border rather than off the chevron inside it.
+ */
+function anchorElement(): HTMLElement | null {
+  const trigger = triggerElement();
+  return trigger?.closest<HTMLElement>("[data-dropdown-anchor]") ?? trigger;
+}
+
 function positionPanel() {
   if (!open.value || !panel.value) return;
-  const trigger = triggerElement();
-  if (!trigger) return;
+  const anchor = anchorElement();
+  if (!anchor) return;
 
   const viewportPadding = 16;
   const gap = 8;
-  const triggerRect = trigger.getBoundingClientRect();
-  const panelWidth = panel.value.offsetWidth;
-  const preferredLeft = props.align === "right" ? triggerRect.right - panelWidth : triggerRect.left;
-  const maxLeft = Math.max(viewportPadding, window.innerWidth - panelWidth - viewportPadding);
-  const left = Math.min(Math.max(preferredLeft, viewportPadding), maxLeft);
-  const top = triggerRect.bottom + gap;
+  const anchorRect = anchor.getBoundingClientRect();
+  // Fixed panels are laid out against the viewport, which excludes a classic
+  // page scrollbar; `innerWidth` covers environments without a layout box.
+  const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
+  const top = anchorRect.bottom + gap;
+  const availableHeight = Math.max(0, window.innerHeight - top - viewportPadding);
 
-  panelPosition.value = {
-    left,
-    top,
-    availableHeight: Math.max(0, window.innerHeight - top - viewportPadding),
-  };
+  const panelWidth = panel.value.offsetWidth;
+
+  if (props.align === "right") {
+    // Pinned to the anchor's right edge rather than derived from the measured
+    // width: the panel is still collapsed when it is measured, so its scrollbar
+    // shows and pushes the menu clear of the edge it should line up with. The
+    // width only comes back in to keep a wide panel on screen.
+    const maxRight = Math.max(viewportPadding, viewportWidth - panelWidth - viewportPadding);
+    const right = Math.min(Math.max(viewportWidth - anchorRect.right, viewportPadding), maxRight);
+    panelPosition.value = { left: null, right, top, availableHeight };
+    return;
+  }
+
+  const maxLeft = Math.max(viewportPadding, viewportWidth - panelWidth - viewportPadding);
+  const left = Math.min(Math.max(anchorRect.left, viewportPadding), maxLeft);
+
+  panelPosition.value = { left, right: null, top, availableHeight };
 }
 
 function toggle(event?: Event) {

@@ -350,7 +350,8 @@ class WorkoutTemplateOut(BaseModel):
 
 class PlannedWorkoutCreateIn(BaseModel):
     planned_day: date
-    template_id: str
+    template_id: str | None = None
+    session_type_id: int | None = None
     notes: str | None = None
 
 
@@ -358,18 +359,70 @@ class PlannedWorkoutOut(BaseModel):
     id: int
     athlete_id: uuid.UUID
     planned_day: date
-    template_id: str
+    template_id: str | None
+    session_type_id: int | None
+    completed_workout_id: int | None
     estimated_tss: float
     estimated_duration_h: float
+    estimated_distance_m: float | None
     estimated_if: float
     ftp_used: float | None
     notes: str | None
     created_at: datetime
-    # Denormalised template metadata so the calendar doesn't have to cross-
-    # reference. `None` if the slug no longer matches any template.
     template_name: str | None
     template_tradition: str | None
     template_category: str | None
+    session_type_name: str | None = None
+
+
+class PlannedWorkoutLinkIn(BaseModel):
+    workout_id: int
+
+
+class SessionTypeCreateIn(BaseModel):
+    name: str | None = None
+    source_template_id: str | None = None
+    estimated_duration_h: float | None = None
+    estimated_distance_m: float | None = None
+    estimated_tss: float | None = None
+    estimated_if: float | None = None
+    notes: str | None = None
+
+
+class SessionTypePatchIn(BaseModel):
+    name: str | None = None
+    estimated_duration_h: float | None = None
+    estimated_distance_m: float | None = None
+    estimated_tss: float | None = None
+    estimated_if: float | None = None
+    notes: str | None = None
+    archived: bool | None = None
+
+
+class SessionTypeOut(BaseModel):
+    id: int
+    athlete_id: uuid.UUID
+    name: str
+    source_template_id: str | None
+    estimated_duration_h: float
+    estimated_distance_m: float | None
+    estimated_tss: float
+    estimated_if: float | None
+    notes: str | None
+    archived_at: datetime | None
+    created_at: datetime
+
+
+class MatchCandidateOut(BaseModel):
+    id: int
+    title: str | None = None
+    tss: float | None = None
+
+
+class MatchAmbiguityOut(BaseModel):
+    day: date
+    plans: list[MatchCandidateOut]
+    workouts: list[MatchCandidateOut]
 
 
 class HrMaxWindowOut(BaseModel):
@@ -442,6 +495,7 @@ class SyncProgressEvent(BaseModel):
     athletes: int | None = None
     workouts: int | None = None
     files: int | None = None
+    ambiguities: list[MatchAmbiguityOut] | None = None
 
 
 class PmcOut(BaseModel):

@@ -10,6 +10,12 @@ const items: WorkspaceNavItem[] = [
   { key: "summary", label: "Summary", parentKey: "training" },
   { key: "calendar", label: "Calendar", parentKey: "training", disabled: true },
   { key: "overview", label: "Overview", parentKey: "profile", icon: "fa-solid fa-chart-pie" },
+  {
+    key: "overview-details",
+    label: "Details",
+    parentKey: "overview",
+    icon: "fa-solid fa-list",
+  },
 ];
 
 type Listener = (event: MediaQueryListEvent) => void;
@@ -76,6 +82,21 @@ describe("WorkspaceLayout", () => {
     expect(wrapper.find('[data-testid="workspace-backdrop"]').exists()).toBe(false);
   });
 
+  it("indents the entries belonging to a submenu entry and selects them", async () => {
+    stubViewport(false);
+    const wrapper = mountLayout({ activeTab: "profile" });
+
+    const [overview, details] = wrapper.findAll(".panel-item");
+    expect([overview.text(), details.text()]).toEqual(["Overview", "Details"]);
+    expect(overview.classes()).not.toContain("nested");
+    expect(details.classes()).toContain("nested");
+    expect(overview.find(".panel-icon").exists()).toBe(true);
+    expect(details.find(".panel-icon").exists()).toBe(false);
+
+    await details.trigger("click");
+    expect(wrapper.emitted("select")).toEqual([["overview-details"]]);
+  });
+
   it("marks the child matching activeAnchor as current", () => {
     stubViewport(false);
     const wrapper = mountLayout({ activeAnchor: "calendar" });
@@ -107,11 +128,13 @@ describe("WorkspaceLayout", () => {
     expect(wrapper.get(".workspace-panel").classes()).toContain("collapsed");
     expect(wrapper.get(".workspace-body").classes()).toContain("panel-collapsed");
 
-    // The rail keeps one entry per child, icon only.
+    // The rail keeps one entry per child, icon only. Nested h2 entries have
+    // no icon, so they drop out of the folded strip.
     const railItem = wrapper.get(".panel-item");
     expect(railItem.text()).toBe("");
     expect(railItem.get(".panel-icon").classes()).toContain("fa-chart-pie");
     expect(railItem.attributes("title")).toBe("Overview");
+    expect(wrapper.get(".panel-item.nested").isVisible()).toBe(false);
 
     const expand = wrapper.get(".panel-footer .panel-toggle");
     expect(expand.attributes("aria-expanded")).toBe("false");
@@ -147,6 +170,50 @@ describe("WorkspaceLayout", () => {
     await disabledTab.trigger("click");
     await disabledChild.trigger("click");
     expect(wrapper.emitted("select")).toHaveLength(2);
+  });
+
+  it("emits back from a left-bar button without selecting a tab", async () => {
+    stubViewport(false);
+    const wrapper = mountLayout({
+      back: { label: "Back" },
+      items: items.filter((item) => item.parentKey != null || item.key === "training"),
+    });
+
+    const back = wrapper.get(".bar-back");
+    expect(back.text()).toBe("Back");
+    expect(back.find(".fa-arrow-left").exists()).toBe(true);
+    await back.trigger("click");
+
+    expect(wrapper.emitted("back")).toEqual([[]]);
+    expect(wrapper.emitted("select")).toBeUndefined();
+  });
+
+  it("renders a heading and detail in the bar, aligned with the content column", () => {
+    stubViewport(false);
+    const wrapper = mountLayout({
+      heading: "Sweet spot",
+      headingIcon: "fa-solid fa-person-biking",
+      detail: "Thu, Mar 12, 2026, 8:30 AM",
+      items: items.filter((item) => item.parentKey === "training"),
+    });
+
+    expect(wrapper.get(".bar-heading .bar-title").text()).toBe("Sweet spot");
+    expect(wrapper.find(".bar-title .fa-person-biking").exists()).toBe(true);
+    expect(wrapper.get(".bar-heading .bar-detail").text()).toBe("Thu, Mar 12, 2026, 8:30 AM");
+    expect(wrapper.get(".workspace-bar").classes()).toContain("aligned");
+    expect(wrapper.find(".tab").exists()).toBe(false);
+  });
+
+  it("keeps the bar unaligned when there is no heading or no panel", () => {
+    stubViewport(false);
+    const withoutHeading = mountLayout();
+    expect(withoutHeading.get(".workspace-bar").classes()).not.toContain("aligned");
+
+    const withoutPanel = mountLayout({
+      heading: "Sweet spot",
+      items: items.filter((item) => item.parentKey == null),
+    });
+    expect(withoutPanel.get(".workspace-bar").classes()).not.toContain("aligned");
   });
 
   it("emits action from the bar button without selecting a tab", async () => {

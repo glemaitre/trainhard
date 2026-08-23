@@ -1,0 +1,111 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ActivityDescriptor } from "../../lib/activity";
+import ActivityDetailDrawer from "./ActivityDetailDrawer.vue";
+
+const activities: ActivityDescriptor[] = [
+  {
+    key: "planned-9",
+    kind: "planned",
+    athleteId: "a1",
+    plannedId: 9,
+    workoutId: null,
+    day: "2026-08-23",
+    title: "Sweet spot",
+  },
+  {
+    key: "workout-44",
+    kind: "workout",
+    athleteId: "a1",
+    workoutId: 44,
+    day: "2026-08-24",
+    title: "Endurance",
+  },
+];
+
+const writeText = vi.fn().mockResolvedValue(undefined);
+const wrappers: ReturnType<typeof mount>[] = [];
+
+async function mountDrawer(activity = activities[0]) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", component: { template: "<div />" } },
+      {
+        path: "/workouts/:workoutId",
+        name: "workout",
+        component: { template: "<div />" },
+      },
+      {
+        path: "/athletes/:athleteId/planned-workouts/:plannedId",
+        name: "planned-session",
+        component: { template: "<div />" },
+      },
+    ],
+  });
+  await router.push("/");
+  await router.isReady();
+  const wrapper = mount(ActivityDetailDrawer, {
+    props: { open: true, activity, activities },
+    global: {
+      plugins: [router],
+      stubs: {
+        PlannedSessionDetail: { template: '<div class="planned-detail" />' },
+        WorkoutView: { template: '<div class="workout-detail" />' },
+      },
+    },
+    attachTo: document.body,
+  });
+  wrappers.push(wrapper);
+  await flushPromises();
+  return { wrapper, router };
+}
+
+function toolbarButton(label: string): HTMLButtonElement {
+  return document.body.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+}
+
+beforeEach(() => {
+  writeText.mockClear();
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+});
+
+afterEach(() => {
+  wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
+  vi.unstubAllGlobals();
+});
+
+describe("ActivityDetailDrawer", () => {
+  it("renders planned details and navigates through the listed activities", async () => {
+    const { wrapper } = await mountDrawer();
+
+    expect(document.body.querySelector(".planned-detail")).not.toBeNull();
+    expect(toolbarButton("Previous activity").disabled).toBe(true);
+    expect(toolbarButton("Next activity").disabled).toBe(false);
+
+    toolbarButton("Next activity").click();
+    await flushPromises();
+    expect(wrapper.emitted("select")?.[0]).toEqual([activities[1]]);
+  });
+
+  it("expands to the canonical planned-session page", async () => {
+    const { wrapper, router } = await mountDrawer();
+
+    toolbarButton("Open in full page").click();
+    await flushPromises();
+
+    expect(router.currentRoute.value.fullPath).toBe("/athletes/a1/planned-workouts/9");
+    expect(wrapper.emitted("close")).toHaveLength(1);
+  });
+
+  it("copies an absolute canonical workout link", async () => {
+    await mountDrawer(activities[1]);
+
+    toolbarButton("Copy activity link").click();
+    await flushPromises();
+
+    expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\/workouts\/44$/));
+    expect(document.body.textContent).toContain("Link copied");
+  });
+});

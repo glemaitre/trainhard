@@ -27,6 +27,7 @@ from trainhard.domain.analytics.power_curve import (
     compute_power_curve,
     has_power_data,
 )
+from trainhard.domain.planning.match import MatchAmbiguity, match_workouts_to_plans
 from trainhard.infrastructure.activity import parse_activity_from_bytes
 from trainhard.infrastructure.database.models import (
     Athlete,
@@ -58,6 +59,7 @@ class SyncProgress:
     athletes: int | None = None
     workouts: int | None = None
     files: int | None = None
+    ambiguities: tuple[MatchAmbiguity, ...] | None = None
 
 
 OnProgress = Callable[[SyncProgress], Awaitable[None]]
@@ -117,12 +119,14 @@ def upsert_athlete(session: Session, athlete: dict[str, Any]) -> uuid.UUID:
     return row.id
 
 
-def _ensure_workout_stub(session: Session, athlete_id: uuid.UUID, w: dict[str, Any]) -> int:
+def _ensure_workout_stub(
+    session: Session, athlete_id: uuid.UUID, w: dict[str, Any]
+) -> tuple[int, bool]:
     """Insert a workout calendar stub if missing; never overwrite an existing row."""
     wid = int(w["workoutId"])
     row = session.get(Workout, wid)
     if row is not None:
-        return wid
+        return wid, False
     session.add(
         Workout(
             workout_id=wid,
@@ -131,7 +135,7 @@ def _ensure_workout_stub(session: Session, athlete_id: uuid.UUID, w: dict[str, A
             title=w.get("title"),
         )
     )
-    return wid
+    return wid, True
 
 
 def _file_infos(details: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -440,6 +444,7 @@ async def sync_athlete_window(
 ) -> dict[str, int]:
     _ = settings
     stats = {"athletes": 0, "workouts": 0, "files": 0}
+    ambiguities: list[MatchAmbiguity] = []
 
     async with TPClient(cookie) as client:
         coached = await client.list_athletes()
@@ -503,13 +508,16 @@ async def sync_athlete_window(
                     ),
                 )
                 index = 0
+                new_workout_ids: list[int] = []
                 for batch in batched(pending, DETAIL_BATCH_SIZE):
                     batch_details = await asyncio.gather(
                         *(client.get_workout_details(tp_id, int(w["workoutId"])) for w in batch)
                     )
                     for w, details in zip(batch, batch_details, strict=True):
                         index += 1
-                        wid = _ensure_workout_stub(session, workspace_uuid, w)
+                        wid, created = _ensure_workout_stub(session, workspace_uuid, w)
+                        if created:
+                            new_workout_ids.append(wid)
                         stats["workouts"] += 1
                         session.flush()
                         added = await sync_workout_files(
@@ -537,6 +545,9 @@ async def sync_athlete_window(
                                 total=len(pending),
                             ),
                         )
+                ambiguities.extend(
+                    match_workouts_to_plans(session, workspace_uuid, new_workout_ids)
+                )
 
     await _emit(
         on_progress,
@@ -550,6 +561,7 @@ async def sync_athlete_window(
             athletes=stats["athletes"],
             workouts=stats["workouts"],
             files=stats["files"],
+            ambiguities=tuple(ambiguities),
         ),
     )
     return stats

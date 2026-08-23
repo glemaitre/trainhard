@@ -11,6 +11,7 @@ async function mountCatalog(hash = "") {
       { path: "/athletes", component: { template: "<div />" } },
       { path: "/athletes/:athleteId", component: { template: "<div />" } },
       { path: "/coach/profile", component: { template: "<div />" } },
+      { path: "/workouts/:workoutId", name: "workout", component: { template: "<div />" } },
     ],
   });
   await router.push(`/components${hash}`);
@@ -33,6 +34,7 @@ describe("ComponentsView", () => {
       "User menu",
       "Workspace",
       "Card",
+      "Calendar entry",
       "Typography",
     ]);
     expect(wrapper.text()).toContain("Short menu (left align)");
@@ -50,5 +52,16 @@ describe("ComponentsView", () => {
     expect(wrapper.text()).toContain("--text-size-base");
     expect(wrapper.text()).toContain("--font-weight-semibold");
     expect(wrapper.text()).not.toContain("Open menu");
+  });
+
+  it("shows the calendar entry playground", async () => {
+    const { wrapper } = await mountCatalog("#calendar-entry");
+
+    expect(wrapper.findAll(".entry").length).toBeGreaterThan(0);
+    expect(wrapper.text()).toContain("Sweet spot 2x20");
+    await wrapper.findAll(".entry")[0].trigger("click");
+    await flushPromises();
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("Endurance 2h");
+    wrapper.unmount();
   });
 });

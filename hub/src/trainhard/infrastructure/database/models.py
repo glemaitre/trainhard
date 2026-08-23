@@ -108,6 +108,8 @@ class Athlete(Base):
         foreign_keys=[owner_user_id],
     )
     workouts: Mapped[list[Workout]] = relationship(back_populates="athlete")
+    session_types: Mapped[list[SessionType]] = relationship(back_populates="athlete")
+    planned_workouts: Mapped[list[PlannedWorkout]] = relationship(back_populates="athlete")
     coach_links: Mapped[list[CoachAthlete]] = relationship(
         back_populates="athlete",
     )
@@ -216,6 +218,10 @@ class Workout(Base):
         back_populates="workout", cascade="all, delete-orphan"
     )
     rides: Mapped[list[Ride]] = relationship(back_populates="workout", cascade="all, delete-orphan")
+    fulfilling_plan: Mapped[PlannedWorkout | None] = relationship(
+        back_populates="completed_workout",
+        uselist=False,
+    )
 
 
 class WorkoutFile(Base):
@@ -366,6 +372,31 @@ class RideLap(Base):
     ride: Mapped[Ride] = relationship(back_populates="laps")
 
 
+class SessionType(Base):
+    """Athlete-owned session recipe used to hydrate planned workouts."""
+
+    __tablename__ = "session_types"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("athletes.id", ondelete="CASCADE"),
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    source_template_id: Mapped[str | None] = mapped_column(String(80))
+    estimated_duration_h: Mapped[float] = mapped_column(Float)
+    estimated_distance_m: Mapped[float | None] = mapped_column(Float)
+    estimated_tss: Mapped[float] = mapped_column(Float)
+    estimated_if: Mapped[float | None] = mapped_column(Float)
+    notes: Mapped[str | None] = mapped_column(Text)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    athlete: Mapped[Athlete] = relationship(back_populates="session_types")
+    planned_workouts: Mapped[list[PlannedWorkout]] = relationship(back_populates="session_type")
+
+
 class PlannedWorkout(Base):
     """A workout scheduled on a future (or past) day from a coach-defined
     template. TSS / IF / duration are pre-computed at insert time using the
@@ -383,13 +414,22 @@ class PlannedWorkout(Base):
     # Slug from trainhard.domain.workouts.templates (e.g. 'coggan-ss-3x12'). Plain
     # string rather than a FK so renaming/removing a template doesn't orphan
     # rows; resolution happens at read time.
-    template_id: Mapped[str] = mapped_column(String(80))
+    template_id: Mapped[str | None] = mapped_column(String(80))
+    session_type_id: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey("session_types.id", ondelete="SET NULL"), index=True
+    )
+    completed_workout_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        ForeignKey("workouts.workout_id", ondelete="SET NULL"),
+        unique=True,
+    )
     # Optional overrides (currently unused — reserved for future "do 4×12
     # instead of 3×12" tweaks). Kept as JSON to avoid premature schema churn.
     params: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
     estimated_tss: Mapped[float] = mapped_column(Float)
     estimated_duration_h: Mapped[float] = mapped_column(Float)
+    estimated_distance_m: Mapped[float | None] = mapped_column(Float)
     estimated_if: Mapped[float] = mapped_column(Float)
     # The FTP used to compute the estimates above. Recorded so the planned
     # TSS doesn't silently drift if the athlete's FTP changes later.
@@ -398,3 +438,7 @@ class PlannedWorkout(Base):
     notes: Mapped[str | None] = mapped_column(Text)
 
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    athlete: Mapped[Athlete] = relationship(back_populates="planned_workouts")
+    session_type: Mapped[SessionType | None] = relationship(back_populates="planned_workouts")
+    completed_workout: Mapped[Workout | None] = relationship(back_populates="fulfilling_plan")

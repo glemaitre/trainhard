@@ -1,4 +1,5 @@
 import { mount } from "@vue/test-utils";
+import { nextTick } from "vue";
 import { describe, expect, it } from "vitest";
 import type { PowerCurveWindow } from "../lib/powerCurveWindows";
 import HrZoneDistribution from "./HrZoneDistribution.vue";
@@ -79,6 +80,20 @@ describe("ProfileHrCard", () => {
     expect(wrapper.findComponent(PowerCurveCompare).props("unit")).toBe("bpm");
     expect(wrapper.get(".pills").text()).toContain("HRmax 188 bpm");
     expect(wrapper.find(".resize-handle").exists()).toBe(true);
+  });
+
+  it("opens its details on demand, exposing the HRmax section as a nav anchor", async () => {
+    const wrapper = mountCard();
+
+    expect(wrapper.find("#block-hr-max").exists()).toBe(false);
+
+    wrapper.vm.expand();
+    await nextTick();
+
+    const section = wrapper.get("#block-hr-max");
+    expect(section.attributes("data-block-key")).toBe("hr-max");
+    expect(section.get("h2").text()).toBe("Set HRmax");
+    expect(wrapper.emitted("expanded")).toEqual([[true]]);
   });
 
   it("shows observed and set dates on one line", async () => {

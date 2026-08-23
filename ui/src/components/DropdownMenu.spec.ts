@@ -3,7 +3,19 @@ import { h, nextTick } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DropdownMenu from "./DropdownMenu.vue";
 
-function mountDropdown() {
+const triggerRect: DOMRect = {
+  bottom: 48,
+  height: 40,
+  left: 40,
+  right: 140,
+  top: 8,
+  width: 100,
+  x: 40,
+  y: 8,
+  toJSON: () => ({}),
+};
+
+function mountDropdown({ frame = false }: { frame?: boolean } = {}) {
   return mount(DropdownMenu, {
     attachTo: document.body,
     props: {
@@ -11,8 +23,8 @@ function mountDropdown() {
       maxVisibleItems: 5,
     },
     slots: {
-      trigger: ({ open, toggle, triggerAttrs }) =>
-        h(
+      trigger: ({ open, toggle, triggerAttrs }) => {
+        const button = h(
           "button",
           {
             ...triggerAttrs,
@@ -20,7 +32,9 @@ function mountDropdown() {
             onClick: toggle,
           },
           open ? "Close" : "Open"
-        ),
+        );
+        return frame ? h("div", { "data-dropdown-anchor": "" }, [button]) : button;
+      },
       default: () =>
         Array.from({ length: 6 }, (_, index) =>
           h("button", { class: "test-item", role: "menuitem" }, `Item ${index + 1}`)
@@ -39,25 +53,34 @@ describe("DropdownMenu", () => {
     vi.spyOn(
       wrapper.get("[data-dropdown-trigger]").element,
       "getBoundingClientRect"
-    ).mockReturnValue({
-      bottom: 48,
-      height: 40,
-      left: 40,
-      right: 140,
-      top: 8,
-      width: 100,
-      x: 40,
-      y: 8,
-      toJSON: () => ({}),
-    });
+    ).mockReturnValue(triggerRect);
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
     await nextTick();
 
     expect(wrapper.get(".dropdown-panel").classes()).toContain("align-right");
-    expect(wrapper.get(".dropdown-panel").attributes("style")).toContain("top: 56px");
+    const style = wrapper.get(".dropdown-panel").attributes("style");
+    expect(style).toContain("top: 56px");
+    // Hung off the trigger's right edge (1024 - 140), never a measured width.
+    expect(style).toContain("right: 884px");
+    expect(style).toContain("left: auto");
     expect(wrapper.findAll(".test-item")).toHaveLength(6);
     expect(wrapper.get(".dropdown-body").attributes("style")).toContain("max-height: 13.75rem");
+  });
+
+  it("hangs off the framing anchor rather than the trigger inside it", async () => {
+    const wrapper = mountDropdown({ frame: true });
+    vi.spyOn(
+      wrapper.get("[data-dropdown-anchor]").element,
+      "getBoundingClientRect"
+    ).mockReturnValue({ ...triggerRect, bottom: 56, right: 150 } as DOMRect);
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await nextTick();
+
+    const style = wrapper.get(".dropdown-panel").attributes("style");
+    expect(style).toContain("right: 874px");
+    expect(style).toContain("top: 64px");
   });
 
   it("closes outside and restores trigger focus on Escape", async () => {

@@ -1,0 +1,118 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import ForecastingWeeklySummary from "./ForecastingWeeklySummary.vue";
+import type { AthletePmc, PlannedWorkout } from "../lib/api";
+
+const STORAGE_KEY = "trainhard.forecast-range";
+
+const planned: PlannedWorkout = {
+  id: 9,
+  athlete_id: "a1",
+  planned_day: "2026-08-26",
+  template_id: null,
+  session_type_id: 1,
+  completed_workout_id: null,
+  estimated_tss: 80,
+  estimated_duration_h: 1.5,
+  estimated_distance_m: 40000,
+  estimated_if: 0.8,
+  ftp_used: null,
+  notes: null,
+  created_at: "2026-08-01T00:00:00Z",
+  template_name: null,
+  template_tradition: null,
+  template_category: null,
+  session_type_name: "Sweet spot",
+};
+
+const pmc: AthletePmc = {
+  athlete_id: "a1",
+  start: "2026-05-23",
+  end: "2026-08-26",
+  period: null,
+  tau_ctl: 42,
+  tau_atl: 7,
+  ride_count: 12,
+  forecast_start: "2026-08-24",
+  forecast_days: 3,
+  points: [{ day: "2026-08-30", tss: 80, ctl: 55.5, atl: 60.2, tsb: -4.7 }],
+};
+
+function mountSummary() {
+  return mount(ForecastingWeeklySummary, {
+    props: {
+      loadWorkouts: vi.fn().mockResolvedValue([]),
+      loadPlanned: vi.fn().mockResolvedValue([planned]),
+      loadPmc: vi.fn().mockResolvedValue(pmc),
+    },
+    global: { stubs: { PmcChart: true } },
+  });
+}
+
+describe("ForecastingWeeklySummary", () => {
+  // The runner's global localStorage is a stub without the Storage methods.
+  const store = new Map<string, string>();
+
+  beforeEach(() => {
+    store.clear();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 7, 23));
+  });
+
+  it("shows the forecast chart first and switches to the weekly table", async () => {
+    const wrapper = mountSummary();
+    await flushPromises();
+
+    expect(wrapper.find("pmc-chart-stub").exists()).toBe(true);
+    expect(wrapper.find("table").exists()).toBe(false);
+
+    await wrapper.get("#forecast-view-table").trigger("click");
+
+    expect(wrapper.find("pmc-chart-stub").exists()).toBe(false);
+    const table = wrapper.get("table");
+    expect(table.text()).toContain("Expected time");
+    // The planned session lands on a future week, so the table reaches past today.
+    expect(table.text()).toContain("1h30");
+  });
+
+  it("defaults to three months back through the last planned session", async () => {
+    const wrapper = mountSummary();
+    await flushPromises();
+
+    const loadPlanned = wrapper.props("loadPlanned") as ReturnType<typeof vi.fn>;
+    const loadPmc = wrapper.props("loadPmc") as ReturnType<typeof vi.fn>;
+    // Looks a year ahead for planned sessions, then keeps the last one as the end.
+    expect(loadPlanned).toHaveBeenCalledWith("2026-05-23", "2027-08-23");
+    expect(loadPmc).toHaveBeenCalledWith("2026-05-23", "2026-08-26");
+    expect(wrapper.text()).toContain("Aug 26, 2026");
+  });
+
+  it("loads a stored range instead of the default", async () => {
+    store.set(STORAGE_KEY, JSON.stringify({ start: "2026-01-01", end: "2026-02-01" }));
+    const wrapper = mountSummary();
+    await flushPromises();
+
+    const loadPlanned = wrapper.props("loadPlanned") as ReturnType<typeof vi.fn>;
+    expect(loadPlanned).toHaveBeenCalledWith("2026-01-01", "2026-02-01");
+  });
+
+  it("stores a range the athlete applies", async () => {
+    const wrapper = mountSummary();
+    await flushPromises();
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await wrapper.get('input[aria-label="From"]').setValue("2026-06-01");
+    await wrapper.get('input[aria-label="To"]').setValue("2026-09-30");
+    await wrapper.get("button.apply").trigger("click");
+    await flushPromises();
+
+    expect(store.get(STORAGE_KEY)).toBe('{"start":"2026-06-01","end":"2026-09-30"}');
+    const loadPmc = wrapper.props("loadPmc") as ReturnType<typeof vi.fn>;
+    expect(loadPmc).toHaveBeenLastCalledWith("2026-06-01", "2026-09-30");
+  });
+});

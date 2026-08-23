@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../../components/WorkspaceLayout.vue";
 import ComponentsViewBreadcrumb from "./ComponentsViewBreadcrumb.vue";
+import ComponentsViewCalendarEntry from "./ComponentsViewCalendarEntry.vue";
 import ComponentsViewDropdown from "./ComponentsViewDropdown.vue";
 import ComponentsViewExpandableCard from "./ComponentsViewExpandableCard.vue";
 import ComponentsViewTypography from "./ComponentsViewTypography.vue";
@@ -15,6 +16,7 @@ const catalogItems: WorkspaceNavItem[] = [
   { key: "user-menu", label: "User menu", icon: "fa-solid fa-user" },
   { key: "workspace", label: "Workspace", icon: "fa-solid fa-table-columns" },
   { key: "card", label: "Card", icon: "fa-solid fa-address-card" },
+  { key: "calendar-entry", label: "Calendar entry", icon: "fa-solid fa-calendar-day" },
   { key: "typography", label: "Typography", icon: "fa-solid fa-font" },
 ];
 
@@ -48,6 +50,7 @@ function onSelect(key: string) {
       <ComponentsViewUserMenu v-else-if="activeTab === 'user-menu'" />
       <ComponentsViewWorkspace v-else-if="activeTab === 'workspace'" />
       <ComponentsViewExpandableCard v-else-if="activeTab === 'card'" />
+      <ComponentsViewCalendarEntry v-else-if="activeTab === 'calendar-entry'" />
       <ComponentsViewTypography v-else-if="activeTab === 'typography'" />
     </div>
   </WorkspaceLayout>

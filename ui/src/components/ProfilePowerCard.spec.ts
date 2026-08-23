@@ -1,4 +1,5 @@
 import { mount } from "@vue/test-utils";
+import { nextTick } from "vue";
 import { describe, expect, it } from "vitest";
 import type { AthleteFtp, AthleteMap } from "../lib/api";
 import type { PowerCurveWindow } from "../lib/powerCurveWindows";
@@ -162,6 +163,22 @@ describe("ProfilePowerCard", () => {
     expect(wrapper.emitted("update:powerCurveWindows")?.[0]?.[0]).toHaveLength(2);
   });
 
+  it("opens its details on demand, exposing both sections as nav anchors", async () => {
+    const wrapper = mountCard({ ftpData });
+
+    expect(wrapper.find("#block-power-estimate").exists()).toBe(false);
+
+    wrapper.vm.expand();
+    await nextTick();
+
+    expect(wrapper.get("#block-power-estimate").get("h2").text()).toBe("Set MAP and FTP");
+    expect(wrapper.get("#block-power-approach").get("h2").text()).toBe("Estimation approach");
+    expect(wrapper.get("#block-power-approach").attributes("data-block-key")).toBe(
+      "power-approach"
+    );
+    expect(wrapper.emitted("expanded")).toEqual([[true]]);
+  });
+
   it("keeps threshold definition and save behavior in the details", async () => {
     const wrapper = mountCard({
       storedFtp: null,
@@ -175,7 +192,7 @@ describe("ProfilePowerCard", () => {
     });
 
     await wrapper.get(".more").trigger("click");
-    expect(wrapper.text()).toContain("Estimate MAP and FTP");
+    expect(wrapper.text()).toContain("Set MAP and FTP");
     expect(wrapper.get(".save").attributes("disabled")).toBeDefined();
     expect(wrapper.findAll(".threshold-meta")[0].text()).toBe("Never set");
 

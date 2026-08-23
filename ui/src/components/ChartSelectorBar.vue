@@ -40,7 +40,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="root" class="chart-selector-bar">
+  <div ref="root" class="chart-selector-bar" data-dropdown-anchor>
     <slot />
   </div>
 </template>

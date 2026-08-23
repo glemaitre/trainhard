@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { useRoute, useRouter } from "vue-router";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useRouter } from "vue-router";
 import {
   api,
   type AthleteDetail,
@@ -24,231 +24,49 @@ import PowerCurveCompare from "../components/PowerCurveCompare.vue";
 import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
-import { clearCrumb, setCrumb, workspaceCrumbSelects } from "../composables/useBreadcrumb";
+import { clearCrumb, setCrumb } from "../composables/useBreadcrumb";
 import { currentUser, resolveViewMode, viewMode } from "../lib/auth";
 
-const props = defineProps<{ workoutId: string }>();
+const props = defineProps<{
+  workoutId: string;
+  /** Rendered inside another page (drawer, planned session): no breadcrumb of
+   * our own, no workspace shell, and the host owns the scroll. */
+  embedded?: boolean;
+}>();
 
-const route = useRoute();
 const router = useRouter();
+const tt = useTrack(() => Number(props.workoutId));
 
 const workout = ref<WorkoutDetail | null>(null);
 const athleteDetail = ref<AthleteDetail | null>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
-const activeSection = ref<string>("overview");
-const activeBlock = ref<string | null>(null);
-const workspace = ref<InstanceType<typeof WorkspaceLayout> | null>(null);
-
-const TOP_SECTIONS = new Set(["overview", "analysis", "laps"]);
-const LEGACY_ANALYSIS_SECTIONS = new Set(["heart-rate", "power-curve"]);
-
-function sectionFromRoute(): string {
-  const section = String(route.query.section ?? "");
-  if (TOP_SECTIONS.has(section)) return section;
-  if (LEGACY_ANALYSIS_SECTIONS.has(route.hash.replace(/^#/, ""))) {
-    return "analysis";
-  }
-  if (LEGACY_ANALYSIS_SECTIONS.has(section)) return "analysis";
-  return "overview";
-}
-
-function blockFromRoute(): string | null {
-  const hash = route.hash.replace(/^#/, "");
-  if (hash) return hash;
-  const section = String(route.query.section ?? "");
-  return LEGACY_ANALYSIS_SECTIONS.has(section) ? section : null;
-}
-
-function syncRouteState(scrollToBlock = false) {
-  activeSection.value = sectionFromRoute();
-  activeBlock.value = blockFromRoute();
-  if (scrollToBlock && activeBlock.value) {
-    void nextTick(() => {
-      workspace.value?.scrollElement
-        ?.querySelector<HTMLElement>(`#block-${activeBlock.value}`)
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
-  }
-}
-
-const workoutIdNum = computed(() => Number(props.workoutId));
-const tt = useTrack(workoutIdNum);
 /** `true` = single combined chart; `false` = multiple MetricChart rows + distributions */
 const combined = ref(false);
 const distributionBinMode = ref<"uniform" | "zones">("zones");
-
-/** Shared plot height (px) for the ride chart and histogram in each metric row. */
-const METRIC_ROW_CHART_HEIGHT = 200;
-
-// Power curve (loaded on demand when the user opens that view)
+const powerView = ref<"curve" | "distribution">("curve");
+const activeCard = ref<string | null>(null);
 const ridePc = ref<RidePowerCurve | null>(null);
 const athletePc = ref<AthletePowerCurve | null>(null);
 const pcLoading = ref(false);
 const pcError = ref<string | null>(null);
-// Period for the consolidated curve. Keys:
-//   '3m' / '6m' / '1y' / 'all' → maps to backend `period` shortcut
-//   'year-YYYY'                → resolves to that calendar year
-const pcPeriod = ref<string>("3m");
+let loadToken = 0;
+let pcToken = 0;
 
-const yearOptions = computed(() => {
-  const y = new Date().getFullYear();
-  return [y, y - 1, y - 2, y - 3, y - 4];
-});
+const cards = ref<HTMLElement | null>(null);
 
-function periodToParams(p: string): Parameters<typeof api.athletePowerCurve>[1] {
-  if (p === "3m" || p === "6m" || p === "1y" || p === "all") return { period: p };
-  if (p.startsWith("year-")) {
-    const y = p.slice(5);
-    return { start: `${y}-01-01`, end: `${y}-12-31` };
-  }
-  return {};
-}
-
-function periodLabel(p: string): string {
-  if (p === "3m") return "last 3 months";
-  if (p === "6m") return "last 6 months";
-  if (p === "1y") return "last 12 months";
-  if (p === "all") return "all time";
-  if (p.startsWith("year-")) return p.slice(5);
-  return p;
-}
-
-async function fetchAthletePc() {
-  if (!workout.value) return;
-  pcLoading.value = true;
-  pcError.value = null;
-  try {
-    athletePc.value = await api.athletePowerCurve(
-      workout.value.athlete_id,
-      periodToParams(pcPeriod.value)
-    );
-  } catch (e) {
-    pcError.value = (e as Error).message;
-  } finally {
-    pcLoading.value = false;
-  }
-}
-
-async function loadPowerCurves() {
-  if (!workout.value) return;
-  pcLoading.value = true;
-  pcError.value = null;
-  try {
-    const [ride, athlete] = await Promise.all([
-      ridePc.value ? Promise.resolve(ridePc.value) : api.ridePowerCurve(workout.value.workout_id),
-      api.athletePowerCurve(workout.value.athlete_id, periodToParams(pcPeriod.value)),
-    ]);
-    ridePc.value = ride;
-    athletePc.value = athlete;
-  } catch (e) {
-    pcError.value = (e as Error).message;
-  } finally {
-    pcLoading.value = false;
-  }
-}
-
-watch(pcPeriod, () => {
-  if (activeSection.value === "analysis") fetchAthletePc();
-});
+/** Shared plot height (px) for the ride chart and histogram in each metric row. */
+const METRIC_ROW_CHART_HEIGHT = 200;
+/** The workspace shell has a single, static tab; the cards are its entries. */
+const WORKSPACE_TAB = "workout";
+/** The comparison curve is always the athlete's best over the same window. */
+const ATHLETE_CURVE_PARAMS = { period: "3m" } as const;
+const ATHLETE_CURVE_LABEL = "Best (last 3 months)";
 
 const headline = computed(() => {
   const w = workout.value;
   if (!w) return "";
   return w.title || w.sport || `Workout #${w.workout_id}`;
-});
-
-function athleteDisplayName(): string {
-  const a = athleteDetail.value;
-  if (!a) return "Athlete";
-  const parts = [a.first_name, a.last_name].filter(Boolean);
-  if (parts.length) return parts.join(" ");
-  return a.email ?? "Athlete";
-}
-
-function updateCrumb() {
-  if (!workout.value) {
-    clearCrumb();
-    return;
-  }
-  const mode = currentUser.value ? resolveViewMode(currentUser.value) : "coach";
-  const athleteId = workout.value.athlete_id;
-  const selects = workspaceCrumbSelects(
-    workspaceItems.value,
-    activeSection.value,
-    activeBlock.value,
-    onSelect
-  );
-  if (mode === "athlete") {
-    setCrumb({
-      parent: {
-        label: "Back to calendar",
-        to: `/athletes/${athleteId}?section=calendar`,
-      },
-      ...selects,
-    });
-    return;
-  }
-  setCrumb({
-    athlete: {
-      athleteId,
-      label: athleteDisplayName(),
-      to: `/athletes/${athleteId}?section=calendar`,
-    },
-    current: headline.value,
-    ...selects,
-  });
-}
-
-async function load() {
-  loading.value = true;
-  error.value = null;
-  workout.value = null;
-  athleteDetail.value = null;
-  syncRouteState();
-  ridePc.value = null;
-  athletePc.value = null;
-  distributionBinMode.value = "zones";
-  combined.value = false;
-  try {
-    workout.value = await api.workout(workoutIdNum.value);
-    if (workout.value) {
-      try {
-        athleteDetail.value = await api.athlete(workout.value.athlete_id);
-      } catch {
-        athleteDetail.value = null;
-      }
-    }
-  } catch (e) {
-    error.value = (e as Error).message;
-  } finally {
-    loading.value = false;
-    updateCrumb();
-    syncRouteState(true);
-    await nextTick();
-    refreshScrollspy();
-  }
-}
-
-onMounted(load);
-onBeforeUnmount(() => {
-  clearCrumb();
-  scrollspyObserver?.disconnect();
-});
-watch(workoutIdNum, load);
-watch([workout, athleteDetail, headline, viewMode, activeSection, activeBlock], updateCrumb);
-watch(
-  () => [route.query.section, route.hash] as const,
-  () => {
-    if (!loading.value) syncRouteState(true);
-  }
-);
-watch([activeSection, workout], async ([section, currentWorkout]) => {
-  if (section === "analysis" && currentWorkout && !ridePc.value && !pcLoading.value) {
-    void loadPowerCurves();
-  }
-  await nextTick();
-  refreshScrollspy();
 });
 
 const activityWhenLabel = computed(() => {
@@ -336,6 +154,183 @@ const hasTrainingZonesCached = computed(() => {
   return !!(p || h);
 });
 
+const powerZoneTimeDistribution = computed(() =>
+  computePowerZoneTimes(tt.filteredPoints.value, powerZonesRows.value)
+);
+const hrZoneTimeDistribution = computed(() =>
+  computeHrZoneTimes(tt.filteredPoints.value, hrZonesRows.value)
+);
+
+const workspaceItems = computed<WorkspaceNavItem[]>(() => {
+  const hasRide = Boolean(workout.value?.ride);
+  return [
+    {
+      key: "overview",
+      label: "Overview",
+      icon: "fa-solid fa-circle-info",
+      parentKey: WORKSPACE_TAB,
+      disabled: !workout.value,
+    },
+    {
+      key: "power",
+      label: "Power",
+      icon: "fa-solid fa-bolt",
+      parentKey: WORKSPACE_TAB,
+      disabled: !hasRide,
+    },
+    {
+      key: "heart-rate",
+      label: "Heart rate",
+      icon: "fa-solid fa-heart-pulse",
+      parentKey: WORKSPACE_TAB,
+      disabled: !hasRide,
+    },
+    {
+      key: "laps",
+      label: "Laps",
+      icon: "fa-solid fa-flag-checkered",
+      parentKey: WORKSPACE_TAB,
+      disabled: lapCount.value === 0,
+    },
+  ];
+});
+
+/** Embedded hosts (drawer, planned session) own their own chrome, so the cards
+ * are rendered bare; on our own route the workspace shell wraps them. */
+const shellProps = computed<Record<string, unknown>>(() =>
+  props.embedded
+    ? {}
+    : {
+        activeTab: WORKSPACE_TAB,
+        activeAnchor: activeCard.value,
+        items: workspaceItems.value,
+        back: { label: "Back" },
+        heading: headline.value,
+        headingIcon: "fa-solid fa-person-biking",
+        detail: activityWhenLabel.value,
+        onSelect: onCardSelect,
+        onBack: goBack,
+      }
+);
+
+async function loadPowerCurves() {
+  const w = workout.value;
+  if (!w) return;
+  const token = ++pcToken;
+  pcLoading.value = true;
+  pcError.value = null;
+  try {
+    const [ride, athlete] = await Promise.all([
+      api.ridePowerCurve(w.workout_id),
+      api.athletePowerCurve(w.athlete_id, ATHLETE_CURVE_PARAMS),
+    ]);
+    if (token !== pcToken) return;
+    ridePc.value = ride;
+    athletePc.value = athlete;
+  } catch (e) {
+    if (token !== pcToken) return;
+    pcError.value = (e as Error).message;
+  } finally {
+    if (token === pcToken) pcLoading.value = false;
+  }
+}
+
+function calendarPath(athleteId: string): string {
+  return `/athletes/${athleteId}?section=calendar`;
+}
+
+function goBack() {
+  const athleteId = workout.value?.athlete_id;
+  if (athleteId) {
+    void router.push(calendarPath(athleteId));
+    return;
+  }
+  void router.back();
+}
+
+function onCardSelect(key: string) {
+  if (key === WORKSPACE_TAB) return;
+  activeCard.value = key;
+  cards.value
+    ?.querySelector<HTMLElement>(`#card-${key}`)
+    ?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function athleteDisplayName(): string {
+  const a = athleteDetail.value;
+  if (!a) return "Athlete";
+  const parts = [a.first_name, a.last_name].filter(Boolean);
+  if (parts.length) return parts.join(" ");
+  return a.email ?? "Athlete";
+}
+
+function updateCrumb() {
+  if (props.embedded) return;
+  if (!workout.value) {
+    clearCrumb();
+    return;
+  }
+  const mode = currentUser.value ? resolveViewMode(currentUser.value) : "coach";
+  const athleteId = workout.value.athlete_id;
+  if (mode === "athlete") {
+    setCrumb({
+      parent: {
+        label: "Back to calendar",
+        to: calendarPath(athleteId),
+      },
+      current: headline.value,
+    });
+    return;
+  }
+  setCrumb({
+    athlete: {
+      athleteId,
+      label: athleteDisplayName(),
+      to: calendarPath(athleteId),
+    },
+    current: headline.value,
+  });
+}
+
+async function load() {
+  const token = ++loadToken;
+  pcToken += 1;
+  loading.value = true;
+  error.value = null;
+  workout.value = null;
+  athleteDetail.value = null;
+  ridePc.value = null;
+  athletePc.value = null;
+  pcError.value = null;
+  powerView.value = "curve";
+  distributionBinMode.value = "zones";
+  combined.value = false;
+  activeCard.value = null;
+  try {
+    const nextWorkout = await api.workout(Number(props.workoutId));
+    if (token !== loadToken) return;
+    workout.value = nextWorkout;
+    if (nextWorkout) {
+      if (nextWorkout.ride) void loadPowerCurves();
+      try {
+        const nextAthlete = await api.athlete(nextWorkout.athlete_id);
+        if (token !== loadToken) return;
+        athleteDetail.value = nextAthlete;
+      } catch {
+        if (token !== loadToken) return;
+        athleteDetail.value = null;
+      }
+    }
+  } catch (e) {
+    if (token !== loadToken) return;
+    error.value = (e as Error).message;
+  } finally {
+    if (token !== loadToken) return;
+    loading.value = false;
+    updateCrumb();
+  }
+}
+
 function distributionBinModeFor(spec: MetricSpec): "uniform" | "zones" {
   if (distributionBinMode.value === "uniform") return "uniform";
   if (spec.key !== "power" && spec.key !== "hr") return "uniform";
@@ -348,471 +343,357 @@ function zonesForMetric(spec: MetricSpec): ZoneRow[] | null {
   return null;
 }
 
-const powerZoneTimeDistribution = computed(() =>
-  computePowerZoneTimes(tt.filteredPoints.value, powerZonesRows.value)
-);
-const hrZoneTimeDistribution = computed(() =>
-  computeHrZoneTimes(tt.filteredPoints.value, hrZonesRows.value)
-);
-
-const workspaceItems = computed<WorkspaceNavItem[]>(() => [
-  { key: "overview", label: "Overview", icon: "fa-solid fa-circle-info" },
-  {
-    key: "map",
-    label: "Map",
-    parentKey: "overview",
-    icon: "fa-solid fa-map",
-  },
-  {
-    key: "details",
-    label: "Details",
-    parentKey: "overview",
-    icon: "fa-solid fa-circle-info",
-  },
-  { key: "analysis", label: "Analysis", icon: "fa-solid fa-chart-line" },
-  {
-    key: "power-curve",
-    label: "Power curve",
-    parentKey: "analysis",
-    icon: "fa-solid fa-bolt",
-    disabled: !workout.value?.ride,
-  },
-  {
-    key: "heart-rate",
-    label: "Heart rate",
-    parentKey: "analysis",
-    icon: "fa-solid fa-heart-pulse",
-    disabled: !workout.value?.ride,
-  },
-  {
-    key: "laps",
-    label: "Laps",
-    icon: "fa-solid fa-flag-checkered",
-    disabled: lapCount.value === 0,
-  },
-]);
-
-let scrollspyObserver: IntersectionObserver | null = null;
-
-function refreshScrollspy() {
-  scrollspyObserver?.disconnect();
-  const scrollElement = workspace.value?.scrollElement;
-  if (!scrollElement) return;
-  const blocks = Array.from(scrollElement.querySelectorAll<HTMLElement>("[data-block-key]"));
-  if (blocks.length === 0) {
-    activeBlock.value = blockFromRoute();
-    return;
-  }
-  scrollspyObserver = new IntersectionObserver(
-    (entries) => {
-      const visible = entries.filter((entry) => entry.isIntersecting);
-      if (visible.length === 0) return;
-      visible.sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-      activeBlock.value = (visible[0].target as HTMLElement).dataset.blockKey ?? null;
-    },
-    {
-      root: scrollElement,
-      rootMargin: "-15% 0px -70% 0px",
-      threshold: [0, 0.5, 1],
-    }
-  );
-  blocks.forEach((block) => scrollspyObserver!.observe(block));
-}
-
-async function onSelect(key: string) {
-  const item = workspaceItems.value.find((candidate) => candidate.key === key);
-  if (!item || item.disabled) return;
-  if (!item.parentKey) {
-    activeSection.value = key;
-    activeBlock.value = null;
-    await router.replace({
-      query: { ...route.query, section: key },
-      hash: "",
-    });
-    workspace.value?.scrollElement?.scrollTo({ top: 0, behavior: "smooth" });
-    return;
-  }
-
-  activeSection.value = item.parentKey;
-  activeBlock.value = key;
-  await router.replace({
-    query: { ...route.query, section: item.parentKey },
-    hash: `#${key}`,
-  });
-  if (key === "power-curve" && !ridePc.value && !pcLoading.value) {
-    void loadPowerCurves();
-  }
-  await nextTick();
-  workspace.value?.scrollElement
-    ?.querySelector<HTMLElement>(`#block-${key}`)
-    ?.scrollIntoView({ behavior: "smooth", block: "start" });
-}
-
 function onChartHover(t: number | null) {
   tt.hoverT.value = t;
 }
+
+onMounted(load);
+onBeforeUnmount(() => {
+  if (!props.embedded) clearCrumb();
+});
+
+watch(() => props.workoutId, load);
+watch([workout, athleteDetail, headline, viewMode], updateCrumb);
 </script>
 
 <template>
-  <p v-if="loading" class="state">Loading…</p>
-  <p v-else-if="error" class="state error">{{ error }}</p>
+  <component :is="embedded ? 'div' : WorkspaceLayout" v-bind="shellProps">
+    <div class="workout" :class="{ page: !embedded }">
+      <p v-if="loading" class="state">Loading…</p>
+      <p v-else-if="error" class="state error">{{ error }}</p>
 
-  <WorkspaceLayout
-    v-else-if="workout && m"
-    ref="workspace"
-    :active-tab="activeSection"
-    :active-anchor="activeBlock"
-    :items="workspaceItems"
-    aria-label="Workout workspace"
-    @select="onSelect"
-  >
-    <div class="workout-content">
-      <div
-        v-if="activeSection === 'overview' && (workout.description || workout.coach_comments)"
-        class="notes-block"
-      >
-        <div v-if="workout.description" class="prose">
-          <h3>Description</h3>
-          <p>{{ workout.description }}</p>
-        </div>
-        <div v-if="workout.coach_comments" class="prose">
-          <h3>Coach comments</h3>
-          <p>{{ workout.coach_comments }}</p>
-        </div>
-      </div>
-
-      <div class="page-body">
-        <section v-if="activeSection === 'overview'" class="overview-top hero-overview">
-          <ExpandableCard
-            id="block-map"
-            data-block-key="map"
-            class="map-card"
-            title="Map"
-            icon="fa-solid fa-map"
-            flush
-          >
-            <div class="map-content">
-              <RouteMap
-                v-if="tt.track.value && tt.track.value.has_gps"
-                :points="tt.track.value.points"
-                :bounds="tt.track.value.bounds"
-                :cursor-point="tt.hoverPoint.value"
-              />
-              <p v-else-if="tt.loading.value" class="map-state text-muted">Loading map…</p>
-              <p v-else class="map-state text-muted">No GPS data for this activity.</p>
-            </div>
-          </ExpandableCard>
-
-          <ExpandableCard
-            id="block-details"
-            data-block-key="details"
-            class="details-card"
-            title="Details"
-            icon="fa-solid fa-circle-info"
-          >
-            <div class="ride-title-block">
-              <h2 class="ride-title">{{ headline }}</h2>
-              <p v-if="activityWhenLabel" class="ride-when">{{ activityWhenLabel }}</p>
-            </div>
-
-            <div class="stats-inline">
-              <div class="stats-big">
-                <div class="stat-big">
-                  <div class="value">
-                    {{ fmtKm(m.distance_m, 2).replace(" km", "") }}<span class="unit"> km</span>
-                  </div>
-                  <div class="label">Distance</div>
-                </div>
-                <div class="stat-big">
-                  <div class="value">{{ fmtSecondsAsHMS(m.elapsed_s) }}</div>
-                  <div class="label">Moving Time</div>
-                </div>
-                <div class="stat-big">
-                  <div class="value">
-                    {{ fmtNumber(m.elevation_m, 0) }}<span class="unit"> m</span>
-                  </div>
-                  <div class="label">Elevation</div>
-                </div>
-                <div class="stat-big">
-                  <div class="value accent">{{ fmtNumber(m.tss, 0) }}</div>
-                  <div class="label">Training Load</div>
-                </div>
+      <div v-else-if="workout && m" ref="cards" class="cards">
+        <ExpandableCard id="card-overview" title="Overview" icon="fa-solid fa-circle-info">
+          <div class="overview-main">
+            <div class="notes">
+              <div v-if="workout.description" class="prose">
+                <h3>Description</h3>
+                <p>{{ workout.description }}</p>
               </div>
-
-              <div class="stats-sub">
-                <div class="stat-sub">
-                  <div class="value">{{ fmtWatts(m.avg_power) }}</div>
-                  <div class="label">Avg Power</div>
-                </div>
-                <div class="stat-sub">
-                  <div class="value">{{ fmtWatts(m.np) }}</div>
-                  <div class="label">NP</div>
-                </div>
-                <div class="stat-sub">
-                  <div class="value">{{ fmtNumber(m.calories, 0) }}</div>
-                  <div class="label">Calories</div>
-                </div>
-                <div class="stat-sub">
-                  <div class="value">{{ fmtNumber(m.intensity, 2) }}</div>
-                  <div class="label">IF</div>
-                </div>
+              <div v-if="workout.coach_comments" class="prose">
+                <h3>Coach comments</h3>
+                <p>{{ workout.coach_comments }}</p>
               </div>
-            </div>
-
-            <table class="ride-table">
-              <thead>
-                <tr>
-                  <th class="col-key"></th>
-                  <th>Avg</th>
-                  <th>Max</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <th class="col-key">Heart Rate</th>
-                  <td>{{ fmtBpm(m.avg_hr) }}</td>
-                  <td>{{ fmtBpm(m.max_hr) }}</td>
-                </tr>
-                <tr>
-                  <th class="col-key">Cadence</th>
-                  <td>{{ m.avg_cadence != null ? `${fmtNumber(m.avg_cadence, 0)} rpm` : "—" }}</td>
-                  <td>—</td>
-                </tr>
-                <tr>
-                  <th class="col-key">Power</th>
-                  <td>{{ fmtWatts(m.avg_power) }}</td>
-                  <td>{{ fmtWatts(m.max_power) }}</td>
-                </tr>
-                <tr>
-                  <th class="col-key">Calories</th>
-                  <td>{{ m.calories != null ? `${fmtNumber(m.calories, 0)} kcal` : "—" }}</td>
-                  <td></td>
-                </tr>
-                <tr>
-                  <th class="col-key">Energy</th>
-                  <td>{{ m.energy_kj != null ? `${fmtNumber(m.energy_kj, 0)} kJ` : "—" }}</td>
-                  <td></td>
-                </tr>
-                <tr>
-                  <th class="col-key">Elapsed Time</th>
-                  <td>{{ fmtSecondsAsHMS(m.elapsed_s) }}</td>
-                  <td></td>
-                </tr>
-              </tbody>
-            </table>
-          </ExpandableCard>
-        </section>
-
-        <section v-if="activeSection === 'overview' && tt.track.value" class="plots hero-plots">
-          <ElevationBrushPanel
-            v-if="hasElevation && tt.totalDuration.value > 0"
-            :xs="tt.xs.value"
-            :elevation="elevationYs"
-            :laps="tt.track.value.laps"
-            :total-duration="tt.totalDuration.value"
-            :range="tt.range.value"
-            @update:range="(r) => (tt.range.value = r)"
-            @hover="onChartHover"
-          />
-
-          <div class="metric-controls">
-            <div class="segmented" role="group" aria-label="Chart layout">
-              <button
-                type="button"
-                class="segmented-btn"
-                :class="{ active: combined }"
-                @click="combined = true"
-              >
-                Single chart
-              </button>
-              <button
-                type="button"
-                class="segmented-btn"
-                :class="{ active: !combined }"
-                @click="combined = false"
-              >
-                Multiple charts
-              </button>
-            </div>
-            <div v-if="!combined" class="metric-controls-right">
-              <div class="segmented" role="group" aria-label="Histogram bins">
-                <button
-                  type="button"
-                  class="segmented-btn"
-                  :class="{ active: distributionBinMode === 'uniform' }"
-                  @click="distributionBinMode = 'uniform'"
-                >
-                  Uniform bins
-                </button>
-                <button
-                  type="button"
-                  class="segmented-btn"
-                  :class="{ active: distributionBinMode === 'zones' }"
-                  @click="distributionBinMode = 'zones'"
-                >
-                  Training zones
-                </button>
-              </div>
-              <p
-                v-if="distributionBinMode === 'zones' && !hasTrainingZonesCached"
-                class="zones-hint text-muted"
-              >
-                No zones cached — sync the athlete from the profile page
+              <p v-if="!workout.description && !workout.coach_comments" class="notes-empty">
+                No description or coach comments for this workout.
               </p>
             </div>
-          </div>
 
-          <CombinedChart
-            v-if="combined"
-            :points="tt.filteredPoints.value"
-            :available-metrics="tt.track.value.available_metrics"
-            @hover="onChartHover"
-          />
-          <div v-else class="metrics-grid">
-            <div v-for="mc in metricCharts" :key="mc.spec.key" class="metric-row">
-              <MetricChart
-                :title="mc.spec.label"
-                :color-token="mc.spec.colorToken"
-                :fill-color-token="mc.spec.fillToken"
-                :unit="mc.spec.unit"
-                :xs="tt.xs.value"
-                :ys="mc.ys"
-                :height="METRIC_ROW_CHART_HEIGHT"
-                @hover="onChartHover"
-              />
-              <MetricDistribution
-                :values="mc.ys"
-                :color-token="mc.spec.colorToken"
-                :fill-color-token="mc.spec.strongFillToken"
-                :unit="mc.spec.unit"
-                :height="METRIC_ROW_CHART_HEIGHT"
-                :bin-mode="distributionBinModeFor(mc.spec)"
-                :zones="zonesForMetric(mc.spec)"
-              />
+            <div class="overview-stats">
+              <div class="stats-inline">
+                <div class="stats-big">
+                  <div class="stat-big">
+                    <div class="value">
+                      {{ fmtKm(m.distance_m, 2).replace(" km", "") }}<span class="unit"> km</span>
+                    </div>
+                    <div class="label">Distance</div>
+                  </div>
+                  <div class="stat-big">
+                    <div class="value">{{ fmtSecondsAsHMS(m.elapsed_s) }}</div>
+                    <div class="label">Moving Time</div>
+                  </div>
+                  <div class="stat-big">
+                    <div class="value">
+                      {{ fmtNumber(m.elevation_m, 0) }}<span class="unit"> m</span>
+                    </div>
+                    <div class="label">Elevation</div>
+                  </div>
+                  <div class="stat-big">
+                    <div class="value accent">{{ fmtNumber(m.tss, 0) }}</div>
+                    <div class="label">Training Load</div>
+                  </div>
+                </div>
+
+                <div class="stats-sub">
+                  <div class="stat-sub">
+                    <div class="value">{{ fmtWatts(m.avg_power) }}</div>
+                    <div class="label">Avg Power</div>
+                  </div>
+                  <div class="stat-sub">
+                    <div class="value">{{ fmtWatts(m.np) }}</div>
+                    <div class="label">NP</div>
+                  </div>
+                  <div class="stat-sub">
+                    <div class="value">{{ fmtNumber(m.calories, 0) }}</div>
+                    <div class="label">Calories</div>
+                  </div>
+                  <div class="stat-sub">
+                    <div class="value">{{ fmtNumber(m.intensity, 2) }}</div>
+                    <div class="label">IF</div>
+                  </div>
+                </div>
+              </div>
+
+              <table class="ride-table">
+                <thead>
+                  <tr>
+                    <th class="col-key"></th>
+                    <th>Avg</th>
+                    <th>Max</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <th class="col-key">Heart Rate</th>
+                    <td>{{ fmtBpm(m.avg_hr) }}</td>
+                    <td>{{ fmtBpm(m.max_hr) }}</td>
+                  </tr>
+                  <tr>
+                    <th class="col-key">Cadence</th>
+                    <td>
+                      {{ m.avg_cadence != null ? `${fmtNumber(m.avg_cadence, 0)} rpm` : "—" }}
+                    </td>
+                    <td>—</td>
+                  </tr>
+                  <tr>
+                    <th class="col-key">Power</th>
+                    <td>{{ fmtWatts(m.avg_power) }}</td>
+                    <td>{{ fmtWatts(m.max_power) }}</td>
+                  </tr>
+                  <tr>
+                    <th class="col-key">Calories</th>
+                    <td>{{ m.calories != null ? `${fmtNumber(m.calories, 0)} kcal` : "—" }}</td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th class="col-key">Energy</th>
+                    <td>{{ m.energy_kj != null ? `${fmtNumber(m.energy_kj, 0)} kJ` : "—" }}</td>
+                    <td></td>
+                  </tr>
+                  <tr>
+                    <th class="col-key">Elapsed Time</th>
+                    <td>{{ fmtSecondsAsHMS(m.elapsed_s) }}</td>
+                    <td></td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </div>
-        </section>
-      </div>
 
-      <!-- Power Curve view -->
-      <template v-if="activeSection === 'analysis' && workout.ride">
-        <ExpandableCard
-          id="block-power-curve"
-          data-block-key="power-curve"
-          class="analysis-block"
-          title="Power curve"
-          icon="fa-solid fa-bolt"
-        >
-          <template #actions>
-            <label class="pc-period">
-              <span class="pc-period-label">Compare with</span>
-              <select v-model="pcPeriod" class="pc-period-select">
-                <option value="3m">Last 3 months</option>
-                <option value="6m">Last 6 months</option>
-                <option value="1y">Last 12 months</option>
-                <option v-for="y in yearOptions" :key="y" :value="`year-${y}`">
-                  {{ y }}
-                </option>
-                <option value="all">All time</option>
-              </select>
-            </label>
-          </template>
-          <p v-if="pcLoading" class="empty">Loading power curves…</p>
-          <p v-else-if="pcError" class="empty error">{{ pcError }}</p>
-          <template v-else>
-            <PowerCurveCompare
-              :ride="ridePc"
-              :athlete="athletePc"
-              :athlete-label="`Best (${periodLabel(pcPeriod)})`"
-              :heading="false"
-            />
-
-            <div class="pc-zone-section">
-              <h4 class="pc-subsection-title">
-                <i class="fa-solid fa-chart-simple card-icon" aria-hidden="true"></i>
-                Power zone distribution
-              </h4>
-              <p v-if="tt.loading.value" class="empty text-muted">Loading track for zones…</p>
-              <p v-else-if="tt.error.value" class="empty error">{{ tt.error.value }}</p>
-              <template v-else>
-                <p class="zone-track-hint text-muted">
-                  Times use the same subsampled track as the charts above (plus elevation brush
-                  range when set).
-                </p>
-                <p v-if="powerZonesRows.length === 0" class="empty-zones text-muted">
-                  No power zones in cached athlete settings. Tap
-                  <strong>Sync</strong> on the athlete overview.
-                </p>
-                <PowerZoneDistributionTable
-                  v-else
-                  :rows="powerZoneTimeDistribution.rows"
-                  :total-seconds="powerZoneTimeDistribution.totalSeconds"
+          <template #expandableContent>
+            <div class="overview-details">
+              <div class="map-block">
+                <RouteMap
+                  v-if="tt.track.value && tt.track.value.has_gps"
+                  :points="tt.track.value.points"
+                  :bounds="tt.track.value.bounds"
+                  :cursor-point="tt.hoverPoint.value"
                 />
-              </template>
+                <p v-else-if="tt.loading.value" class="map-state text-muted">Loading map…</p>
+                <p v-else class="map-state text-muted">No GPS data for this activity.</p>
+              </div>
+
+              <section v-if="tt.track.value" class="plots">
+                <ElevationBrushPanel
+                  v-if="hasElevation && tt.totalDuration.value > 0"
+                  :xs="tt.xs.value"
+                  :elevation="elevationYs"
+                  :laps="tt.track.value.laps"
+                  :total-duration="tt.totalDuration.value"
+                  :range="tt.range.value"
+                  @update:range="(r) => (tt.range.value = r)"
+                  @hover="onChartHover"
+                />
+
+                <div class="metric-controls">
+                  <div class="segmented" role="group" aria-label="Chart layout">
+                    <button
+                      type="button"
+                      class="segmented-btn"
+                      :class="{ active: combined }"
+                      @click="combined = true"
+                    >
+                      Single chart
+                    </button>
+                    <button
+                      type="button"
+                      class="segmented-btn"
+                      :class="{ active: !combined }"
+                      @click="combined = false"
+                    >
+                      Multiple charts
+                    </button>
+                  </div>
+                  <div v-if="!combined" class="metric-controls-right">
+                    <div class="segmented" role="group" aria-label="Histogram bins">
+                      <button
+                        type="button"
+                        class="segmented-btn"
+                        :class="{ active: distributionBinMode === 'uniform' }"
+                        @click="distributionBinMode = 'uniform'"
+                      >
+                        Uniform bins
+                      </button>
+                      <button
+                        type="button"
+                        class="segmented-btn"
+                        :class="{ active: distributionBinMode === 'zones' }"
+                        @click="distributionBinMode = 'zones'"
+                      >
+                        Training zones
+                      </button>
+                    </div>
+                    <p
+                      v-if="distributionBinMode === 'zones' && !hasTrainingZonesCached"
+                      class="zones-hint text-muted"
+                    >
+                      No zones cached — sync the athlete from the profile page
+                    </p>
+                  </div>
+                </div>
+
+                <CombinedChart
+                  v-if="combined"
+                  :points="tt.filteredPoints.value"
+                  :available-metrics="tt.track.value.available_metrics"
+                  @hover="onChartHover"
+                />
+                <div v-else class="metrics-grid">
+                  <div v-for="mc in metricCharts" :key="mc.spec.key" class="metric-row">
+                    <MetricChart
+                      :title="mc.spec.label"
+                      :color-token="mc.spec.colorToken"
+                      :fill-color-token="mc.spec.fillToken"
+                      :unit="mc.spec.unit"
+                      :xs="tt.xs.value"
+                      :ys="mc.ys"
+                      :height="METRIC_ROW_CHART_HEIGHT"
+                      @hover="onChartHover"
+                    />
+                    <MetricDistribution
+                      :values="mc.ys"
+                      :color-token="mc.spec.colorToken"
+                      :fill-color-token="mc.spec.strongFillToken"
+                      :unit="mc.spec.unit"
+                      :height="METRIC_ROW_CHART_HEIGHT"
+                      :bin-mode="distributionBinModeFor(mc.spec)"
+                      :zones="zonesForMetric(mc.spec)"
+                    />
+                  </div>
+                </div>
+              </section>
             </div>
           </template>
         </ExpandableCard>
-      </template>
 
-      <!-- Heart Rate view -->
-      <template v-if="activeSection === 'analysis' && workout.ride">
+        <ExpandableCard v-if="workout.ride" id="card-power" title="Power" icon="fa-solid fa-bolt">
+          <template #actions>
+            <div class="power-actions">
+              <div class="segmented" role="tablist" aria-label="Power view">
+                <button
+                  id="power-view-curve"
+                  type="button"
+                  class="segmented-btn"
+                  :class="{ active: powerView === 'curve' }"
+                  role="tab"
+                  :aria-selected="powerView === 'curve'"
+                  aria-controls="power-panel-curve"
+                  @click="powerView = 'curve'"
+                >
+                  Curve
+                </button>
+                <button
+                  id="power-view-distribution"
+                  type="button"
+                  class="segmented-btn"
+                  :class="{ active: powerView === 'distribution' }"
+                  role="tab"
+                  :aria-selected="powerView === 'distribution'"
+                  aria-controls="power-panel-distribution"
+                  @click="powerView = 'distribution'"
+                >
+                  Distribution
+                </button>
+              </div>
+            </div>
+          </template>
+
+          <div
+            v-if="powerView === 'curve'"
+            id="power-panel-curve"
+            role="tabpanel"
+            aria-labelledby="power-view-curve"
+          >
+            <p v-if="pcLoading" class="empty">Loading power curves…</p>
+            <p v-else-if="pcError" class="empty error">{{ pcError }}</p>
+            <PowerCurveCompare
+              v-else
+              :ride="ridePc"
+              :athlete="athletePc"
+              :athlete-label="ATHLETE_CURVE_LABEL"
+              :heading="false"
+            />
+          </div>
+
+          <div
+            v-else
+            id="power-panel-distribution"
+            role="tabpanel"
+            aria-labelledby="power-view-distribution"
+          >
+            <p v-if="tt.loading.value" class="empty text-muted">Loading track for zones…</p>
+            <p v-else-if="tt.error.value" class="empty error">{{ tt.error.value }}</p>
+            <p v-else-if="powerZonesRows.length === 0" class="empty text-muted">
+              No power zones in cached athlete settings. Tap
+              <strong>Sync</strong> on the athlete overview.
+            </p>
+            <PowerZoneDistributionTable
+              v-else
+              :rows="powerZoneTimeDistribution.rows"
+              :total-seconds="powerZoneTimeDistribution.totalSeconds"
+            />
+          </div>
+        </ExpandableCard>
+
         <ExpandableCard
-          id="block-heart-rate"
-          data-block-key="heart-rate"
-          class="analysis-block"
+          v-if="workout.ride"
+          id="card-heart-rate"
           title="Heart rate"
           icon="fa-solid fa-heart-pulse"
         >
-          <div class="pc-zone-section">
-            <h4 class="pc-subsection-title">
-              <i class="fa-solid fa-chart-simple card-icon" aria-hidden="true"></i>
-              Heart-rate zone distribution
-            </h4>
-            <p v-if="tt.loading.value" class="empty text-muted">Loading track for zones…</p>
-            <p v-else-if="tt.error.value" class="empty error">{{ tt.error.value }}</p>
-            <template v-else>
-              <p class="zone-track-hint text-muted">
-                Times use the same subsampled track as the charts above (plus elevation brush range
-                when set).
-              </p>
-              <p v-if="hrZonesRows.length === 0" class="empty-zones text-muted">
-                No heart-rate zones in cached athlete settings. Tap
-                <strong>Sync</strong> on the athlete overview.
-              </p>
-              <PowerZoneDistributionTable
-                v-else
-                :rows="hrZoneTimeDistribution.rows"
-                :total-seconds="hrZoneTimeDistribution.totalSeconds"
-                range-column-label="Heart-rate range"
-                bar-color-token="--data-negative"
-                empty-message="No heart-rate samples with timing in this track window."
-              />
-            </template>
-          </div>
+          <p v-if="tt.loading.value" class="empty text-muted">Loading track for zones…</p>
+          <p v-else-if="tt.error.value" class="empty error">{{ tt.error.value }}</p>
+          <p v-else-if="hrZonesRows.length === 0" class="empty text-muted">
+            No heart-rate zones in cached athlete settings. Tap
+            <strong>Sync</strong> on the athlete overview.
+          </p>
+          <PowerZoneDistributionTable
+            v-else
+            :rows="hrZoneTimeDistribution.rows"
+            :total-seconds="hrZoneTimeDistribution.totalSeconds"
+            range-column-label="Heart-rate range"
+            bar-color-token="--data-negative"
+            empty-message="No heart-rate samples with timing in this track window."
+          />
         </ExpandableCard>
-      </template>
 
-      <!-- Laps view -->
-      <template v-else-if="activeSection === 'laps' && lapCount > 0">
-        <ExpandableCard title="Laps" icon="fa-solid fa-flag-checkered">
+        <ExpandableCard
+          v-if="lapCount > 0"
+          id="card-laps"
+          title="Laps"
+          icon="fa-solid fa-flag-checkered"
+        >
           <LapTable :laps="workout.ride!.laps" embedded />
         </ExpandableCard>
-      </template>
-
-      <p
-        v-if="
-          (activeSection === 'analysis' && !workout.ride) ||
-          (activeSection === 'laps' && lapCount === 0)
-        "
-        class="empty"
-      >
-        Nothing to show.
-      </p>
+      </div>
     </div>
-  </WorkspaceLayout>
+  </component>
 </template>
 
 <style scoped>
+.workout {
+  min-width: 0;
+  color: var(--content-primary);
+  font-family: var(--font-family-workspace);
+  font-size: var(--text-size-chart-title);
+}
+
+/* Own route: the workspace shell owns the horizontal padding and the scroll.
+ * Embedded, the drawer or host page already pads and scrolls. */
+.workout.page {
+  padding: 1.25rem 0;
+}
+
 .state {
   padding: 2rem;
   color: var(--content-tertiary);
@@ -822,174 +703,46 @@ function onChartHover(t: number | null) {
   color: var(--content-negative);
 }
 
-.workout-content {
-  width: 100%;
-  min-width: 0;
-  padding: 1.5rem 0 2.5rem;
-  color: var(--content-primary);
-  font-family: var(--font-family-workspace);
-  font-size: var(--text-size-chart-title);
-}
-
-.workout-content [data-block-key] {
-  scroll-margin-top: 1rem;
-}
-
-.analysis-block + .analysis-block {
-  margin-top: 1rem;
-}
-
-@media (width <= 768px) {
-  .workout-content {
-    padding: 1rem 0 2rem;
-  }
-}
-
-/* ---- Back bar + page-level wrappers ---- */
-.back-bar {
-  margin-bottom: 0.75rem;
-}
-
-.breadcrumb-back {
-  display: inline-block;
-  padding: 0.35rem 0.65rem;
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  background: var(--background-primary);
-  color: var(--content-secondary);
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-semibold);
-  text-decoration: none;
-  transition:
-    color 0.12s ease,
-    border-color 0.12s ease,
-    background 0.12s ease;
-}
-
-.breadcrumb-back:hover {
-  border-color: var(--color-brand);
-  background: var(--background-tertiary);
-  color: var(--color-brand);
-}
-
-.notes-block {
-  display: flex;
-  flex-direction: column;
-  margin-bottom: 1rem;
-  gap: 0.7rem;
-}
-
-.page-body {
+.cards {
   display: flex;
   flex-direction: column;
   gap: 1rem;
 }
 
-/* ---- Ride title block (top of Details card: title + date, then rule) ---- */
-.ride-title-block {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  padding-bottom: 0.75rem;
-  border-bottom: 1px solid var(--border-muted);
-  margin-bottom: 0.85rem;
-  gap: 0.65rem 1rem;
-}
-
-.ride-title {
-  min-width: 0;
-  flex: 1;
-  margin: 0;
-  color: var(--content-primary);
-  font-size: var(--text-size-workout-title);
-  font-weight: var(--font-weight-bold);
-  letter-spacing: var(--tracking-tight);
-  line-height: var(--line-height-heading);
-}
-
-.ride-when {
-  flex-shrink: 0;
-  margin: 0;
-  color: var(--content-tertiary);
-  font-size: var(--text-size-overline);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: var(--tracking-label);
-}
-
-.prose {
-  padding: 0.75rem 0.95rem;
-  border: 1px solid var(--border-muted);
-  border-radius: var(--radius-md);
-  background: var(--background-secondary);
-}
-
-.prose h3 {
-  margin: 0 0 0.2rem;
-  color: var(--content-tertiary);
-  font-size: var(--text-size-tiny-lg);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-badge);
-  text-transform: uppercase;
-}
-
-.prose p {
-  margin: 0;
-  color: var(--content-secondary);
-  font-size: var(--text-size-body-compact);
-  line-height: var(--line-height-copy);
-  white-space: pre-wrap;
-}
-
-/* ---- Overview top: map + details side by side ---- */
-.overview-top {
+/* ---- Overview body: notes on a third, summary stats on two thirds ---- */
+.overview-main {
   display: grid;
   align-items: stretch;
-  margin-top: 0;
-  gap: 1rem;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 1rem 1.25rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
 }
 
-.overview-top :deep(.expandable-card) {
-  height: 100%;
-  min-height: 0;
-}
-
-.map-content {
-  position: relative;
-  height: 100%;
-}
-
-.map-content :deep(.route-map) {
-  height: 100%;
-  min-height: 360px;
-  border: none;
-  border-radius: 0;
-}
-
-.map-state {
+.overview-stats {
   display: flex;
-  height: 100%;
-  min-height: 360px;
-  align-items: center;
-  justify-content: center;
-  background: var(--background-tertiary);
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+}
+
+.notes-empty {
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-body-compact);
+  line-height: var(--line-height-copy);
 }
 
 /* ---- Big / sub stats: first row = big block, second row = sub block ---- */
 .stats-inline {
   display: flex;
+  width: 100%;
   flex-direction: column;
-  padding-bottom: 0.85rem;
-  border-bottom: 1px solid var(--border-muted);
-  margin-bottom: 0.35rem;
   gap: 0;
 }
 
 .stats-inline .stats-big {
   display: grid;
   padding: 0 0 0.75rem;
-  border-right: none;
   border-bottom: 1px solid var(--border-muted);
   margin: 0;
   gap: 0.35rem 0.4rem;
@@ -999,7 +752,6 @@ function onChartHover(t: number | null) {
 .stats-inline .stats-sub {
   display: grid;
   padding: 0.75rem 0 0;
-  border-bottom: none;
   margin: 0;
   gap: 0.3rem 0.4rem;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1077,10 +829,74 @@ function onChartHover(t: number | null) {
   font-size: var(--text-size-micro-md);
 }
 
+/* ---- Overview "See more": map and plots ---- */
+.overview-details {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.notes {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.prose {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  padding: 0.75rem 0.95rem;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md);
+  background: var(--background-secondary);
+}
+
+.prose h3 {
+  margin: 0 0 0.2rem;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-tiny-lg);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-badge);
+  text-transform: uppercase;
+}
+
+.prose p {
+  margin: 0;
+  color: var(--content-secondary);
+  font-size: var(--text-size-body-compact);
+  line-height: var(--line-height-copy);
+  white-space: pre-wrap;
+}
+
+.map-block {
+  overflow: hidden;
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius-md);
+}
+
+.map-block :deep(.route-map) {
+  height: 100%;
+  min-height: 360px;
+  border: none;
+  border-radius: 0;
+}
+
+.map-state {
+  display: flex;
+  height: 100%;
+  min-height: 240px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  background: var(--background-tertiary);
+}
+
 /* ---- Avg / Max table ---- */
 .ride-table {
   width: 100%;
-  margin-top: 0.4rem;
   border-collapse: collapse;
   font-size: var(--text-size-tiny);
   font-variant-numeric: tabular-nums;
@@ -1123,12 +939,7 @@ function onChartHover(t: number | null) {
 .plots {
   display: flex;
   flex-direction: column;
-  margin-top: 1.5rem;
   gap: 0.9rem;
-}
-
-.plots.hero-plots {
-  margin-top: 0;
 }
 
 .metric-controls {
@@ -1156,6 +967,28 @@ function onChartHover(t: number | null) {
   text-align: right;
 }
 
+.metrics-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.metric-row {
+  display: grid;
+  align-items: stretch;
+  gap: 0.85rem;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+}
+
+/* ---- Power card header controls ---- */
+.power-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem 0.75rem;
+}
+
 .segmented {
   display: inline-flex;
   overflow: hidden;
@@ -1171,6 +1004,7 @@ function onChartHover(t: number | null) {
   background: transparent;
   color: var(--content-secondary);
   cursor: pointer;
+  font: inherit;
   font-size: var(--text-size-caption);
   font-weight: var(--font-weight-medium);
   transition:
@@ -1192,21 +1026,8 @@ function onChartHover(t: number | null) {
   filter: brightness(1.05);
 }
 
-.metrics-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.metric-row {
-  display: grid;
-  align-items: stretch;
-  gap: 0.85rem;
-  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
-}
-
 .empty {
-  margin: 1.5rem 0;
+  margin: 0;
   color: var(--content-tertiary);
   font-size: var(--text-size-chart-title);
 }
@@ -1215,75 +1036,13 @@ function onChartHover(t: number | null) {
   color: var(--content-negative);
 }
 
-.pc-zone-section {
-  display: flex;
-  flex-direction: column;
-  padding-top: 0.25rem;
-  border-top: 1px solid var(--border-muted);
-  gap: 0.65rem;
-}
-
-.pc-subsection-title {
-  display: flex;
-  align-items: center;
-  margin: 0;
-  color: var(--content-primary);
-  font-size: var(--text-size-base);
-  font-weight: var(--font-weight-semibold);
-  gap: 0.45rem;
-}
-
-.pc-subsection-title .card-icon {
-  font-size: var(--text-size-card-title);
-}
-
-.zone-track-hint {
-  margin: 0 0 0.75rem;
-  font-size: var(--text-size-compact);
-}
-
-.empty-zones {
-  margin: 0;
-  font-size: var(--text-size-body-compact);
-}
-
-.pc-period {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-.pc-period-label {
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
-}
-
-.pc-period-select {
-  padding: 0.3rem 0.55rem;
-  border: 1px solid var(--border-secondary);
-  border-radius: var(--radius-sm);
-  background: var(--background-primary);
-  color: var(--content-primary);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-size-control);
-}
-
-.pc-period-select:focus {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 1px;
-}
-
-/* Stack the two-column overview at narrower widths */
-@media (width <= 1080px) {
-  .overview-top {
-    grid-template-columns: 1fr;
-  }
-}
-
 @media (width <= 860px) {
   .metric-row {
     grid-template-columns: 1fr;
+  }
+
+  .overview-main {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1295,8 +1054,7 @@ function onChartHover(t: number | null) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .map-content :deep(.route-map),
-  .map-state {
+  .map-block :deep(.route-map) {
     min-height: 240px;
   }
 }

@@ -15,6 +15,7 @@ import LoginView from "./views/LoginView.vue";
 import RegisterView from "./views/RegisterView.vue";
 import AcceptInviteView from "./views/AcceptInviteView.vue";
 import CoachProfileView from "./views/CoachProfileView.vue";
+import PlannedSessionView from "./views/PlannedSessionView.vue";
 
 const publicRouteNames = new Set(["landing", "login", "register", "invite", "components"]);
 
@@ -50,6 +51,13 @@ export const router = createRouter({
       path: "/workouts/:workoutId",
       name: "workout",
       component: WorkoutView,
+      props: true,
+      meta: { workspace: true },
+    },
+    {
+      path: "/athletes/:athleteId/planned-workouts/:plannedId",
+      name: "planned-session",
+      component: PlannedSessionView,
       props: true,
       meta: { workspace: true },
     },

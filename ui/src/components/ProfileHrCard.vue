@@ -47,10 +47,15 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
+  expanded: [boolean];
   "update:estimateWindow": [TimeWindow];
   "update:hrCurveWindows": [PowerCurveWindow[]];
   save: [{ hr_max_bpm: number | null; hr_source: HrSource | null }];
 }>();
+
+const card = ref<InstanceType<typeof ExpandableCard> | null>(null);
+
+defineExpose({ expand: () => card.value?.expand() });
 
 const view = ref<HrView>("curve");
 
@@ -113,7 +118,12 @@ function save() {
 </script>
 
 <template>
-  <ExpandableCard title="Heart rate" icon="fa-solid fa-heart-pulse">
+  <ExpandableCard
+    ref="card"
+    title="Heart rate"
+    icon="fa-solid fa-heart-pulse"
+    @expanded="emit('expanded', $event)"
+  >
     <template #actions>
       <div class="header-actions">
         <div class="pills" aria-label="Saved heart-rate threshold">
@@ -203,10 +213,15 @@ function save() {
     </div>
 
     <template #expandableContent>
-      <section class="thresholds" aria-labelledby="hr-threshold-title">
+      <section
+        id="block-hr-max"
+        class="thresholds"
+        data-block-key="hr-max"
+        aria-labelledby="hr-threshold-title"
+      >
         <div class="section-heading">
           <h2 id="hr-threshold-title">Set HRmax</h2>
-          <div class="legend-frame">
+          <div class="legend-frame" data-dropdown-anchor>
             <ChartLegendSelect
               title="Time of interest"
               :range="timeWindowRangeLabels(estimateWindow)"
@@ -362,6 +377,7 @@ function save() {
   display: flex;
   flex-direction: column;
   gap: 0.8rem;
+  scroll-margin-top: 1rem;
 }
 
 .thresholds h2 {
