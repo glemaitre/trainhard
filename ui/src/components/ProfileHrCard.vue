@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { AthleteHrCurvePoint, HrSource } from "../lib/api";
+import type { AthleteHrCurvePoint, HrSource, ThresholdEvent } from "../lib/api";
 import type { PowerCurveWindow } from "../lib/powerCurveWindows";
 import type { ThemeToken } from "../lib/theme";
 import { formatIsoDay, timeWindowRangeLabels, type TimeWindow } from "../lib/timeWindow";
@@ -11,6 +11,7 @@ import HrZonesTable from "./HrZonesTable.vue";
 import PowerCurveCompare from "./PowerCurveCompare.vue";
 import PowerCurveWindows from "./PowerCurveWindows.vue";
 import ResizablePlot from "./ResizablePlot.vue";
+import ThresholdHistoryTable from "./ThresholdHistoryTable.vue";
 import TimeWindowSelect from "./TimeWindowSelect.vue";
 
 type HrView = "curve" | "zones";
@@ -18,6 +19,9 @@ type HrView = "curve" | "zones";
 const UNSET_HINT =
   "HRmax is not set. Open See more, pick a time of interest, then save the observed max.";
 const UNSAVED_HINT = "This HRmax differs from the saved value. Save to update the badge and zones.";
+const TODAY = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
+  .toISOString()
+  .slice(0, 10);
 
 const props = defineProps<{
   storedHrMax: number | null;
@@ -44,13 +48,28 @@ const props = defineProps<{
   hrDistributionLoading: boolean;
   hrDistributionError: string | null;
   saving?: boolean;
+  history?: ThresholdEvent[];
+  historyTotal?: number;
+  historyPage?: number;
+  historyPageSize?: number;
+  historyLoading?: boolean;
+  historyError?: string | null;
+  deletingHistoryId?: number | null;
 }>();
 
 const emit = defineEmits<{
   expanded: [boolean];
   "update:estimateWindow": [TimeWindow];
   "update:hrCurveWindows": [PowerCurveWindow[]];
-  save: [{ hr_max_bpm: number | null; hr_source: HrSource | null }];
+  save: [
+    {
+      hr_max_bpm: number | null;
+      hr_source: HrSource | null;
+      threshold_effective_on: string;
+    },
+  ];
+  "history-page": [number];
+  "delete-history": [ThresholdEvent];
 }>();
 
 const card = ref<InstanceType<typeof ExpandableCard> | null>(null);
@@ -58,6 +77,7 @@ const card = ref<InstanceType<typeof ExpandableCard> | null>(null);
 defineExpose({ expand: () => card.value?.expand() });
 
 const view = ref<HrView>("curve");
+const effectiveOn = ref(TODAY);
 
 const estimateWindowModel = computed({
   get: () => props.estimateWindow,
@@ -113,7 +133,11 @@ const hrStatus = computed<"unsaved" | "never" | "set" | "saved">(() => {
 });
 
 function save() {
-  emit("save", { hr_max_bpm: draftHrMax.value, hr_source: persistedSource() });
+  emit("save", {
+    hr_max_bpm: draftHrMax.value,
+    hr_source: persistedSource(),
+    threshold_effective_on: effectiveOn.value,
+  });
 }
 </script>
 
@@ -275,22 +299,56 @@ function save() {
                 </p>
               </div>
             </div>
-            <button
-              type="button"
-              class="save"
-              :disabled="saving || !hrChanged || draftHrMax == null"
-              :title="hrChanged ? UNSAVED_HINT : undefined"
-              @click="save"
-            >
-              <i
-                v-if="hrChanged"
-                class="fa-solid fa-triangle-exclamation warn"
-                aria-hidden="true"
-              />
-              <span>{{ saving ? "Saving…" : "Save" }}</span>
-            </button>
+            <div class="save-row">
+              <label class="effective-date">
+                <span>Effective from</span>
+                <input
+                  v-model="effectiveOn"
+                  type="date"
+                  :max="TODAY"
+                  required
+                  aria-label="HRmax effective date"
+                />
+              </label>
+              <button
+                type="button"
+                class="save"
+                :disabled="saving || !hrChanged || draftHrMax == null || !effectiveOn"
+                :title="hrChanged ? UNSAVED_HINT : undefined"
+                @click="save"
+              >
+                <i
+                  v-if="hrChanged"
+                  class="fa-solid fa-triangle-exclamation warn"
+                  aria-hidden="true"
+                />
+                <span>{{ saving ? "Saving…" : "Save" }}</span>
+              </button>
+            </div>
           </div>
         </div>
+      </section>
+
+      <section
+        id="block-heart-rate-history"
+        class="history"
+        data-block-key="heart-rate-history"
+        aria-labelledby="heart-rate-history-title"
+      >
+        <div class="section-heading">
+          <h2 id="heart-rate-history-title">History</h2>
+        </div>
+        <ThresholdHistoryTable
+          :items="history ?? []"
+          :total="historyTotal ?? 0"
+          :page="historyPage ?? 1"
+          :page-size="historyPageSize ?? 10"
+          :loading="historyLoading ?? false"
+          :error="historyError ?? null"
+          :deleting-id="deletingHistoryId ?? null"
+          @page="emit('history-page', $event)"
+          @delete="emit('delete-history', $event)"
+        />
       </section>
     </template>
   </ExpandableCard>
@@ -387,6 +445,23 @@ function save() {
   font-weight: var(--font-weight-semibold);
 }
 
+.history {
+  display: flex;
+  flex-direction: column;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border-primary);
+  margin-top: 0.9rem;
+  gap: 0.8rem;
+  scroll-margin-top: 1rem;
+}
+
+.history h2 {
+  margin: 0;
+  color: var(--content-primary);
+  font-size: var(--text-size-section-title);
+  font-weight: var(--font-weight-semibold);
+}
+
 .section-heading {
   display: flex;
   flex-wrap: wrap;
@@ -425,6 +500,36 @@ function save() {
   min-width: 0;
   flex-direction: column;
   gap: 0.65rem;
+}
+
+.save-row {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+}
+
+.effective-date {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 8rem;
+  flex-direction: column;
+  color: var(--content-secondary);
+  font-size: var(--text-size-caption);
+  gap: 0.3rem;
+}
+
+.effective-date input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--background-primary);
+  color: var(--content-primary);
+  font: inherit;
 }
 
 .threshold {
@@ -521,7 +626,7 @@ function save() {
 .save {
   display: inline-flex;
   align-items: center;
-  align-self: center;
+  align-self: stretch;
   justify-content: center;
   padding: 0.55rem 1.1rem;
   border: 1px solid transparent;

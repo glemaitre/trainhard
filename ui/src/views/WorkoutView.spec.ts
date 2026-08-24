@@ -6,6 +6,7 @@ vi.mock("../lib/api", () => ({
   api: {
     workout: vi.fn(),
     athlete: vi.fn(),
+    effectiveThresholds: vi.fn(),
     track: vi.fn(),
     ridePowerCurve: vi.fn(),
     athletePowerCurve: vi.fn(),
@@ -38,7 +39,9 @@ import {
 import { clearCrumb, setCrumb, useBreadcrumb } from "../composables/useBreadcrumb";
 import CombinedChart from "../components/CombinedChart.vue";
 import MetricChart from "../components/MetricChart.vue";
-import MetricRangeSelector from "../components/MetricRangeSelector.vue";
+import MetricDistribution from "../components/MetricDistribution.vue";
+import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable.vue";
+import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
 import WorkoutView from "./WorkoutView.vue";
 
 const lap: Lap = {
@@ -265,6 +268,11 @@ beforeEach(() => {
     Promise.resolve(workoutDetail(workoutId))
   );
   vi.mocked(api.athlete).mockRejectedValue(new Error("no athlete"));
+  vi.mocked(api.effectiveThresholds).mockResolvedValue({
+    ftp: null,
+    map: null,
+    hr_max: null,
+  });
   vi.mocked(api.track).mockResolvedValue(track);
   vi.mocked(api.ridePowerCurve).mockResolvedValue(ridePowerCurve);
   vi.mocked(api.athletePowerCurve).mockResolvedValue(athletePowerCurve);
@@ -315,11 +323,8 @@ describe("WorkoutView", () => {
       "Map",
       "Measurements",
       "Power",
-      "Range selection",
       "Heart rate",
-      "Range selection",
       "Cadence",
-      "Range selection",
       "Laps",
     ]);
 
@@ -368,15 +373,7 @@ describe("WorkoutView", () => {
       .findAll(".panel-item")
       .filter((item) => item.attributes("disabled") !== undefined)
       .map((item) => item.text());
-    expect(disabled).toEqual([
-      "Power",
-      "Range selection",
-      "Heart rate",
-      "Range selection",
-      "Cadence",
-      "Range selection",
-      "Laps",
-    ]);
+    expect(disabled).toEqual(["Power", "Heart rate", "Cadence", "Laps"]);
   });
 
   it("drops the workspace shell and the title block when embedded", async () => {
@@ -420,7 +417,9 @@ describe("WorkoutView", () => {
 
     expect(overview.find(".map-block").exists()).toBe(true);
     expect(overview.findComponent(CombinedChart).exists()).toBe(true);
-    expect(overview.findComponent(MetricRangeSelector).exists()).toBe(false);
+    expect(overview.get('[role="separator"]').attributes("aria-label")).toBe(
+      "Resize measurements height"
+    );
     expect(overview.findAll("h2").map((heading) => heading.text())).toEqual([
       "Map",
       "Measurements",
@@ -435,26 +434,42 @@ describe("WorkoutView", () => {
   it("shows the ride curve as the main content of each metric card", async () => {
     const { wrapper } = await mountWorkout();
 
-    expect(wrapper.findAll('[role="tooltip"]').map((tooltip) => tooltip.text())).toEqual([
-      "Open See more to select a portion of this activity.",
-      "Open See more to select a portion of this activity.",
-      "Open See more to select a portion of this activity.",
-    ]);
     expect(card(wrapper, "Power").findComponent(MetricChart).props("ys")).toEqual([180, 220, 200]);
     expect(card(wrapper, "Heart rate").findComponent(MetricChart).props("ys")).toEqual([
       120, 145, 135,
     ]);
     expect(card(wrapper, "Cadence").findComponent(MetricChart).props("ys")).toEqual([80, 88, 84]);
+    expect(
+      ["Power", "Heart rate", "Cadence"].map((title) => card(wrapper, title).find(".more").exists())
+    ).toEqual([false, false, false]);
+    expect(
+      ["Power", "Heart rate", "Cadence"].map((title) =>
+        card(wrapper, title).get('[role="separator"]').attributes("aria-label")
+      )
+    ).toEqual([
+      "Resize power curve height",
+      "Resize heart-rate curve height",
+      "Resize cadence curve height",
+    ]);
+    expect(card(wrapper, "Cadence").text()).not.toContain("Mean max");
   });
 
   it("puts the ride-curve legend on each distribution pane", async () => {
     vi.mocked(api.athlete).mockResolvedValue(athleteWithZones());
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: { value: 250, source: "manual", effective_on: "2026-02-01" },
+      map: { value: 320, source: "manual", effective_on: "2026-02-01" },
+      hr_max: { value: 188, source: "observed", effective_on: "2026-02-05" },
+    });
     const { wrapper } = await mountWorkout();
     const power = card(wrapper, "Power");
     const heartRate = card(wrapper, "Heart rate");
     const cadence = card(wrapper, "Cadence");
 
-    await clickPowerView(wrapper, "Distribution");
+    await power
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Distribution")!
+      .trigger("click");
     await heartRate
       .findAll(".segmented-btn")
       .find((button) => button.text() === "Distribution")!
@@ -464,50 +479,91 @@ describe("WorkoutView", () => {
       .find((button) => button.text() === "Distribution")!
       .trigger("click");
 
-    expect(power.find(".legend-title").text()).toBe("Power");
-    expect(heartRate.find(".legend-title").text()).toBe("Heart rate");
-    expect(cadence.find(".legend-title").text()).toBe("Cadence");
-    expect([power, heartRate, cadence].map((pane) => pane.get('[role="tooltip"]').text())).toEqual([
-      "Open See more to select a portion of this activity.",
-      "Open See more to select a portion of this activity.",
-      "Open See more to select a portion of this activity.",
+    expect(power.find(".legend-title").text()).toMatch(
+      /^Power · MAP of\s+320 W\s+·\s+\w+ \d+, 2026$/
+    );
+    expect(power.findAll(".legend-emphasis").map((node) => node.text())).toEqual([
+      "320 W",
+      expect.stringMatching(/2026/),
     ]);
+    expect(heartRate.find(".legend-title").text()).toMatch(
+      /^Heart rate · HRmax of\s+188 bpm\s+·\s+\w+ \d+, 2026$/
+    );
+    expect(heartRate.findAll(".legend-emphasis").map((node) => node.text())).toEqual([
+      "188 bpm",
+      expect.stringMatching(/2026/),
+    ]);
+    expect(cadence.find(".legend-title").text()).toBe("Cadence");
+    expect(cadence.get('[role="separator"]').attributes("aria-label")).toBe(
+      "Resize cadence distribution height"
+    );
+    expect(
+      [power, heartRate, cadence].map((pane) => pane.find('[role="tooltip"]').exists())
+    ).toEqual([false, false, false]);
   });
 
-  it("keeps each metric range independent and filters the ride curve", async () => {
+  it("keeps independent ranges across card views and filters distributions", async () => {
+    vi.mocked(api.athlete).mockResolvedValue(athleteWithZones());
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: { value: 250, source: "manual", effective_on: "2026-02-01" },
+      map: { value: 320, source: "manual", effective_on: "2026-02-01" },
+      hr_max: { value: 188, source: "observed", effective_on: "2026-02-05" },
+    });
     const { wrapper } = await mountWorkout();
     const power = card(wrapper, "Power");
     const heartRate = card(wrapper, "Heart rate");
     const cadence = card(wrapper, "Cadence");
 
-    await power.find(".more").trigger("click");
-    await heartRate.find(".more").trigger("click");
-    await cadence.find(".more").trigger("click");
-
-    expect(power.findComponent(MetricRangeSelector).exists()).toBe(true);
-    expect(power.find("h2").text()).toBe("Range selection");
-    expect(power.text()).not.toContain("Selected power statistics");
-    expect(heartRate.find("h2").text()).toBe("Range selection");
-    expect(cadence.find("h2").text()).toBe("Range selection");
-    expect(power.find(".map-block").exists()).toBe(true);
-    expect(power.find(".lap-seg").exists()).toBe(false);
-    expect(power.findAll('[role="tooltip"]').map((tooltip) => tooltip.text())).toEqual([
-      "Open See more to select a portion of this activity.",
-      "Drag the handles to analyse a portion of this activity.",
-    ]);
-
-    power.findComponent(MetricRangeSelector).vm.$emit("update:range", {
-      start: 1000,
-      end: 2000,
-    });
+    power.findComponent(MetricChart).vm.$emit("update:range", { start: 0, end: 1800 });
+    heartRate.findComponent(MetricChart).vm.$emit("update:range", { start: 1800, end: 3600 });
+    cadence.findComponent(MetricChart).vm.$emit("update:range", { start: 0, end: 1800 });
     await wrapper.vm.$nextTick();
 
-    expect(power.findComponent(MetricChart).props("xs")).toEqual([1800]);
-    expect(heartRate.findComponent(MetricChart).props("xs")).toEqual([0, 1800, 3600]);
-    expect(cadence.findComponent(MetricChart).props("xs")).toEqual([0, 1800, 3600]);
+    expect(power.find(".range-badge").text()).toContain("0m–30m");
+    expect(heartRate.find(".range-badge").text()).toContain("30m–1:00");
+    expect(cadence.find(".range-badge").text()).toContain("0m–30m");
+
+    await power
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Distribution")!
+      .trigger("click");
+    await heartRate
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Distribution")!
+      .trigger("click");
+    await cadence
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Distribution")!
+      .trigger("click");
+
+    expect(power.findComponent(PowerZoneDistributionTable).props("totalSeconds")).toBe(1800);
+    expect(heartRate.findComponent(PowerZoneDistributionTable).props("totalSeconds")).toBe(1800);
+    expect(cadence.findComponent(MetricDistribution).props("values")).toEqual([80, 88]);
+    expect(power.find(".range-badge").exists()).toBe(true);
   });
 
-  it("loads comparison curves and gives each mean-max plot the profile legend", async () => {
+  it("uses a selected range for this-ride mean max and clears it from the badge", async () => {
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+
+    power.findComponent(MetricChart).vm.$emit("update:range", { start: 0, end: 1800 });
+    await wrapper.vm.$nextTick();
+    await power
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Mean max")!
+      .trigger("click");
+
+    const ranged = power.findComponent(WorkoutMeanMaxChart);
+    expect(ranged.props("rideRange")).toEqual({ start: "0m", end: "30m" });
+    expect(ranged.props("ride").points[0].max_power).toBe(220);
+
+    await power.get('button[aria-label="Clear Power range"]').trigger("click");
+
+    expect(power.find(".range-badge").exists()).toBe(false);
+    expect(power.findComponent(WorkoutMeanMaxChart).props("ride")).toEqual(ridePowerCurve);
+  });
+
+  it("loads comparison curves and gives the power and heart-rate plots a profile legend", async () => {
     const { wrapper } = await mountWorkout();
 
     expect(api.ridePowerCurve).toHaveBeenCalledWith(7);
@@ -519,6 +575,9 @@ describe("WorkoutView", () => {
 
     await clickPowerView(wrapper, "Mean max");
     expect(power.find("#power-panel-meanmax").exists()).toBe(true);
+    expect(power.get('[role="separator"]').attributes("aria-label")).toBe(
+      "Resize mean max power height"
+    );
     expect(power.get("[data-dropdown-trigger]").text()).toContain("Mean Max Power");
     expect(power.findAll("[data-dropdown-trigger] .series")).toHaveLength(2);
 
@@ -528,17 +587,13 @@ describe("WorkoutView", () => {
       .find((button) => button.text() === "Mean max")!
       .trigger("click");
     expect(heartRate.get("[data-dropdown-trigger]").text()).toContain("Mean Max Heart Rate");
-
-    const cadence = card(wrapper, "Cadence");
-    await cadence
-      .findAll(".segmented-btn")
-      .find((button) => button.text() === "Mean max")!
-      .trigger("click");
-    expect(cadence.get("[data-dropdown-trigger]").text()).toContain("Mean Max Cadence");
+    expect(heartRate.get('[role="separator"]').attributes("aria-label")).toBe(
+      "Resize mean max heart-rate height"
+    );
 
     await clickPowerView(wrapper, "Distribution");
     expect(power.find("#power-panel-meanmax").exists()).toBe(false);
-    expect(power.find("#power-panel-distribution").text()).toContain("No power zones");
+    expect(power.find("#power-panel-distribution").text()).toContain("No MAP history");
   });
 
   it("hides the cards whose source data is missing", async () => {

@@ -304,7 +304,7 @@ const options = computed(() => ({
 </script>
 
 <template>
-  <div class="metric-distribution" :style="{ height: `${effectiveHeight}px` }">
+  <div class="metric-distribution" :style="{ height: `var(--chart-height, ${effectiveHeight}px)` }">
     <PlotHintLegend :title="title" :hint="hint" @height="onSelectorBarHeight" />
     <div v-if="hasData" class="plot">
       <Bar :data="chartData" :options="options" />

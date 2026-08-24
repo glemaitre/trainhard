@@ -163,6 +163,6 @@ const options = computed<ChartOptions<"line">>(() => {
 
 .chart-wrap {
   position: relative;
-  height: clamp(260px, 55vh, 380px);
+  height: var(--chart-height, clamp(260px, 55vh, 380px));
 }
 </style>

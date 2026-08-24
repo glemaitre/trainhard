@@ -61,10 +61,6 @@ function fmtPct(z: HrZoneRow): string {
         </tr>
       </tbody>
     </table>
-    <p class="hint">
-      I6 and I7 are tagged N/S (non-significatif) — heart rate can't track anaerobic / sprint
-      efforts fast enough to be meaningful.
-    </p>
   </div>
 </template>
 
@@ -153,11 +149,5 @@ function fmtPct(z: HrZoneRow): string {
 .ztable tr.not-significant td.bpm {
   color: var(--content-tertiary);
   font-weight: var(--font-weight-medium);
-}
-
-.hint {
-  margin: 0;
-  color: var(--content-tertiary);
-  font-size: var(--text-size-annotation);
 }
 </style>

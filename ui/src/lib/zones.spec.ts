@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   defaultGroup,
   fmtZoneWatts,
+  heartRateZoneRowsFromMax,
   POWER_ZONE_ROWS,
+  powerZoneRowsFromMap,
   sortedZoneRows,
   zoneWattBounds,
 } from "./zones";
@@ -19,6 +21,22 @@ describe("defaultGroup", () => {
 
   it("returns null when empty", () => {
     expect(defaultGroup([])).toBeNull();
+  });
+});
+
+describe("date-effective absolute zones", () => {
+  it("builds Grappe power zones from MAP", () => {
+    const rows = powerZoneRowsFromMap(400);
+    expect(rows).toHaveLength(7);
+    expect(rows[0]).toMatchObject({ minimum: 0, maximum: 200 });
+    expect(rows[6]).toMatchObject({ minimum: 720, maximum: 0 });
+  });
+
+  it("builds the five significant ESIE heart-rate zones from HRmax", () => {
+    const rows = heartRateZoneRowsFromMax(200);
+    expect(rows).toHaveLength(5);
+    expect(rows[0]).toMatchObject({ minimum: 0, maximum: 150 });
+    expect(rows[4]).toMatchObject({ minimum: 192, maximum: 200 });
   });
 });
 

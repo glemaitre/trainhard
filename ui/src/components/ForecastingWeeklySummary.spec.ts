@@ -124,6 +124,21 @@ describe("ForecastingWeeklySummary", () => {
     ]);
   });
 
+  it("refetches the forecast when the calendar changes", async () => {
+    const wrapper = mountSummary();
+    await flushPromises();
+    const loadPmc = wrapper.props("loadPmc") as ReturnType<typeof vi.fn>;
+    const loadPlanned = wrapper.props("loadPlanned") as ReturnType<typeof vi.fn>;
+    loadPmc.mockClear();
+    loadPlanned.mockClear();
+
+    await wrapper.vm.reload();
+    await flushPromises();
+
+    expect(loadPlanned).toHaveBeenCalledWith("2026-05-23", "2026-08-26");
+    expect(loadPmc).toHaveBeenCalledWith("2026-05-23", "2026-08-26");
+  });
+
   it("stores a range the athlete applies", async () => {
     const wrapper = mountSummary();
     await flushPromises();

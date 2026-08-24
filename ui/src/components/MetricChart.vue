@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import { Line } from "vue-chartjs";
 import {
   CategoryScale,
+  type Chart as ChartType,
   Chart as ChartJS,
   Filler,
   LinearScale,
   LineElement,
   PointElement,
+  type Plugin,
   Title,
   Tooltip,
   type TooltipItem,
@@ -30,6 +32,8 @@ const props = withDefaults(
     unit?: string;
     xs: number[];
     ys: (number | null)[];
+    totalDuration: number;
+    range: { start: number; end: number } | null;
     fill?: boolean;
     height?: number;
   }>(),
@@ -38,11 +42,20 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   hover: [t: number | null];
+  "update:range": [value: { start: number; end: number } | null];
 }>();
 
 const { resolved } = useTheme();
 
 const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
+const chartLeftPx = ref(0);
+const chartRightInsetPx = ref(0);
+const chartTopPx = ref(0);
+const chartBottomInsetPx = ref(0);
+const overlay = ref<HTMLDivElement | null>(null);
+const dragging = ref<"start" | "end" | null>(null);
+
+const effectiveRange = computed(() => props.range ?? { start: 0, end: props.totalDuration });
 
 function onSelectorBarHeight(px: number) {
   selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
@@ -60,8 +73,41 @@ const chartTheme = computed(() => {
   };
 });
 
+/** Value of the curve between two samples, so a filled area ends on the cursor. */
+function valueAt(t: number): number | null {
+  for (let i = 0; i < props.xs.length - 1; i++) {
+    if (t < props.xs[i] || t > props.xs[i + 1]) continue;
+    const from = props.ys[i];
+    const to = props.ys[i + 1];
+    if (from == null || to == null) return from ?? to ?? null;
+    const span = props.xs[i + 1] - props.xs[i];
+    if (span <= 0) return from;
+    return from + ((to - from) * (t - props.xs[i])) / span;
+  }
+  return null;
+}
+
+const selectedArea = computed(() => {
+  if (!props.range) return [];
+  const { start, end } = props.range;
+  const inside = props.xs
+    .map((x, i) => ({ x, y: props.ys[i] }))
+    .filter((point) => point.x > start && point.x < end);
+  return [{ x: start, y: valueAt(start) }, ...inside, { x: end, y: valueAt(end) }];
+});
+
 const chartData = computed(() => ({
   datasets: [
+    {
+      label: `${props.title} selection`,
+      data: selectedArea.value,
+      borderColor: "transparent",
+      backgroundColor: chartTheme.value.fill,
+      fill: "origin" as const,
+      pointRadius: 0,
+      borderWidth: 0,
+      tension: 0.25,
+    },
     {
       label: props.title,
       data: props.xs.map((x, i) => ({ x, y: props.ys[i] })),
@@ -99,6 +145,7 @@ const options = computed(() => ({
             ? `${props.title}: —`
             : `${props.title}: ${ctx.parsed.y.toFixed(1)} ${props.unit}`.trim(),
       },
+      filter: (item: TooltipItem<"line">) => item.datasetIndex === 1,
     },
   },
   scales: {
@@ -118,13 +165,125 @@ const options = computed(() => ({
     },
   },
 }));
+
+const captureLayout: Plugin<"line"> = {
+  id: "capture-metric-chart-layout",
+  afterLayout(chart: ChartType<"line">) {
+    const area = chart.chartArea;
+    chartLeftPx.value = area.left;
+    chartRightInsetPx.value = chart.width - area.right;
+    chartTopPx.value = area.top;
+    chartBottomInsetPx.value = chart.height - area.bottom;
+  },
+};
+const chartPlugins = [captureLayout];
+
+function pct(time: number): number {
+  if (props.totalDuration <= 0) return 0;
+  return Math.max(0, Math.min(100, (time / props.totalDuration) * 100));
+}
+
+function emitRange(start: number, end: number) {
+  const next = start <= 0.5 && end >= props.totalDuration - 0.5 ? null : { start, end };
+  emit("update:range", next);
+}
+
+function moveCursor(which: "start" | "end", time: number) {
+  const current = effectiveRange.value;
+  const minSpan = Math.max(1, props.totalDuration * 0.005);
+  if (which === "start") {
+    emitRange(Math.max(0, Math.min(time, current.end - minSpan)), current.end);
+  } else {
+    emitRange(
+      current.start,
+      Math.min(props.totalDuration, Math.max(time, current.start + minSpan))
+    );
+  }
+}
+
+function startDrag(which: "start" | "end", event: MouseEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+  dragging.value = which;
+  window.addEventListener("mousemove", onDrag);
+  window.addEventListener("mouseup", endDrag);
+}
+
+function onDrag(event: MouseEvent) {
+  if (!dragging.value || !overlay.value) return;
+  const rect = overlay.value.getBoundingClientRect();
+  if (rect.width <= 0) return;
+  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+  moveCursor(dragging.value, ratio * props.totalDuration);
+}
+
+function onCursorKey(which: "start" | "end", event: KeyboardEvent) {
+  const current = effectiveRange.value[which];
+  const step = Math.max(1, props.totalDuration * 0.005);
+  let next: number | null = null;
+  if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = current - step;
+  else if (event.key === "ArrowRight" || event.key === "ArrowUp") next = current + step;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = props.totalDuration;
+  if (next == null) return;
+  event.preventDefault();
+  moveCursor(which, next);
+}
+
+function endDrag() {
+  dragging.value = null;
+  window.removeEventListener("mousemove", onDrag);
+  window.removeEventListener("mouseup", endDrag);
+}
+
+onBeforeUnmount(endDrag);
 </script>
 
 <template>
-  <div class="metric-chart" :style="{ height: `${height}px` }" @mouseleave="emit('hover', null)">
+  <div
+    class="metric-chart"
+    :style="{ height: `var(--chart-height, ${height}px)` }"
+    @mouseleave="emit('hover', null)"
+  >
     <PlotHintLegend :title="title" :hint="hint" @height="onSelectorBarHeight" />
     <div class="plot">
-      <Line :data="chartData" :options="options" />
+      <Line :data="chartData" :options="options" :plugins="chartPlugins" />
+      <div
+        ref="overlay"
+        class="x-cursors"
+        :style="{
+          left: `${chartLeftPx}px`,
+          right: `${chartRightInsetPx}px`,
+          top: `${chartTopPx}px`,
+          bottom: `${chartBottomInsetPx}px`,
+        }"
+      >
+        <div
+          v-for="which in ['start', 'end'] as const"
+          :key="which"
+          class="x-cursor"
+          :class="{
+            active: dragging === which,
+            'at-start': effectiveRange[which] <= 0.5,
+            'at-end': effectiveRange[which] >= totalDuration - 0.5,
+          }"
+          :style="{ left: `${pct(effectiveRange[which])}%` }"
+          role="slider"
+          tabindex="0"
+          :aria-label="`${which === 'start' ? 'Minimum' : 'Maximum'} elapsed time`"
+          :aria-valuemin="0"
+          :aria-valuemax="totalDuration"
+          :aria-valuenow="effectiveRange[which]"
+          :aria-valuetext="fmtChartTime(effectiveRange[which])"
+          @mousedown="startDrag(which, $event)"
+          @keydown="onCursorKey(which, $event)"
+        >
+          <span class="guide" />
+          <span class="handle">
+            <span v-for="offset in 3" :key="offset" class="grip" />
+          </span>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -154,5 +313,77 @@ const options = computed(() => ({
   position: relative;
   min-height: 0;
   flex: 1 1 auto;
+}
+
+.x-cursors {
+  position: absolute;
+  pointer-events: none;
+}
+
+.x-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  cursor: grab;
+  pointer-events: auto;
+  transform: translateX(-50%);
+}
+
+.x-cursor:active {
+  cursor: grabbing;
+}
+
+.guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: var(--content-warning);
+  transform: translateX(-50%);
+}
+
+.handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  width: 12px;
+  height: 36px;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border-secondary);
+  border-radius: 3px;
+  background: var(--background-primary);
+  gap: 1px;
+  transform: translate(-50%, -50%);
+}
+
+.grip {
+  width: 1px;
+  height: 6px;
+  background: var(--content-warning);
+}
+
+.x-cursor:hover .handle,
+.x-cursor.active .handle,
+.x-cursor:focus-visible .handle {
+  border-width: 2px;
+  border-color: var(--border-focus);
+}
+
+.x-cursor:focus-visible {
+  outline: none;
+}
+
+/* Keep an edge handle inside the clipped plot while its guide stays on the bound. */
+.x-cursor.at-start .handle {
+  transform: translate(0, -50%);
+}
+
+.x-cursor.at-end .handle {
+  transform: translate(-100%, -50%);
 }
 </style>

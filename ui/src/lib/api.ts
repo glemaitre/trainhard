@@ -46,6 +46,37 @@ export type FtpSource = FtpMethod | "manual" | "tp" | "map";
 export type MapSource = "estimate" | "manual" | "ftp";
 export type FtpMethod = "ftp_20min" | "ftp_60min" | "ftp_cp2" | "ftp_cp3";
 export type HrSource = "window_3m" | "window_6m" | "window_1y" | "observed" | "tp" | "manual";
+export type ThresholdMetric = "ftp" | "map" | "hr_max";
+
+export interface ThresholdEvent {
+  id: number;
+  athlete_id: string;
+  metric: ThresholdMetric;
+  value: number | null;
+  source: string | null;
+  effective_on: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ThresholdHistoryPage {
+  items: ThresholdEvent[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface EffectiveThreshold {
+  value: number | null;
+  source: string | null;
+  effective_on: string;
+}
+
+export interface EffectiveThresholds {
+  ftp: EffectiveThreshold | null;
+  map: EffectiveThreshold | null;
+  hr_max: EffectiveThreshold | null;
+}
 
 export interface AthleteDetail {
   athlete_id: string;
@@ -78,6 +109,7 @@ export interface AthleteEditPayload {
   map_source?: MapSource | null;
   hr_max_bpm?: number | null;
   hr_source?: HrSource | null;
+  threshold_effective_on?: string;
 }
 
 export interface WorkoutSummary {
@@ -589,6 +621,16 @@ export const api = {
   athlete: (athleteId: string) => get<AthleteDetail>(`/api/athletes/${athleteId}`),
   editAthlete: (athleteId: string, body: AthleteEditPayload) =>
     patchJsonBody<AthleteDetail>(`/api/athletes/${athleteId}`, body),
+  effectiveThresholds: (athleteId: string, on: string) =>
+    get<EffectiveThresholds>(
+      `/api/athletes/${athleteId}/thresholds/effective?on=${encodeURIComponent(on)}`
+    ),
+  thresholdHistory: (athleteId: string, metric: ThresholdMetric, page = 1, pageSize = 10) =>
+    get<ThresholdHistoryPage>(
+      `/api/athletes/${athleteId}/thresholds/history?metric=${metric}&page=${page}&page_size=${pageSize}`
+    ),
+  deleteThresholdEvent: (athleteId: string, eventId: number) =>
+    deleteRequest(`/api/athletes/${athleteId}/thresholds/${eventId}`),
   syncAthlete: (athleteId: string) => postJson<SyncStats>(`/api/athletes/${athleteId}/sync`),
   syncAthleteStream: async (athleteId: string, onEvent: (event: SyncProgressEvent) => void) => {
     const path = `/api/athletes/${athleteId}/sync/stream`;

@@ -17,6 +17,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   openActivity: [activity: ActivityDescriptor, activities: ActivityDescriptor[]];
+  /** A session was added or removed, so anything derived from the plan is stale. */
+  changed: [];
 }>();
 
 /** Row geometry, applied to the grid inline so the scroll maths stay exact. */
@@ -368,12 +370,14 @@ async function reloadSpan() {
 async function onCreated() {
   pickerDay.value = null;
   await reloadSpan();
+  emit("changed");
 }
 async function onDelete(p: PlannedWorkout) {
   if (!confirm(`Remove "${planLabel(p)}"?`)) return;
   try {
     await props.deletePlanned(p.id);
     await reloadSpan();
+    emit("changed");
   } catch (e) {
     error.value = (e as Error).message;
   }

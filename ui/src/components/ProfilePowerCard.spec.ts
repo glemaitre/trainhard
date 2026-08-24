@@ -163,7 +163,7 @@ describe("ProfilePowerCard", () => {
     expect(wrapper.emitted("update:powerCurveWindows")?.[0]?.[0]).toHaveLength(2);
   });
 
-  it("opens its details on demand, exposing both sections as nav anchors", async () => {
+  it("opens its details on demand, exposing all sections as nav anchors", async () => {
     const wrapper = mountCard({ ftpData });
 
     expect(wrapper.find("#block-power-estimate").exists()).toBe(false);
@@ -176,7 +176,25 @@ describe("ProfilePowerCard", () => {
     expect(wrapper.get("#block-power-approach").attributes("data-block-key")).toBe(
       "power-approach"
     );
+    expect(wrapper.get("#block-power-history").get("h2").text()).toBe("History");
     expect(wrapper.emitted("expanded")).toEqual([[true]]);
+  });
+
+  it("splits the history into side-by-side FTP and MAP tables", async () => {
+    const wrapper = mountCard({
+      ftpHistory: { items: [], total: 24, page: 1, page_size: 10 },
+      mapHistory: { items: [], total: 0, page: 1, page_size: 10 },
+    });
+
+    wrapper.vm.expand();
+    await nextTick();
+
+    const panes = wrapper.findAll("#block-power-history .history-pane");
+    expect(panes).toHaveLength(2);
+    expect(panes.map((pane) => pane.get("h3").text())).toEqual(["FTP", "MAP"]);
+
+    await panes[0].get('button[aria-label="Next history page"]').trigger("click");
+    expect(wrapper.emitted("history-page")?.[0]).toEqual(["ftp", 2]);
   });
 
   it("keeps threshold definition and save behavior in the details", async () => {
@@ -213,6 +231,7 @@ describe("ProfilePowerCard", () => {
     const save = wrapper.get(".sources .save");
     expect(save.attributes("disabled")).toBeUndefined();
     expect(save.find(".warn").exists()).toBe(true);
+    await wrapper.get('input[aria-label="Power thresholds effective date"]').setValue("2026-07-01");
     await save.trigger("click");
     expect(wrapper.emitted("save")?.[0]).toEqual([
       {
@@ -220,6 +239,7 @@ describe("ProfilePowerCard", () => {
         map_watts: null,
         ftp_source: "ftp_20min",
         map_source: "estimate",
+        threshold_effective_on: "2026-07-01",
       },
     ]);
   });

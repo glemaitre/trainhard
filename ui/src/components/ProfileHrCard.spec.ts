@@ -82,7 +82,7 @@ describe("ProfileHrCard", () => {
     expect(wrapper.find(".resize-handle").exists()).toBe(true);
   });
 
-  it("opens its details on demand, exposing the HRmax section as a nav anchor", async () => {
+  it("opens its details on demand, exposing threshold and history anchors", async () => {
     const wrapper = mountCard();
 
     expect(wrapper.find("#block-hr-max").exists()).toBe(false);
@@ -93,6 +93,7 @@ describe("ProfileHrCard", () => {
     const section = wrapper.get("#block-hr-max");
     expect(section.attributes("data-block-key")).toBe("hr-max");
     expect(section.get("h2").text()).toBe("Set HRmax");
+    expect(wrapper.get("#block-heart-rate-history").get("h2").text()).toBe("History");
     expect(wrapper.emitted("expanded")).toEqual([[true]]);
   });
 
@@ -120,6 +121,7 @@ describe("ProfileHrCard", () => {
     const columns = wrapper.get(".sources").element.children;
     expect(columns).toHaveLength(2);
     expect(columns[1].querySelector(".threshold")).not.toBeNull();
+    expect(columns[1].querySelector(".save-row")).not.toBeNull();
     expect(columns[1].querySelector(".save")).not.toBeNull();
   });
 
@@ -185,7 +187,14 @@ describe("ProfileHrCard", () => {
 
     const save = wrapper.get(".sources .save");
     expect(save.attributes("disabled")).toBeUndefined();
+    await wrapper.get('input[aria-label="HRmax effective date"]').setValue("2026-07-12");
     await save.trigger("click");
-    expect(wrapper.emitted("save")?.[0]).toEqual([{ hr_max_bpm: 188, hr_source: "window_3m" }]);
+    expect(wrapper.emitted("save")?.[0]).toEqual([
+      {
+        hr_max_bpm: 188,
+        hr_source: "window_3m",
+        threshold_effective_on: "2026-07-12",
+      },
+    ]);
   });
 });

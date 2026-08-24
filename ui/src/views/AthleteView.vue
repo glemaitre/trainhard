@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   api,
@@ -15,6 +15,9 @@ import {
   type MapSource,
   type MatchAmbiguity,
   type SyncProgressEvent,
+  type ThresholdEvent,
+  type ThresholdHistoryPage,
+  type ThresholdMetric,
 } from "../lib/api";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
 import AthleteSettings from "../components/AthleteSettings.vue";
@@ -68,6 +71,7 @@ const fitnessCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
 const powerCard = ref<InstanceType<typeof ProfilePowerCard> | null>(null);
 const hrCard = ref<InstanceType<typeof ProfileHrCard> | null>(null);
 const forecastingCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
+const forecastSummary = ref<InstanceType<typeof ForecastingWeeklySummary> | null>(null);
 const selectedActivity = ref<ActivityDescriptor | null>(null);
 const drawerActivities = ref<ActivityDescriptor[]>([]);
 
@@ -420,6 +424,42 @@ const profileFtpData = ref<AthleteFtp | null>(null);
 const profileFtpLoading = ref(false);
 const profileFtpError = ref<string | null>(null);
 const thresholdsSaving = ref(false);
+const THRESHOLD_HISTORY_PAGE_SIZE = 10;
+
+function thresholdHistoryState(metric: ThresholdMetric) {
+  const page = ref<ThresholdHistoryPage>({
+    items: [],
+    total: 0,
+    page: 1,
+    page_size: THRESHOLD_HISTORY_PAGE_SIZE,
+  });
+  const loading = ref(false);
+  const error = ref<string | null>(null);
+
+  async function load(next = page.value.page) {
+    loading.value = true;
+    error.value = null;
+    try {
+      page.value = await api.thresholdHistory(
+        props.athleteId,
+        metric,
+        next,
+        THRESHOLD_HISTORY_PAGE_SIZE
+      );
+    } catch (e) {
+      error.value = (e as Error).message;
+    } finally {
+      loading.value = false;
+    }
+  }
+
+  return reactive({ page, loading, error, load });
+}
+
+const ftpHistory = thresholdHistoryState("ftp");
+const mapHistory = thresholdHistoryState("map");
+const hrHistory = thresholdHistoryState("hr_max");
+const deletingHistoryId = ref<number | null>(null);
 
 async function loadProfileEstimates() {
   if (!athlete.value) return;
@@ -527,21 +567,46 @@ async function saveThresholds(body: {
   map_watts: number | null;
   ftp_source: FtpSource | null;
   map_source: MapSource | null;
+  threshold_effective_on: string;
 }) {
   thresholdsSaving.value = true;
   try {
     athlete.value = await api.editAthlete(props.athleteId, body);
+    await Promise.all([ftpHistory.load(1), mapHistory.load(1)]);
   } finally {
     thresholdsSaving.value = false;
   }
 }
 
-async function saveHrMax(body: { hr_max_bpm: number | null; hr_source: HrSource | null }) {
+async function saveHrMax(body: {
+  hr_max_bpm: number | null;
+  hr_source: HrSource | null;
+  threshold_effective_on: string;
+}) {
   thresholdsSaving.value = true;
   try {
     athlete.value = await api.editAthlete(props.athleteId, body);
+    await hrHistory.load(1);
   } finally {
     thresholdsSaving.value = false;
+  }
+}
+
+async function deleteThresholdHistory(event: ThresholdEvent) {
+  const label = event.metric === "hr_max" ? "HRmax" : event.metric.toUpperCase();
+  if (!confirm(`Delete the ${label} entry effective on ${event.effective_on}?`)) return;
+  const history =
+    event.metric === "ftp" ? ftpHistory : event.metric === "map" ? mapHistory : hrHistory;
+  deletingHistoryId.value = event.id;
+  try {
+    await api.deleteThresholdEvent(props.athleteId, event.id);
+    athlete.value = await api.athlete(props.athleteId);
+    const current = history.page;
+    await history.load(
+      current.items.length === 1 && current.page > 1 ? current.page - 1 : current.page
+    );
+  } finally {
+    deletingHistoryId.value = null;
   }
 }
 
@@ -595,6 +660,7 @@ async function load() {
     if (athlete.value?.hr_source) {
       profileHrEstimateWindow.value = hrEstimateWindowFromSource(athlete.value.hr_source);
     }
+    await Promise.all([ftpHistory.load(1), mapHistory.load(1), hrHistory.load(1)]);
     if (isOwnProfile.value) await loadInvites();
   } catch (e) {
     error.value = (e as Error).message;
@@ -890,6 +956,11 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       parentKey: "power",
     },
     {
+      key: "power-history",
+      label: "History",
+      parentKey: "power",
+    },
+    {
       key: "heart-rate",
       label: "Heart rate",
       parentKey: "profile",
@@ -898,6 +969,11 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
     {
       key: "hr-max",
       label: "Set HRmax",
+      parentKey: "heart-rate",
+    },
+    {
+      key: "heart-rate-history",
+      label: "History",
       parentKey: "heart-rate",
     },
   ];
@@ -1095,8 +1171,19 @@ async function onSelect(key: string) {
             :power-curve-loading="profilePcLoading"
             :power-curve-error="profilePcError"
             :saving="thresholdsSaving"
+            :ftp-history="ftpHistory.page"
+            :map-history="mapHistory.page"
+            :ftp-history-loading="ftpHistory.loading"
+            :map-history-loading="mapHistory.loading"
+            :ftp-history-error="ftpHistory.error"
+            :map-history-error="mapHistory.error"
+            :deleting-history-id="deletingHistoryId"
             @update:estimate-window="profileEstimateWindow = $event"
             @update:power-curve-windows="profilePcWindows = $event"
+            @history-page="
+              (metric, page) => (metric === 'ftp' ? ftpHistory : mapHistory).load(page)
+            "
+            @delete-history="deleteThresholdHistory"
             @save="saveThresholds"
           />
         </div>
@@ -1122,9 +1209,18 @@ async function onSelect(key: string) {
             :hr-distribution-loading="profileHrDistributionLoading"
             :hr-distribution-error="profileHrDistributionError"
             :saving="thresholdsSaving"
+            :history="hrHistory.page.items"
+            :history-total="hrHistory.page.total"
+            :history-page="hrHistory.page.page"
+            :history-page-size="hrHistory.page.page_size"
+            :history-loading="hrHistory.loading"
+            :history-error="hrHistory.error"
+            :deleting-history-id="deletingHistoryId"
             @expanded="onCardExpanded"
             @update:estimate-window="profileHrEstimateWindow = $event"
             @update:hr-curve-windows="profileHrWindows = $event"
+            @history-page="hrHistory.load($event)"
+            @delete-history="deleteThresholdHistory"
             @save="saveHrMax"
           />
         </div>
@@ -1160,10 +1256,12 @@ async function onSelect(key: string) {
             :delete-planned="deletePlanned"
             :create-planned="createPlannedFromSession"
             @open-activity="openActivityDrawer"
+            @changed="forecastSummary?.reload()"
           />
           <template #expandableContent>
             <div id="block-forecasting-weekly" data-block-key="forecasting-weekly">
               <ForecastingWeeklySummary
+                ref="forecastSummary"
                 :load-workouts="loadWorkoutsRange"
                 :load-planned="loadPlanned"
                 :load-pmc="loadForecastRange"

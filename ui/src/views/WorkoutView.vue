@@ -8,6 +8,7 @@ import {
   type WorkoutDetail,
   type RidePowerCurve,
   type AthletePowerCurve,
+  type EffectiveThresholds,
   type TrackPoint,
 } from "../lib/api";
 import { meanMaxCurve } from "../lib/meanMax";
@@ -17,7 +18,6 @@ import {
   windowIdentity,
   type PowerCurveWindow,
 } from "../lib/powerCurveWindows";
-import type { RangeAxis } from "../components/MetricRangeSelector.vue";
 import { formatIsoDay, timeWindowParams } from "../lib/timeWindow";
 import {
   fmtActivityWhen,
@@ -27,8 +27,8 @@ import {
   fmtSecondsAsHMS,
   fmtWatts,
 } from "../lib/format";
-import { METRIC_SPECS } from "../lib/metrics";
-import { defaultGroup, sortedZoneRows } from "../lib/zones";
+import { METRIC_SPECS, fmtChartTime } from "../lib/metrics";
+import { heartRateZoneRowsFromMax, powerZoneRowsFromMap } from "../lib/zones";
 import { computeHrZoneTimes, computePowerZoneTimes } from "../lib/powerZoneTimeDistribution";
 import { useTrack } from "../lib/useTrack";
 import LapTable from "../components/LapTable.vue";
@@ -38,7 +38,8 @@ import MetricDistribution from "../components/MetricDistribution.vue";
 import CombinedChart from "../components/CombinedChart.vue";
 import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
-import WorkoutMetricDetails from "../components/WorkoutMetricDetails.vue";
+import RangeSelectionBadge from "../components/RangeSelectionBadge.vue";
+import ResizablePlot from "../components/ResizablePlot.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
 import { clearCrumb, setCrumb } from "../composables/useBreadcrumb";
@@ -59,19 +60,18 @@ const tt = useTrack(() => Number(props.workoutId));
 
 const workout = ref<WorkoutDetail | null>(null);
 const athleteDetail = ref<AthleteDetail | null>(null);
+const effectiveThresholds = ref<EffectiveThresholds | null>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
 type MetricView = "ride" | "distribution" | "meanmax";
+type CadenceView = Exclude<MetricView, "meanmax">;
 type TrackRange = { start: number; end: number } | null;
 const powerView = ref<MetricView>("ride");
 const heartRateView = ref<MetricView>("ride");
-const cadenceView = ref<MetricView>("ride");
+const cadenceView = ref<CadenceView>("ride");
 const powerRange = ref<TrackRange>(null);
 const heartRateRange = ref<TrackRange>(null);
 const cadenceRange = ref<TrackRange>(null);
-const powerAxis = ref<RangeAxis>("time");
-const heartRateAxis = ref<RangeAxis>("time");
-const cadenceAxis = ref<RangeAxis>("time");
 const activeCard = ref<string | null>(null);
 const ridePc = ref<RidePowerCurve | null>(null);
 const pcLoading = ref(false);
@@ -81,22 +81,11 @@ let pcToken = 0;
 
 const cards = ref<HTMLElement | null>(null);
 const overviewCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
-const powerCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
-const heartRateCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
-const cadenceCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
-const metricCards: Record<string, typeof overviewCard> = {
-  overview: overviewCard,
-  power: powerCard,
-  "heart-rate": heartRateCard,
-  cadence: cadenceCard,
-};
 
 /** Shared plot height (px) for each card's primary raw trace. */
 const METRIC_CHART_HEIGHT = 240;
 /** The workspace shell has a single, static tab; the cards are its entries. */
 const WORKSPACE_TAB = "workout";
-/** Points at the range selector, which only shows up in the "See more" pane. */
-const RANGE_HINT = "Open See more to select a portion of this activity.";
 
 type ComparisonSeries = PowerCurveWindow & {
   data: AthletePowerCurve | null;
@@ -154,13 +143,10 @@ const lapCount = computed(() => workout.value?.ride?.laps.length ?? 0);
 const powerSpec = METRIC_SPECS.find((spec) => spec.key === "power")!;
 const heartRateSpec = METRIC_SPECS.find((spec) => spec.key === "hr")!;
 const cadenceSpec = METRIC_SPECS.find((spec) => spec.key === "cadence")!;
-const elevationSpec = METRIC_SPECS.find((spec) => spec.key === "alt")!;
 const fullTrackPoints = computed(() => tt.track.value?.points ?? []);
-const fullTrackElevation = computed(() => fullTrackPoints.value.map(elevationSpec.accessor));
 const hasPower = computed(() => tt.track.value?.available_metrics.includes("power") ?? false);
 const hasHeartRate = computed(() => tt.track.value?.available_metrics.includes("hr") ?? false);
 const hasCadence = computed(() => tt.track.value?.available_metrics.includes("cadence") ?? false);
-const hasGps = computed(() => tt.track.value?.has_gps ?? false);
 
 function pointsInRange(range: TrackRange): TrackPoint[] {
   if (!range) return fullTrackPoints.value;
@@ -173,10 +159,13 @@ const powerPoints = computed(() => pointsInRange(powerRange.value));
 const heartRatePoints = computed(() => pointsInRange(heartRateRange.value));
 const cadencePoints = computed(() => pointsInRange(cadenceRange.value));
 
-function rideMeanMaxCurve(accessor: (point: TrackPoint) => number | null): RidePowerCurve | null {
+function rideMeanMaxCurve(
+  accessor: (point: TrackPoint) => number | null,
+  trackPoints: TrackPoint[]
+): RidePowerCurve | null {
   const w = workout.value;
   if (!w) return null;
-  const samples = fullTrackPoints.value.flatMap((point) => {
+  const samples = trackPoints.flatMap((point) => {
     const t = point.t;
     const v = accessor(point);
     return t != null && v != null ? [{ t, v }] : [];
@@ -190,13 +179,21 @@ function rideMeanMaxCurve(accessor: (point: TrackPoint) => number | null): RideP
   return { workout_id: w.workout_id, athlete_id: w.athlete_id, points };
 }
 
-const rideHrCurve = computed(() => rideMeanMaxCurve(heartRateSpec.accessor));
-const rideCadenceCurve = computed(() => rideMeanMaxCurve(cadenceSpec.accessor));
-const rideCurveRange = computed(() => {
+const rangedPowerCurve = computed(() => rideMeanMaxCurve(powerSpec.accessor, powerPoints.value));
+const powerRideCurve = computed(() => (powerRange.value ? rangedPowerCurve.value : ridePc.value));
+const rideHrCurve = computed(() => rideMeanMaxCurve(heartRateSpec.accessor, heartRatePoints.value));
+
+function rideCurveRange(range: TrackRange): { start: string; end: string } {
+  if (range) {
+    return { start: fmtChartTime(range.start), end: fmtChartTime(range.end) };
+  }
   const day = workout.value?.workout_day;
   const label = day ? formatIsoDay(day) : "This ride";
   return { start: label, end: label };
-});
+}
+
+const powerRideCurveRange = computed(() => rideCurveRange(powerRange.value));
+const heartRateRideCurveRange = computed(() => rideCurveRange(heartRateRange.value));
 
 function mapAthleteHrCurve(curve: AthleteHrCurve): AthletePowerCurve {
   return {
@@ -269,12 +266,32 @@ const powerChartComparisonSeries = chartComparisonSeries(powerComparisonSeries);
 const hrChartComparisonSeries = chartComparisonSeries(hrComparisonSeries);
 
 const powerZonesRows = computed(() =>
-  sortedZoneRows(defaultGroup(athleteDetail.value?.settings?.powerZones)?.zones)
+  powerZoneRowsFromMap(effectiveThresholds.value?.map?.value ?? null)
 );
 
 const hrZonesRows = computed(() =>
-  sortedZoneRows(defaultGroup(athleteDetail.value?.settings?.heartRateZones)?.zones)
+  heartRateZoneRowsFromMax(effectiveThresholds.value?.hr_max?.value ?? null)
 );
+
+const powerDistributionThreshold = computed(() => {
+  const threshold = effectiveThresholds.value?.map;
+  if (!threshold || threshold.value == null) return null;
+  return {
+    label: "MAP",
+    value: `${Math.round(threshold.value)} W`,
+    date: formatIsoDay(threshold.effective_on),
+  };
+});
+
+const heartRateDistributionThreshold = computed(() => {
+  const threshold = effectiveThresholds.value?.hr_max;
+  if (!threshold || threshold.value == null) return null;
+  return {
+    label: "HRmax",
+    value: `${Math.round(threshold.value)} bpm`,
+    date: formatIsoDay(threshold.effective_on),
+  };
+});
 
 const powerZoneTimeDistribution = computed(() =>
   computePowerZoneTimes(powerPoints.value, powerZonesRows.value)
@@ -313,12 +330,6 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       disabled: !hasRide,
     },
     {
-      key: "power-range",
-      label: "Range selection",
-      parentKey: "power",
-      disabled: !hasRide,
-    },
-    {
       key: "heart-rate",
       label: "Heart rate",
       icon: "fa-solid fa-heart-pulse",
@@ -326,22 +337,10 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       disabled: !hasRide,
     },
     {
-      key: "heart-rate-range",
-      label: "Range selection",
-      parentKey: "heart-rate",
-      disabled: !hasRide,
-    },
-    {
       key: "cadence",
       label: "Cadence",
       icon: "fa-solid fa-gauge-high",
       parentKey: WORKSPACE_TAB,
-      disabled: !hasRide || !hasCadence.value,
-    },
-    {
-      key: "cadence-range",
-      label: "Range selection",
-      parentKey: "cadence",
       disabled: !hasRide || !hasCadence.value,
     },
     {
@@ -460,9 +459,9 @@ async function onCardSelect(key: string) {
   if (key === WORKSPACE_TAB) return;
   activeCard.value = key;
   const parentKey = workspaceItems.value.find((item) => item.key === key)?.parentKey;
-  // A section lives in its card's "See more" pane, so open it before scrolling.
+  // Overview sections still live in its expandable pane.
   if (parentKey && parentKey !== WORKSPACE_TAB) {
-    metricCards[parentKey]?.value?.expand();
+    overviewCard.value?.expand();
     await nextTick();
     cards.value
       ?.querySelector<HTMLElement>(`#block-${key}`)
@@ -517,6 +516,7 @@ async function load() {
   error.value = null;
   workout.value = null;
   athleteDetail.value = null;
+  effectiveThresholds.value = null;
   ridePc.value = null;
   powerComparisonSeries.value = defaultComparisonSeries();
   hrComparisonSeries.value = defaultComparisonSeries();
@@ -527,9 +527,6 @@ async function load() {
   powerRange.value = null;
   heartRateRange.value = null;
   cadenceRange.value = null;
-  powerAxis.value = "time";
-  heartRateAxis.value = "time";
-  cadenceAxis.value = "time";
   activeCard.value = null;
   try {
     const nextWorkout = await api.workout(Number(props.workoutId));
@@ -538,12 +535,20 @@ async function load() {
     if (nextWorkout) {
       if (nextWorkout.ride) void loadPowerCurves();
       try {
-        const nextAthlete = await api.athlete(nextWorkout.athlete_id);
+        const [athleteResult, thresholdResult] = await Promise.allSettled([
+          api.athlete(nextWorkout.athlete_id),
+          nextWorkout.workout_day
+            ? api.effectiveThresholds(nextWorkout.athlete_id, nextWorkout.workout_day)
+            : Promise.resolve(null),
+        ]);
         if (token !== loadToken) return;
-        athleteDetail.value = nextAthlete;
+        athleteDetail.value = athleteResult.status === "fulfilled" ? athleteResult.value : null;
+        effectiveThresholds.value =
+          thresholdResult.status === "fulfilled" ? thresholdResult.value : null;
       } catch {
         if (token !== loadToken) return;
         athleteDetail.value = null;
+        effectiveThresholds.value = null;
       }
     }
   } catch (e) {
@@ -711,23 +716,30 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
                 class="overview-section plots"
               >
                 <h2>Measurements</h2>
-                <CombinedChart
-                  :points="tt.track.value.points"
-                  :available-metrics="tt.track.value.available_metrics"
-                  @hover="onChartHover"
-                />
+                <ResizablePlot
+                  storage-key="workout-overview-measurements"
+                  label="Resize measurements height"
+                >
+                  <CombinedChart
+                    :points="tt.track.value.points"
+                    :available-metrics="tt.track.value.available_metrics"
+                    @hover="onChartHover"
+                  />
+                </ResizablePlot>
               </section>
             </div>
           </template>
         </ExpandableCard>
 
-        <ExpandableCard
-          v-if="workout.ride"
-          id="card-power"
-          ref="powerCard"
-          title="Power"
-          icon="fa-solid fa-bolt"
-        >
+        <ExpandableCard v-if="workout.ride" id="card-power" title="Power" icon="fa-solid fa-bolt">
+          <template v-if="powerRange" #title-extra>
+            <RangeSelectionBadge
+              metric="Power"
+              :start="powerRange.start"
+              :end="powerRange.end"
+              @clear="powerRange = null"
+            />
+          </template>
           <template #actions>
             <div class="segmented" role="tablist" aria-label="Power view">
               <button
@@ -778,18 +790,25 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
             aria-labelledby="power-view-ride"
           >
             <p v-if="!hasPower" class="empty text-muted">No power samples for this activity.</p>
-            <MetricChart
+            <ResizablePlot
               v-else
-              :title="powerSpec.label"
-              :hint="RANGE_HINT"
-              :color-token="powerSpec.colorToken"
-              :fill-color-token="powerSpec.fillToken"
-              :unit="powerSpec.unit"
-              :xs="powerPoints.map((point) => point.t ?? 0)"
-              :ys="powerPoints.map(powerSpec.accessor)"
-              :height="METRIC_CHART_HEIGHT"
-              @hover="onChartHover"
-            />
+              storage-key="workout-power-ride"
+              label="Resize power curve height"
+            >
+              <MetricChart
+                :title="powerSpec.label"
+                :color-token="powerSpec.colorToken"
+                :fill-color-token="powerSpec.fillToken"
+                :unit="powerSpec.unit"
+                :xs="fullTrackPoints.map((point) => point.t ?? 0)"
+                :ys="fullTrackPoints.map(powerSpec.accessor)"
+                :total-duration="tt.totalDuration.value"
+                :range="powerRange"
+                :height="METRIC_CHART_HEIGHT"
+                @hover="onChartHover"
+                @update:range="powerRange = $event"
+              />
+            </ResizablePlot>
           </div>
           <div
             v-else-if="powerView === 'distribution'"
@@ -798,65 +817,55 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
             aria-labelledby="power-view-distribution"
           >
             <p v-if="powerZonesRows.length === 0" class="empty text-muted">
-              No power zones in cached athlete settings. Tap
-              <strong>Sync</strong> on the athlete overview.
+              No MAP history is available for this workout date.
             </p>
             <PowerZoneDistributionTable
               v-else
               :title="powerSpec.label"
-              :hint="RANGE_HINT"
+              :threshold-label="powerDistributionThreshold?.label"
+              :threshold-value="powerDistributionThreshold?.value"
+              :threshold-date="powerDistributionThreshold?.date"
               :rows="powerZoneTimeDistribution.rows"
               :total-seconds="powerZoneTimeDistribution.totalSeconds"
             />
           </div>
           <div v-else id="power-panel-meanmax" role="tabpanel" aria-labelledby="power-view-meanmax">
-            <p v-if="pcLoading" class="empty">Loading power curves…</p>
-            <p v-else-if="pcError" class="empty error">{{ pcError }}</p>
-            <WorkoutMeanMaxChart
-              v-else-if="ridePc"
-              title="Mean Max Power"
-              unit="W"
-              :ride="ridePc"
-              :ride-range="rideCurveRange"
-              :windows="powerComparisonWindows"
-              :series="powerChartComparisonSeries"
-              allow-comparisons
-              @update:windows="powerComparisonWindows = $event"
-            />
+            <p v-if="!powerRange && pcLoading" class="empty">Loading power curves…</p>
+            <p v-else-if="!powerRange && pcError" class="empty error">{{ pcError }}</p>
+            <ResizablePlot
+              v-else-if="powerRideCurve"
+              storage-key="workout-power-mean-max"
+              label="Resize mean max power height"
+            >
+              <WorkoutMeanMaxChart
+                title="Mean Max Power"
+                unit="W"
+                :ride="powerRideCurve"
+                :ride-range="powerRideCurveRange"
+                :windows="powerComparisonWindows"
+                :series="powerChartComparisonSeries"
+                allow-comparisons
+                @update:windows="powerComparisonWindows = $event"
+              />
+            </ResizablePlot>
             <p v-else class="empty text-muted">No power samples for a mean-max curve.</p>
           </div>
-
-          <template #expandableContent>
-            <WorkoutMetricDetails
-              v-if="tt.track.value"
-              section-id="block-power-range"
-              :points="tt.track.value.points"
-              :bounds="tt.track.value.bounds"
-              :has-gps="hasGps"
-              :loading="tt.loading.value"
-              :total-duration="tt.totalDuration.value"
-              :elevation="fullTrackElevation"
-              :metric-unit="powerSpec.unit"
-              :metric-values="fullTrackPoints.map(powerSpec.accessor)"
-              :color-token="elevationSpec.colorToken"
-              :fill-color-token="elevationSpec.fillToken"
-              :range="powerRange"
-              :axis="powerAxis"
-              :cursor-point="tt.hoverPoint.value"
-              @update:axis="(axis) => (powerAxis = axis)"
-              @update:range="(range) => (powerRange = range)"
-              @hover="onChartHover"
-            />
-          </template>
         </ExpandableCard>
 
         <ExpandableCard
           v-if="workout.ride"
           id="card-heart-rate"
-          ref="heartRateCard"
           title="Heart rate"
           icon="fa-solid fa-heart-pulse"
         >
+          <template v-if="heartRateRange" #title-extra>
+            <RangeSelectionBadge
+              metric="Heart rate"
+              :start="heartRateRange.start"
+              :end="heartRateRange.end"
+              @clear="heartRateRange = null"
+            />
+          </template>
           <template #actions>
             <div class="segmented" role="tablist" aria-label="Heart-rate view">
               <button
@@ -888,30 +897,38 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 
           <p v-if="tt.loading.value" class="empty text-muted">Loading heart-rate data…</p>
           <p v-else-if="tt.error.value" class="empty error">{{ tt.error.value }}</p>
-          <MetricChart
+          <ResizablePlot
             v-else-if="heartRateView === 'ride' && hasHeartRate"
-            :title="heartRateSpec.label"
-            :hint="RANGE_HINT"
-            :color-token="heartRateSpec.colorToken"
-            :fill-color-token="heartRateSpec.fillToken"
-            :unit="heartRateSpec.unit"
-            :xs="heartRatePoints.map((point) => point.t ?? 0)"
-            :ys="heartRatePoints.map(heartRateSpec.accessor)"
-            :height="METRIC_CHART_HEIGHT"
-            @hover="onChartHover"
-          />
+            storage-key="workout-heart-rate-ride"
+            label="Resize heart-rate curve height"
+          >
+            <MetricChart
+              :title="heartRateSpec.label"
+              :color-token="heartRateSpec.colorToken"
+              :fill-color-token="heartRateSpec.fillToken"
+              :unit="heartRateSpec.unit"
+              :xs="fullTrackPoints.map((point) => point.t ?? 0)"
+              :ys="fullTrackPoints.map(heartRateSpec.accessor)"
+              :total-duration="tt.totalDuration.value"
+              :range="heartRateRange"
+              :height="METRIC_CHART_HEIGHT"
+              @hover="onChartHover"
+              @update:range="heartRateRange = $event"
+            />
+          </ResizablePlot>
           <p v-else-if="heartRateView === 'ride'" class="empty text-muted">
             No heart-rate samples for this activity.
           </p>
           <template v-else-if="heartRateView === 'distribution'">
             <p v-if="hrZonesRows.length === 0" class="empty text-muted">
-              No heart-rate zones in cached athlete settings. Tap
-              <strong>Sync</strong> on the athlete overview.
+              No HRmax history is available for this workout date.
             </p>
             <PowerZoneDistributionTable
               v-else
               :title="heartRateSpec.label"
-              :hint="RANGE_HINT"
+              :threshold-label="heartRateDistributionThreshold?.label"
+              :threshold-value="heartRateDistributionThreshold?.value"
+              :threshold-date="heartRateDistributionThreshold?.date"
               :rows="hrZoneTimeDistribution.rows"
               :total-seconds="hrZoneTimeDistribution.totalSeconds"
               range-column-label="Heart-rate range"
@@ -919,50 +936,39 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
               empty-message="No heart-rate samples with timing in this track window."
             />
           </template>
-          <WorkoutMeanMaxChart
+          <ResizablePlot
             v-else-if="rideHrCurve"
-            title="Mean Max Heart Rate"
-            unit="bpm"
-            :ride="rideHrCurve"
-            :ride-range="rideCurveRange"
-            :windows="hrComparisonWindows"
-            :series="hrChartComparisonSeries"
-            allow-comparisons
-            @update:windows="hrComparisonWindows = $event"
-          />
-          <p v-else class="empty text-muted">No heart-rate samples for a mean-max curve.</p>
-
-          <template #expandableContent>
-            <WorkoutMetricDetails
-              v-if="tt.track.value"
-              section-id="block-heart-rate-range"
-              :points="tt.track.value.points"
-              :bounds="tt.track.value.bounds"
-              :has-gps="hasGps"
-              :loading="tt.loading.value"
-              :total-duration="tt.totalDuration.value"
-              :elevation="fullTrackElevation"
-              :metric-unit="heartRateSpec.unit"
-              :metric-values="fullTrackPoints.map(heartRateSpec.accessor)"
-              :color-token="elevationSpec.colorToken"
-              :fill-color-token="elevationSpec.fillToken"
-              :range="heartRateRange"
-              :axis="heartRateAxis"
-              :cursor-point="tt.hoverPoint.value"
-              @update:axis="(axis) => (heartRateAxis = axis)"
-              @update:range="(range) => (heartRateRange = range)"
-              @hover="onChartHover"
+            storage-key="workout-heart-rate-mean-max"
+            label="Resize mean max heart-rate height"
+          >
+            <WorkoutMeanMaxChart
+              title="Mean Max Heart Rate"
+              unit="bpm"
+              :ride="rideHrCurve"
+              :ride-range="heartRateRideCurveRange"
+              :windows="hrComparisonWindows"
+              :series="hrChartComparisonSeries"
+              allow-comparisons
+              @update:windows="hrComparisonWindows = $event"
             />
-          </template>
+          </ResizablePlot>
+          <p v-else class="empty text-muted">No heart-rate samples for a mean-max curve.</p>
         </ExpandableCard>
 
         <ExpandableCard
           v-if="workout.ride && hasCadence"
           id="card-cadence"
-          ref="cadenceCard"
           title="Cadence"
           icon="fa-solid fa-gauge-high"
         >
+          <template v-if="cadenceRange" #title-extra>
+            <RangeSelectionBadge
+              metric="Cadence"
+              :start="cadenceRange.start"
+              :end="cadenceRange.end"
+              @clear="cadenceRange = null"
+            />
+          </template>
           <template #actions>
             <div class="segmented" role="tablist" aria-label="Cadence view">
               <button
@@ -981,73 +987,43 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
               >
                 Distribution
               </button>
-              <button
-                type="button"
-                class="segmented-btn"
-                :class="{ active: cadenceView === 'meanmax' }"
-                @click="cadenceView = 'meanmax'"
-              >
-                Mean max
-              </button>
             </div>
           </template>
 
-          <MetricChart
+          <ResizablePlot
             v-if="cadenceView === 'ride'"
-            :title="cadenceSpec.label"
-            :hint="RANGE_HINT"
-            :color-token="cadenceSpec.colorToken"
-            :fill-color-token="cadenceSpec.fillToken"
-            :unit="cadenceSpec.unit"
-            :xs="cadencePoints.map((point) => point.t ?? 0)"
-            :ys="cadencePoints.map(cadenceSpec.accessor)"
-            :height="METRIC_CHART_HEIGHT"
-            @hover="onChartHover"
-          />
-          <MetricDistribution
-            v-else-if="cadenceView === 'distribution'"
-            :title="cadenceSpec.label"
-            :hint="RANGE_HINT"
-            :values="cadencePoints.map(cadenceSpec.accessor)"
-            :color-token="cadenceSpec.colorToken"
-            :fill-color-token="cadenceSpec.strongFillToken"
-            :unit="cadenceSpec.unit"
-            :height="METRIC_CHART_HEIGHT"
-            bin-mode="uniform"
-          />
-          <WorkoutMeanMaxChart
-            v-else-if="rideCadenceCurve"
-            title="Mean Max Cadence"
-            unit="rpm"
-            :ride="rideCadenceCurve"
-            :ride-range="rideCurveRange"
-            :windows="[]"
-            :series="[]"
-          />
-          <p v-else class="empty text-muted">No cadence samples for a mean-max curve.</p>
-
-          <template #expandableContent>
-            <WorkoutMetricDetails
-              v-if="tt.track.value"
-              section-id="block-cadence-range"
-              :points="tt.track.value.points"
-              :bounds="tt.track.value.bounds"
-              :has-gps="hasGps"
-              :loading="tt.loading.value"
+            storage-key="workout-cadence-ride"
+            label="Resize cadence curve height"
+          >
+            <MetricChart
+              :title="cadenceSpec.label"
+              :color-token="cadenceSpec.colorToken"
+              :fill-color-token="cadenceSpec.fillToken"
+              :unit="cadenceSpec.unit"
+              :xs="fullTrackPoints.map((point) => point.t ?? 0)"
+              :ys="fullTrackPoints.map(cadenceSpec.accessor)"
               :total-duration="tt.totalDuration.value"
-              :elevation="fullTrackElevation"
-              :metric-unit="cadenceSpec.unit"
-              :metric-values="fullTrackPoints.map(cadenceSpec.accessor)"
-              :color-token="elevationSpec.colorToken"
-              :fill-color-token="elevationSpec.fillToken"
               :range="cadenceRange"
-              :axis="cadenceAxis"
-              :cursor-point="tt.hoverPoint.value"
-              @update:axis="(axis) => (cadenceAxis = axis)"
-              @update:range="(range) => (cadenceRange = range)"
+              :height="METRIC_CHART_HEIGHT"
               @hover="onChartHover"
+              @update:range="cadenceRange = $event"
             />
-          </template>
+          </ResizablePlot>
+          <ResizablePlot
+            v-else
+            storage-key="workout-cadence-distribution"
+            label="Resize cadence distribution height"
+          >
+            <MetricDistribution
+              :title="cadenceSpec.label"
+              :values="cadencePoints.map(cadenceSpec.accessor)"
+              :color-token="cadenceSpec.colorToken"
+              :fill-color-token="cadenceSpec.strongFillToken"
+              :unit="cadenceSpec.unit"
+              :height="METRIC_CHART_HEIGHT"
+              bin-mode="uniform"
+            />
+          </ResizablePlot>
         </ExpandableCard>
 
         <ExpandableCard

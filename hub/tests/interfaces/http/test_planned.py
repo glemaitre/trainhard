@@ -82,6 +82,7 @@ def test_planned_workout_prefers_stored_ftp(
         json={
             "ftp_watts": 290,
             "ftp_source": "manual",
+            "threshold_effective_on": date.today().isoformat(),
             "settings_patch": {
                 "powerZones": [{"workoutTypeId": 0, "threshold": 250, "zones": []}],
             },

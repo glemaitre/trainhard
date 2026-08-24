@@ -4,6 +4,9 @@ import ChartSelectorBar from "./ChartSelectorBar.vue";
 const { title, hint } = defineProps<{
   title: string;
   hint?: string;
+  thresholdLabel?: string;
+  thresholdValue?: string;
+  thresholdDate?: string;
 }>();
 
 const emit = defineEmits<{
@@ -20,7 +23,15 @@ const emit = defineEmits<{
         </button>
         <span class="legend-tooltip" role="tooltip">{{ hint }}</span>
       </span>
-      <span class="legend-title">{{ title }}</span>
+      <!-- Non-breaking spaces: Vue's whitespace condensing drops the plain ones
+       between these inline spans. -->
+      <span v-if="thresholdLabel && thresholdValue && thresholdDate" class="legend-title">
+        <span>{{ title }} · {{ thresholdLabel }} of&nbsp;</span>
+        <span class="legend-emphasis">{{ thresholdValue }}</span>
+        <span>&nbsp;·&nbsp;</span>
+        <span class="legend-emphasis">{{ thresholdDate }}</span>
+      </span>
+      <span v-else class="legend-title">{{ title }}</span>
     </span>
   </ChartSelectorBar>
 </template>
@@ -39,6 +50,11 @@ const emit = defineEmits<{
   min-height: 1lh;
   align-items: center;
   color: var(--content-tertiary);
+}
+
+.legend-emphasis {
+  color: var(--color-brand);
+  font-weight: var(--font-weight-semibold);
 }
 
 .legend-info {

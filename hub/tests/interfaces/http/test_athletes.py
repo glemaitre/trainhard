@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import uuid
+
 from fastapi.testclient import TestClient
 
 
@@ -33,6 +35,7 @@ def test_patch_athlete_thresholds(client: TestClient, registered_user: dict[str,
             "map_watts": 355,
             "ftp_source": "ftp_20min",
             "map_source": "estimate",
+            "threshold_effective_on": "2026-08-01",
         },
     )
     assert patched.status_code == 200, patched.text
@@ -50,9 +53,228 @@ def test_patch_athlete_thresholds(client: TestClient, registered_user: dict[str,
     hr = client.patch(
         f"/api/athletes/{athlete_id}",
         headers=headers,
-        json={"hr_max_bpm": 191, "hr_source": "observed"},
+        json={
+            "hr_max_bpm": 191,
+            "hr_source": "observed",
+            "threshold_effective_on": "2026-08-01",
+        },
     )
     assert hr.status_code == 200, hr.text
     assert hr.json()["hr_max_bpm"] == 191
     assert hr.json()["hr_source"] == "observed"
     assert hr.json()["thresholds_updated_at"] is not None
+
+
+def test_patch_threshold_requires_effective_date_but_other_edits_do_not(
+    client: TestClient,
+    registered_user: dict[str, str],
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+
+    missing_date = client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={"ftp_watts": 275},
+    )
+    assert missing_date.status_code == 422
+    assert "threshold_effective_on" in missing_date.text
+
+    name_only = client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={"first_name": "Date-free"},
+    )
+    assert name_only.status_code == 200, name_only.text
+    assert name_only.json()["first_name"] == "Date-free"
+
+
+def test_threshold_events_save_upsert_and_effective_earliest_fallback(
+    client: TestClient,
+    registered_user: dict[str, str],
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+
+    created = client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={
+            "ftp_watts": 260,
+            "ftp_source": "manual",
+            "map_watts": 330,
+            "map_source": "manual",
+            "threshold_effective_on": "2026-02-01",
+        },
+    )
+    assert created.status_code == 200, created.text
+
+    updated = client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={
+            "ftp_watts": 265,
+            "threshold_effective_on": "2026-02-01",
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["ftp_watts"] == 265
+    assert updated.json()["ftp_source"] == "manual"
+
+    ftp_history = client.get(
+        f"/api/athletes/{athlete_id}/thresholds/history",
+        headers=headers,
+        params={"metric": "ftp", "page": 1, "page_size": 10},
+    )
+    assert ftp_history.status_code == 200, ftp_history.text
+    assert ftp_history.json()["total"] == 1
+    assert ftp_history.json()["items"][0]["value"] == 265
+    assert ftp_history.json()["items"][0]["source"] == "manual"
+
+    map_history = client.get(
+        f"/api/athletes/{athlete_id}/thresholds/history",
+        headers=headers,
+        params={"metric": "map", "page": 1, "page_size": 10},
+    )
+    assert map_history.status_code == 200, map_history.text
+    assert [item["value"] for item in map_history.json()["items"]] == [330]
+
+    before_history = client.get(
+        f"/api/athletes/{athlete_id}/thresholds/effective",
+        headers=headers,
+        params={"on": "2020-01-01"},
+    )
+    assert before_history.status_code == 200, before_history.text
+    assert before_history.json() == {
+        "ftp": {"value": 265.0, "source": "manual", "effective_on": "2026-02-01"},
+        "map": {"value": 330.0, "source": "manual", "effective_on": "2026-02-01"},
+        "hr_max": None,
+    }
+
+
+def test_threshold_history_pagination_and_access_control(
+    client: TestClient,
+    registered_user: dict[str, str],
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    for effective_on, value in (
+        ("2026-01-01", 250),
+        ("2026-02-01", 260),
+        ("2026-03-01", 270),
+    ):
+        response = client.patch(
+            f"/api/athletes/{athlete_id}",
+            headers=headers,
+            json={
+                "ftp_watts": value,
+                "ftp_source": "manual",
+                "threshold_effective_on": effective_on,
+            },
+        )
+        assert response.status_code == 200, response.text
+
+    first_page = client.get(
+        f"/api/athletes/{athlete_id}/thresholds/history",
+        headers=headers,
+        params={"metric": "ftp", "page": 1, "page_size": 2},
+    )
+    assert first_page.status_code == 200, first_page.text
+    assert first_page.json()["total"] == 3
+    assert first_page.json()["page"] == 1
+    assert first_page.json()["page_size"] == 2
+    assert [item["effective_on"] for item in first_page.json()["items"]] == [
+        "2026-03-01",
+        "2026-02-01",
+    ]
+
+    outsider = client.post(
+        "/api/auth/register",
+        json={
+            "email": f"threshold-outsider-{uuid.uuid4().hex[:8]}@example.com",
+            "password": "password12",
+            "role": "athlete",
+        },
+    )
+    assert outsider.status_code == 200, outsider.text
+    blocked = client.get(
+        f"/api/athletes/{athlete_id}/thresholds/history",
+        headers={"Authorization": f"Bearer {outsider.json()['access_token']}"},
+        params={"metric": "ftp"},
+    )
+    assert blocked.status_code == 403
+
+
+def test_delete_threshold_event_recomputes_fallback_and_clear(
+    client: TestClient,
+    registered_user: dict[str, str],
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+
+    for payload in (
+        {
+            "ftp_watts": 250,
+            "ftp_source": "manual",
+            "threshold_effective_on": "2026-01-01",
+        },
+        {
+            "ftp_watts": None,
+            "ftp_source": None,
+            "threshold_effective_on": "2026-02-01",
+        },
+    ):
+        response = client.patch(
+            f"/api/athletes/{athlete_id}",
+            headers=headers,
+            json=payload,
+        )
+        assert response.status_code == 200, response.text
+
+    cleared = client.get(f"/api/athletes/{athlete_id}", headers=headers)
+    assert cleared.json()["ftp_watts"] is None
+    assert cleared.json()["ftp_source"] is None
+
+    history = client.get(
+        f"/api/athletes/{athlete_id}/thresholds/history",
+        headers=headers,
+        params={"metric": "ftp"},
+    ).json()["items"]
+    clear_event = next(item for item in history if item["effective_on"] == "2026-02-01")
+    fallback_event = next(item for item in history if item["effective_on"] == "2026-01-01")
+
+    outsider = client.post(
+        "/api/auth/register",
+        json={
+            "email": f"threshold-deleter-{uuid.uuid4().hex[:8]}@example.com",
+            "password": "password12",
+            "role": "athlete",
+        },
+    )
+    assert outsider.status_code == 200, outsider.text
+    blocked = client.delete(
+        f"/api/athletes/{athlete_id}/thresholds/{clear_event['id']}",
+        headers={"Authorization": f"Bearer {outsider.json()['access_token']}"},
+    )
+    assert blocked.status_code == 403
+
+    missing = client.delete(f"/api/athletes/{athlete_id}/thresholds/0", headers=headers)
+    assert missing.status_code == 404
+
+    deleted = client.delete(
+        f"/api/athletes/{athlete_id}/thresholds/{clear_event['id']}",
+        headers=headers,
+    )
+    assert deleted.status_code == 204, deleted.text
+    fallback = client.get(f"/api/athletes/{athlete_id}", headers=headers).json()
+    assert fallback["ftp_watts"] == 250
+    assert fallback["ftp_source"] == "manual"
+
+    deleted = client.delete(
+        f"/api/athletes/{athlete_id}/thresholds/{fallback_event['id']}",
+        headers=headers,
+    )
+    assert deleted.status_code == 204, deleted.text
+    empty = client.get(f"/api/athletes/{athlete_id}", headers=headers).json()
+    assert empty["ftp_watts"] is None
+    assert empty["ftp_source"] is None

@@ -146,6 +146,23 @@ describe("ForecastingCalendar", () => {
     expect(wrapper.get(".cal-title").text()).toBe("August 2026");
   });
 
+  it("reports a removed session so the forecast can catch up", async () => {
+    freezeToday();
+    vi.stubGlobal("confirm", () => true);
+    const { wrapper, loadPlanned } = await mountCalendar();
+    loadPlanned.mockClear();
+
+    const sweetSpot = wrapper
+      .findAll(".entry")
+      .find((entry) => entry.text().includes("Sweet spot"))!;
+    await sweetSpot.get('[aria-label="Remove planned workout"]').trigger("click");
+    await flushPromises();
+
+    expect(wrapper.props("deletePlanned")).toHaveBeenCalledWith(9);
+    expect(loadPlanned).toHaveBeenCalledWith("2026-07-20", "2026-10-18");
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+  });
+
   it("remembers a dragged viewport height without touching the row height", async () => {
     const store = new Map<string, string>();
     vi.stubGlobal("localStorage", {

@@ -6,7 +6,7 @@ import uuid
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from trainhard.domain.exceptions import DomainError, NotFoundError
 from trainhard.domain.identity.service import (
@@ -18,6 +18,7 @@ from trainhard.infrastructure.database.models import Athlete, User, Workout
 FtpSource = Literal["ftp_20min", "ftp_60min", "ftp_cp2", "ftp_cp3", "tp", "map", "manual"]
 MapSource = Literal["estimate", "ftp", "manual"]
 HrSource = Literal["window_3m", "window_6m", "window_1y", "observed", "tp", "manual"]
+ThresholdMetric = Literal["ftp", "map", "hr_max"]
 
 
 def _athlete_ftp_from_settings(ath: Athlete | None) -> float | None:
@@ -99,6 +100,55 @@ class AthleteEditIn(BaseModel):
     map_source: MapSource | None = None
     hr_max_bpm: float | None = None
     hr_source: HrSource | None = None
+    threshold_effective_on: date | None = None
+
+    @model_validator(mode="after")
+    def require_threshold_effective_on(self) -> AthleteEditIn:
+        threshold_fields = {
+            "ftp_watts",
+            "map_watts",
+            "ftp_source",
+            "map_source",
+            "hr_max_bpm",
+            "hr_source",
+        }
+        if self.model_fields_set & threshold_fields and self.threshold_effective_on is None:
+            raise ValueError(
+                "threshold_effective_on is required when updating threshold values or sources"
+            )
+        return self
+
+
+class ThresholdEventOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    athlete_id: uuid.UUID
+    metric: ThresholdMetric
+    value: float | None
+    source: str | None
+    effective_on: date
+    created_at: datetime
+    updated_at: datetime
+
+
+class ThresholdHistoryPageOut(BaseModel):
+    items: list[ThresholdEventOut]
+    total: int
+    page: int
+    page_size: int
+
+
+class EffectiveThresholdOut(BaseModel):
+    value: float | None
+    source: str | None
+    effective_on: date
+
+
+class EffectiveThresholdsOut(BaseModel):
+    ftp: EffectiveThresholdOut | None
+    map: EffectiveThresholdOut | None
+    hr_max: EffectiveThresholdOut | None
 
 
 class WorkoutSummaryOut(BaseModel):

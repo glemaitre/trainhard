@@ -14,6 +14,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
@@ -113,6 +114,50 @@ class Athlete(Base):
     coach_links: Mapped[list[CoachAthlete]] = relationship(
         back_populates="athlete",
     )
+    threshold_events: Mapped[list[AthleteThresholdEvent]] = relationship(
+        back_populates="athlete",
+        cascade="all, delete-orphan",
+    )
+
+
+class AthleteThresholdEvent(Base):
+    __tablename__ = "athlete_threshold_events"
+    __table_args__ = (
+        CheckConstraint("metric IN ('ftp', 'map', 'hr_max')", name="threshold_event_metric"),
+        UniqueConstraint(
+            "athlete_id",
+            "metric",
+            "effective_on",
+            name="uq_athlete_threshold_event_date",
+        ),
+        Index(
+            "ix_athlete_threshold_events_lookup",
+            "athlete_id",
+            "metric",
+            "effective_on",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("athletes.id", ondelete="CASCADE"),
+    )
+    metric: Mapped[str] = mapped_column(String(16))
+    value: Mapped[float | None] = mapped_column(Float)
+    source: Mapped[str | None] = mapped_column(String(32))
+    effective_on: Mapped[date] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    athlete: Mapped[Athlete] = relationship(back_populates="threshold_events")
 
 
 class CoachAthlete(Base):

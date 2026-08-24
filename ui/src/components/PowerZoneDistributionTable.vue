@@ -10,6 +10,9 @@ const props = withDefaults(
   defineProps<{
     title: string;
     hint?: string;
+    thresholdLabel?: string;
+    thresholdValue?: string;
+    thresholdDate?: string;
     rows: PowerZoneTimeRow[];
     totalSeconds: number;
     /** Header for the "range" column. Defaults to power. */
@@ -58,7 +61,14 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
 
 <template>
   <div class="zone-dist" :style="{ paddingTop: `calc(0.85rem + ${selectorBarHeight}px)` }">
-    <PlotHintLegend :title="title" :hint="hint" @height="onSelectorBarHeight" />
+    <PlotHintLegend
+      :title="title"
+      :hint="hint"
+      :threshold-label="thresholdLabel"
+      :threshold-value="thresholdValue"
+      :threshold-date="thresholdDate"
+      @height="onSelectorBarHeight"
+    />
     <table class="zone-table">
       <thead>
         <tr>

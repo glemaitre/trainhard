@@ -7,6 +7,8 @@ import type {
   FtpMethod,
   FtpSource,
   MapSource,
+  ThresholdEvent,
+  ThresholdHistoryPage,
 } from "../lib/api";
 import type { PowerCurveWindow } from "../lib/powerCurveWindows";
 import type { ThemeToken } from "../lib/theme";
@@ -21,6 +23,7 @@ import PowerCurveCompare from "./PowerCurveCompare.vue";
 import PowerCurveWindows from "./PowerCurveWindows.vue";
 import ResizablePlot from "./ResizablePlot.vue";
 import TimeWindowSelect from "./TimeWindowSelect.vue";
+import ThresholdHistoryTable from "./ThresholdHistoryTable.vue";
 import ZonesTable from "./ZonesTable.vue";
 
 const FTP_METHOD_LABELS: Record<FtpMethod, string> = {
@@ -40,6 +43,9 @@ const FTP_UNSET_HINT =
 const MAP_UNSET_HINT =
   "MAP is not set. Open See more, pick an estimation method, then save MAP and FTP.";
 const METHOD_HINT = "using the following method";
+const TODAY = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
+  .toISOString()
+  .slice(0, 10);
 
 const props = defineProps<{
   storedFtp: number | null;
@@ -71,7 +77,16 @@ const props = defineProps<{
   powerCurveLoading: boolean;
   powerCurveError: string | null;
   saving?: boolean;
+  ftpHistory?: ThresholdHistoryPage;
+  mapHistory?: ThresholdHistoryPage;
+  ftpHistoryLoading?: boolean;
+  mapHistoryLoading?: boolean;
+  ftpHistoryError?: string | null;
+  mapHistoryError?: string | null;
+  deletingHistoryId?: number | null;
 }>();
+
+const EMPTY_HISTORY: ThresholdHistoryPage = { items: [], total: 0, page: 1, page_size: 10 };
 
 const emit = defineEmits<{
   expanded: [boolean];
@@ -83,8 +98,11 @@ const emit = defineEmits<{
       map_watts: number | null;
       ftp_source: FtpSource | null;
       map_source: MapSource | null;
+      threshold_effective_on: string;
     },
   ];
+  "history-page": [metric: "ftp" | "map", page: number];
+  "delete-history": [ThresholdEvent];
 }>();
 
 const card = ref<InstanceType<typeof ExpandableCard> | null>(null);
@@ -97,6 +115,7 @@ const ftpSource = ref<FtpSource | null>(props.storedFtpSource);
 const mapSource = ref<MapSource>(props.storedMapSource ?? "estimate");
 const ftpManual = ref<number | null>(props.storedFtpSource === "manual" ? props.storedFtp : null);
 const mapManual = ref<number | null>(props.storedMapSource === "manual" ? props.storedMap : null);
+const effectiveOn = ref(TODAY);
 
 const estimateWindowModel = computed({
   get: () => props.estimateWindow,
@@ -241,6 +260,7 @@ function save() {
     map_watts: draftMap.value,
     ftp_source: ftpSource.value,
     map_source: mapSource.value,
+    threshold_effective_on: effectiveOn.value,
   });
 }
 </script>
@@ -468,20 +488,32 @@ function save() {
                 </div>
               </div>
             </div>
-            <button
-              type="button"
-              class="save"
-              :disabled="saving || !storedDiffers"
-              :title="storedDiffers ? UNSAVED_HINT : undefined"
-              @click="save"
-            >
-              <i
-                v-if="storedDiffers"
-                class="fa-solid fa-triangle-exclamation warn"
-                aria-hidden="true"
-              />
-              <span>{{ saving ? "Saving…" : "Save" }}</span>
-            </button>
+            <div class="save-stack">
+              <label class="effective-date">
+                <span>Effective from</span>
+                <input
+                  v-model="effectiveOn"
+                  type="date"
+                  :max="TODAY"
+                  required
+                  aria-label="Power thresholds effective date"
+                />
+              </label>
+              <button
+                type="button"
+                class="save"
+                :disabled="saving || !storedDiffers || !effectiveOn"
+                :title="storedDiffers ? UNSAVED_HINT : undefined"
+                @click="save"
+              >
+                <i
+                  v-if="storedDiffers"
+                  class="fa-solid fa-triangle-exclamation warn"
+                  aria-hidden="true"
+                />
+                <span>{{ saving ? "Saving…" : "Save" }}</span>
+              </button>
+            </div>
           </div>
         </section>
 
@@ -554,6 +586,47 @@ function save() {
             <p v-else class="state-line">
               Not enough record powers in the 10 min – 4 h window to fit the regression.
             </p>
+          </div>
+        </section>
+
+        <section
+          id="block-power-history"
+          class="history"
+          data-block-key="power-history"
+          aria-labelledby="power-history-title"
+        >
+          <div class="section-heading">
+            <h2 id="power-history-title">History</h2>
+          </div>
+          <div class="history-grid">
+            <div class="history-pane" aria-labelledby="power-history-ftp">
+              <h3 id="power-history-ftp">FTP</h3>
+              <ThresholdHistoryTable
+                :items="(ftpHistory ?? EMPTY_HISTORY).items"
+                :total="(ftpHistory ?? EMPTY_HISTORY).total"
+                :page="(ftpHistory ?? EMPTY_HISTORY).page"
+                :page-size="(ftpHistory ?? EMPTY_HISTORY).page_size"
+                :loading="ftpHistoryLoading ?? false"
+                :error="ftpHistoryError ?? null"
+                :deleting-id="deletingHistoryId ?? null"
+                @page="emit('history-page', 'ftp', $event)"
+                @delete="emit('delete-history', $event)"
+              />
+            </div>
+            <div class="history-pane" aria-labelledby="power-history-map">
+              <h3 id="power-history-map">MAP</h3>
+              <ThresholdHistoryTable
+                :items="(mapHistory ?? EMPTY_HISTORY).items"
+                :total="(mapHistory ?? EMPTY_HISTORY).total"
+                :page="(mapHistory ?? EMPTY_HISTORY).page"
+                :page-size="(mapHistory ?? EMPTY_HISTORY).page_size"
+                :loading="mapHistoryLoading ?? false"
+                :error="mapHistoryError ?? null"
+                :deleting-id="deletingHistoryId ?? null"
+                @page="emit('history-page', 'map', $event)"
+                @delete="emit('delete-history', $event)"
+              />
+            </div>
           </div>
         </section>
       </div>
@@ -662,14 +735,16 @@ function save() {
 }
 
 .thresholds,
-.estimates {
+.estimates,
+.history {
   display: flex;
   flex-direction: column;
   gap: 0.8rem;
   scroll-margin-top: 1rem;
 }
 
-.estimates {
+.estimates,
+.history {
   padding-top: 0.9rem;
   border-top: 1px solid var(--border-primary);
 }
@@ -710,6 +785,57 @@ function save() {
   align-items: stretch;
   gap: 0.65rem;
   grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+}
+
+.history-grid {
+  display: grid;
+  align-items: start;
+  gap: 0.75rem 1rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.history-pane {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.history-pane h3 {
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-overline);
+  text-transform: uppercase;
+}
+
+.save-stack {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.effective-date {
+  display: flex;
+  flex-direction: column;
+  color: var(--content-secondary);
+  font-size: var(--text-size-caption);
+  gap: 0.3rem;
+}
+
+.effective-date input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--background-primary);
+  color: var(--content-primary);
+  font: inherit;
 }
 
 .threshold {
@@ -839,7 +965,7 @@ function save() {
 .save {
   display: inline-flex;
   align-items: center;
-  align-self: center;
+  align-self: stretch;
   justify-content: center;
   padding: 0.55rem 1.1rem;
   border: 1px solid transparent;
@@ -871,7 +997,8 @@ function save() {
 }
 
 @media (width <= 760px) {
-  .sources {
+  .sources,
+  .history-grid {
     grid-template-columns: 1fr;
   }
 

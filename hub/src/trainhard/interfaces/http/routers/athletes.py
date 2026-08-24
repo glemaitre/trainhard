@@ -3,24 +3,41 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, date, datetime
+from datetime import date
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from trainhard.domain.athletes.service import (
+    ThresholdMetric,
+    ThresholdUpdate,
+    delete_threshold_event,
+    threshold_event_effective_on,
+    upsert_threshold_events,
+)
 from trainhard.domain.identity.service import (
     accessible_athlete_ids,
     require_athlete_access,
 )
-from trainhard.infrastructure.database.models import Athlete, User, Workout, WorkoutFile
+from trainhard.infrastructure.database.models import (
+    Athlete,
+    AthleteThresholdEvent,
+    User,
+    Workout,
+    WorkoutFile,
+)
 from trainhard.interfaces.http.deps import get_current_active_user, get_session
 from trainhard.interfaces.http.schemas import (
     AthleteDetailOut,
     AthleteEditIn,
     AthleteOut,
+    EffectiveThresholdOut,
+    EffectiveThresholdsOut,
+    ThresholdEventOut,
+    ThresholdHistoryPageOut,
     WorkoutSummaryOut,
 )
 
@@ -173,19 +190,36 @@ def edit_athlete(
         "hr_source",
     )
     if fields & set(threshold_fields):
-        if "ftp_watts" in fields:
-            row.ftp_watts = body.ftp_watts
-        if "map_watts" in fields:
-            row.map_watts = body.map_watts
-        if "ftp_source" in fields:
-            row.ftp_source = body.ftp_source
-        if "map_source" in fields:
-            row.map_source = body.map_source
-        if "hr_max_bpm" in fields:
-            row.hr_max_bpm = body.hr_max_bpm
-        if "hr_source" in fields:
-            row.hr_source = body.hr_source
-        row.thresholds_updated_at = datetime.now(UTC)
+        if body.threshold_effective_on is None:
+            raise HTTPException(
+                status_code=422,
+                detail="threshold_effective_on is required for threshold updates",
+            )
+        updates: dict[ThresholdMetric, ThresholdUpdate] = {}
+        if fields & {"ftp_watts", "ftp_source"}:
+            updates["ftp"] = {}
+            if "ftp_watts" in fields:
+                updates["ftp"]["value"] = body.ftp_watts
+            if "ftp_source" in fields:
+                updates["ftp"]["source"] = body.ftp_source
+        if fields & {"map_watts", "map_source"}:
+            updates["map"] = {}
+            if "map_watts" in fields:
+                updates["map"]["value"] = body.map_watts
+            if "map_source" in fields:
+                updates["map"]["source"] = body.map_source
+        if fields & {"hr_max_bpm", "hr_source"}:
+            updates["hr_max"] = {}
+            if "hr_max_bpm" in fields:
+                updates["hr_max"]["value"] = body.hr_max_bpm
+            if "hr_source" in fields:
+                updates["hr_max"]["source"] = body.hr_source
+        upsert_threshold_events(
+            session,
+            row,
+            body.threshold_effective_on,
+            updates,
+        )
 
     session.add(row)
     try:
@@ -198,6 +232,92 @@ def edit_athlete(
 
     session.refresh(row)
     return _athlete_detail_out(session, row)
+
+
+@router.get(
+    "/api/athletes/{athlete_id}/thresholds/effective",
+    response_model=EffectiveThresholdsOut,
+)
+def effective_thresholds(
+    athlete_id: uuid.UUID,
+    on: date,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> EffectiveThresholdsOut:
+    require_athlete_access(session, athlete_id, current_user)
+    resolved: dict[ThresholdMetric, EffectiveThresholdOut | None] = {}
+    for metric in ("ftp", "map", "hr_max"):
+        event = threshold_event_effective_on(session, athlete_id, metric, on)
+        resolved[metric] = (
+            EffectiveThresholdOut(
+                value=event.value,
+                source=event.source,
+                effective_on=event.effective_on,
+            )
+            if event is not None
+            else None
+        )
+    return EffectiveThresholdsOut(
+        ftp=resolved["ftp"],
+        map=resolved["map"],
+        hr_max=resolved["hr_max"],
+    )
+
+
+@router.get(
+    "/api/athletes/{athlete_id}/thresholds/history",
+    response_model=ThresholdHistoryPageOut,
+)
+def threshold_history(
+    athlete_id: uuid.UUID,
+    metric: ThresholdMetric,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> ThresholdHistoryPageOut:
+    require_athlete_access(session, athlete_id, current_user)
+    filters = (
+        AthleteThresholdEvent.athlete_id == athlete_id,
+        AthleteThresholdEvent.metric == metric,
+    )
+    total = session.scalar(select(func.count()).select_from(AthleteThresholdEvent).where(*filters))
+    events = session.scalars(
+        select(AthleteThresholdEvent)
+        .where(*filters)
+        .order_by(
+            AthleteThresholdEvent.effective_on.desc(),
+            AthleteThresholdEvent.updated_at.desc(),
+            AthleteThresholdEvent.id.desc(),
+        )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+    return ThresholdHistoryPageOut(
+        items=[ThresholdEventOut.model_validate(event) for event in events],
+        total=int(total or 0),
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.delete(
+    "/api/athletes/{athlete_id}/thresholds/{event_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_threshold_event(
+    athlete_id: uuid.UUID,
+    event_id: int,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> Response:
+    athlete = require_athlete_access(session, athlete_id, current_user)
+    event = session.get(AthleteThresholdEvent, event_id)
+    if event is None or event.athlete_id != athlete_id:
+        raise HTTPException(status_code=404, detail="Threshold event not found")
+    delete_threshold_event(session, athlete, event)
+    session.flush()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/api/athletes/{athlete_id}/activity-years", response_model=list[int])

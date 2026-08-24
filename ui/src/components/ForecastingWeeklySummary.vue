@@ -270,6 +270,8 @@ onMounted(() => {
   range.value = readStoredRange();
   void load();
 });
+
+defineExpose({ reload: load });
 </script>
 
 <template>

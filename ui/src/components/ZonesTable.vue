@@ -36,8 +36,8 @@ const ratio = computed(() =>
       <thead>
         <tr>
           <th rowspan="2" class="effort">Effort</th>
-          <th v-if="ftp != null" colspan="3" class="group coggan-group">Coggan (FTP-based)</th>
-          <th v-if="map != null" colspan="3" class="group grappe-group">Grappe ESIE (MAP-based)</th>
+          <th v-if="ftp != null" colspan="3" class="group">Coggan (FTP-based)</th>
+          <th v-if="map != null" colspan="3" class="group">Grappe ESIE (MAP-based)</th>
         </tr>
         <tr>
           <template v-if="ftp != null">
@@ -137,18 +137,11 @@ const ratio = computed(() =>
 }
 
 .ztable th.group {
+  color: var(--content-primary);
   font-size: var(--text-size-caption);
   letter-spacing: var(--tracking-label);
   text-align: center;
   text-transform: uppercase;
-}
-
-.ztable th.coggan-group {
-  color: var(--data-sky);
-}
-
-.ztable th.grappe-group {
-  color: var(--data-purple);
 }
 
 .ztable .effort {

@@ -242,3 +242,23 @@ export function fmtZoneWatts(spec: ZoneSpec, anchor: number): string {
   }
   return "";
 }
+
+/** Absolute Grappe ESIE power zones for a date-effective MAP value. */
+export function powerZoneRowsFromMap(map: number | null): ZoneRow[] {
+  if (map == null || !Number.isFinite(map) || map <= 0) return [];
+  return POWER_ZONE_ROWS.map((row) => ({
+    minimum: Math.round((row.grappe.lower ?? 0) * map),
+    maximum: row.grappe.upper == null ? 0 : Math.round(row.grappe.upper * map),
+    label: row.grappe.englishName,
+  }));
+}
+
+/** Absolute significant Grappe ESIE heart-rate zones for a date-effective HRmax. */
+export function heartRateZoneRowsFromMax(hrMax: number | null): ZoneRow[] {
+  if (hrMax == null || !Number.isFinite(hrMax) || hrMax <= 0) return [];
+  return HR_ZONE_ROWS.filter((row) => row.significant).map((row) => ({
+    minimum: Math.round((row.lower ?? 0) * hrMax),
+    maximum: row.upper == null ? 0 : Math.round(row.upper * hrMax),
+    label: row.englishName,
+  }));
+}
