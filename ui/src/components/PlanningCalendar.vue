@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import type { PlannedWorkout } from "../lib/api";
+import type { PlannedWorkout, PlannedWorkoutCreate } from "../lib/api";
 import TemplatePickerModal from "./TemplatePickerModal.vue";
 
 const props = defineProps<{
@@ -8,11 +8,7 @@ const props = defineProps<{
   loadPlanned: (start: string, end: string) => Promise<PlannedWorkout[]>;
   deletePlanned: (id: number) => Promise<void>;
   loadTemplates: () => Promise<import("../lib/api").WorkoutTemplate[]>;
-  createPlanned: (body: {
-    planned_day: string;
-    template_id: string;
-    notes?: string;
-  }) => Promise<void>;
+  createPlanned: (body: PlannedWorkoutCreate) => Promise<void>;
 }>();
 
 const today = new Date();
@@ -213,7 +209,6 @@ function chipColor(category: string | null): string {
           today: c.isToday,
           past: c.isPast,
         }"
-        @click="onCellClick(c)"
       >
         <div class="cell-head">
           <span class="cell-day">{{ c.day }}</span>
@@ -242,6 +237,16 @@ function chipColor(category: string | null): string {
               ×
             </button>
           </div>
+          <button
+            v-if="c.inMonth"
+            type="button"
+            class="add-slot"
+            :aria-label="`Add workout session on ${c.iso}`"
+            title="Add workout session"
+            @click.stop="onCellClick(c)"
+          >
+            <i class="fa-solid fa-plus" aria-hidden="true" />
+          </button>
         </div>
       </div>
     </div>
@@ -341,7 +346,6 @@ function chipColor(category: string | null): string {
   flex-direction: column;
   padding: 0.35rem 0.45rem;
   background: var(--background-primary);
-  cursor: pointer;
   gap: 0.25rem;
 }
 
@@ -370,8 +374,40 @@ function chipColor(category: string | null): string {
 
 .cell-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
+  gap: 0.25rem;
+}
+
+/* An empty slot that only shows up when the day is hovered or focused, so the
+ * grid stays quiet until there is somewhere to drop a session. */
+.add-slot {
+  display: flex;
+  min-height: 1.4rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px dashed var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--content-tertiary);
+  cursor: pointer;
+  font-size: var(--text-size-caption);
+  opacity: 0;
+}
+
+.add-slot:hover,
+.add-slot:focus-visible {
+  border-color: var(--border-brand);
+  color: var(--content-primary);
+  opacity: 1;
+  outline: none;
+}
+
+.cell:hover .add-slot,
+.cell:focus-within .add-slot {
+  opacity: 1;
 }
 
 .cell-day {

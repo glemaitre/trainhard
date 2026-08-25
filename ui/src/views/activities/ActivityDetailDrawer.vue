@@ -17,6 +17,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   select: [ActivityDescriptor];
+  changed: [];
 }>();
 
 const router = useRouter();
@@ -121,6 +122,7 @@ onBeforeUnmount(() => {
       :key="activity.key"
       :athlete-id="activity.athleteId"
       :planned-id="activity.plannedId"
+      @changed="emit('changed')"
     />
     <WorkoutView
       v-else-if="activity?.kind === 'workout'"

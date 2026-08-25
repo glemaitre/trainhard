@@ -17,11 +17,16 @@ const planned: PlannedWorkout = {
   estimated_distance_m: 40000,
   estimated_if: 0.8,
   ftp_used: null,
+  map_used: null,
   notes: null,
   created_at: "2026-08-01T00:00:00Z",
   template_name: null,
-  template_tradition: null,
   template_category: null,
+  template_group: null,
+  snapshot_name: null,
+  snapshot_source_prescription: null,
+  snapshot_prescription: null,
+  snapshot_metadata: null,
   session_type_name: "Sweet spot",
 };
 
@@ -69,6 +74,7 @@ describe("ForecastingWeeklySummary", () => {
     await flushPromises();
 
     expect(wrapper.find("pmc-chart-stub").exists()).toBe(true);
+    expect(wrapper.get("#forecast-weekly-title").text()).toBe("Fatigue-Fitness");
     expect(wrapper.find("table").exists()).toBe(false);
 
     await wrapper.get("#forecast-view-table").trigger("click");

@@ -260,16 +260,107 @@ export interface TemplateSegment {
   label: string;
 }
 
+export type TemplateGroup = "endurance" | "sprint" | "power_interval" | "cadence_force";
+export type PowerBasis = "ftp" | "map" | "watts" | "free";
+export type SessionEnvironment = "indoor" | "outdoor" | "unspecified";
+
+export interface PowerTarget {
+  basis: PowerBasis;
+  value: number | null;
+  min?: number | null;
+  max?: number | null;
+}
+
+export interface CadenceTarget {
+  target: number | null;
+  min: number | null;
+  max: number | null;
+}
+
+export interface HeartRateTarget {
+  target: number | null;
+  min: number | null;
+  max: number | null;
+}
+
+export type StepEnd =
+  | { kind: "time"; duration_s: number }
+  | { kind: "distance"; distance_m: number; expected_duration_s?: number | null }
+  | { kind: "open" };
+
+export interface PrescriptionStep {
+  type: "step";
+  label: string;
+  end: StepEnd;
+  power: PowerTarget;
+  power_end?: PowerTarget | null;
+  cadence: CadenceTarget | null;
+  hr?: HeartRateTarget | null;
+}
+
+export interface PrescriptionRepeat {
+  type: "repeat";
+  count: number;
+  nodes: PrescriptionNode[];
+}
+
+export type PrescriptionNode = PrescriptionStep | PrescriptionRepeat;
+
+export interface WorkoutPrescription {
+  nodes: PrescriptionNode[];
+  duration_behavior: "repeat" | "fill";
+  remaining_target: PowerTarget | null;
+}
+
+export interface ExpandedPrescriptionStep extends PrescriptionStep {
+  duration_s: number;
+  resolved_watts: number | null;
+  resolved_watts_end?: number | null;
+  resolved_watts_min?: number | null;
+  resolved_watts_max?: number | null;
+  pct_ftp: number;
+}
+
 export interface WorkoutTemplate {
+  id: string;
   template_id: string;
   name: string;
-  tradition: string;
-  category: string;
+  group: TemplateGroup;
+  category: string | null;
   description: string;
+  environment: SessionEnvironment;
+  default_duration_s: number | null;
+  default_distance_m: number | null;
+  prescription: WorkoutPrescription;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
   segments: TemplateSegment[];
   duration_h: number;
   intensity_factor: number;
   tss: number;
+}
+
+export interface WorkoutTemplateCreate {
+  id: string;
+  name: string;
+  group: TemplateGroup;
+  description?: string;
+  environment?: SessionEnvironment;
+  default_duration_s?: number | null;
+  default_distance_m?: number | null;
+  prescription: WorkoutPrescription;
+}
+
+export interface WorkoutTemplatePatch {
+  name?: string;
+  group?: TemplateGroup;
+  description?: string;
+  environment?: SessionEnvironment;
+  default_duration_s?: number | null;
+  default_distance_m?: number | null;
+  prescription?: WorkoutPrescription;
+  archived?: boolean;
 }
 
 export interface PlannedWorkout {
@@ -284,12 +375,37 @@ export interface PlannedWorkout {
   estimated_distance_m: number | null;
   estimated_if: number;
   ftp_used: number | null;
+  map_used: number | null;
   notes: string | null;
   created_at: string;
   template_name: string | null;
-  template_tradition: string | null;
   template_category: string | null;
+  template_group: TemplateGroup | null;
+  snapshot_name: string | null;
+  snapshot_source_prescription: WorkoutPrescription | null;
+  snapshot_prescription: ExpandedPrescriptionStep[] | null;
+  snapshot_metadata: Record<string, unknown> | null;
   session_type_name: string | null;
+}
+
+export interface PlannedWorkoutCreate {
+  planned_day: string;
+  template_id: string;
+  name?: string;
+  total_duration_s?: number;
+  distance_m?: number;
+  prescription?: WorkoutPrescription;
+  notes?: string | null;
+}
+
+export interface PlannedWorkoutPatch {
+  planned_day?: string;
+  template_id?: string;
+  name?: string;
+  total_duration_s?: number;
+  distance_m?: number;
+  prescription?: WorkoutPrescription;
+  notes?: string | null;
 }
 
 export interface SessionType {
@@ -682,7 +798,19 @@ export const api = {
     const qs = params.toString();
     return get<AthletePmc>(`/api/athletes/${athleteId}/pmc${qs ? `?${qs}` : ""}`);
   },
-  workoutTemplates: () => get<WorkoutTemplate[]>("/api/workout-templates"),
+  workoutTemplates: (includeArchived = false) =>
+    get<WorkoutTemplate[]>(
+      `/api/workout-templates${includeArchived ? "?include_archived=true" : ""}`
+    ),
+  createWorkoutTemplate: (body: WorkoutTemplateCreate) =>
+    postJsonBody<WorkoutTemplate>("/api/workout-templates", body),
+  patchWorkoutTemplate: (templateId: string, body: WorkoutTemplatePatch) =>
+    patchJsonBody<WorkoutTemplate>(
+      `/api/workout-templates/${encodeURIComponent(templateId)}`,
+      body
+    ),
+  deleteWorkoutTemplate: (templateId: string) =>
+    deleteRequest(`/api/workout-templates/${encodeURIComponent(templateId)}`),
   plannedWorkouts: (athleteId: string, opts: { start?: string; end?: string } = {}) => {
     const params = new URLSearchParams();
     if (opts.start) params.set("start", opts.start);
@@ -696,13 +824,15 @@ export const api = {
     get<PlannedWorkout>(`/api/athletes/${athleteId}/planned-workouts/${plannedId}`),
   createPlannedWorkout: (
     athleteId: string,
-    body: {
-      planned_day: string;
-      template_id?: string;
-      session_type_id?: number;
-      notes?: string;
-    }
+    body:
+      | PlannedWorkoutCreate
+      | {
+          planned_day: string;
+          session_type_id: number;
+        }
   ) => postJsonBody<PlannedWorkout>(`/api/athletes/${athleteId}/planned-workouts`, body),
+  patchPlannedWorkout: (athleteId: string, plannedId: number, body: PlannedWorkoutPatch) =>
+    patchJsonBody<PlannedWorkout>(`/api/athletes/${athleteId}/planned-workouts/${plannedId}`, body),
   deletePlannedWorkout: (athleteId: string, plannedId: number) =>
     deleteRequest(`/api/athletes/${athleteId}/planned-workouts/${plannedId}`),
   linkPlannedWorkout: (athleteId: string, plannedId: number, workoutId: number) =>

@@ -708,6 +708,7 @@ def athlete_pmc(
     rows = session.execute(
         select(
             Workout.workout_day,
+            Workout.completed,
             Workout.tss_actual,
             Workout.tss_planned,
         )
@@ -726,19 +727,18 @@ def athlete_pmc(
             ).all()
         )
 
-    # Prefer actual TSS; fall back to planned (so future planned workouts
-    # still project a fatigue/fitness curve). Sum TSS across same-day
-    # workouts (e.g. AM/PM bricks). Forecast days (today+1 → today+N)
-    # are explicitly set to zero TSS regardless of planned data — they
-    # show the "no-input recovery" baseline.
+    # Completed workouts use only the canonical actual TSS. Incomplete
+    # workouts may contribute their planned TSS. Sum same-day workouts
+    # (e.g. AM/PM bricks). Forecast days (today+1 → today+N) are explicitly
+    # set to zero regardless of planned data — they show the recovery baseline.
     daily_tss: dict[date, float] = {}
     ride_count = 0
-    for day, actual, planned in rows:
+    for day, completed, actual, planned in rows:
         if day is None:
             continue
         if forecast_start is not None and day >= forecast_start:
             continue
-        tss = actual if actual is not None else planned
+        tss = actual if actual is not None else (None if completed else planned)
         if tss is None:
             continue
         daily_tss[day] = daily_tss.get(day, 0.0) + float(tss)

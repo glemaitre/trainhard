@@ -229,6 +229,10 @@
   --data-endurance: var(--palette-green-600);
   --data-vo2max: var(--palette-orange-500);
   --data-sprint: var(--palette-red-600);
+  --workout-group-endurance: var(--data-endurance);
+  --workout-group-sprint: var(--data-sprint);
+  --workout-group-power-interval: var(--data-violet);
+  --workout-group-cadence-force: var(--data-sky);
   --data-sky: var(--palette-sky-500);
   --data-sky-muted: var(--palette-sky-55);
   --data-purple: var(--palette-purple-500);

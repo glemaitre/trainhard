@@ -4,6 +4,8 @@ import uuid
 from datetime import date
 
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
+from trainhard.infrastructure.database.models import Workout
 
 
 def test_planned_workout_crud(client: TestClient, registered_user: dict[str, str]) -> None:
@@ -155,3 +157,181 @@ def test_session_type_from_catalog_and_planned_from_session_type(
     assert archived.json()["archived_at"] is not None
     hidden = client.get(f"/api/athletes/{athlete_id}/session-types", headers=headers)
     assert all(row["id"] != session_type["id"] for row in hidden.json())
+
+
+def test_template_catalog_is_readable_by_athletes_and_writable_by_coaches(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    coach_headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete = client.post(
+        "/api/auth/register",
+        json={
+            "email": f"catalog-athlete-{uuid.uuid4().hex[:8]}@example.com",
+            "password": "password12",
+            "role": "athlete",
+        },
+    )
+    athlete_headers = {"Authorization": f"Bearer {athlete.json()['access_token']}"}
+    listed = client.get("/api/workout-templates", headers=athlete_headers)
+    assert listed.status_code == 200
+    catalog = listed.json()
+    seeded_ids = {row["id"] for row in catalog}
+    assert {f"grappe-session-{number:02d}" for number in range(1, 16)} <= seeded_ids
+    assert {
+        "grappe-session-01",
+        "grappe-session-08",
+        "grappe-session-11",
+        "grappe-session-15",
+    } <= seeded_ids
+    assert {
+        "grappe-i1-recovery-60",
+        "grappe-i7-10x10s",
+        "coggan-ana-5x2",
+    }.isdisjoint(seeded_ids)
+    force = next(row for row in catalog if row["id"] == "grappe-session-11")
+    assert force["group"] == "cadence_force"
+    assert force["prescription"]["nodes"][1]["nodes"][0]["cadence"]["target"] == 45
+
+    template_id = f"test-catalog-{uuid.uuid4().hex[:8]}"
+    payload = {
+        "id": template_id,
+        "name": "Catalog permissions",
+        "group": "endurance",
+        "description": "Test template",
+        "default_duration_s": 600,
+        "prescription": {
+            "nodes": [
+                {
+                    "type": "step",
+                    "duration_s": 600,
+                    "label": "Steady",
+                    "power": {"basis": "ftp", "value": 0.6},
+                }
+            ],
+            "duration_behavior": "repeat",
+            "remaining_target": {"basis": "ftp", "value": 0.6},
+        },
+    }
+    forbidden = client.post("/api/workout-templates", headers=athlete_headers, json=payload)
+    assert forbidden.status_code == 403
+    created = client.post("/api/workout-templates", headers=coach_headers, json=payload)
+    assert created.status_code == 200, created.text
+    assert created.json()["id"] == template_id
+
+
+def test_native_threshold_snapshot_is_immutable_and_linked_plan_rejects_patch(
+    client: TestClient,
+    registered_user: dict[str, str],
+    session: Session,
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    me = client.get("/api/users/me", headers=headers).json()
+    athlete_id = me["owned_athlete_id"]
+    today = date.today().isoformat()
+    thresholds = client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={
+            "ftp_watts": 300,
+            "ftp_source": "manual",
+            "map_watts": 400,
+            "map_source": "manual",
+            "threshold_effective_on": today,
+        },
+    )
+    assert thresholds.status_code == 200, thresholds.text
+
+    template_id = f"test-map-{uuid.uuid4().hex[:8]}"
+    template_payload = {
+        "id": template_id,
+        "name": "Native MAP",
+        "group": "power_interval",
+        "description": "Native MAP snapshot",
+        "default_duration_s": 1200,
+        "prescription": {
+            "nodes": [
+                {
+                    "type": "step",
+                    "duration_s": 1200,
+                    "label": "MAP work",
+                    "power": {"basis": "map", "value": 0.8},
+                }
+            ],
+            "duration_behavior": "fill",
+            "remaining_target": {"basis": "map", "value": 0.5},
+        },
+    }
+    created_template = client.post(
+        "/api/workout-templates",
+        headers=headers,
+        json=template_payload,
+    )
+    assert created_template.status_code == 200, created_template.text
+    planned = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={
+            "template_id": template_id,
+            "planned_day": today,
+            "name": "Snapshot name",
+        },
+    )
+    assert planned.status_code == 200, planned.text
+    plan = planned.json()
+    assert plan["ftp_used"] == 300
+    assert plan["map_used"] == 400
+    assert plan["snapshot_source_prescription"]["nodes"][0]["type"] == "step"
+    assert plan["snapshot_prescription"][0]["power"] == {"basis": "map", "value": 0.8}
+    assert plan["snapshot_prescription"][0]["resolved_watts"] == 320
+
+    changed_payload = template_payload["prescription"] | {
+        "nodes": [
+            {
+                "type": "step",
+                "duration_s": 1200,
+                "label": "Changed",
+                "power": {"basis": "map", "value": 0.5},
+            }
+        ]
+    }
+    changed = client.patch(
+        f"/api/workout-templates/{template_id}",
+        headers=headers,
+        json={"prescription": changed_payload},
+    )
+    assert changed.status_code == 200, changed.text
+    unchanged = client.get(
+        f"/api/athletes/{athlete_id}/planned-workouts/{plan['id']}",
+        headers=headers,
+    ).json()
+    assert unchanged["snapshot_prescription"][0]["power"]["value"] == 0.8
+
+    patched = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{plan['id']}",
+        headers=headers,
+        json={"total_duration_s": 600},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["estimated_duration_h"] == 1 / 6
+
+    workout_id = 9_000_000_000 + int(uuid.uuid4().hex[:6], 16)
+    session.add(
+        Workout(
+            workout_id=workout_id,
+            athlete_id=uuid.UUID(athlete_id),
+            completed=True,
+        )
+    )
+    session.commit()
+    linked = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts/{plan['id']}/link",
+        headers=headers,
+        json={"workout_id": workout_id},
+    )
+    assert linked.status_code == 200, linked.text
+    rejected = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{plan['id']}",
+        headers=headers,
+        json={"notes": "too late"},
+    )
+    assert rejected.status_code == 409

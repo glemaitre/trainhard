@@ -36,8 +36,11 @@ const props = withDefaults(
     range: { start: number; end: number } | null;
     fill?: boolean;
     height?: number;
+    overlayXs?: number[];
+    overlayYs?: (number | null)[];
+    overlayLabel?: string;
   }>(),
-  { fill: false, height: 160, unit: "" }
+  { fill: false, height: 160, unit: "", overlayLabel: "Prescription" }
 );
 
 const emit = defineEmits<{
@@ -119,6 +122,23 @@ const chartData = computed(() => ({
       tension: 0.25,
       spanGaps: true,
     },
+    ...(props.overlayXs?.length && props.overlayYs?.length
+      ? [
+          {
+            label: props.overlayLabel,
+            data: props.overlayXs.map((x, i) => ({ x, y: props.overlayYs![i] })),
+            borderColor: chartTheme.value.color,
+            backgroundColor: "transparent",
+            fill: false,
+            pointRadius: 0,
+            borderWidth: 1.5,
+            borderDash: [6, 4],
+            stepped: "before" as const,
+            tension: 0,
+            spanGaps: true,
+          },
+        ]
+      : []),
   ],
 }));
 
@@ -145,7 +165,7 @@ const options = computed(() => ({
             ? `${props.title}: —`
             : `${props.title}: ${ctx.parsed.y.toFixed(1)} ${props.unit}`.trim(),
       },
-      filter: (item: TooltipItem<"line">) => item.datasetIndex === 1,
+      filter: (item: TooltipItem<"line">) => item.datasetIndex === 1 || item.datasetIndex === 2,
     },
   },
   scales: {

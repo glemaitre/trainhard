@@ -14,6 +14,7 @@ import {
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
 import type { AthletePmc, PmcPoint, WorkoutSummary } from "../lib/api";
+import { workoutTss } from "../lib/activity";
 import { fmtDuration, fmtKm } from "../lib/format";
 import { timeWindowBounds, timeWindowRangeLabels, type TimeWindow } from "../lib/timeWindow";
 import { readThemeNumber, readThemeToken } from "../lib/theme";
@@ -114,7 +115,7 @@ function actualOrPlanned(workout: WorkoutSummary, kind: "time" | "distance" | "t
   if (kind === "distance") {
     return workout.distance_actual_m ?? workout.distance_planned_m ?? 0;
   }
-  return workout.tss_actual ?? workout.tss_planned ?? 0;
+  return workoutTss(workout) ?? 0;
 }
 
 const weeks = computed<WeekRow[]>(() => {

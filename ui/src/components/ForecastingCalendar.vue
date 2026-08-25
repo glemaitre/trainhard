@@ -1,18 +1,25 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
-import type { PlannedWorkout, SessionType, WorkoutSummary } from "../lib/api";
-import type { ActivityDescriptor } from "../lib/activity";
+import type {
+  PlannedWorkout,
+  PlannedWorkoutCreate,
+  WorkoutSummary,
+  WorkoutTemplate,
+} from "../lib/api";
+import { workoutTss, type ActivityDescriptor } from "../lib/activity";
 import CalendarEntry from "./CalendarEntry.vue";
 import ResizablePlot from "./ResizablePlot.vue";
-import SessionTypePickerModal from "./SessionTypePickerModal.vue";
+import TemplatePickerModal from "./TemplatePickerModal.vue";
 
 const props = defineProps<{
   athleteId: string;
   loadPlanned: (start: string, end: string) => Promise<PlannedWorkout[]>;
   loadWorkouts: (start: string, end: string) => Promise<WorkoutSummary[]>;
-  loadSessionTypes: () => Promise<SessionType[]>;
+  loadTemplates: () => Promise<WorkoutTemplate[]>;
   deletePlanned: (id: number) => Promise<void>;
-  createPlanned: (body: { planned_day: string; session_type_id: number }) => Promise<void>;
+  createPlanned: (body: PlannedWorkoutCreate) => Promise<void>;
+  ftpWatts?: number | null;
+  mapWatts?: number | null;
 }>();
 
 const emit = defineEmits<{
@@ -296,6 +303,7 @@ const activityDescriptors = computed<ActivityDescriptor[]>(() => {
     workoutId: row.completed_workout_id,
     day: row.planned_day,
     title: planLabel(row),
+    group: row.template_group,
   }));
   for (const row of workouts.value) {
     if (!row.workout_day || linkedWorkoutIds.has(row.workout_id)) continue;
@@ -306,13 +314,14 @@ const activityDescriptors = computed<ActivityDescriptor[]>(() => {
       workoutId: row.workout_id,
       day: row.workout_day,
       title: row.title || row.sport || "Workout",
+      group: null,
     });
   }
   return descriptors.sort((a, b) => a.day.localeCompare(b.day) || a.key.localeCompare(b.key));
 });
 
 function planLabel(p: PlannedWorkout): string {
-  return p.session_type_name ?? p.template_name ?? "Planned";
+  return p.snapshot_name ?? p.session_type_name ?? p.template_name ?? "Planned";
 }
 function workoutById(id: number | null): WorkoutSummary | undefined {
   if (id == null) return undefined;
@@ -325,7 +334,7 @@ function rideDuration(w: WorkoutSummary | undefined): number | null {
   return w?.total_time_actual_h ?? w?.total_time_planned_h ?? null;
 }
 function rideTss(w: WorkoutSummary | undefined): number | null {
-  return w?.tss_actual ?? w?.tss_planned ?? null;
+  return w ? workoutTss(w) : null;
 }
 function matchedMetrics(p: PlannedWorkout) {
   const ride = workoutById(p.completed_workout_id);
@@ -333,7 +342,29 @@ function matchedMetrics(p: PlannedWorkout) {
     distanceM: rideDistance(ride) ?? p.estimated_distance_m,
     durationH: rideDuration(ride) ?? p.estimated_duration_h,
     tss: rideTss(ride) ?? p.estimated_tss,
+    plannedTss: p.estimated_tss,
   };
+}
+
+function dayLoad(iso: string): { planned: number; actual: number } {
+  let plannedTss = 0;
+  let actualTss = 0;
+  for (const p of matchedPlans(iso)) {
+    plannedTss += p.estimated_tss;
+    actualTss += matchedMetrics(p).tss ?? 0;
+  }
+  for (const p of unmatchedPlans(iso)) plannedTss += p.estimated_tss;
+  for (const w of unmatchedWorkouts(iso)) actualTss += rideTss(w) ?? 0;
+  return { planned: plannedTss, actual: actualTss };
+}
+
+function dayLoadLabel(iso: string, past: boolean): string | null {
+  const load = dayLoad(iso);
+  if (!load.planned && !load.actual) return null;
+  if (past && load.planned && load.actual && Math.round(load.planned) !== Math.round(load.actual)) {
+    return `${Math.round(load.planned)}→${Math.round(load.actual)}`;
+  }
+  return String(Math.round(past && load.actual ? load.actual : load.planned || load.actual));
 }
 function unmatchedWorkouts(day: string): WorkoutSummary[] {
   const linked = new Set(
@@ -372,6 +403,7 @@ async function onCreated() {
   await reloadSpan();
   emit("changed");
 }
+
 async function onDelete(p: PlannedWorkout) {
   if (!confirm(`Remove "${planLabel(p)}"?`)) return;
   try {
@@ -382,6 +414,8 @@ async function onDelete(p: PlannedWorkout) {
     error.value = (e as Error).message;
   }
 }
+
+defineExpose({ reload: reloadSpan });
 </script>
 
 <template>
@@ -398,8 +432,8 @@ async function onDelete(p: PlannedWorkout) {
         <button type="button" class="today-btn" @click="goToday">Today</button>
       </div>
       <p class="hint">
-        Completed rides and unmatched plans share the same day. Scroll to move week by week; click a
-        day to add a session type.
+        Completed rides and unmatched plans share the same day. Scroll to move week by week; hover a
+        day and use + to add a workout session.
       </p>
     </header>
     <p v-if="initialLoading" class="state-line">Loading calendar…</p>
@@ -413,10 +447,12 @@ async function onDelete(p: PlannedWorkout) {
             :key="c.iso"
             class="cell"
             :class="{ today: c.isToday, past: c.isPast }"
-            @click="onCellClick(c)"
           >
             <div class="cell-head">
               <span class="cell-day">{{ c.label }}</span>
+              <span v-if="dayLoadLabel(c.iso, c.isPast)" class="cell-load">
+                {{ dayLoadLabel(c.iso, c.isPast) }}
+              </span>
             </div>
             <div class="chips">
               <CalendarEntry
@@ -427,6 +463,8 @@ async function onDelete(p: PlannedWorkout) {
                 :distance-m="matchedMetrics(p).distanceM"
                 :duration-h="matchedMetrics(p).durationH"
                 :tss="matchedMetrics(p).tss"
+                :planned-tss="p.estimated_tss"
+                :group="p.template_group"
                 @open="openActivity(plannedActivity(p))"
               />
               <CalendarEntry
@@ -437,6 +475,7 @@ async function onDelete(p: PlannedWorkout) {
                 :distance-m="p.estimated_distance_m"
                 :duration-h="p.estimated_duration_h"
                 :tss="p.estimated_tss"
+                :group="p.template_group"
                 @open="openActivity(plannedActivity(p))"
                 @remove="onDelete(p)"
               />
@@ -450,16 +489,27 @@ async function onDelete(p: PlannedWorkout) {
                 :tss="rideTss(w)"
                 @open="openActivity(workoutActivity(w))"
               />
+              <button
+                type="button"
+                class="add-slot"
+                :aria-label="`Add workout session on ${c.iso}`"
+                title="Add workout session"
+                @click.stop="onCellClick(c)"
+              >
+                <i class="fa-solid fa-plus" aria-hidden="true" />
+              </button>
             </div>
           </div>
         </div>
       </div>
     </ResizablePlot>
-    <SessionTypePickerModal
+    <TemplatePickerModal
       v-if="pickerDay"
       :day="pickerDay"
-      :load-session-types="loadSessionTypes"
+      :load-templates="loadTemplates"
       :create-planned="createPlanned"
+      :ftp-watts="ftpWatts"
+      :map-watts="mapWatts"
       @cancel="pickerDay = null"
       @created="onCreated"
     />
@@ -544,13 +594,56 @@ async function onDelete(p: PlannedWorkout) {
   text-transform: uppercase;
 }
 
+.cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+
+.cell-load {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+/* An empty slot that only shows up when the day is hovered or focused, so the
+ * grid stays quiet until there is somewhere to drop a session. */
+.add-slot {
+  display: flex;
+  min-height: 1.4rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px dashed var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--content-tertiary);
+  cursor: pointer;
+  font-size: var(--text-size-caption);
+  opacity: 0;
+}
+
+.add-slot:hover,
+.add-slot:focus-visible {
+  border-color: var(--border-brand);
+  color: var(--content-primary);
+  opacity: 1;
+  outline: none;
+}
+
+.cell:hover .add-slot,
+.cell:focus-within .add-slot {
+  opacity: 1;
+}
+
 .cell {
   display: flex;
   min-height: 0;
   flex-direction: column;
   padding: 0.35rem 0.45rem;
   background: var(--background-primary);
-  cursor: pointer;
   gap: 0.25rem;
 }
 

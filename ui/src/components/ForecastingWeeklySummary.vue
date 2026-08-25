@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import type { AthletePmc, PlannedWorkout, WorkoutSummary } from "../lib/api";
+import { workoutTss } from "../lib/activity";
 import { fmtDuration, fmtKm } from "../lib/format";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import ChartSeriesToggle from "./ChartSeriesToggle.vue";
@@ -33,6 +34,9 @@ interface WeekRow {
   timeH: number;
   distanceM: number;
   tss: number;
+  plannedTss: number;
+  completedTss: number;
+  future: boolean;
   ctl: number | null;
   atl: number | null;
   tsb: number | null;
@@ -108,6 +112,8 @@ function dayContribution(iso: string): {
   timeH: number;
   distanceM: number;
   tss: number;
+  plannedTss: number;
+  completedTss: number;
 } {
   const day = parseIso(iso);
   const isFuture = day > today;
@@ -120,13 +126,18 @@ function dayContribution(iso: string): {
   let timeH = 0;
   let distanceM = 0;
   let tss = 0;
+  let plannedTss = 0;
+  let completedTss = 0;
   for (const p of plans) {
+    plannedTss += p.estimated_tss;
     const ride = rides.find((w) => w.workout_id === p.completed_workout_id);
     if (!isFuture && ride) {
       sessions += 1;
       timeH += ride.total_time_actual_h ?? ride.total_time_planned_h ?? p.estimated_duration_h;
       distanceM += ride.distance_actual_m ?? ride.distance_planned_m ?? p.estimated_distance_m ?? 0;
-      tss += ride.tss_actual ?? ride.tss_planned ?? p.estimated_tss;
+      const actual = workoutTss(ride) ?? 0;
+      tss += actual;
+      completedTss += actual;
     } else {
       sessions += 1;
       timeH += p.estimated_duration_h;
@@ -140,10 +151,12 @@ function dayContribution(iso: string): {
       sessions += 1;
       timeH += ride.total_time_actual_h ?? ride.total_time_planned_h ?? 0;
       distanceM += ride.distance_actual_m ?? ride.distance_planned_m ?? 0;
-      tss += ride.tss_actual ?? ride.tss_planned ?? 0;
+      const actual = workoutTss(ride) ?? 0;
+      tss += actual;
+      completedTss += actual;
     }
   }
-  return { sessions, timeH, distanceM, tss };
+  return { sessions, timeH, distanceM, tss, plannedTss, completedTss };
 }
 
 const weeks = computed<WeekRow[]>(() => {
@@ -161,12 +174,16 @@ const weeks = computed<WeekRow[]>(() => {
     let timeH = 0;
     let distanceM = 0;
     let tss = 0;
+    let plannedTss = 0;
+    let completedTss = 0;
     for (let d = new Date(start); d <= end; d = addDays(d, 1)) {
       const part = dayContribution(toIso(d));
       sessions += part.sessions;
       timeH += part.timeH;
       distanceM += part.distanceM;
       tss += part.tss;
+      plannedTss += part.plannedTss;
+      completedTss += part.completedTss;
     }
     const point = points.find((p) => p.day === toIso(end)) ?? null;
     rows.push({
@@ -177,6 +194,9 @@ const weeks = computed<WeekRow[]>(() => {
       timeH,
       distanceM,
       tss,
+      plannedTss,
+      completedTss,
+      future: end > today,
       ctl: point?.ctl ?? null,
       atl: point?.atl ?? null,
       tsb: point?.tsb ?? null,
@@ -277,9 +297,9 @@ defineExpose({ reload: load });
 <template>
   <section class="weekly" aria-labelledby="forecast-weekly-title">
     <div class="section-heading">
-      <h2 id="forecast-weekly-title">Forecast</h2>
+      <h2 id="forecast-weekly-title">Fatigue-Fitness</h2>
       <div class="heading-controls">
-        <div class="segmented" role="tablist" aria-label="Forecast view">
+        <div class="segmented" role="tablist" aria-label="Fatigue-Fitness view">
           <button
             id="forecast-view-chart"
             type="button"
@@ -304,7 +324,7 @@ defineExpose({ reload: load });
           </button>
         </div>
         <div class="legend-frame" data-dropdown-anchor>
-          <ChartLegendSelect title="Forecast" :range="rangeLabels">
+          <ChartLegendSelect title="Fatigue-Fitness" :range="rangeLabels">
             <template #default="{ close }">
               <section class="range-section">
                 <h3 class="heading">Time of interest</h3>
@@ -383,14 +403,20 @@ defineExpose({ reload: load });
             <td class="num">{{ row.sessions || "—" }}</td>
             <td class="num">{{ row.timeH > 0 ? fmtDuration(row.timeH) : "—" }}</td>
             <td class="num">{{ row.distanceM > 0 ? fmtKm(row.distanceM) : "—" }}</td>
-            <td class="num">{{ row.tss > 0 ? Math.round(row.tss) : "—" }}</td>
+            <td class="num">
+              <template v-if="!row.future && row.plannedTss > 0">
+                {{ row.completedTss > 0 ? Math.round(row.completedTss) : 0 }} /
+                {{ Math.round(row.plannedTss) }}
+              </template>
+              <template v-else>{{ row.tss > 0 ? Math.round(row.tss) : "—" }}</template>
+            </td>
             <td class="num pmc">{{ fmtNum(row.ctl) }}</td>
             <td class="num pmc">{{ fmtNum(row.atl) }}</td>
             <td class="num pmc">{{ fmtNum(row.tsb) }}</td>
           </tr>
         </tbody>
       </table>
-      <nav v-if="tablePageCount > 1" class="pagination" aria-label="Forecast weeks pages">
+      <nav v-if="tablePageCount > 1" class="pagination" aria-label="Fatigue-Fitness weeks pages">
         <span>{{ tableRangeLabel }}</span>
         <div class="page-actions">
           <button

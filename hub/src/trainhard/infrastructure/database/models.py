@@ -442,6 +442,40 @@ class SessionType(Base):
     planned_workouts: Mapped[list[PlannedWorkout]] = relationship(back_populates="session_type")
 
 
+class WorkoutSessionTemplate(Base):
+    """Global workout prescription catalog shared by all athletes."""
+
+    __tablename__ = "workout_session_templates"
+    __table_args__ = (
+        CheckConstraint(
+            "\"group\" IN ('endurance', 'sprint', 'power_interval', 'cadence_force')",
+            name="workout_session_template_group",
+        ),
+        CheckConstraint(
+            "environment IN ('indoor', 'outdoor', 'unspecified')",
+            name="workout_session_template_environment",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    group: Mapped[str] = mapped_column(String(32), index=True)
+    description: Mapped[str] = mapped_column(Text)
+    environment: Mapped[str] = mapped_column(
+        String(16), default="unspecified", server_default="unspecified"
+    )
+    default_duration_s: Mapped[int | None] = mapped_column(Integer)
+    default_distance_m: Mapped[float | None] = mapped_column(Float)
+    prescription: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
 class PlannedWorkout(Base):
     """A workout scheduled on a future (or past) day from a coach-defined
     template. TSS / IF / duration are pre-computed at insert time using the
@@ -479,6 +513,7 @@ class PlannedWorkout(Base):
     # The FTP used to compute the estimates above. Recorded so the planned
     # TSS doesn't silently drift if the athlete's FTP changes later.
     ftp_used: Mapped[float | None] = mapped_column(Float)
+    map_used: Mapped[float | None] = mapped_column(Float)
 
     notes: Mapped[str | None] = mapped_column(Text)
 

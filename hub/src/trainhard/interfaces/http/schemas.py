@@ -6,12 +6,17 @@ import uuid
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from trainhard.domain.exceptions import DomainError, NotFoundError
 from trainhard.domain.identity.service import (
     athlete_display_name,
     require_athlete_access,
+)
+from trainhard.domain.workouts.templates import (
+    SessionEnvironment,
+    TemplateGroup,
+    WorkoutPrescription,
 )
 from trainhard.infrastructure.database.models import Athlete, User, Workout
 
@@ -387,21 +392,73 @@ class TemplateSegmentOut(BaseModel):
 
 
 class WorkoutTemplateOut(BaseModel):
+    id: str
     template_id: str
     name: str
-    tradition: str
-    category: str
+    group: TemplateGroup
+    category: str | None = None
     description: str
+    environment: SessionEnvironment = "unspecified"
+    default_duration_s: int | None
+    default_distance_m: float | None
+    prescription: WorkoutPrescription
+    archived_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
     segments: list[TemplateSegmentOut]
     duration_h: float
     intensity_factor: float
     tss: float
 
 
+class WorkoutTemplateCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$", min_length=1, max_length=80)
+    name: str = Field(min_length=1, max_length=120)
+    group: TemplateGroup
+    description: str = ""
+    environment: SessionEnvironment = "unspecified"
+    default_duration_s: int | None = Field(default=None, gt=0)
+    default_distance_m: float | None = Field(default=None, gt=0)
+    prescription: WorkoutPrescription
+
+
+class WorkoutTemplatePatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    group: TemplateGroup | None = None
+    description: str | None = None
+    environment: SessionEnvironment | None = None
+    default_duration_s: int | None = Field(default=None, gt=0)
+    default_distance_m: float | None = Field(default=None, gt=0)
+    prescription: WorkoutPrescription | None = None
+    archived: bool | None = None
+
+
 class PlannedWorkoutCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     planned_day: date
     template_id: str | None = None
     session_type_id: int | None = None
+    name: str | None = None
+    total_duration_s: int | None = Field(default=None, gt=0)
+    distance_m: float | None = Field(default=None, gt=0)
+    prescription: WorkoutPrescription | None = None
+    notes: str | None = None
+
+
+class PlannedWorkoutPatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    planned_day: date | None = None
+    template_id: str | None = None
+    name: str | None = None
+    total_duration_s: int | None = Field(default=None, gt=0)
+    distance_m: float | None = Field(default=None, gt=0)
+    prescription: WorkoutPrescription | None = None
     notes: str | None = None
 
 
@@ -417,11 +474,16 @@ class PlannedWorkoutOut(BaseModel):
     estimated_distance_m: float | None
     estimated_if: float
     ftp_used: float | None
+    map_used: float | None = None
     notes: str | None
     created_at: datetime
     template_name: str | None
-    template_tradition: str | None
     template_category: str | None
+    template_group: TemplateGroup | None = None
+    snapshot_name: str | None = None
+    snapshot_source_prescription: WorkoutPrescription | None = None
+    snapshot_prescription: list[dict[str, Any]] | None = None
+    snapshot_metadata: dict[str, Any] | None = None
     session_type_name: str | None = None
 
 

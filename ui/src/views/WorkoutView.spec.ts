@@ -397,6 +397,18 @@ describe("WorkoutView", () => {
     expect(overview.find(".overview-main .overview-stats .stats-inline").exists()).toBe(true);
   });
 
+  it("uses the canonical actual TSS instead of the FIT session estimate", async () => {
+    const detail = workoutDetail(7);
+    detail.ride!.training_stress_score = 95;
+    vi.mocked(api.workout).mockResolvedValue(detail);
+    const { wrapper } = await mountWorkout();
+    const tss = card(wrapper, "Overview")
+      .findAll(".stat-big")
+      .find((stat) => stat.get(".label").text() === "TSS")!;
+
+    expect(tss.get(".value").text()).toBe("80");
+  });
+
   it("always shows the avg/max table in the summary", async () => {
     const { wrapper } = await mountWorkout();
     const overview = card(wrapper, "Overview");

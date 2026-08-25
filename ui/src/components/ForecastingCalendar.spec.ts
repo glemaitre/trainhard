@@ -2,7 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { RouterLinkStub } from "@vue/test-utils";
 import ForecastingCalendar from "./ForecastingCalendar.vue";
-import type { PlannedWorkout, WorkoutSummary } from "../lib/api";
+import type { PlannedWorkout, WorkoutSummary, WorkoutTemplate } from "../lib/api";
 
 const planned: PlannedWorkout = {
   id: 9,
@@ -16,11 +16,16 @@ const planned: PlannedWorkout = {
   estimated_distance_m: 40000,
   estimated_if: 0.8,
   ftp_used: null,
+  map_used: null,
   notes: null,
   created_at: "2026-08-01T00:00:00Z",
   template_name: null,
-  template_tradition: null,
   template_category: null,
+  template_group: null,
+  snapshot_name: null,
+  snapshot_source_prescription: null,
+  snapshot_prescription: null,
+  snapshot_metadata: null,
   session_type_name: "Sweet spot",
 };
 
@@ -40,11 +45,45 @@ const workout: WorkoutSummary = {
   has_file: true,
 };
 
+const template: WorkoutTemplate = {
+  id: "endurance",
+  template_id: "endurance",
+  name: "Endurance session",
+  group: "endurance",
+  category: "Endurance",
+  environment: "unspecified",
+  description: "Steady",
+  default_duration_s: 3600,
+  default_distance_m: 30000,
+  prescription: {
+    nodes: [
+      {
+        type: "step",
+        label: "Steady",
+        end: { kind: "time", duration_s: 3600 },
+        power: { basis: "ftp", value: 0.65 },
+        cadence: null,
+      },
+    ],
+    duration_behavior: "fill",
+    remaining_target: { basis: "free", value: null },
+  },
+  archived_at: null,
+  created_at: "2026-08-01T00:00:00Z",
+  updated_at: "2026-08-01T00:00:00Z",
+  segments: [],
+  duration_h: 1,
+  intensity_factor: 0.65,
+  tss: 42,
+};
+
 /** A Sunday, so the seeded weeks start on Monday 2026-08-17. */
 function freezeToday() {
   vi.useFakeTimers();
   vi.setSystemTime(new Date(2026, 7, 23));
 }
+
+const wrappers: ReturnType<typeof mount>[] = [];
 
 async function mountCalendar(
   loaders: { loadPlanned?: ReturnType<typeof vi.fn>; loadWorkouts?: ReturnType<typeof vi.fn> } = {}
@@ -56,12 +95,14 @@ async function mountCalendar(
       athleteId: "a1",
       loadPlanned,
       loadWorkouts,
-      loadSessionTypes: vi.fn().mockResolvedValue([]),
+      loadTemplates: vi.fn().mockResolvedValue([]),
       deletePlanned: vi.fn(),
       createPlanned: vi.fn(),
     },
     global: { stubs: { RouterLink: RouterLinkStub } },
+    attachTo: document.body,
   });
+  wrappers.push(wrapper);
   await flushPromises();
   return { wrapper, loadPlanned, loadWorkouts };
 }
@@ -79,6 +120,7 @@ async function clickWeeks(
 }
 
 afterEach(() => {
+  wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
   vi.useRealTimers();
 });
 
@@ -161,6 +203,76 @@ describe("ForecastingCalendar", () => {
     expect(wrapper.props("deletePlanned")).toHaveBeenCalledWith(9);
     expect(loadPlanned).toHaveBeenCalledWith("2026-07-20", "2026-10-18");
     expect(wrapper.emitted("changed")).toHaveLength(1);
+  });
+
+  it("creates from a workout template then refreshes the visible span", async () => {
+    freezeToday();
+    const createPlanned = vi.fn().mockResolvedValue(undefined);
+    const { wrapper, loadPlanned } = await mountCalendar();
+    await wrapper.setProps({
+      loadTemplates: vi.fn().mockResolvedValue([template]),
+      createPlanned,
+    });
+    loadPlanned.mockClear();
+    await wrapper.get('[aria-label="Add workout session on 2026-08-24"]').trigger("click");
+    await flushPromises();
+    expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
+      "Mon, Aug 24, 2026"
+    );
+    document.body.querySelector<HTMLButtonElement>(".picker-list .group-trigger")?.click();
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>(".template")?.click();
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>('[data-testid="add-to-calendar"]')?.click();
+    await flushPromises();
+
+    expect(createPlanned).toHaveBeenCalledWith(
+      expect.objectContaining({
+        planned_day: "2026-08-24",
+        template_id: "endurance",
+        name: "Endurance session",
+      })
+    );
+    expect(loadPlanned).toHaveBeenCalledWith("2026-07-20", "2026-10-18");
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+  });
+
+  it("adds only from the day's slot, leaving the rest of the day inert", async () => {
+    freezeToday();
+    const { wrapper } = await mountCalendar();
+    const slot = wrapper.get('[aria-label="Add workout session on 2026-08-24"]');
+    const cell = wrapper
+      .findAll(".cell")
+      .find((candidate) => candidate.element.contains(slot.element))!;
+
+    await cell.trigger("click");
+    await cell.get(".cell-head").trigger("click");
+    await flushPromises();
+    expect(document.body.querySelector('[role="dialog"]')).toBeNull();
+
+    await slot.trigger("click");
+    await flushPromises();
+    expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
+      "Mon, Aug 24, 2026"
+    );
+  });
+
+  it("passes template groups to calendar entries", async () => {
+    freezeToday();
+    const { wrapper } = await mountCalendar({
+      loadPlanned: vi
+        .fn()
+        .mockResolvedValue([
+          { ...planned, template_group: "cadence_force", snapshot_name: "Cadence" },
+        ]),
+    });
+    const entry = wrapper
+      .findAll(".entry")
+      .find((candidate) => candidate.text().includes("Cadence"))!;
+
+    expect(entry.attributes("style")).toContain(
+      "border-left-color: var(--workout-group-cadence-force)"
+    );
   });
 
   it("remembers a dragged viewport height without touching the row height", async () => {

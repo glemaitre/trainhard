@@ -50,6 +50,7 @@ const props = defineProps<{
   /** Rendered inside another page (drawer, planned session): no breadcrumb of
    * our own, no workspace shell, and the host owns the scroll. */
   embedded?: boolean;
+  prescriptionOverlay?: { xs: number[]; ys: (number | null)[] } | null;
 }>();
 
 /** Lets an embedded host (the drawer) label the activity with its start time. */
@@ -126,7 +127,7 @@ const m = computed(() => {
       r?.total_elapsed_time_s ??
       (w.total_time_actual_h != null ? w.total_time_actual_h * 3600 : null),
     elevation_m: r?.total_ascent_m ?? w.elevation_gain_m,
-    tss: r?.training_stress_score ?? w.tss_actual,
+    tss: w.tss_actual,
     intensity: r?.intensity_factor ?? w.if_actual,
     avg_power: r?.avg_power ?? w.avg_power,
     max_power: r?.max_power ?? w.max_power,
@@ -624,7 +625,7 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
                   </div>
                   <div class="stat-big">
                     <div class="value accent">{{ fmtNumber(m.tss, 0) }}</div>
-                    <div class="label">Training Load</div>
+                    <div class="label">TSS</div>
                   </div>
                 </div>
 
@@ -802,6 +803,9 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
                 :unit="powerSpec.unit"
                 :xs="fullTrackPoints.map((point) => point.t ?? 0)"
                 :ys="fullTrackPoints.map(powerSpec.accessor)"
+                :overlay-xs="prescriptionOverlay?.xs"
+                :overlay-ys="prescriptionOverlay?.ys"
+                overlay-label="Prescription"
                 :total-duration="tt.totalDuration.value"
                 :range="powerRange"
                 :height="METRIC_CHART_HEIGHT"

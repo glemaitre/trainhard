@@ -2,7 +2,12 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/api", () => ({
-  api: { plannedWorkout: vi.fn() },
+  api: {
+    plannedWorkout: vi.fn(),
+    patchPlannedWorkout: vi.fn(),
+    workout: vi.fn(),
+    track: vi.fn(),
+  },
 }));
 
 import { api, type PlannedWorkout } from "../../lib/api";
@@ -20,16 +25,24 @@ const planned: PlannedWorkout = {
   estimated_distance_m: 40000,
   estimated_if: 0.8,
   ftp_used: null,
+  map_used: null,
   notes: "Keep it steady.",
   created_at: "2026-08-01T00:00:00Z",
   template_name: null,
-  template_tradition: null,
   template_category: null,
+  template_group: null,
+  snapshot_name: null,
+  snapshot_source_prescription: null,
+  snapshot_prescription: null,
+  snapshot_metadata: null,
   session_type_name: "Sweet spot",
 };
 
 beforeEach(() => {
   vi.mocked(api.plannedWorkout).mockResolvedValue(planned);
+  vi.mocked(api.patchPlannedWorkout).mockResolvedValue(planned);
+  vi.mocked(api.workout).mockResolvedValue({} as never);
+  vi.mocked(api.track).mockResolvedValue({ points: [], laps: [], bounds: null } as never);
 });
 
 describe("PlannedSessionDetail", () => {
@@ -58,5 +71,93 @@ describe("PlannedSessionDetail", () => {
 
     expect(wrapper.text()).toContain("Completed activity");
     expect(wrapper.find(".workout-stub").exists()).toBe(true);
+    expect(wrapper.text()).not.toContain("Edit");
+  });
+
+  it("renders the full ordered prescription snapshot and thresholds", async () => {
+    vi.mocked(api.plannedWorkout).mockResolvedValue({
+      ...planned,
+      template_group: "power_interval",
+      snapshot_name: "MAP repeats",
+      ftp_used: 300,
+      map_used: 400,
+      snapshot_prescription: [
+        {
+          type: "step",
+          label: "First",
+          end: { kind: "time", duration_s: 300 },
+          duration_s: 300,
+          power: { basis: "map", value: 0.8 },
+          cadence: { target: 100, min: null, max: null },
+          resolved_watts: 320,
+          pct_ftp: 1.07,
+        },
+        {
+          type: "step",
+          label: "Second",
+          end: { kind: "time", duration_s: 120 },
+          duration_s: 120,
+          power: { basis: "watts", value: 250 },
+          cadence: null,
+          resolved_watts: 250,
+          pct_ftp: 0.83,
+        },
+      ],
+    });
+    const wrapper = mount(PlannedSessionDetail, {
+      props: { athleteId: "a1", plannedId: 9 },
+      global: { stubs: { WorkoutView: true } },
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Power interval");
+    expect(wrapper.text()).toContain("Threshold FTP");
+    expect(wrapper.text()).toContain("300 W");
+    expect(wrapper.text()).toContain("Threshold MAP");
+    expect(wrapper.text()).toContain("80% MAP");
+    expect(wrapper.text()).toContain("320 W");
+    expect(wrapper.text()).toContain("100 rpm");
+    expect(wrapper.findAll(".prescription li").map((row) => row.text())).toEqual([
+      expect.stringContaining("First"),
+      expect.stringContaining("Second"),
+    ]);
+  });
+
+  it("patches an unlinked plan and emits changed", async () => {
+    const snapshot = {
+      ...planned,
+      template_group: "endurance" as const,
+      snapshot_prescription: [
+        {
+          type: "step" as const,
+          label: "Steady",
+          end: { kind: "time" as const, duration_s: 3600 },
+          duration_s: 3600,
+          power: { basis: "ftp" as const, value: 0.65 },
+          cadence: null,
+          resolved_watts: 195,
+          pct_ftp: 0.65,
+        },
+      ],
+    };
+    vi.mocked(api.plannedWorkout).mockResolvedValue(snapshot);
+    vi.mocked(api.patchPlannedWorkout).mockResolvedValue({ ...snapshot, snapshot_name: "Easy" });
+    const wrapper = mount(PlannedSessionDetail, {
+      props: { athleteId: "a1", plannedId: 9 },
+      global: { stubs: { WorkoutView: true } },
+    });
+    await flushPromises();
+
+    await wrapper.get(".edit").trigger("click");
+    await wrapper.get("input[required]").setValue("Easy");
+    await wrapper.get('form[aria-label="Edit workout session"]').trigger("submit");
+    await flushPromises();
+
+    expect(api.patchPlannedWorkout).toHaveBeenCalledWith(
+      "a1",
+      9,
+      expect.objectContaining({ name: "Easy", notes: "Keep it steady." })
+    );
+    expect(wrapper.emitted("changed")).toHaveLength(1);
   });
 });

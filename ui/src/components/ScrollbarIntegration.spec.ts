@@ -19,14 +19,15 @@ afterEach(() => {
 });
 
 describe("scrollbar integrations", () => {
-  it("uses SimpleBar for the modal and horizontal content regions", () => {
-    const modal = remember(
+  it("uses SimpleBar for the drawer and horizontal content regions", () => {
+    remember(
       mount(TemplatePickerModal, {
         props: {
           day: "2026-08-22",
           loadTemplates: vi.fn().mockResolvedValue([]),
           createPlanned: vi.fn().mockResolvedValue(undefined),
         },
+        attachTo: document.body,
       })
     );
     const laps = remember(mount(LapTable, { props: { laps: [] } }));
@@ -36,7 +37,7 @@ describe("scrollbar integrations", () => {
       })
     );
 
-    expect(modal.get(".modal-body").attributes("data-simplebar")).toBeDefined();
+    expect(document.body.querySelector(".scroller")?.getAttribute("data-simplebar")).toBeDefined();
     expect(laps.get(".table-wrap").attributes("data-simplebar")).toBeDefined();
     expect(landing.get(".code-scroll").attributes("data-simplebar")).toBeDefined();
   });

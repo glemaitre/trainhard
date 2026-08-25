@@ -1,32 +1,130 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import ExpandableCard from "../../components/ExpandableCard.vue";
-import { api, type PlannedWorkout } from "../../lib/api";
+import PlannedWorkoutEditor from "../../components/PlannedWorkoutEditor.vue";
+import {
+  api,
+  type ExpandedPrescriptionStep,
+  type PlannedWorkout,
+  type PlannedWorkoutPatch,
+  type TemplateGroup,
+  type Track,
+  type WorkoutDetail,
+  type WorkoutPrescription,
+} from "../../lib/api";
 import { fmtDuration, fmtKm, fmtNumber } from "../../lib/format";
+import {
+  formatPowerTarget,
+  prescriptionCompliance,
+  prescriptionOverlay,
+} from "../../lib/prescription";
+import { templateGroupLabel } from "../../lib/templateGroups";
 import WorkoutView from "../WorkoutView.vue";
 
 const props = defineProps<{ athleteId: string; plannedId: string | number }>();
-
-const emit = defineEmits<{ loaded: [PlannedWorkout] }>();
+const emit = defineEmits<{ loaded: [PlannedWorkout]; changed: [PlannedWorkout] }>();
 
 const planned = ref<PlannedWorkout | null>(null);
+const completedWorkout = ref<WorkoutDetail | null>(null);
+const track = ref<Track | null>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
+const editing = ref(false);
+const saving = ref(false);
+const saveError = ref<string | null>(null);
+const draft = ref<PlannedWorkoutPatch>({});
 let loadToken = 0;
 
 function label(row: PlannedWorkout): string {
-  return row.session_type_name ?? row.template_name ?? "Planned session";
+  return row.snapshot_name ?? row.session_type_name ?? row.template_name ?? "Planned session";
+}
+
+function nativeTarget(step: ExpandedPrescriptionStep): string {
+  return formatPowerTarget(step.power, planned.value?.ftp_used, planned.value?.map_used);
+}
+
+function cadence(step: ExpandedPrescriptionStep): string | null {
+  if (!step.cadence) return null;
+  if (step.cadence.target != null) return `${fmtNumber(step.cadence.target)} rpm`;
+  if (step.cadence.min != null || step.cadence.max != null) {
+    return `${fmtNumber(step.cadence.min)}–${fmtNumber(step.cadence.max)} rpm`;
+  }
+  return null;
+}
+
+function editablePrescription(row: PlannedWorkout): WorkoutPrescription {
+  if (row.snapshot_source_prescription) {
+    return JSON.parse(JSON.stringify(row.snapshot_source_prescription));
+  }
+  return {
+    nodes: (row.snapshot_prescription ?? []).map((step) => ({
+      type: "step" as const,
+      label: step.label,
+      end: { kind: "time" as const, duration_s: step.duration_s },
+      power: step.power,
+      power_end: step.power_end ?? null,
+      cadence: step.cadence,
+      hr: step.hr ?? null,
+    })),
+    duration_behavior: "fill",
+    remaining_target: { basis: "free", value: null },
+  };
+}
+
+const overlay = computed(() =>
+  planned.value?.snapshot_prescription?.length
+    ? prescriptionOverlay(planned.value.snapshot_prescription)
+    : null
+);
+
+const compliance = computed(() => {
+  const steps = planned.value?.snapshot_prescription;
+  if (!steps?.length || !track.value) return null;
+  return prescriptionCompliance(steps, track.value.points);
+});
+
+const environment = computed(() => {
+  const value = planned.value?.snapshot_metadata?.environment;
+  return typeof value === "string" ? value : null;
+});
+
+function startEditing() {
+  if (!planned.value || planned.value.completed_workout_id != null) return;
+  const row = planned.value;
+  draft.value = {
+    name: label(row),
+    total_duration_s: Math.round(row.estimated_duration_h * 3600),
+    ...(row.estimated_distance_m == null ? {} : { distance_m: row.estimated_distance_m }),
+    prescription: editablePrescription(row),
+    notes: row.notes,
+  };
+  saveError.value = null;
+  editing.value = true;
 }
 
 async function load() {
   const token = ++loadToken;
   loading.value = true;
   error.value = null;
+  completedWorkout.value = null;
+  track.value = null;
   try {
     const next = await api.plannedWorkout(props.athleteId, Number(props.plannedId));
     if (token !== loadToken) return;
     planned.value = next;
     emit("loaded", next);
+    if (next.completed_workout_id != null) {
+      const workout = await api.workout(next.completed_workout_id);
+      let rideTrack: Track | null = null;
+      try {
+        rideTrack = await api.track(next.completed_workout_id);
+      } catch {
+        rideTrack = null;
+      }
+      if (token !== loadToken) return;
+      completedWorkout.value = workout;
+      track.value = rideTrack;
+    }
   } catch (e) {
     if (token !== loadToken) return;
     planned.value = null;
@@ -36,12 +134,32 @@ async function load() {
   }
 }
 
+async function save() {
+  if (!planned.value) return;
+  saving.value = true;
+  saveError.value = null;
+  try {
+    const updated = await api.patchPlannedWorkout(
+      props.athleteId,
+      Number(props.plannedId),
+      draft.value
+    );
+    planned.value = updated;
+    editing.value = false;
+    emit("changed", updated);
+  } catch (e) {
+    saveError.value = (e as Error).message;
+  } finally {
+    saving.value = false;
+  }
+}
+
 onMounted(load);
 watch(() => [props.athleteId, props.plannedId], load);
 </script>
 
 <template>
-  <p v-if="loading" class="state">Loading session…</p>
+  <p v-if="loading" class="state">Loading workout session…</p>
   <p v-else-if="error" class="state error">{{ error }}</p>
   <div v-else-if="planned" class="session-detail">
     <ExpandableCard :title="label(planned)" icon="fa-solid fa-calendar-day">
@@ -50,9 +168,65 @@ watch(() => [props.athleteId, props.plannedId], load);
           <h1>{{ label(planned) }}</h1>
           <p>{{ planned.planned_day }}</p>
         </div>
-        <span class="status" :class="{ completed: planned.completed_workout_id }">
-          {{ planned.completed_workout_id ? "Completed" : "Planned" }}
-        </span>
+        <div class="actions">
+          <span class="status" :class="{ completed: planned.completed_workout_id }">
+            {{ planned.completed_workout_id ? "Completed" : "Planned" }}
+          </span>
+          <button
+            v-if="planned.completed_workout_id == null"
+            type="button"
+            class="edit"
+            @click="startEditing"
+          >
+            Edit
+          </button>
+        </div>
+      </div>
+
+      <dl class="metadata">
+        <div v-if="templateGroupLabel(planned.template_group)">
+          <dt>Group</dt>
+          <dd>{{ templateGroupLabel(planned.template_group) }}</dd>
+        </div>
+        <div v-if="environment">
+          <dt>Setting</dt>
+          <dd>{{ environment }}</dd>
+        </div>
+        <div v-if="planned.ftp_used != null">
+          <dt>Threshold FTP</dt>
+          <dd>{{ fmtNumber(planned.ftp_used) }} W</dd>
+        </div>
+        <div v-if="planned.map_used != null">
+          <dt>Threshold MAP</dt>
+          <dd>{{ fmtNumber(planned.map_used) }} W</dd>
+        </div>
+      </dl>
+
+      <div v-if="completedWorkout" class="scorecard">
+        <div>
+          <strong>{{ fmtDuration(planned.estimated_duration_h) }}</strong>
+          <span>→ {{ fmtDuration(completedWorkout.total_time_actual_h) }}</span>
+          <em>Duration</em>
+        </div>
+        <div>
+          <strong>{{ fmtKm(planned.estimated_distance_m) }}</strong>
+          <span>→ {{ fmtKm(completedWorkout.distance_actual_m) }}</span>
+          <em>Distance</em>
+        </div>
+        <div>
+          <strong>{{ fmtNumber(planned.estimated_tss) }}</strong>
+          <span>→ {{ fmtNumber(completedWorkout.tss_actual) }}</span>
+          <em>TSS</em>
+        </div>
+        <div>
+          <strong>{{ fmtNumber(planned.estimated_if, 2) }}</strong>
+          <span>→ {{ fmtNumber(completedWorkout.if_actual, 2) }}</span>
+          <em>IF</em>
+        </div>
+        <div v-if="compliance != null">
+          <strong>{{ Math.round(compliance * 100) }}%</strong>
+          <em>In band</em>
+        </div>
       </div>
 
       <div class="stats">
@@ -78,13 +252,54 @@ watch(() => [props.athleteId, props.plannedId], load);
         </div>
       </div>
 
+      <section v-if="planned.snapshot_prescription?.length" class="prescription">
+        <h2>Prescription</h2>
+        <ol>
+          <li v-for="(step, index) in planned.snapshot_prescription" :key="index">
+            <strong>{{ step.label }}</strong>
+            <span>{{ fmtDuration(step.duration_s / 3600) }}</span>
+            <span>{{ nativeTarget(step) }}</span>
+            <span v-if="step.resolved_watts != null">{{ fmtNumber(step.resolved_watts) }} W</span>
+            <span v-if="cadence(step)">{{ cadence(step) }}</span>
+          </li>
+        </ol>
+      </section>
+
       <p v-if="planned.notes" class="notes">{{ planned.notes }}</p>
     </ExpandableCard>
 
     <section v-if="planned.completed_workout_id" class="completed">
       <h2>Completed activity</h2>
-      <WorkoutView :workout-id="String(planned.completed_workout_id)" embedded />
+      <WorkoutView
+        :workout-id="String(planned.completed_workout_id)"
+        embedded
+        :prescription-overlay="overlay"
+      />
     </section>
+
+    <div v-if="editing" class="modal-backdrop" @click.self="editing = false">
+      <form class="modal" aria-label="Edit workout session" @submit.prevent="save">
+        <header>
+          <h2>Edit workout session</h2>
+          <button type="button" aria-label="Close" @click="editing = false">×</button>
+        </header>
+        <div class="modal-body">
+          <PlannedWorkoutEditor
+            v-model="draft"
+            :group="(planned.template_group ?? 'endurance') as TemplateGroup"
+            :ftp-watts="planned.ftp_used"
+            :map-watts="planned.map_used"
+          />
+          <p v-if="saveError" class="error">{{ saveError }}</p>
+        </div>
+        <footer>
+          <button type="button" @click="editing = false">Cancel</button>
+          <button type="submit" class="primary" :disabled="saving || !draft.name">
+            {{ saving ? "Saving…" : "Save changes" }}
+          </button>
+        </footer>
+      </form>
+    </div>
   </div>
 </template>
 
@@ -94,7 +309,7 @@ watch(() => [props.athleteId, props.plannedId], load);
   color: var(--content-tertiary);
 }
 
-.state.error {
+.error {
   color: var(--content-negative);
 }
 
@@ -105,24 +320,34 @@ watch(() => [props.athleteId, props.plannedId], load);
   gap: 1rem;
 }
 
-.session-heading {
+.session-heading,
+.actions,
+.modal header,
+.modal footer {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.6rem;
 }
 
 .session-heading h1,
 .session-heading p,
-.completed h2 {
+.completed h2,
+.prescription h2,
+.modal h2 {
   margin: 0;
 }
 
-.session-heading h1 {
+.session-heading h1,
+.completed h2,
+.prescription h2 {
   font-size: var(--text-size-section-title);
 }
 
-.session-heading p {
+.session-heading p,
+.metadata dt,
+.stats span,
+.prescription span {
   color: var(--content-tertiary);
   font-size: var(--text-size-caption);
 }
@@ -139,16 +364,37 @@ watch(() => [props.athleteId, props.plannedId], load);
   color: var(--content-positive);
 }
 
-.stats {
+.edit,
+.modal button {
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--background-tertiary);
+  color: var(--content-primary);
+}
+
+.metadata,
+.stats,
+.scorecard {
   display: grid;
   margin-top: 1rem;
   gap: 0.75rem;
   grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
 }
 
-.stats > div {
+.metadata div,
+.stats > div,
+.scorecard > div {
   display: grid;
-  gap: 0.15rem 0.4rem;
+  gap: 0.15rem;
+}
+
+.metadata dt,
+.metadata dd {
+  margin: 0;
+}
+
+.stats > div {
   grid-template-columns: auto 1fr;
 }
 
@@ -157,9 +403,20 @@ watch(() => [props.athleteId, props.plannedId], load);
   grid-row: span 2;
 }
 
-.stats span {
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
+.prescription {
+  margin-top: 1.2rem;
+}
+
+.prescription ol {
+  display: grid;
+  padding-left: 1.5rem;
+  gap: 0.45rem;
+}
+
+.prescription li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.7rem;
 }
 
 .notes {
@@ -174,6 +431,54 @@ watch(() => [props.athleteId, props.plannedId], load);
 
 .completed h2 {
   margin-bottom: 0.75rem;
-  font-size: var(--text-size-section-title);
+}
+
+.modal-backdrop {
+  position: fixed;
+  z-index: 110;
+  display: grid;
+  padding: 1.5rem;
+  background: var(--background-overlay);
+  inset: 0;
+  place-items: center;
+}
+
+.modal {
+  display: flex;
+  width: min(900px, 100%);
+  max-height: 94vh;
+  flex-direction: column;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--background-primary);
+  box-shadow: var(--shadow-modal);
+}
+
+.modal header,
+.modal footer {
+  padding: 0.8rem 1rem;
+  border-width: 0;
+  border-style: solid;
+  border-color: var(--border-primary);
+}
+
+.modal header {
+  border-bottom-width: 1px;
+}
+
+.modal footer {
+  justify-content: flex-end;
+  border-top-width: 1px;
+}
+
+.modal-body {
+  padding: 1rem;
+  overflow-y: auto;
+}
+
+.modal .primary {
+  border-color: var(--background-brand);
+  background: var(--background-brand);
+  color: var(--content-inverse);
 }
 </style>

@@ -13,6 +13,7 @@ const activities: ActivityDescriptor[] = [
     workoutId: null,
     day: "2026-08-23",
     title: "Sweet spot",
+    group: null,
   },
   {
     key: "workout-44",
@@ -21,6 +22,7 @@ const activities: ActivityDescriptor[] = [
     workoutId: 44,
     day: "2026-08-24",
     title: "Endurance",
+    group: null,
   },
 ];
 

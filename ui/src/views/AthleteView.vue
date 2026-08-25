@@ -14,10 +14,13 @@ import {
   type HrSource,
   type MapSource,
   type MatchAmbiguity,
+  type PlannedWorkoutCreate,
   type SyncProgressEvent,
   type ThresholdEvent,
   type ThresholdHistoryPage,
   type ThresholdMetric,
+  type WorkoutTemplateCreate,
+  type WorkoutTemplatePatch,
 } from "../lib/api";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
 import AthleteSettings from "../components/AthleteSettings.vue";
@@ -35,7 +38,7 @@ import SyncProgressLog from "../components/SyncProgressLog.vue";
 import FitnessWeeklySummary from "../components/FitnessWeeklySummary.vue";
 import ForecastingCalendar from "../components/ForecastingCalendar.vue";
 import ForecastingWeeklySummary from "../components/ForecastingWeeklySummary.vue";
-import SessionTypesCard from "../components/SessionTypesCard.vue";
+import WorkoutSessionsCard from "../components/WorkoutSessionsCard.vue";
 import PlanMatchModal from "../components/PlanMatchModal.vue";
 import {
   timeWindowLabel,
@@ -72,6 +75,7 @@ const powerCard = ref<InstanceType<typeof ProfilePowerCard> | null>(null);
 const hrCard = ref<InstanceType<typeof ProfileHrCard> | null>(null);
 const forecastingCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
 const forecastSummary = ref<InstanceType<typeof ForecastingWeeklySummary> | null>(null);
+const forecastingCalendar = ref<InstanceType<typeof ForecastingCalendar> | null>(null);
 const selectedActivity = ref<ActivityDescriptor | null>(null);
 const drawerActivities = ref<ActivityDescriptor[]>([]);
 
@@ -98,6 +102,7 @@ const LEGACY_BLOCK_KEYS: Record<string, string> = {
   "planning-forecast": "forecasting",
   "power-zones": "power",
   "profile-power-curve": "power",
+  "session-types": "workout-sessions",
 };
 
 function sectionFromRoute(): string {
@@ -806,19 +811,16 @@ function deletePlanned(id: number) {
 function loadTemplates() {
   return api.workoutTemplates();
 }
-function loadSessionTypes() {
-  return api.sessionTypes(props.athleteId);
+async function createWorkoutTemplate(body: WorkoutTemplateCreate) {
+  await api.createWorkoutTemplate(body);
 }
-async function createSessionType(body: Parameters<typeof api.createSessionType>[1]) {
-  await api.createSessionType(props.athleteId, body);
+async function patchWorkoutTemplate(id: string, body: WorkoutTemplatePatch) {
+  await api.patchWorkoutTemplate(id, body);
 }
-async function patchSessionType(id: number, body: Parameters<typeof api.patchSessionType>[2]) {
-  await api.patchSessionType(props.athleteId, id, body);
+async function archiveWorkoutTemplate(id: string) {
+  await api.deleteWorkoutTemplate(id);
 }
-async function deleteSessionType(id: number) {
-  await api.deleteSessionType(props.athleteId, id);
-}
-async function createPlannedFromSession(body: { planned_day: string; session_type_id: number }) {
+async function createPlanned(body: PlannedWorkoutCreate) {
   await api.createPlannedWorkout(props.athleteId, body);
 }
 async function linkPlannedWorkout(plannedId: number, workoutId: number) {
@@ -853,6 +855,11 @@ function openActivityDrawer(activity: ActivityDescriptor, activities: ActivityDe
 
 function closeActivityDrawer() {
   selectedActivity.value = null;
+}
+
+async function onPlannedChanged() {
+  await forecastingCalendar.value?.reload();
+  await forecastSummary.value?.reload();
 }
 
 function refreshScrollspy() {
@@ -1007,12 +1014,12 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
     },
     {
       key: "forecasting-weekly",
-      label: "Forecast",
+      label: "Fatigue-Fitness",
       parentKey: "forecasting",
     },
     {
-      key: "session-types",
-      label: "Session types",
+      key: "workout-sessions",
+      label: "Workout sessions",
       parentKey: "planning",
       icon: "fa-solid fa-layer-group",
     },
@@ -1249,12 +1256,15 @@ async function onSelect(key: string) {
           @expanded="onCardExpanded"
         >
           <ForecastingCalendar
+            ref="forecastingCalendar"
             :athlete-id="props.athleteId"
             :load-planned="loadPlanned"
             :load-workouts="loadWorkouts"
-            :load-session-types="loadSessionTypes"
+            :load-templates="loadTemplates"
             :delete-planned="deletePlanned"
-            :create-planned="createPlannedFromSession"
+            :create-planned="createPlanned"
+            :ftp-watts="athlete.ftp_watts"
+            :map-watts="athlete.map_watts"
             @open-activity="openActivityDrawer"
             @changed="forecastSummary?.reload()"
           />
@@ -1269,13 +1279,15 @@ async function onSelect(key: string) {
             </div>
           </template>
         </ExpandableCard>
-        <div id="block-session-types" data-block-key="session-types" class="block">
-          <SessionTypesCard
-            :load-session-types="loadSessionTypes"
+        <div id="block-workout-sessions" data-block-key="workout-sessions" class="block">
+          <WorkoutSessionsCard
+            :is-coach="currentUser?.is_coach ?? false"
             :load-templates="loadTemplates"
-            :create-session-type="createSessionType"
-            :patch-session-type="patchSessionType"
-            :delete-session-type="deleteSessionType"
+            :create-template="createWorkoutTemplate"
+            :patch-template="patchWorkoutTemplate"
+            :archive-template="archiveWorkoutTemplate"
+            :ftp-watts="athlete.ftp_watts"
+            :map-watts="athlete.map_watts"
           />
         </div>
         <PlanMatchModal
@@ -1302,6 +1314,7 @@ async function onSelect(key: string) {
     :activities="drawerActivities"
     @close="closeActivityDrawer"
     @select="selectedActivity = $event"
+    @changed="onPlannedChanged"
   />
 </template>
 

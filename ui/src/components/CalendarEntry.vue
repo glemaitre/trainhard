@@ -1,5 +1,8 @@
 <script setup lang="ts">
+import { computed } from "vue";
+import type { TemplateGroup } from "../lib/api";
 import { fmtDuration, fmtNumber } from "../lib/format";
+import { templateGroupColor } from "../lib/templateGroups";
 
 /** Kilometres without the unit — the route icon already says what the number is. */
 function fmtKmValue(metres: number | null | undefined): string {
@@ -18,6 +21,8 @@ const {
   distanceM = null,
   durationH = null,
   tss = null,
+  plannedTss = null,
+  group = null,
 } = defineProps<{
   kind: "planned" | "matched" | "actual";
   label: string;
@@ -27,15 +32,23 @@ const {
   durationH?: number | null;
   /** Estimated TSS on a plan, reported TSS on a ride. */
   tss?: number | null;
+  plannedTss?: number | null;
+  group?: TemplateGroup | null;
 }>();
 
 const emit = defineEmits<{ open: []; remove: [] }>();
+
+const entryStyle = computed(() => {
+  const color = templateGroupColor(group);
+  return color ? { borderLeftColor: color } : undefined;
+});
 </script>
 
 <template>
   <div
     class="entry"
     :class="kind"
+    :style="entryStyle"
     role="button"
     tabindex="0"
     @click.stop="emit('open')"
@@ -43,6 +56,18 @@ const emit = defineEmits<{ open: []; remove: [] }>();
     @keydown.space.prevent.stop="emit('open')"
   >
     <div class="head">
+      <i
+        v-if="kind === 'matched'"
+        class="fa-solid fa-circle-check status-icon done"
+        title="Completed as planned"
+        aria-label="Completed as planned"
+      />
+      <i
+        v-else-if="kind === 'planned'"
+        class="fa-solid fa-calendar-day status-icon upcoming"
+        title="Planned, not ridden yet"
+        aria-label="Planned, not ridden yet"
+      />
       <span class="title">{{ label }}</span>
       <button
         v-if="kind === 'planned'"
@@ -63,9 +88,31 @@ const emit = defineEmits<{ open: []; remove: [] }>();
         <i class="fa-solid fa-clock" aria-hidden="true" />
         <span class="value">{{ fmtDuration(durationH) }}</span>
       </span>
-      <span class="stat" :title="`TSS ${fmtNumber(tss)}`">
+      <span
+        class="stat"
+        :title="
+          kind === 'matched' &&
+          plannedTss != null &&
+          tss != null &&
+          Math.round(plannedTss) !== Math.round(tss)
+            ? `TSS ${fmtNumber(plannedTss)} planned, ${fmtNumber(tss)} completed`
+            : `TSS ${fmtNumber(tss)}`
+        "
+      >
         <i class="fa-solid fa-bolt" aria-hidden="true" />
-        <span class="value">{{ fmtNumber(tss) }}</span>
+        <span
+          v-if="
+            kind === 'matched' &&
+            plannedTss != null &&
+            tss != null &&
+            Math.round(plannedTss) !== Math.round(tss)
+          "
+          class="value"
+        >
+          <s>{{ fmtNumber(plannedTss) }}</s>
+          {{ fmtNumber(tss) }}
+        </span>
+        <span v-else class="value">{{ fmtNumber(tss) }}</span>
       </span>
     </div>
   </div>
@@ -107,6 +154,19 @@ const emit = defineEmits<{ open: []; remove: [] }>();
   min-width: 0;
   align-items: center;
   gap: 0.25rem;
+}
+
+.status-icon {
+  flex-shrink: 0;
+  font-size: var(--text-size-caption);
+}
+
+.status-icon.done {
+  color: var(--content-positive);
+}
+
+.status-icon.upcoming {
+  color: var(--content-secondary);
 }
 
 .title {

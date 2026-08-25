@@ -13,6 +13,7 @@ const busyDay = [
     distanceM: 52000,
     durationH: 1.75,
     tss: 92,
+    plannedTss: 80,
   },
   {
     kind: "planned" as const,

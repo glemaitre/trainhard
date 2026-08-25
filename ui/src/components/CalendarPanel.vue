@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { RouterLink } from "vue-router";
 import Simplebar from "simplebar-vue";
 import type { AthletePmc, PmcPoint, WorkoutSummary } from "../lib/api";
+import { workoutTss } from "../lib/activity";
 import { sportIcon, fmtDuration, fmtKm } from "../lib/format";
 import ExpandableCard from "./ExpandableCard.vue";
 
@@ -263,7 +264,7 @@ function fmtIsoShort(iso: string): string {
 function actualOrPlanned(w: WorkoutSummary, kind: "time" | "dist" | "tss"): number {
   if (kind === "time") return w.total_time_actual_h ?? w.total_time_planned_h ?? 0;
   if (kind === "dist") return w.distance_actual_m ?? w.distance_planned_m ?? 0;
-  return w.tss_actual ?? w.tss_planned ?? 0;
+  return workoutTss(w) ?? 0;
 }
 
 const weeks = computed<WeekRow[]>(() => {

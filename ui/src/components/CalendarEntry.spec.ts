@@ -24,6 +24,22 @@ describe("CalendarEntry", () => {
     expect(wrapper.find(".fa-route").exists()).toBe(true);
     expect(wrapper.find(".fa-clock").exists()).toBe(true);
     expect(wrapper.find(".fa-bolt").exists()).toBe(true);
+    expect(wrapper.get('[aria-label="Planned, not ridden yet"]').classes()).toContain(
+      "fa-calendar-day"
+    );
+  });
+
+  it("shows planned TSS struck through when the completed TSS differs", () => {
+    const wrapper = mountEntry({
+      kind: "matched",
+      label: "Sweet spot 2x20",
+      tss: 92,
+      plannedTss: 80,
+    });
+
+    expect(wrapper.get(".stats").text()).toContain("80");
+    expect(wrapper.get(".stats").text()).toContain("92");
+    expect(wrapper.get("s").text()).toBe("80");
   });
 
   it("opens a matched plan from pointer and keyboard", async () => {
@@ -37,6 +53,8 @@ describe("CalendarEntry", () => {
 
     expect(wrapper.get(".entry").classes()).toContain("matched");
     expect(wrapper.get(".title").text()).toBe("Sweet spot 2x20");
+    expect(wrapper.find('[aria-label="Completed as planned"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Planned, not ridden yet"]').exists()).toBe(false);
     expect(wrapper.get(".stats").text()).toContain("92");
     await wrapper.get(".entry").trigger("click");
     await wrapper.get(".entry").trigger("keydown", { key: "Enter" });
@@ -65,5 +83,25 @@ describe("CalendarEntry", () => {
     expect(wrapper.find('[aria-label="Remove planned workout"]').exists()).toBe(false);
     expect(wrapper.get(".stats").text()).toContain("12");
     expect(wrapper.get(".stats").text()).toContain("28");
+  });
+
+  it("uses the workout group token without replacing matched status", () => {
+    const wrapper = mountEntry({
+      kind: "matched",
+      label: "Sprint",
+      group: "sprint",
+    });
+
+    expect(wrapper.get(".entry").classes()).toContain("matched");
+    expect(wrapper.get(".entry").attributes("style")).toContain(
+      "border-left-color: var(--workout-group-sprint)"
+    );
+  });
+
+  it("keeps the legacy status fallback when the group is null", () => {
+    const wrapper = mountEntry({ kind: "planned", label: "Legacy", group: null });
+
+    expect(wrapper.get(".entry").attributes("style")).toBeUndefined();
+    expect(wrapper.get(".entry").classes()).toContain("planned");
   });
 });

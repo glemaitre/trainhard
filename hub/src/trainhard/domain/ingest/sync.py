@@ -122,10 +122,14 @@ def upsert_athlete(session: Session, athlete: dict[str, Any]) -> uuid.UUID:
 def _ensure_workout_stub(
     session: Session, athlete_id: uuid.UUID, w: dict[str, Any]
 ) -> tuple[int, bool]:
-    """Insert a workout calendar stub if missing; never overwrite an existing row."""
+    """Insert a workout stub and fill missing canonical summary values."""
     wid = int(w["workoutId"])
     row = session.get(Workout, wid)
     if row is not None:
+        if row.tss_actual is None and w.get("tssActual") is not None:
+            row.tss_actual = float(w["tssActual"])
+        if row.completed is None and w.get("completed") is not None:
+            row.completed = bool(w["completed"])
         return wid, False
     session.add(
         Workout(
@@ -133,6 +137,8 @@ def _ensure_workout_stub(
             athlete_id=athlete_id,
             workout_day=_parse_date(w.get("workoutDay") or w.get("startTimePlanned")),
             title=w.get("title"),
+            completed=w.get("completed"),
+            tss_actual=float(w["tssActual"]) if w.get("tssActual") is not None else None,
         )
     )
     return wid, True
@@ -261,10 +267,12 @@ def _hr_curve_rows(ride: Ride, workout_id: int, parsed: ParsedFit) -> list[RideH
     ]
 
 
-def _copy_ride_hr_to_workout(session: Session, workout_id: int, ride: Ride) -> None:
+def _copy_ride_metrics_to_workout(session: Session, workout_id: int, ride: Ride) -> None:
     workout = session.get(Workout, workout_id)
     if workout is None:
         return
+    if workout.tss_actual is None and ride.training_stress_score is not None:
+        workout.tss_actual = ride.training_stress_score
     if ride.max_heart_rate is not None and (
         workout.max_hr is None or ride.max_heart_rate > workout.max_hr
     ):
@@ -290,7 +298,7 @@ def _store_ride(session: Session, workout_id: int, workout_file_id: int, parsed:
     for row in _hr_curve_rows(ride, workout_id, parsed):
         ride.hr_curve.append(row)
     session.add(ride)
-    _copy_ride_hr_to_workout(session, workout_id, ride)
+    _copy_ride_metrics_to_workout(session, workout_id, ride)
 
 
 async def sync_workout_files(
@@ -408,7 +416,7 @@ def backfill_hr_curves(
             stmt = stmt.where(Ride.workout_id.in_(workout_ids))
         for ride, wf in session.execute(stmt).all():
             stats["considered"] += 1
-            _copy_ride_hr_to_workout(session, ride.workout_id, ride)
+            _copy_ride_metrics_to_workout(session, ride.workout_id, ride)
             try:
                 raw = storage.get(wf)
             except FileNotFoundError:

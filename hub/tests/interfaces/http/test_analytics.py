@@ -6,7 +6,7 @@ from datetime import date, timedelta
 from fastapi.testclient import TestClient
 from trainhard.domain.analytics.hr_curve import NBINS as HR_NBINS
 from trainhard.domain.analytics.power_curve import NBINS
-from trainhard.domain.ingest.sync import _copy_ride_hr_to_workout
+from trainhard.domain.ingest.sync import _copy_ride_metrics_to_workout
 from trainhard.infrastructure.database.models import (
     PlannedWorkout,
     Ride,
@@ -200,7 +200,9 @@ def test_analytics_requires_access(client: TestClient, registered_user: dict[str
     assert resp.status_code == 403
 
 
-def test_copy_ride_hr_onto_workout(client: TestClient, registered_user: dict[str, str]) -> None:
+def test_copy_ride_metrics_onto_workout(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
     athlete_id = _owned_id(client, registered_user)
     workout_id = uuid.uuid4().int % 2_000_000_000 + 2_000_000
     day = date.today() - timedelta(days=1)
@@ -222,15 +224,17 @@ def test_copy_ride_hr_onto_workout(client: TestClient, registered_user: dict[str
             sport="cycling",
             max_heart_rate=191.0,
             avg_heart_rate=148.0,
+            training_stress_score=72.0,
         )
         session.add(ride)
         session.flush()
-        _copy_ride_hr_to_workout(session, workout_id, ride)
+        _copy_ride_metrics_to_workout(session, workout_id, ride)
         session.flush()
         workout = session.get(Workout, workout_id)
         assert workout is not None
         assert workout.max_hr == 191.0
         assert workout.avg_hr == 148.0
+        assert workout.tss_actual == 72.0
 
 
 def test_pmc_skips_linked_planned_tss(client: TestClient, registered_user: dict[str, str]) -> None:

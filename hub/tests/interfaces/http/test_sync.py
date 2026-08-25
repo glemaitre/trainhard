@@ -135,6 +135,7 @@ def test_sync_inserts_workout_stub_without_overwriting_athlete(
     assert rows[0]["workout_id"] == TP_WORKOUT_ID
     assert rows[0]["title"] == TP_WORKOUT_TITLE
     assert str(rows[0]["workout_day"]) == TP_WORKOUT_DAY
+    assert rows[0]["tss_actual"] == 45
 
     with session_scope() as session:
         stub = session.get(Workout, TP_WORKOUT_ID)
