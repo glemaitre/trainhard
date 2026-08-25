@@ -1,0 +1,303 @@
+import type {
+  ExpandedPrescriptionStep,
+  PowerBasis,
+  PowerTarget,
+  PrescriptionNode,
+  PrescriptionStep,
+  TrackPoint,
+  WorkoutPrescription,
+} from "./api";
+import { POWER_ZONE_ROWS } from "./zones";
+
+export const FTP_OVER_MAP = 0.79;
+export const ASSUMED_SPEED_MPS = 7.5;
+
+export function timeEnd(durationS: number): PrescriptionStep["end"] {
+  return { kind: "time", duration_s: Math.max(1, durationS) };
+}
+
+export function timeStep(
+  label: string,
+  durationS: number,
+  basis: PowerBasis,
+  value: number | null,
+  extra: Partial<PrescriptionStep> = {}
+): PrescriptionStep {
+  return {
+    type: "step",
+    label,
+    end: timeEnd(durationS),
+    power: extra.power ?? { basis, value, min: null, max: null },
+    power_end: extra.power_end ?? null,
+    cadence: extra.cadence ?? null,
+    hr: extra.hr ?? null,
+  };
+}
+
+export function powerMidpoint(target: PowerTarget): number | null {
+  if (target.basis === "free") return null;
+  if (target.value != null) return target.value;
+  if (target.min != null && target.max != null) return (target.min + target.max) / 2;
+  return null;
+}
+
+export function powerTargetLabel(target: PowerTarget): string {
+  if (target.basis === "free") return "Free";
+  const midpoint = powerMidpoint(target);
+  if (target.basis === "watts") {
+    if (target.min != null && target.max != null) {
+      return `${Math.round(target.min)}–${Math.round(target.max)} W`;
+    }
+    return `${Math.round(midpoint ?? 0)} W`;
+  }
+  const system = target.basis === "ftp" ? "coggan" : "grappe";
+  const zone = POWER_ZONE_ROWS.find((row) => {
+    const spec = row[system];
+    return (
+      midpoint != null &&
+      (spec.lower == null || midpoint >= spec.lower) &&
+      (spec.upper == null || midpoint <= spec.upper)
+    );
+  });
+  if (!zone) return target.basis.toUpperCase();
+  const name = system === "grappe" ? zone.grappe.englishName : zone.label;
+  return `${zone[system].key} · ${name}`;
+}
+
+export function stepDurationS(step: PrescriptionStep): number {
+  if (step.end.kind === "time") return step.end.duration_s;
+  if (step.end.kind === "distance") {
+    if (step.end.expected_duration_s) return step.end.expected_duration_s;
+    return Math.max(1, Math.round(step.end.distance_m / ASSUMED_SPEED_MPS));
+  }
+  return 0;
+}
+
+function flatten(nodes: PrescriptionNode[]): PrescriptionStep[] {
+  const out: PrescriptionStep[] = [];
+  for (const node of nodes) {
+    if (node.type === "step") out.push(node);
+    else {
+      const children = flatten(node.nodes);
+      for (let i = 0; i < node.count; i++)
+        out.push(...children.map((child) => structuredClone(child)));
+    }
+  }
+  return out;
+}
+
+function resolvePower(
+  target: PowerTarget,
+  ftpWatts: number | null,
+  mapWatts: number | null
+): { watts: number | null; pctFtp: number; minWatts: number | null; maxWatts: number | null } {
+  if (target.basis === "free") {
+    return { watts: null, pctFtp: 0, minWatts: null, maxWatts: null };
+  }
+  const asWattsPct = (raw: number) => {
+    if (target.basis === "ftp") {
+      return { watts: ftpWatts != null ? ftpWatts * raw : null, pctFtp: raw };
+    }
+    if (target.basis === "map") {
+      const watts = mapWatts != null ? mapWatts * raw : null;
+      const pctFtp = watts != null && ftpWatts != null ? watts / ftpWatts : raw / FTP_OVER_MAP;
+      return { watts, pctFtp };
+    }
+    return { watts: raw, pctFtp: ftpWatts != null ? raw / ftpWatts : 0 };
+  };
+  const mid = powerMidpoint(target);
+  if (mid == null) return { watts: null, pctFtp: 0, minWatts: null, maxWatts: null };
+  const resolved = asWattsPct(mid);
+  if (target.min != null && target.max != null) {
+    return {
+      watts: resolved.watts,
+      pctFtp: resolved.pctFtp,
+      minWatts: asWattsPct(target.min).watts,
+      maxWatts: asWattsPct(target.max).watts,
+    };
+  }
+  return {
+    watts: resolved.watts,
+    pctFtp: resolved.pctFtp,
+    minWatts: resolved.watts,
+    maxWatts: resolved.watts,
+  };
+}
+
+function timedCopy(step: PrescriptionStep, durationS: number): PrescriptionStep {
+  const next = structuredClone(step);
+  if (next.end.kind === "distance") next.end.expected_duration_s = durationS;
+  else next.end = timeEnd(durationS);
+  return next;
+}
+
+function prepareSource(steps: PrescriptionStep[], totalDurationS: number | null) {
+  const known = steps.reduce(
+    (sum, step) => sum + (step.end.kind === "open" ? 0 : stepDurationS(step)),
+    0
+  );
+  const openIndexes = steps
+    .map((step, index) => (step.end.kind === "open" ? index : -1))
+    .filter((index) => index >= 0);
+  if (totalDurationS == null && openIndexes.length === 0) return { source: steps, target: known };
+  if (totalDurationS == null && known === 0) {
+    throw new Error("open steps require an explicit total duration");
+  }
+  const target = totalDurationS ?? known;
+  const leftover = Math.max(0, target - known);
+  const openDurations = new Map<number, number>();
+  if (openIndexes.length && leftover > 0) {
+    const base = Math.floor(leftover / openIndexes.length);
+    const extra = leftover % openIndexes.length;
+    openIndexes.forEach((index, rank) => openDurations.set(index, base + (rank < extra ? 1 : 0)));
+  }
+  const source = steps.flatMap((step, index) => {
+    if (step.end.kind !== "open") return [step];
+    const duration = openDurations.get(index) ?? 0;
+    return duration > 0 ? [timedCopy(step, duration)] : [];
+  });
+  return { source, target };
+}
+
+export function expandPrescription(
+  prescription: WorkoutPrescription,
+  options: {
+    ftpWatts?: number | null;
+    mapWatts?: number | null;
+    totalDurationS?: number | null;
+  } = {}
+): ExpandedPrescriptionStep[] {
+  const flattened = flatten(prescription.nodes);
+  const { source, target } = prepareSource(flattened, options.totalDurationS ?? null);
+  if (target <= 0) throw new Error("total duration must be positive");
+  const selected: PrescriptionStep[] = [];
+  let remaining = target;
+  let index = 0;
+  while (remaining > 0 && source.length) {
+    if (index >= source.length) {
+      if (prescription.duration_behavior === "fill" && prescription.remaining_target) {
+        selected.push(
+          timeStep("Remaining time", remaining, "free", null, {
+            power: prescription.remaining_target,
+          })
+        );
+        break;
+      }
+      index = 0;
+    }
+    const step = source[index];
+    const duration = Math.min(stepDurationS(step), remaining);
+    selected.push(timedCopy(step, duration));
+    remaining -= duration;
+    index += 1;
+  }
+  return selected.map((step) => {
+    const start = resolvePower(step.power, options.ftpWatts ?? null, options.mapWatts ?? null);
+    let pctFtp = start.pctFtp;
+    let minWatts = start.minWatts;
+    let maxWatts = start.maxWatts;
+    let endWatts: number | null = null;
+    if (step.power_end) {
+      const end = resolvePower(step.power_end, options.ftpWatts ?? null, options.mapWatts ?? null);
+      endWatts = end.watts;
+      pctFtp = (pctFtp + end.pctFtp) / 2;
+      const mins = [minWatts, end.minWatts].filter((value): value is number => value != null);
+      const maxes = [maxWatts, end.maxWatts].filter((value): value is number => value != null);
+      minWatts = mins.length ? Math.min(...mins) : null;
+      maxWatts = maxes.length ? Math.max(...maxes) : null;
+    }
+    return {
+      ...step,
+      duration_s: stepDurationS(step),
+      resolved_watts: start.watts,
+      resolved_watts_end: endWatts,
+      resolved_watts_min: minWatts,
+      resolved_watts_max: maxWatts,
+      pct_ftp: pctFtp,
+    };
+  });
+}
+
+export function estimatePrescription(steps: ExpandedPrescriptionStep[]) {
+  const durationS = steps.reduce((sum, step) => sum + step.duration_s, 0);
+  if (!durationS) return { duration_s: 0, intensity_factor: 0, tss: 0 };
+  const fourth = steps.reduce((sum, step) => sum + step.duration_s * step.pct_ftp ** 4, 0);
+  const intensityFactor = (fourth / durationS) ** 0.25;
+  return {
+    duration_s: durationS,
+    intensity_factor: intensityFactor,
+    tss: (durationS / 3600) * intensityFactor ** 2 * 100,
+  };
+}
+
+export function prescriptionOverlay(steps: ExpandedPrescriptionStep[]): {
+  xs: number[];
+  ys: (number | null)[];
+} {
+  const xs: number[] = [];
+  const ys: (number | null)[] = [];
+  let t = 0;
+  for (const step of steps) {
+    xs.push(t);
+    ys.push(step.resolved_watts);
+    t += step.duration_s;
+    xs.push(t);
+    ys.push(step.resolved_watts_end ?? step.resolved_watts);
+  }
+  return { xs, ys };
+}
+
+export function prescriptionCompliance(
+  steps: ExpandedPrescriptionStep[],
+  points: TrackPoint[]
+): number | null {
+  const scored = points.filter((point) => point.t != null && point.power != null);
+  if (!scored.length) return null;
+  let hits = 0;
+  let counted = 0;
+  for (const point of scored) {
+    const t = point.t!;
+    let cursor = 0;
+    const step = steps.find((item) => {
+      const next = cursor + item.duration_s;
+      const inside = t >= cursor && t < next;
+      cursor = next;
+      return inside;
+    });
+    if (!step || step.power.basis === "free") continue;
+    const lo = step.resolved_watts_min ?? step.resolved_watts;
+    const hi = step.resolved_watts_max ?? step.resolved_watts;
+    if (lo == null || hi == null) continue;
+    counted += 1;
+    const power = point.power!;
+    const pad = lo === hi ? lo * 0.05 : 0;
+    if (power >= lo - pad && power <= hi + pad) hits += 1;
+  }
+  return counted ? hits / counted : null;
+}
+
+export function nodeDurationS(node: PrescriptionNode): number {
+  if (node.type === "step") return stepDurationS(node);
+  return node.count * node.nodes.reduce((sum, child) => sum + nodeDurationS(child), 0);
+}
+
+export function formatPowerTarget(
+  target: PowerTarget,
+  ftpWatts?: number | null,
+  mapWatts?: number | null
+): string {
+  if (target.basis === "free") return "Free";
+  const scale = target.basis === "watts" ? 1 : 100;
+  const display = (raw: number) =>
+    target.basis === "watts" ? String(Math.round(raw)) : String(Math.round(raw * scale));
+  const suffix = (raw: string) =>
+    target.basis === "watts" ? `${raw} W` : `${raw}% ${target.basis.toUpperCase()}`;
+  let text: string;
+  if (target.min != null && target.max != null)
+    text = suffix(`${display(target.min)}–${display(target.max)}`);
+  else if (target.value != null) text = suffix(display(target.value));
+  else return "—";
+  const resolved = resolvePower(target, ftpWatts ?? null, mapWatts ?? null).watts;
+  if (resolved != null && target.basis !== "watts") text += ` · ${Math.round(resolved)} W`;
+  return text;
+}

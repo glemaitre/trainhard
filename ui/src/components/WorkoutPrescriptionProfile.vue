@@ -1,0 +1,75 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import type { TemplateGroup, WorkoutPrescription } from "../lib/api";
+import { expandPrescription } from "../lib/prescription";
+import { templateGroupColor } from "../lib/templateGroups";
+
+const props = defineProps<{
+  prescription: WorkoutPrescription;
+  group?: TemplateGroup | null;
+  ftpWatts?: number | null;
+  mapWatts?: number | null;
+  totalDurationS?: number | null;
+}>();
+
+const steps = computed(() => {
+  try {
+    return expandPrescription(props.prescription, {
+      ftpWatts: props.ftpWatts,
+      mapWatts: props.mapWatts,
+      totalDurationS: props.totalDurationS,
+    });
+  } catch {
+    return [];
+  }
+});
+const color = computed(() => templateGroupColor(props.group) ?? "var(--color-brand)");
+</script>
+
+<template>
+  <div class="profile" role="img" aria-label="Workout power profile">
+    <span
+      v-for="(step, index) in steps"
+      :key="index"
+      class="block"
+      :class="{ free: step.power.basis === 'free' }"
+      :style="{
+        flexGrow: step.duration_s,
+        flexBasis: 0,
+        background: color,
+        opacity: Math.min(1, 0.35 + step.pct_ftp * 0.55),
+      }"
+      :title="step.label"
+    />
+    <span v-if="!steps.length" class="empty" />
+  </div>
+</template>
+
+<style scoped>
+.profile {
+  display: flex;
+  overflow: hidden;
+  height: 1.35rem;
+  border-radius: var(--radius-sm);
+  background: var(--background-tertiary);
+}
+
+.block {
+  min-width: 2px;
+}
+
+.block.free {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--background-tertiary),
+    var(--background-tertiary) 4px,
+    var(--border-secondary) 4px,
+    var(--border-secondary) 8px
+  );
+  opacity: 1 !important;
+}
+
+.empty {
+  flex: 1;
+}
+</style>
