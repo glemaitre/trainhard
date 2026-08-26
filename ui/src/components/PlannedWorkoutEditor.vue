@@ -1,20 +1,33 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { PlannedWorkoutPatch, BlockLayoutStep, TemplateGroup, BlockLayout } from "../lib/api";
+import type {
+  PlannedWorkoutPatch,
+  BlockLayoutNode,
+  BlockLayoutStep,
+  TemplateGroup,
+  BlockLayout,
+} from "../lib/api";
 import { fmtDuration, fmtKm, fmtNumber } from "../lib/format";
 import {
   MAX_DISTANCE_KM,
   estimateBlockLayout,
   expandBlockLayout,
+  flattenBlockLayout,
+  powerTargetLabel,
+  stepDurationS,
+  stepPctFtp,
   timeStep,
 } from "../lib/blockLayout";
-import { TEMPLATE_GROUPS, templateGroupLabel } from "../lib/templateGroups";
+import { TEMPLATE_GROUPS, templateGroupColor, templateGroupLabel } from "../lib/templateGroups";
 import DropdownMenu from "./DropdownMenu.vue";
 import DurationInput from "./DurationInput.vue";
 import ExpandableCard from "./ExpandableCard.vue";
 import MenuSelect, { type MenuSelectOption } from "./MenuSelect.vue";
 import NumericInput from "./NumericInput.vue";
 import BlockLayoutStepCard from "./BlockLayoutStepCard.vue";
+
+/** Intensity that reaches the bar's darkest shade, so shades compare across sessions. */
+const POWER_CEILING_PCT_FTP = 1.5;
 
 const props = withDefaults(
   defineProps<{
@@ -38,6 +51,7 @@ const groupOptions = computed<MenuSelectOption[]>(() =>
   TEMPLATE_GROUPS.map((item) => ({ value: item.value, label: item.label }))
 );
 const groupLabel = computed(() => templateGroupLabel(props.group) ?? props.group);
+const groupColor = computed(() => templateGroupColor(props.group) ?? "var(--color-brand)");
 
 const blockLayout = computed<BlockLayout>(
   () =>
@@ -67,6 +81,29 @@ const summaryDuration = computed(() => {
   const seconds = props.modelValue.total_duration_s ?? estimate.value.duration_s;
   return seconds > 0 ? seconds / 3600 : null;
 });
+
+/**
+ * Vertical profile of one top-level block, the horizontal session sparkline
+ * turned on its side: repeats are unrolled the same way, so a 4× block shows its
+ * pattern four times. Segment height tracks duration, shade tracks intensity.
+ */
+function powerSegments(node: BlockLayoutNode) {
+  return flattenBlockLayout([node]).map((step) => {
+    const pct = stepPctFtp(step, props.ftpWatts, props.mapWatts);
+    const grow = Math.max(1, stepDurationS(step));
+    const title = powerTargetLabel(step.power);
+    if (pct == null) return { title, class: { free: true }, style: { flexGrow: grow } };
+    return {
+      title,
+      class: { free: false },
+      style: {
+        flexGrow: grow,
+        background: groupColor.value,
+        opacity: 0.3 + Math.min(1, pct / POWER_CEILING_PCT_FTP) * 0.7,
+      },
+    };
+  });
+}
 
 function update(patch: Partial<PlannedWorkoutPatch>) {
   emit("update:modelValue", { ...props.modelValue, ...patch });
@@ -156,7 +193,12 @@ function convertToRepeat(nodeIndex: number) {
 
 <template>
   <div class="planned-workout-editor">
-    <ExpandableCard :title="summaryTitle" icon="fa-solid fa-bicycle" aria-label="Workout summary">
+    <ExpandableCard
+      :title="summaryTitle"
+      icon="fa-solid fa-bicycle"
+      initially-expanded
+      aria-label="Workout summary"
+    >
       <template v-if="editingSummary" #title>
         <input
           class="title-input"
@@ -325,6 +367,17 @@ function convertToRepeat(nodeIndex: number) {
 
           <div class="timeline">
             <template v-for="(node, nodeIndex) in blockLayout.nodes" :key="nodeIndex">
+              <span class="power-profile" aria-hidden="true">
+                <span
+                  v-for="(segment, segmentIndex) in powerSegments(node)"
+                  :key="segmentIndex"
+                  class="power-bar"
+                  :class="segment.class"
+                  :style="segment.style"
+                  :title="segment.title"
+                />
+              </span>
+
               <ExpandableCard
                 v-if="node.type === 'repeat'"
                 class="repeat-card"
@@ -347,7 +400,17 @@ function convertToRepeat(nodeIndex: number) {
                     times
                   </label>
                   <span v-else class="repeat-count">{{ node.count }} times</span>
-                  <DropdownMenu align="right" :scrollable="false">
+                  <button
+                    v-if="editingRepeat === nodeIndex"
+                    type="button"
+                    class="icon-action"
+                    aria-label="Done editing repeated block"
+                    title="Done"
+                    @click="editingRepeat = null"
+                  >
+                    <i class="fa-solid fa-check" aria-hidden="true" />
+                  </button>
+                  <DropdownMenu v-else align="right" :scrollable="false">
                     <template #trigger="{ open, toggle, triggerAttrs }">
                       <button
                         v-bind="triggerAttrs"
@@ -366,25 +429,16 @@ function convertToRepeat(nodeIndex: number) {
                         type="button"
                         class="action-option"
                         role="menuitem"
-                        :aria-label="
-                          editingRepeat === nodeIndex
-                            ? 'Done editing repeated block'
-                            : 'Edit repeated block'
-                        "
+                        aria-label="Edit repeated block"
                         @click="
                           () => {
                             close();
-                            editingRepeat = editingRepeat === nodeIndex ? null : nodeIndex;
+                            editingRepeat = nodeIndex;
                           }
                         "
                       >
-                        <i
-                          :class="
-                            editingRepeat === nodeIndex ? 'fa-solid fa-check' : 'fa-solid fa-pen'
-                          "
-                          aria-hidden="true"
-                        />
-                        {{ editingRepeat === nodeIndex ? "Done" : "Edit" }}
+                        <i class="fa-solid fa-pen" aria-hidden="true" />
+                        Edit
                       </button>
                       <button
                         type="button"
@@ -613,9 +667,54 @@ h3 {
   font-size: var(--text-size-section-title);
 }
 
+/* The profile cell shares a grid row with its card, so the browser stretches it
+ * to exactly the card's height without measuring anything. Rows sit flush so the
+ * column reads as one unbroken bar, and the cards carry the spacing themselves,
+ * half of it each side of a row boundary. */
 .timeline {
   display: grid;
+  column-gap: var(--numbers-10);
+  grid-template-columns: var(--numbers-10) 1fr;
+}
+
+.timeline > :not(.power-profile) {
+  margin-block: calc(var(--numbers-10) / 2);
+}
+
+.repeat-steps {
+  display: grid;
   gap: var(--numbers-10);
+}
+
+.power-profile {
+  display: flex;
+  overflow: hidden;
+  flex-direction: column;
+}
+
+.power-profile:first-child {
+  border-top-left-radius: var(--radius-sm);
+  border-top-right-radius: var(--radius-sm);
+}
+
+.power-profile:nth-last-child(2) {
+  border-bottom-left-radius: var(--radius-sm);
+  border-bottom-right-radius: var(--radius-sm);
+}
+
+.power-bar {
+  min-height: var(--numbers-1);
+  flex-basis: 0;
+}
+
+.power-bar.free {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--background-tertiary),
+    var(--background-tertiary) var(--numbers-4),
+    var(--border-secondary) var(--numbers-4),
+    var(--border-secondary) var(--numbers-8)
+  );
 }
 
 .repeat-count {
@@ -671,11 +770,6 @@ h3 {
 .action-option.danger:hover:not(:disabled) {
   background: var(--background-hover);
   color: var(--content-negative);
-}
-
-.repeat-steps {
-  display: grid;
-  gap: var(--numbers-10);
 }
 
 @media (width <= 760px) {

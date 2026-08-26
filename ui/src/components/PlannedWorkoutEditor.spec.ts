@@ -77,8 +77,10 @@ function factory(value = draft()) {
   return wrapper;
 }
 
-async function showBlocks(wrapper: ReturnType<typeof factory>) {
-  await wrapper.get('[aria-label="Workout summary"] .more').trigger("click");
+function barShades(wrapper: ReturnType<typeof factory>): number[] {
+  return wrapper
+    .findAll(".power-bar")
+    .map((bar) => Number.parseFloat((bar.element as HTMLElement).style.opacity));
 }
 
 async function editBlock(wrapper: ReturnType<typeof factory>, label = "Z2 · Endurance") {
@@ -87,7 +89,7 @@ async function editBlock(wrapper: ReturnType<typeof factory>, label = "Z2 · End
 }
 
 describe("PlannedWorkoutEditor", () => {
-  it("renders the summary and derives the block name from its FTP zone", async () => {
+  it("renders the summary and derives the block name from its FTP zone", () => {
     const wrapper = factory();
 
     const summary = wrapper.get('[aria-label="Workout summary"]');
@@ -97,12 +99,16 @@ describe("PlannedWorkoutEditor", () => {
     expect(summary.text()).toContain("30.0 km");
     expect(summary.text()).toContain("42");
     expect(wrapper.find('[aria-label="Total time"]').exists()).toBe(false);
-    expect(wrapper.find(".step-card").exists()).toBe(false);
-
-    await showBlocks(wrapper);
     expect(wrapper.get(".step-card .title-text").text()).toContain("Z2 · Endurance");
     expect(wrapper.text()).not.toContain("Old manual label");
     expect(wrapper.find('[aria-label="Step label"]').exists()).toBe(false);
+  });
+
+  it("opens the block layout without waiting for See more", () => {
+    const wrapper = factory();
+
+    expect(wrapper.get(".more").text()).toContain("See less");
+    expect(wrapper.get(".block-layout h3").text()).toBe("Block layout");
   });
 
   it("edits title, time, and distance after switching the summary to edit mode", async () => {
@@ -152,7 +158,6 @@ describe("PlannedWorkoutEditor", () => {
   it("edits a step duration with hour, minute, and second precision", async () => {
     const wrapper = factory();
 
-    await showBlocks(wrapper);
     await editBlock(wrapper);
     await wrapper.get('[aria-label="Step duration hours"]').setValue("00");
     await wrapper.get('[aria-label="Step duration minutes"]').setValue("12");
@@ -178,7 +183,6 @@ describe("PlannedWorkoutEditor", () => {
   it("edits a MAP power range inline and persists its generated zone label", async () => {
     const wrapper = factory();
 
-    await showBlocks(wrapper);
     await editBlock(wrapper);
     const selects = wrapper.findAll(".block-fields select");
 
@@ -200,7 +204,6 @@ describe("PlannedWorkoutEditor", () => {
   it("adds one optional cadence range as a secondary target", async () => {
     const wrapper = factory();
 
-    await showBlocks(wrapper);
     await editBlock(wrapper);
     const selects = wrapper.findAll(".block-fields select");
 
@@ -220,7 +223,6 @@ describe("PlannedWorkoutEditor", () => {
   it("edits the repeated block from its outer actions menu", async () => {
     const wrapper = factory(repeatDraft());
 
-    await showBlocks(wrapper);
     expect(wrapper.get('[aria-label="Repeated block"] .repeat-count').text()).toBe("3 times");
     expect(wrapper.find('[aria-label="Repeat count"]').exists()).toBe(false);
     expect(wrapper.findAll(".repeat-steps [aria-label^='Actions for']")).toHaveLength(0);
@@ -236,15 +238,16 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.findAll(".repeat-steps .step-card")).toHaveLength(2);
     expect(wrapper.findAll(".repeat-steps .block-fields")).toHaveLength(2);
 
-    await wrapper.get('[aria-label="Actions for repeated block"]').trigger("click");
+    // While editing, the ellipsis is replaced by the tick that leaves edit mode.
+    expect(wrapper.find('[aria-label="Actions for repeated block"]').exists()).toBe(false);
     await wrapper.get('[aria-label="Done editing repeated block"]').trigger("click");
     expect(wrapper.findAll(".repeat-steps .recap")).toHaveLength(2);
+    expect(wrapper.find('[aria-label="Actions for repeated block"]').exists()).toBe(true);
   });
 
   it("removes only the whole repeated block", async () => {
     const wrapper = factory(repeatWithSiblingDraft());
 
-    await showBlocks(wrapper);
     expect(wrapper.findAll(".repeat-steps [aria-label^='Actions for']")).toHaveLength(0);
     await wrapper.get('[aria-label="Actions for repeated block"]').trigger("click");
     await wrapper.get('[aria-label="Remove repeated block"]').trigger("click");
@@ -257,7 +260,6 @@ describe("PlannedWorkoutEditor", () => {
   it("disables remove on the last remaining top-level block", async () => {
     const wrapper = factory();
 
-    await showBlocks(wrapper);
     await wrapper.get('[aria-label="Actions for Z2 · Endurance"]').trigger("click");
     expect(
       wrapper.get('[aria-label="Remove Z2 · Endurance"]').attributes("disabled")
@@ -270,7 +272,6 @@ describe("PlannedWorkoutEditor", () => {
   it("adds a block or a repeat from the plus menu", async () => {
     const wrapper = factory();
 
-    await showBlocks(wrapper);
     await wrapper.get('[aria-label="Add block"]').trigger("click");
     await wrapper
       .findAll(".add-option")
@@ -298,7 +299,6 @@ describe("PlannedWorkoutEditor", () => {
   it("converts a single block to a repeated block in place", async () => {
     const wrapper = factory();
 
-    await showBlocks(wrapper);
     await wrapper.get('[aria-label="Actions for Z2 · Endurance"]').trigger("click");
     await wrapper.get('[aria-label="Convert Z2 · Endurance to repeated block"]').trigger("click");
 
@@ -321,5 +321,55 @@ describe("PlannedWorkoutEditor", () => {
       ],
     });
     expect(wrapper.find('[aria-label="Repeated block"]').exists()).toBe(true);
+  });
+
+  it("draws one group-coloured profile per top-level block, with repeats unrolled", () => {
+    const wrapper = factory(repeatWithSiblingDraft());
+
+    const profiles = wrapper.findAll(".power-profile");
+    expect(profiles).toHaveLength(2);
+    // The 3× repeat replays its two inner steps three times.
+    expect(profiles[0].findAll(".power-bar")).toHaveLength(6);
+    expect(profiles[1].findAll(".power-bar")).toHaveLength(1);
+    expect(wrapper.findAll(".repeat-steps .power-bar")).toHaveLength(0);
+
+    const bars = wrapper.findAll(".power-bar");
+    expect(bars[0].attributes("style")).toContain("var(--workout-group-endurance)");
+    // Segment height follows the step durations, 300 s of work then 180 s of
+    // recovery.
+    expect(bars.map((bar) => (bar.element as HTMLElement).style.flexGrow)).toEqual([
+      "300",
+      "180",
+      "300",
+      "180",
+      "300",
+      "180",
+      "3600",
+    ]);
+
+    // Work at 105% FTP, recovery at 55%, the sibling step at 65%, all shaded
+    // against the 150% ceiling.
+    const [work, recover] = barShades(wrapper);
+    expect(work).toBeCloseTo(0.79, 2);
+    expect(recover).toBeCloseTo(0.557, 2);
+    expect(barShades(wrapper).at(-1)).toBeCloseTo(0.603, 2);
+  });
+
+  it("stripes the bar for a block with no power target", () => {
+    const value = draft();
+    value.block_layout!.nodes = [
+      {
+        type: "step",
+        label: "Free",
+        end: { kind: "time", duration_s: 3600 },
+        power: { basis: "free", value: null },
+        cadence: null,
+      },
+    ];
+    const wrapper = factory(value);
+
+    const bar = wrapper.get(".power-bar");
+    expect(bar.classes()).toContain("free");
+    expect((bar.element as HTMLElement).style.opacity).toBe("");
   });
 });

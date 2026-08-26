@@ -7,6 +7,7 @@ const {
   isExpandable = true,
   hideToggleButton = false,
   flush = false,
+  initiallyExpanded = false,
 } = defineProps<{
   title: string;
   icon: string;
@@ -14,6 +15,8 @@ const {
   hideToggleButton?: boolean;
   /** Drop inner-pane padding (maps, edge-to-edge tables). */
   flush?: boolean;
+  /** Open the extra pane on mount. Callers can still collapse it. */
+  initiallyExpanded?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -21,7 +24,7 @@ const emit = defineEmits<{
 }>();
 
 const slots = useSlots();
-const isExpanded = ref(false);
+const isExpanded = ref(initiallyExpanded);
 
 const showToggle = computed(
   () => Boolean(slots.expandableContent) && isExpandable && !hideToggleButton
@@ -81,9 +84,19 @@ defineExpose({ expand, collapse });
       </div>
     </Transition>
 
-    <button v-if="showToggle" type="button" class="more" @click="toggle">
-      <span>{{ isExpanded ? "See less" : "See more" }}</span>
-      <i class="fa-solid fa-chevron-right" :class="{ open: isExpanded }" aria-hidden="true" />
+    <button
+      v-if="showToggle"
+      type="button"
+      class="more"
+      :aria-expanded="isExpanded"
+      @click="toggle"
+    >
+      <span class="label">
+        <!-- Sizer holds the wider of the two labels so the chevron never shifts. -->
+        <span class="sizer" aria-hidden="true">See more</span>
+        <span class="text">{{ isExpanded ? "See less" : "See more" }}</span>
+      </span>
+      <i class="fa-solid fa-chevron-down" :class="{ open: isExpanded }" aria-hidden="true" />
     </button>
   </section>
 </template>
@@ -179,6 +192,19 @@ defineExpose({ expand, collapse });
   color: var(--content-brand-strong);
 }
 
+.label {
+  display: grid;
+  grid-template-areas: "label";
+}
+
+.label > * {
+  grid-area: label;
+}
+
+.sizer {
+  visibility: hidden;
+}
+
 .more i {
   margin-left: var(--numbers-8);
   font-size: var(--text-size-tiny);
@@ -186,7 +212,7 @@ defineExpose({ expand, collapse });
 }
 
 .more i.open {
-  transform: rotate(90deg);
+  transform: rotate(180deg);
 }
 
 .inner {

@@ -17,10 +17,9 @@ function factory(value = step()) {
   return mount(BlockLayoutStepCard, { props: { step: value, ftpWatts: 300, mapWatts: 400 } });
 }
 
-async function chooseAction(wrapper: ReturnType<typeof factory>, name: "Edit" | "Done" | "Remove") {
+async function chooseAction(wrapper: ReturnType<typeof factory>, name: "Edit" | "Remove") {
   await wrapper.get('[aria-label="Actions for Z2 · Endurance"]').trigger("click");
-  const label = name === "Done" ? "Done editing Z2 · Endurance" : `${name} Z2 · Endurance`;
-  await wrapper.get(`[aria-label="${label}"]`).trigger("click");
+  await wrapper.get(`[aria-label="${name} Z2 · Endurance"]`).trigger("click");
 }
 
 describe("BlockLayoutStepCard", () => {
@@ -35,16 +34,18 @@ describe("BlockLayoutStepCard", () => {
     expect(wrapper.find(".more").exists()).toBe(false);
   });
 
-  it("swaps the recap for the fields while editing", async () => {
+  it("swaps the recap for the fields while editing, and the ellipsis for a tick", async () => {
     const wrapper = factory();
 
     await chooseAction(wrapper, "Edit");
     expect(wrapper.find(".recap").exists()).toBe(false);
     expect(wrapper.get(".block-fields").text()).toContain("Power");
+    expect(wrapper.find('[aria-label="Actions for Z2 · Endurance"]').exists()).toBe(false);
 
-    await chooseAction(wrapper, "Done");
+    await wrapper.get('[aria-label="Done editing Z2 · Endurance"]').trigger("click");
     expect(wrapper.find(".block-fields").exists()).toBe(false);
     expect(wrapper.find(".recap").exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Actions for Z2 · Endurance"]').exists()).toBe(true);
   });
 
   it("patches the power range with the zone label it generates", async () => {

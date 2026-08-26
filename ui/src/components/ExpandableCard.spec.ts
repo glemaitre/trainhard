@@ -50,13 +50,16 @@ describe("ExpandableCard", () => {
     });
 
     expect(wrapper.text()).not.toContain("More");
+    expect(wrapper.get(".more").attributes("aria-expanded")).toBe("false");
     await wrapper.get(".more").trigger("click");
     expect(wrapper.text()).toContain("More");
-    expect(wrapper.get(".more").text()).toContain("See less");
+    expect(wrapper.get(".more .text").text()).toBe("See less");
+    expect(wrapper.get(".more").attributes("aria-expanded")).toBe("true");
     expect(wrapper.emitted("expanded")).toEqual([[true]]);
 
     await wrapper.get(".more").trigger("click");
-    expect(wrapper.get(".more").text()).toContain("See more");
+    expect(wrapper.get(".more .text").text()).toBe("See more");
+    expect(wrapper.get(".more").attributes("aria-expanded")).toBe("false");
     expect(wrapper.emitted("expanded")).toEqual([[true], [false]]);
   });
 

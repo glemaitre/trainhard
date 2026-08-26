@@ -159,7 +159,17 @@ function changeSecondaryRange(edge: "min" | "max", value: number | null) {
     :aria-label="label"
   >
     <template v-if="!hideActions" #actions>
-      <DropdownMenu align="right" :scrollable="false">
+      <button
+        v-if="isEditing"
+        type="button"
+        class="icon-action"
+        :aria-label="`Done editing ${label}`"
+        title="Done"
+        @click="localEditing = false"
+      >
+        <i class="fa-solid fa-check" aria-hidden="true" />
+      </button>
+      <DropdownMenu v-else align="right" :scrollable="false">
         <template #trigger="{ open, toggle, triggerAttrs }">
           <button
             v-bind="triggerAttrs"
@@ -178,16 +188,16 @@ function changeSecondaryRange(edge: "min" | "max", value: number | null) {
             type="button"
             class="menu-option"
             role="menuitem"
-            :aria-label="isEditing ? `Done editing ${label}` : `Edit ${label}`"
+            :aria-label="`Edit ${label}`"
             @click="
               () => {
                 close();
-                localEditing = !localEditing;
+                localEditing = true;
               }
             "
           >
-            <i :class="isEditing ? 'fa-solid fa-check' : 'fa-solid fa-pen'" aria-hidden="true" />
-            {{ isEditing ? "Done" : "Edit" }}
+            <i class="fa-solid fa-pen" aria-hidden="true" />
+            Edit
           </button>
           <button
             v-if="convertible"

@@ -44,6 +44,17 @@ export function powerMidpoint(target: PowerTarget): number | null {
   return null;
 }
 
+/** Resolved intensity of one step, or `null` when it has no measurable target. */
+export function stepPctFtp(
+  step: BlockLayoutStep,
+  ftpWatts?: number | null,
+  mapWatts?: number | null
+): number | null {
+  if (step.power.basis === "free") return null;
+  const { pctFtp } = resolvePower(step.power, ftpWatts ?? null, mapWatts ?? null);
+  return pctFtp > 0 ? pctFtp : null;
+}
+
 export function powerTargetLabel(target: PowerTarget): string {
   if (target.basis === "free") return "Free";
   const midpoint = powerMidpoint(target);
@@ -76,12 +87,13 @@ export function stepDurationS(step: BlockLayoutStep): number {
   return 0;
 }
 
-function flatten(nodes: BlockLayoutNode[]): BlockLayoutStep[] {
+/** Every step in playback order, with repeats unrolled. */
+export function flattenBlockLayout(nodes: BlockLayoutNode[]): BlockLayoutStep[] {
   const out: BlockLayoutStep[] = [];
   for (const node of nodes) {
     if (node.type === "step") out.push(toRaw(node));
     else {
-      const children = flatten(node.nodes);
+      const children = flattenBlockLayout(node.nodes);
       for (let i = 0; i < node.count; i++)
         out.push(...children.map((child) => structuredClone(child)));
     }
@@ -170,7 +182,7 @@ export function expandBlockLayout(
     totalDurationS?: number | null;
   } = {}
 ): ExpandedBlockLayoutStep[] {
-  const flattened = flatten(block_layout.nodes);
+  const flattened = flattenBlockLayout(block_layout.nodes);
   const { source, target } = prepareSource(flattened, options.totalDurationS ?? null);
   if (target <= 0) throw new Error("total duration must be positive");
   const selected: BlockLayoutStep[] = [];
