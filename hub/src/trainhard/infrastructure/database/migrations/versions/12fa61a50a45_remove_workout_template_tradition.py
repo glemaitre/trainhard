@@ -21,11 +21,11 @@ def upgrade() -> None:
         """
         UPDATE planned_workouts
         SET params = jsonb_set(
-            params,
+            params::jsonb,
             '{snapshot,metadata}',
-            (params #> '{snapshot,metadata}') - 'tradition'
-        )
-        WHERE params #> '{snapshot,metadata}' ? 'tradition'
+            (params::jsonb #> '{snapshot,metadata}') - 'tradition'
+        )::json
+        WHERE (params::jsonb #> '{snapshot,metadata}') ? 'tradition'
         """
     )
     op.drop_column("workout_session_templates", "tradition")

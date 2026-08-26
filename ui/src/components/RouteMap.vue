@@ -177,7 +177,7 @@ onBeforeUnmount(() => {
 .route-map {
   overflow: hidden;
   height: clamp(240px, 50vh, 380px);
-  border: 1px solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
 }
 </style>

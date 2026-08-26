@@ -144,11 +144,18 @@ describe("AthleteBreadcrumb", () => {
         options: [{ key: "power-curve", label: "Power curve" }],
         select,
       },
+      entry: {
+        activeKey: "power-curve-history",
+        label: "History",
+        options: [{ key: "power-curve-history", label: "History" }],
+        select,
+      },
     });
 
     const segments = wrapper.findAllComponents(BreadcrumbSelect);
-    expect(segments).toHaveLength(2);
+    expect(segments).toHaveLength(3);
     expect(segments[0].text()).toContain("Analysis");
     expect(segments[1].text()).toContain("Power curve");
+    expect(segments[2].text()).toContain("History");
   });
 });

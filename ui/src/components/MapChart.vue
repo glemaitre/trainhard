@@ -326,13 +326,13 @@ const equation = computed(() => {
 .map-chart {
   display: flex;
   flex-direction: column;
-  gap: 0.55rem;
+  gap: var(--numbers-9);
 }
 
 .readout {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: var(--numbers-4);
 }
 
 .methods {
@@ -343,8 +343,8 @@ const equation = computed(() => {
 
 .methods th,
 .methods td {
-  padding: 0.32rem 0.55rem;
-  border-bottom: 1px solid var(--border-primary);
+  padding: var(--numbers-6) var(--numbers-9);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   text-align: left;
 }
 
@@ -378,8 +378,8 @@ const equation = computed(() => {
   height: var(--chart-height, clamp(320px, 60vh, 480px));
   box-sizing: border-box;
   flex-direction: column;
-  padding: 0.85rem 1rem 0.9rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-14) var(--numbers-16) var(--numbers-14);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
 }

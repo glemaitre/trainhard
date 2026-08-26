@@ -23,8 +23,8 @@ const planned: PlannedWorkout = {
   template_category: null,
   template_group: null,
   snapshot_name: null,
-  snapshot_source_prescription: null,
-  snapshot_prescription: null,
+  snapshot_source_block_layout: null,
+  snapshot_block_layout: null,
   snapshot_metadata: null,
   session_type_name: "Sweet spot",
 };
@@ -55,7 +55,7 @@ const template: WorkoutTemplate = {
   description: "Steady",
   default_duration_s: 3600,
   default_distance_m: 30000,
-  prescription: {
+  block_layout: {
     nodes: [
       {
         type: "step",
@@ -163,6 +163,24 @@ describe("ForecastingCalendar", () => {
 
     await clickWeeks(wrapper, "Previous week", 3);
     expect(wrapper.get(".cal-title").text()).toBe("August 2026");
+  });
+
+  it("stops a stepped week clear of the pinned weekday row", async () => {
+    freezeToday();
+    const { wrapper } = await mountCalendar();
+    const scroller = wrapper.get(".grid-scroll").element;
+    const offsets: number[] = [];
+    Object.defineProperty(scroller, "scrollTop", {
+      configurable: true,
+      get: () => offsets.at(-1) ?? 0,
+      set: (value: number) => offsets.push(value),
+    });
+
+    await clickWeeks(wrapper, "Next week", 1);
+
+    // Row five of the seeded list: its 1px gap only, so the 26px weekday row
+    // stays above the day numbers instead of over them.
+    expect(offsets.at(-1)).toBe(1 + 5 * 251);
   });
 
   it("pulls in earlier weeks when stepping past the top of the list", async () => {

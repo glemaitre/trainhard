@@ -413,11 +413,11 @@ watch(
 
 <style scoped>
 .training-summary {
-  margin-bottom: 1.25rem;
+  margin-bottom: var(--numbers-20);
 }
 
 .placeholder {
-  padding: 1rem 0;
+  padding: var(--numbers-16) 0;
   color: var(--content-tertiary);
   font-size: var(--text-size-body);
 }
@@ -431,8 +431,8 @@ watch(
   display: flex;
   flex-direction: column;
   align-items: center;
-  margin-bottom: 0.75rem;
-  gap: 0.25rem;
+  margin-bottom: var(--numbers-12);
+  gap: var(--numbers-4);
   text-align: center;
 }
 
@@ -449,7 +449,7 @@ watch(
   color: var(--content-secondary);
   font-size: var(--text-size-body);
   font-variant-numeric: tabular-nums;
-  gap: 0.6rem;
+  gap: var(--numbers-10);
 }
 
 .ts-totals strong {
@@ -465,10 +465,10 @@ watch(
   display: flex;
   width: fit-content;
   justify-content: center;
-  padding: 0.2rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-4);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-md);
-  margin-top: 0.85rem;
+  margin-top: var(--numbers-14);
   margin-right: auto;
   margin-left: auto;
   background: var(--background-secondary);
@@ -476,9 +476,9 @@ watch(
 }
 
 .ts-metric-toggle button {
-  padding: 0.35rem 0.85rem;
+  padding: var(--numbers-6) var(--numbers-14);
   border: none;
-  border-radius: calc(var(--radius-md) - 2px);
+  border-radius: calc(var(--radius-md) - var(--numbers-1));
   background: transparent;
   color: var(--content-secondary);
   cursor: pointer;

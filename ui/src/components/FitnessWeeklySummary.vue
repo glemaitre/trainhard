@@ -530,7 +530,7 @@ watch(window, load, { deep: true, immediate: true });
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 .section-heading,
@@ -547,7 +547,7 @@ watch(window, load, { deep: true, immediate: true });
   justify-content: space-between;
   color: var(--content-secondary);
   font-size: var(--text-size-caption);
-  gap: 0.65rem 1rem;
+  gap: var(--numbers-10) var(--numbers-16);
   line-height: var(--line-height-snug);
 }
 
@@ -560,29 +560,29 @@ watch(window, load, { deep: true, immediate: true });
 
 .legend-frame {
   display: inline-flex;
-  padding: 0.3rem 0.55rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-4) var(--numbers-9);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
 }
 
 .heading-controls {
   flex-wrap: wrap;
-  gap: 0.65rem;
+  gap: var(--numbers-10);
 }
 
 .segmented {
   width: fit-content;
-  padding: 0.2rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-4);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-md);
   background: var(--background-secondary);
 }
 
 .segmented button {
-  padding: 0.35rem 0.8rem;
+  padding: var(--numbers-6) var(--numbers-12);
   border: none;
-  border-radius: calc(var(--radius-md) - 2px);
+  border-radius: calc(var(--radius-md) - var(--numbers-1));
   background: transparent;
   color: var(--content-secondary);
   cursor: pointer;
@@ -597,7 +597,7 @@ watch(window, load, { deep: true, immediate: true });
 }
 
 .state {
-  padding: 1rem 0;
+  padding: var(--numbers-16) 0;
   margin: 0;
   color: var(--content-tertiary);
   font-size: var(--text-size-body);
@@ -616,8 +616,8 @@ watch(window, load, { deep: true, immediate: true });
   overflow: hidden;
   height: var(--chart-height, clamp(280px, 55vh, 420px));
   box-sizing: border-box;
-  padding: 0.85rem 1rem 0.9rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-14) var(--numbers-16) var(--numbers-14);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
 }
@@ -632,8 +632,8 @@ watch(window, load, { deep: true, immediate: true });
   position: absolute;
   z-index: 2;
   min-width: 11.5rem;
-  padding: 0.5rem 0.65rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-8) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   box-shadow: var(--shadow-popover);
@@ -645,7 +645,7 @@ watch(window, load, { deep: true, immediate: true });
 }
 
 .chart-tooltip .title {
-  margin: 0 0 0.4rem;
+  margin: 0 0 var(--numbers-6);
   color: var(--content-primary);
   font-weight: var(--font-weight-semibold);
 }
@@ -655,15 +655,15 @@ watch(window, load, { deep: true, immediate: true });
   flex-direction: column;
   padding: 0;
   margin: 0;
-  gap: 0.25rem;
+  gap: var(--numbers-4);
   list-style: none;
 }
 
 .chart-tooltip li {
   display: grid;
   align-items: center;
-  gap: 0.4rem;
-  grid-template-columns: 0.9rem minmax(0, 1fr) auto;
+  gap: var(--numbers-6);
+  grid-template-columns: var(--numbers-14) minmax(0, 1fr) auto;
 }
 
 .chart-tooltip i {
@@ -683,22 +683,22 @@ watch(window, load, { deep: true, immediate: true });
 
 .metric-option {
   display: flex;
-  min-height: 2.25rem;
+  min-height: var(--numbers-36);
   align-items: center;
-  padding: 0.4rem 0.8rem;
+  padding: var(--numbers-6) var(--numbers-12);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--content-secondary);
   cursor: pointer;
   font: inherit;
-  gap: 0.55rem;
+  gap: var(--numbers-9);
   text-align: left;
   white-space: nowrap;
 }
 
 .metric-option i {
-  width: 1rem;
+  width: var(--numbers-16);
   flex-shrink: 0;
   font-size: var(--text-size-caption);
   text-align: center;
@@ -712,7 +712,7 @@ watch(window, load, { deep: true, immediate: true });
 
 .table-wrap {
   max-width: 100%;
-  border: 1px solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   overflow-x: auto;
 }
@@ -727,8 +727,8 @@ table {
 
 th,
 td {
-  padding: 0.55rem 0.8rem;
-  border-bottom: 1px solid var(--border-muted);
+  padding: var(--numbers-9) var(--numbers-12);
+  border-bottom: var(--stroke-width-md) solid var(--border-muted);
 }
 
 th {
@@ -765,25 +765,25 @@ tbody tr:hover {
 .pagination {
   min-width: 52rem;
   justify-content: space-between;
-  padding: 0.55rem 0.8rem;
+  padding: var(--numbers-9) var(--numbers-12);
   background: var(--background-tertiary);
   color: var(--content-secondary);
   font-size: var(--text-size-supporting);
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 .page-actions {
-  gap: 0.65rem;
+  gap: var(--numbers-10);
 }
 
 .page-actions button {
   display: inline-flex;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: var(--numbers-28);
+  height: var(--numbers-28);
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid var(--border-secondary);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-card);
   color: var(--content-secondary);

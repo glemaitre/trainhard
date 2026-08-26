@@ -447,7 +447,7 @@ defineExpose({ reload: load });
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 .section-heading,
@@ -464,7 +464,7 @@ defineExpose({ reload: load });
   justify-content: space-between;
   color: var(--content-secondary);
   font-size: var(--text-size-caption);
-  gap: 0.65rem 1rem;
+  gap: var(--numbers-10) var(--numbers-16);
   line-height: var(--line-height-snug);
 }
 
@@ -477,29 +477,29 @@ defineExpose({ reload: load });
 
 .heading-controls {
   flex-wrap: wrap;
-  gap: 0.65rem;
+  gap: var(--numbers-10);
 }
 
 .legend-frame {
   display: inline-flex;
-  padding: 0.3rem 0.55rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-4) var(--numbers-9);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
 }
 
 .segmented {
   width: fit-content;
-  padding: 0.2rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-4);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-md);
   background: var(--background-secondary);
 }
 
 .segmented button {
-  padding: 0.35rem 0.8rem;
+  padding: var(--numbers-6) var(--numbers-12);
   border: none;
-  border-radius: calc(var(--radius-md) - 2px);
+  border-radius: calc(var(--radius-md) - var(--numbers-1));
   background: transparent;
   color: var(--content-secondary);
   cursor: pointer;
@@ -514,7 +514,7 @@ defineExpose({ reload: load });
 }
 
 .state {
-  padding: 1rem 0;
+  padding: var(--numbers-16) 0;
   margin: 0;
   color: var(--content-tertiary);
   font-size: var(--text-size-body);
@@ -528,11 +528,11 @@ defineExpose({ reload: load });
   display: flex;
   min-width: 14rem;
   flex-direction: column;
-  padding-bottom: 0.35rem;
+  padding-bottom: var(--numbers-6);
 }
 
 .range-section .heading {
-  padding: 0.6rem 0.8rem 0.4rem;
+  padding: var(--numbers-10) var(--numbers-12) var(--numbers-6);
   margin: 0;
   color: var(--content-primary);
   font-size: var(--text-size-body);
@@ -543,15 +543,15 @@ defineExpose({ reload: load });
 .range-menu {
   display: flex;
   align-items: center;
-  padding: 0.35rem 1rem 0.35rem 1.6rem;
+  padding: var(--numbers-6) var(--numbers-16) var(--numbers-6) var(--numbers-26);
   color: var(--content-secondary);
-  gap: 0.35rem;
+  gap: var(--numbers-6);
   white-space: nowrap;
 }
 
 .range-menu input {
-  padding: 0.2rem 0.35rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-4) var(--numbers-6);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);
@@ -560,10 +560,10 @@ defineExpose({ reload: load });
 }
 
 .apply {
-  padding: 0.25rem 0.6rem;
+  padding: var(--numbers-4) var(--numbers-10);
   border: 0;
   border-radius: var(--radius-sm);
-  margin-left: 0.15rem;
+  margin-left: var(--numbers-1);
   background: var(--background-brand);
   color: var(--content-inverse);
   font: inherit;
@@ -580,7 +580,7 @@ defineExpose({ reload: load });
 /* Frame matching PmcChart and PowerCurveCompare on the other cards. */
 .table-wrap {
   max-width: 100%;
-  border: 1px solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   overflow-x: auto;
 }
@@ -595,8 +595,8 @@ table {
 
 th,
 td {
-  padding: 0.55rem 0.8rem;
-  border-bottom: 1px solid var(--border-muted);
+  padding: var(--numbers-9) var(--numbers-12);
+  border-bottom: var(--stroke-width-md) solid var(--border-muted);
 }
 
 th {
@@ -633,25 +633,25 @@ tbody tr:hover {
 .pagination {
   min-width: 52rem;
   justify-content: space-between;
-  padding: 0.55rem 0.8rem;
+  padding: var(--numbers-9) var(--numbers-12);
   background: var(--background-tertiary);
   color: var(--content-secondary);
   font-size: var(--text-size-supporting);
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 .page-actions {
-  gap: 0.65rem;
+  gap: var(--numbers-10);
 }
 
 .page-actions button {
   display: inline-flex;
-  width: 1.75rem;
-  height: 1.75rem;
+  width: var(--numbers-28);
+  height: var(--numbers-28);
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid var(--border-secondary);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-card);
   color: var(--content-secondary);

@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import type { AthleteDetail, AthleteEditPayload, ZoneGroup, ZoneRow } from "../lib/api";
 import { defaultGroup } from "../lib/zones";
 import ExpandableCard from "./ExpandableCard.vue";
+import NumericInput from "./NumericInput.vue";
 
 const props = defineProps<{
   athlete: AthleteDetail;
@@ -18,24 +19,11 @@ const settings = computed(() => props.athlete.settings ?? null);
 const powerGroup = computed<ZoneGroup | null>(() => defaultGroup(settings.value?.powerZones));
 const hrGroup = computed<ZoneGroup | null>(() => defaultGroup(settings.value?.heartRateZones));
 
-/**
- * Vue applies the `.number` modifier automatically to `<input type="number">`,
- * so these drafts start as a string and become a number once edited.
- */
-type NumericDraft = string | number;
-
-function parseNumericDraft(value: NumericDraft): number | null {
-  const text = String(value).trim();
-  if (!text) return null;
-  const parsed = Number(text);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 const perfEditing = ref(false);
 const perfSaving = ref(false);
 const perfError = ref<string | null>(null);
-const draftPowerThreshold = ref<NumericDraft>("");
-const draftHrMax = ref<NumericDraft>("");
+const draftPowerThreshold = ref<number | null>(null);
+const draftHrMax = ref<number | null>(null);
 const draftPowerZones = ref<ZoneRow[]>([]);
 const draftHrZones = ref<ZoneRow[]>([]);
 
@@ -49,10 +37,8 @@ function cloneZones(zones: ZoneRow[] | null | undefined): ZoneRow[] {
 
 function startPerfEdit() {
   perfError.value = null;
-  draftPowerThreshold.value =
-    powerGroup.value?.threshold != null ? String(powerGroup.value.threshold) : "";
-  draftHrMax.value =
-    hrGroup.value?.maximumHeartRate != null ? String(hrGroup.value.maximumHeartRate) : "";
+  draftPowerThreshold.value = powerGroup.value?.threshold ?? null;
+  draftHrMax.value = hrGroup.value?.maximumHeartRate ?? null;
   draftPowerZones.value = cloneZones(powerGroup.value?.zones);
   draftHrZones.value = cloneZones(hrGroup.value?.zones);
   perfEditing.value = true;
@@ -77,8 +63,8 @@ async function savePerf() {
   perfSaving.value = true;
   perfError.value = null;
   try {
-    const ftp = parseNumericDraft(draftPowerThreshold.value);
-    const hrMax = parseNumericDraft(draftHrMax.value);
+    const ftp = draftPowerThreshold.value;
+    const hrMax = draftHrMax.value;
 
     const powerUpdated: ZoneGroup = {
       ...(powerGroup.value ?? { workoutTypeId: 0 }),
@@ -211,7 +197,7 @@ function rangeLabel(z: ZoneRow): string {
           <div class="zone-block">
             <label class="threshold-field">
               FTP (W)
-              <input v-model="draftPowerThreshold" type="number" min="0" step="1" />
+              <NumericInput v-model="draftPowerThreshold" integer :min="0" />
             </label>
             <table class="zone-table edit-table">
               <thead>
@@ -226,10 +212,22 @@ function rangeLabel(z: ZoneRow): string {
                 <tr v-for="(z, i) in draftPowerZones" :key="i">
                   <td><input v-model="z.label" type="text" class="cell-input" /></td>
                   <td>
-                    <input v-model.number="z.minimum" type="number" class="cell-input num" />
+                    <NumericInput
+                      :model-value="z.minimum"
+                      integer
+                      :min="0"
+                      class="cell-input num"
+                      @update:model-value="z.minimum = $event ?? 0"
+                    />
                   </td>
                   <td>
-                    <input v-model.number="z.maximum" type="number" class="cell-input num" />
+                    <NumericInput
+                      :model-value="z.maximum"
+                      integer
+                      :min="0"
+                      class="cell-input num"
+                      @update:model-value="z.maximum = $event ?? 0"
+                    />
                   </td>
                   <td>
                     <button type="button" class="icon-btn" @click="removePowerZone(i)">
@@ -244,7 +242,7 @@ function rangeLabel(z: ZoneRow): string {
           <div class="zone-block">
             <label class="threshold-field">
               HR max (bpm)
-              <input v-model="draftHrMax" type="number" min="0" step="1" />
+              <NumericInput v-model="draftHrMax" integer :min="0" />
             </label>
             <table class="zone-table edit-table">
               <thead>
@@ -259,10 +257,22 @@ function rangeLabel(z: ZoneRow): string {
                 <tr v-for="(z, i) in draftHrZones" :key="i">
                   <td><input v-model="z.label" type="text" class="cell-input" /></td>
                   <td>
-                    <input v-model.number="z.minimum" type="number" class="cell-input num" />
+                    <NumericInput
+                      :model-value="z.minimum"
+                      integer
+                      :min="0"
+                      class="cell-input num"
+                      @update:model-value="z.minimum = $event ?? 0"
+                    />
                   </td>
                   <td>
-                    <input v-model.number="z.maximum" type="number" class="cell-input num" />
+                    <NumericInput
+                      :model-value="z.maximum"
+                      integer
+                      :min="0"
+                      class="cell-input num"
+                      @update:model-value="z.maximum = $event ?? 0"
+                    />
                   </td>
                   <td>
                     <button type="button" class="icon-btn" @click="removeHrZone(i)">
@@ -285,21 +295,21 @@ function rangeLabel(z: ZoneRow): string {
 .athlete-profile {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 .card-actions {
   display: flex;
   flex-wrap: wrap;
   margin-left: auto;
-  gap: 0.45rem;
+  gap: var(--numbers-8);
 }
 
 .action-btn {
   display: inline-flex;
   align-items: center;
-  padding: 0.35rem 0.75rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-6) var(--numbers-12);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-secondary);
@@ -307,7 +317,7 @@ function rangeLabel(z: ZoneRow): string {
   font: inherit;
   font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);
-  gap: 0.4rem;
+  gap: var(--numbers-6);
   transition:
     color 0.12s ease,
     border-color 0.12s ease,
@@ -332,15 +342,15 @@ function rangeLabel(z: ZoneRow): string {
 }
 
 .action-error {
-  margin: 0.65rem 0 0;
+  margin: var(--numbers-10) 0 0;
   color: var(--content-negative);
   font-size: var(--text-size-supporting);
 }
 
 .threshold-field input,
 .cell-input {
-  padding: 0.45rem 0.55rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-8) var(--numbers-9);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);
@@ -349,7 +359,7 @@ function rangeLabel(z: ZoneRow): string {
 
 .zones-row {
   display: grid;
-  gap: 1rem;
+  gap: var(--numbers-16);
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
@@ -362,8 +372,8 @@ function rangeLabel(z: ZoneRow): string {
 .zone-block-header {
   display: flex;
   align-items: center;
-  margin-bottom: 0.5rem;
-  gap: 0.5rem;
+  margin-bottom: var(--numbers-8);
+  gap: var(--numbers-8);
 }
 
 .zone-title {
@@ -372,8 +382,8 @@ function rangeLabel(z: ZoneRow): string {
 }
 
 .threshold-pill {
-  padding: 0.18rem 0.55rem;
-  border: 1px solid var(--border-brand-subtle);
+  padding: var(--numbers-1) var(--numbers-9);
+  border: var(--stroke-width-md) solid var(--border-brand-subtle);
   border-radius: 999px;
   background: var(--background-brand-subtle);
   color: var(--color-brand-hover);
@@ -384,22 +394,22 @@ function rangeLabel(z: ZoneRow): string {
 .threshold-field {
   display: flex;
   flex-direction: column;
-  margin-bottom: 0.65rem;
+  margin-bottom: var(--numbers-10);
   font-size: var(--text-size-supporting);
-  gap: 0.3rem;
+  gap: var(--numbers-4);
 }
 
 .zone-table {
   width: 100%;
-  margin-bottom: 0.5rem;
+  margin-bottom: var(--numbers-8);
   border-collapse: collapse;
   font-size: var(--text-size-control-lg);
   font-variant-numeric: tabular-nums;
 }
 
 .zone-table th {
-  padding: 0 0 0.35rem;
-  border-bottom: 1px solid var(--border-primary);
+  padding: 0 0 var(--numbers-6);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   color: var(--content-tertiary);
   font-size: var(--text-size-tiny-md);
   font-weight: var(--font-weight-semibold);
@@ -409,12 +419,12 @@ function rangeLabel(z: ZoneRow): string {
 }
 
 .zone-table td {
-  padding: 0.45rem 0;
-  border-bottom: 1px solid var(--border-muted);
+  padding: var(--numbers-8) 0;
+  border-bottom: var(--stroke-width-md) solid var(--border-muted);
 }
 
 .zone-num {
-  width: 2rem;
+  width: var(--numbers-32);
   color: var(--color-brand);
   font-weight: var(--font-weight-bold);
 }
@@ -425,12 +435,12 @@ function rangeLabel(z: ZoneRow): string {
 }
 
 .cell-input.num {
-  width: 4.5rem;
+  width: var(--numbers-72);
   text-align: right;
 }
 
 .icon-btn {
-  padding: 0.2rem;
+  padding: var(--numbers-4);
   border: none;
   background: transparent;
   color: var(--content-tertiary);

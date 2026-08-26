@@ -288,7 +288,7 @@ export type StepEnd =
   | { kind: "distance"; distance_m: number; expected_duration_s?: number | null }
   | { kind: "open" };
 
-export interface PrescriptionStep {
+export interface BlockLayoutStep {
   type: "step";
   label: string;
   end: StepEnd;
@@ -298,21 +298,21 @@ export interface PrescriptionStep {
   hr?: HeartRateTarget | null;
 }
 
-export interface PrescriptionRepeat {
+export interface BlockLayoutRepeat {
   type: "repeat";
   count: number;
-  nodes: PrescriptionNode[];
+  nodes: BlockLayoutNode[];
 }
 
-export type PrescriptionNode = PrescriptionStep | PrescriptionRepeat;
+export type BlockLayoutNode = BlockLayoutStep | BlockLayoutRepeat;
 
-export interface WorkoutPrescription {
-  nodes: PrescriptionNode[];
+export interface BlockLayout {
+  nodes: BlockLayoutNode[];
   duration_behavior: "repeat" | "fill";
   remaining_target: PowerTarget | null;
 }
 
-export interface ExpandedPrescriptionStep extends PrescriptionStep {
+export interface ExpandedBlockLayoutStep extends BlockLayoutStep {
   duration_s: number;
   resolved_watts: number | null;
   resolved_watts_end?: number | null;
@@ -331,7 +331,7 @@ export interface WorkoutTemplate {
   environment: SessionEnvironment;
   default_duration_s: number | null;
   default_distance_m: number | null;
-  prescription: WorkoutPrescription;
+  block_layout: BlockLayout;
   archived_at: string | null;
   created_at: string;
   updated_at: string;
@@ -349,7 +349,7 @@ export interface WorkoutTemplateCreate {
   environment?: SessionEnvironment;
   default_duration_s?: number | null;
   default_distance_m?: number | null;
-  prescription: WorkoutPrescription;
+  block_layout: BlockLayout;
 }
 
 export interface WorkoutTemplatePatch {
@@ -359,7 +359,7 @@ export interface WorkoutTemplatePatch {
   environment?: SessionEnvironment;
   default_duration_s?: number | null;
   default_distance_m?: number | null;
-  prescription?: WorkoutPrescription;
+  block_layout?: BlockLayout;
   archived?: boolean;
 }
 
@@ -382,19 +382,20 @@ export interface PlannedWorkout {
   template_category: string | null;
   template_group: TemplateGroup | null;
   snapshot_name: string | null;
-  snapshot_source_prescription: WorkoutPrescription | null;
-  snapshot_prescription: ExpandedPrescriptionStep[] | null;
+  snapshot_source_block_layout: BlockLayout | null;
+  snapshot_block_layout: ExpandedBlockLayoutStep[] | null;
   snapshot_metadata: Record<string, unknown> | null;
   session_type_name: string | null;
 }
 
 export interface PlannedWorkoutCreate {
   planned_day: string;
-  template_id: string;
+  template_id?: string;
+  group?: TemplateGroup;
   name?: string;
   total_duration_s?: number;
   distance_m?: number;
-  prescription?: WorkoutPrescription;
+  block_layout?: BlockLayout;
   notes?: string | null;
 }
 
@@ -404,7 +405,7 @@ export interface PlannedWorkoutPatch {
   name?: string;
   total_duration_s?: number;
   distance_m?: number;
-  prescription?: WorkoutPrescription;
+  block_layout?: BlockLayout;
   notes?: string | null;
 }
 

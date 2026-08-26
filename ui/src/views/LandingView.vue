@@ -122,7 +122,7 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
 }
 
 .hero {
-  padding: 4rem 1.5rem 4.5rem;
+  padding: var(--numbers-60) var(--numbers-24) var(--numbers-72);
   background: var(--background-brand-gradient);
   color: var(--content-inverse);
 }
@@ -133,7 +133,7 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
   flex-direction: column;
   align-items: center;
   margin: 0 auto;
-  gap: 1rem;
+  gap: var(--numbers-16);
   text-align: center;
 }
 
@@ -169,21 +169,21 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  margin-top: 0.5rem;
-  gap: 0.65rem;
+  margin-top: var(--numbers-8);
+  gap: var(--numbers-10);
 }
 
 .btn {
   display: inline-flex;
   align-items: center;
-  padding: 0.65rem 1.1rem;
-  border: 1px solid transparent;
+  padding: var(--numbers-10) var(--numbers-18);
+  border: var(--stroke-width-md) solid transparent;
   border-radius: var(--radius-md);
   cursor: pointer;
   font: inherit;
   font-size: var(--text-size-card-title);
   font-weight: var(--font-weight-semibold);
-  gap: 0.45rem;
+  gap: var(--numbers-8);
   text-decoration: none;
   transition:
     filter 0.12s ease,
@@ -212,7 +212,7 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
 }
 
 .features {
-  padding: 3.5rem 1.5rem;
+  padding: var(--numbers-56) var(--numbers-24);
   background: var(--background-primary);
 }
 
@@ -222,7 +222,7 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
 }
 
 .section-title {
-  margin: 0 0 1.5rem;
+  margin: 0 0 var(--numbers-24);
   color: var(--content-primary);
   font-size: var(--text-size-responsive-title);
   font-weight: var(--font-weight-bold);
@@ -231,25 +231,25 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
 
 .feature-grid {
   display: grid;
-  gap: 1rem;
+  gap: var(--numbers-16);
   grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
 }
 
 .feature-card {
   display: flex;
   flex-direction: column;
-  padding: 1.2rem 1.1rem;
-  border: 1px solid var(--border-primary);
-  border-radius: 12px;
+  padding: var(--numbers-20) var(--numbers-18);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--numbers-12);
   background: var(--background-card);
   box-shadow: var(--shadow-card);
-  gap: 0.55rem;
+  gap: var(--numbers-9);
 }
 
 .feature-icon {
   display: inline-flex;
-  width: 2.2rem;
-  height: 2.2rem;
+  width: var(--numbers-36);
+  height: var(--numbers-36);
   align-items: center;
   justify-content: center;
   border-radius: 50%;
@@ -272,9 +272,9 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
 }
 
 .quickstart {
-  padding: 3rem 1.5rem 3.5rem;
-  border-top: 1px solid var(--border-muted);
-  border-bottom: 1px solid var(--border-muted);
+  padding: var(--numbers-48) var(--numbers-24) var(--numbers-56);
+  border-top: var(--stroke-width-md) solid var(--border-muted);
+  border-bottom: var(--stroke-width-md) solid var(--border-muted);
   background: var(--background-secondary);
 }
 
@@ -284,7 +284,7 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
 }
 
 .quickstart-lede {
-  margin: 0 0 1.25rem;
+  margin: 0 0 var(--numbers-20);
   color: var(--content-secondary);
   font-size: var(--text-size-card-title);
   text-align: center;
@@ -292,15 +292,15 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
 
 .code-scroll {
   max-width: 100%;
-  border: 1px solid var(--border-primary);
-  border-radius: 10px;
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--numbers-10);
   background: var(--background-primary);
 }
 
 .code-block {
   width: max-content;
   min-width: 100%;
-  padding: 1rem 1.15rem;
+  padding: var(--numbers-16) var(--numbers-18);
   margin: 0;
   color: var(--content-primary);
   font-family: var(--font-family-mono);
@@ -313,7 +313,7 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
 }
 
 .hint {
-  margin: 0.9rem 0 0;
+  margin: var(--numbers-14) 0 0;
   color: var(--content-tertiary);
   font-size: var(--text-size-supporting);
   text-align: center;
@@ -321,8 +321,8 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
 
 .hint code,
 .quickstart-lede code {
-  padding: 0.05rem 0.3rem;
-  border-radius: 4px;
+  padding: var(--numbers-1) var(--numbers-4);
+  border-radius: var(--numbers-4);
   background: var(--background-tertiary);
   color: var(--content-primary);
   font-family: var(--font-family-mono);
@@ -330,7 +330,7 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
 }
 
 .landing-foot {
-  padding: 1.5rem 1.5rem 2rem;
+  padding: var(--numbers-24) var(--numbers-24) var(--numbers-32);
   color: var(--content-tertiary);
   font-size: var(--text-size-control);
   text-align: center;
@@ -340,18 +340,18 @@ pixi run frontend                  <span class="comment"># web UI on :5173</span
   display: inline-flex;
   align-items: center;
   margin: 0;
-  gap: 0.45rem;
+  gap: var(--numbers-8);
 }
 
 @media (width <= 640px) {
   .hero {
-    padding: 2.5rem 1rem 3rem;
+    padding: var(--numbers-40) var(--numbers-16) var(--numbers-48);
   }
 
   .features,
   .quickstart {
-    padding-right: 1rem;
-    padding-left: 1rem;
+    padding-right: var(--numbers-16);
+    padding-left: var(--numbers-16);
   }
 }
 </style>

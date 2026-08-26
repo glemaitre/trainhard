@@ -1,33 +1,47 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import type {
-  HeartRateTarget,
-  PlannedWorkoutPatch,
-  PowerBasis,
-  PowerTarget,
-  PrescriptionStep,
-  TemplateGroup,
-  WorkoutPrescription,
-} from "../lib/api";
+import { computed, ref } from "vue";
+import type { PlannedWorkoutPatch, BlockLayoutStep, TemplateGroup, BlockLayout } from "../lib/api";
+import { fmtDuration, fmtKm, fmtNumber } from "../lib/format";
 import {
-  estimatePrescription,
-  expandPrescription,
-  powerMidpoint,
-  powerTargetLabel,
+  MAX_DISTANCE_KM,
+  estimateBlockLayout,
+  expandBlockLayout,
   timeStep,
-} from "../lib/prescription";
+} from "../lib/blockLayout";
+import { TEMPLATE_GROUPS, templateGroupLabel } from "../lib/templateGroups";
+import DropdownMenu from "./DropdownMenu.vue";
+import DurationInput from "./DurationInput.vue";
+import ExpandableCard from "./ExpandableCard.vue";
+import MenuSelect, { type MenuSelectOption } from "./MenuSelect.vue";
+import NumericInput from "./NumericInput.vue";
+import BlockLayoutStepCard from "./BlockLayoutStepCard.vue";
 
-const props = defineProps<{
-  modelValue: PlannedWorkoutPatch;
-  group: TemplateGroup;
-  ftpWatts?: number | null;
-  mapWatts?: number | null;
+const props = withDefaults(
+  defineProps<{
+    modelValue: PlannedWorkoutPatch;
+    group: TemplateGroup;
+    groupEditable?: boolean;
+    ftpWatts?: number | null;
+    mapWatts?: number | null;
+  }>(),
+  { groupEditable: true }
+);
+const emit = defineEmits<{
+  "update:modelValue": [value: PlannedWorkoutPatch];
+  "update:group": [value: TemplateGroup];
 }>();
-const emit = defineEmits<{ "update:modelValue": [value: PlannedWorkoutPatch] }>();
 
-const prescription = computed<WorkoutPrescription>(
+const editingSummary = ref(false);
+const editingRepeat = ref<number | null>(null);
+
+const groupOptions = computed<MenuSelectOption[]>(() =>
+  TEMPLATE_GROUPS.map((item) => ({ value: item.value, label: item.label }))
+);
+const groupLabel = computed(() => templateGroupLabel(props.group) ?? props.group);
+
+const blockLayout = computed<BlockLayout>(
   () =>
-    props.modelValue.prescription ?? {
+    props.modelValue.block_layout ?? {
       nodes: [timeStep("Free", props.modelValue.total_duration_s ?? 3600, "free", null)],
       duration_behavior: "fill",
       remaining_target: { basis: "free", value: null },
@@ -36,8 +50,8 @@ const prescription = computed<WorkoutPrescription>(
 
 const estimate = computed(() => {
   try {
-    return estimatePrescription(
-      expandPrescription(JSON.parse(JSON.stringify(prescription.value)) as WorkoutPrescription, {
+    return estimateBlockLayout(
+      expandBlockLayout(JSON.parse(JSON.stringify(blockLayout.value)) as BlockLayout, {
         ftpWatts: props.ftpWatts,
         mapWatts: props.mapWatts,
         totalDurationS: props.modelValue.total_duration_s,
@@ -48,28 +62,26 @@ const estimate = computed(() => {
   }
 });
 
+const summaryTitle = computed(() => props.modelValue.name?.trim() || "Untitled");
+const summaryDuration = computed(() => {
+  const seconds = props.modelValue.total_duration_s ?? estimate.value.duration_s;
+  return seconds > 0 ? seconds / 3600 : null;
+});
+
 function update(patch: Partial<PlannedWorkoutPatch>) {
   emit("update:modelValue", { ...props.modelValue, ...patch });
 }
 
-function commitPrescription(next: WorkoutPrescription) {
-  update({ prescription: next });
+function commitBlockLayout(next: BlockLayout) {
+  update({ block_layout: next });
 }
 
-function clonePrescription(): WorkoutPrescription {
-  return JSON.parse(JSON.stringify(prescription.value)) as WorkoutPrescription;
+function cloneBlockLayout(): BlockLayout {
+  return JSON.parse(JSON.stringify(blockLayout.value)) as BlockLayout;
 }
 
-function targetLabel(target: PowerTarget): string {
-  return powerTargetLabel(target);
-}
-
-function normalizedStep(step: PrescriptionStep, power: PowerTarget): PrescriptionStep {
-  return { ...step, label: targetLabel(power), power };
-}
-
-function patchStep(nodeIndex: number, childIndex: number | null, patch: Partial<PrescriptionStep>) {
-  const next = clonePrescription();
+function patchStep(nodeIndex: number, childIndex: number | null, patch: Partial<BlockLayoutStep>) {
+  const next = cloneBlockLayout();
   const node = next.nodes[nodeIndex];
   if (!node) return;
   if (childIndex == null && node.type === "step") {
@@ -78,594 +90,460 @@ function patchStep(nodeIndex: number, childIndex: number | null, patch: Partial<
     const child = node.nodes[childIndex];
     if (child?.type === "step") node.nodes[childIndex] = { ...child, ...patch };
   }
-  commitPrescription(next);
-}
-
-function changePowerBasis(
-  nodeIndex: number,
-  childIndex: number | null,
-  step: PrescriptionStep,
-  basis: PowerBasis
-) {
-  const defaults: Record<Exclude<PowerBasis, "free">, [number, number]> = {
-    ftp: [0.56, 0.75],
-    map: [0.5, 0.65],
-    watts: [150, 200],
-  };
-  const power: PowerTarget =
-    basis === "free"
-      ? { basis: "free", value: null, min: null, max: null }
-      : { basis, value: null, min: defaults[basis][0], max: defaults[basis][1] };
-  patchStep(nodeIndex, childIndex, normalizedStep(step, power));
-}
-
-function rangeValue(target: PowerTarget, edge: "min" | "max"): number | "" {
-  const value = target[edge] ?? target.value;
-  if (value == null) return "";
-  return target.basis === "watts" ? Math.round(value) : Math.round(value * 1000) / 10;
-}
-
-function changePowerRange(
-  nodeIndex: number,
-  childIndex: number | null,
-  step: PrescriptionStep,
-  edge: "min" | "max",
-  raw: string
-) {
-  if (step.power.basis === "free" || raw === "") return;
-  const value = step.power.basis === "watts" ? Number(raw) : Number(raw) / 100;
-  const current = powerMidpoint(step.power) ?? value;
-  const min = edge === "min" ? value : (step.power.min ?? current);
-  const max = edge === "max" ? value : (step.power.max ?? current);
-  const power: PowerTarget = {
-    basis: step.power.basis,
-    value: null,
-    min: Math.min(min, max),
-    max: Math.max(min, max),
-  };
-  patchStep(nodeIndex, childIndex, normalizedStep(step, power));
-}
-
-function changeEndKind(
-  nodeIndex: number,
-  childIndex: number | null,
-  kind: "time" | "distance" | "open"
-) {
-  if (kind === "time") {
-    patchStep(nodeIndex, childIndex, { end: { kind: "time", duration_s: 300 } });
-  } else if (kind === "distance") {
-    patchStep(nodeIndex, childIndex, { end: { kind: "distance", distance_m: 5000 } });
-  } else {
-    patchStep(nodeIndex, childIndex, { end: { kind: "open" } });
-  }
-}
-
-function changeSecondary(
-  nodeIndex: number,
-  childIndex: number | null,
-  kind: "none" | "cadence" | "hr"
-) {
-  patchStep(nodeIndex, childIndex, {
-    cadence: kind === "cadence" ? { target: null, min: 80, max: 95 } : null,
-    hr: kind === "hr" ? { target: null, min: 130, max: 150 } : null,
-  });
-}
-
-function secondaryKind(step: PrescriptionStep): "none" | "cadence" | "hr" {
-  return step.cadence ? "cadence" : step.hr ? "hr" : "none";
-}
-
-function secondaryValue(
-  target: HeartRateTarget | PrescriptionStep["cadence"] | undefined,
-  edge: "min" | "max"
-): number | "" {
-  return target?.[edge] ?? target?.target ?? "";
-}
-
-function changeSecondaryRange(
-  nodeIndex: number,
-  childIndex: number | null,
-  step: PrescriptionStep,
-  edge: "min" | "max",
-  raw: string
-) {
-  const value = raw === "" ? null : Number(raw);
-  const key = step.cadence ? "cadence" : "hr";
-  const target = step[key];
-  if (!target) return;
-  patchStep(nodeIndex, childIndex, {
-    [key]: { ...target, target: null, [edge]: value },
-  });
+  commitBlockLayout(next);
 }
 
 function updateRepeatCount(nodeIndex: number, count: number) {
-  const next = clonePrescription();
+  const next = cloneBlockLayout();
   const node = next.nodes[nodeIndex];
   if (node?.type !== "repeat") return;
   node.count = Math.max(1, count);
-  commitPrescription(next);
+  commitBlockLayout(next);
 }
 
-function removeNode(nodeIndex: number, childIndex: number | null) {
-  const next = clonePrescription();
-  const node = next.nodes[nodeIndex];
-  if (childIndex == null) next.nodes.splice(nodeIndex, 1);
-  else if (node?.type === "repeat") node.nodes.splice(childIndex, 1);
-  if (next.nodes.length === 0) next.nodes.push(timeStep("Free", 300, "free", null));
-  commitPrescription(next);
+function removeNode(nodeIndex: number) {
+  if (blockLayout.value.nodes.length === 1) return;
+  const next = cloneBlockLayout();
+  next.nodes.splice(nodeIndex, 1);
+  editingRepeat.value = null;
+  commitBlockLayout(next);
 }
 
 function addStep() {
-  const next = clonePrescription();
+  const next = cloneBlockLayout();
   next.nodes.push(
     timeStep("Z2 · Endurance", 300, "ftp", null, {
       power: { basis: "ftp", value: null, min: 0.56, max: 0.75 },
     })
   );
-  commitPrescription(next);
+  commitBlockLayout(next);
+}
+
+function addRepeat() {
+  const next = cloneBlockLayout();
+  next.nodes.push({
+    type: "repeat",
+    count: 4,
+    nodes: [
+      timeStep("Z4 · Threshold", 300, "ftp", null, {
+        power: { basis: "ftp", value: null, min: 0.91, max: 1.05 },
+      }),
+      timeStep("Z2 · Endurance", 180, "ftp", null, {
+        power: { basis: "ftp", value: null, min: 0.56, max: 0.75 },
+      }),
+    ],
+  });
+  commitBlockLayout(next);
+}
+
+function convertToRepeat(nodeIndex: number) {
+  const next = cloneBlockLayout();
+  const node = next.nodes[nodeIndex];
+  if (node?.type !== "step") return;
+  next.nodes[nodeIndex] = {
+    type: "repeat",
+    count: 4,
+    nodes: [
+      node,
+      timeStep("Z2 · Endurance", 180, "ftp", null, {
+        power: { basis: "ftp", value: null, min: 0.56, max: 0.75 },
+      }),
+    ],
+  };
+  commitBlockLayout(next);
 }
 </script>
 
 <template>
   <div class="planned-workout-editor">
-    <section class="summary" aria-label="Workout summary">
-      <label class="title">
-        Title
+    <ExpandableCard :title="summaryTitle" icon="fa-solid fa-bicycle" aria-label="Workout summary">
+      <template v-if="editingSummary" #title>
         <input
+          class="title-input"
           required
+          aria-label="Title"
+          placeholder="Untitled"
           :value="modelValue.name ?? ''"
           @input="update({ name: ($event.target as HTMLInputElement).value })"
         />
-      </label>
-      <label>
-        Time
-        <span class="input-unit">
-          <input
-            aria-label="Total time in minutes"
-            type="number"
-            min="1"
-            :value="modelValue.total_duration_s ? modelValue.total_duration_s / 60 : ''"
-            @input="
-              update({
-                total_duration_s: Number(($event.target as HTMLInputElement).value) * 60,
-              })
-            "
-          />
-          min
-        </span>
-      </label>
-      <label>
-        Distance
-        <span class="input-unit">
-          <input
-            aria-label="Distance in kilometres"
-            type="number"
-            min="0"
-            step="0.1"
-            :value="modelValue.distance_m != null ? modelValue.distance_m / 1000 : ''"
-            @input="
-              update({
-                distance_m: Number(($event.target as HTMLInputElement).value) * 1000,
-              })
-            "
-          />
-          km
-        </span>
-      </label>
-      <div class="metric">
-        <span>TSS</span>
-        <strong>{{ Math.round(estimate.tss) }}</strong>
-      </div>
-    </section>
+      </template>
 
-    <section class="prescription">
-      <div class="section-heading">
-        <h3>Prescription</h3>
-        <button type="button" @click="addStep">Add block</button>
+      <template #actions>
+        <button
+          type="button"
+          class="summary-toggle"
+          :aria-label="editingSummary ? 'Done editing summary' : 'Edit summary'"
+          :title="editingSummary ? 'Done' : 'Edit'"
+          @click="editingSummary = !editingSummary"
+        >
+          <i :class="editingSummary ? 'fa-solid fa-check' : 'fa-solid fa-pen'" aria-hidden="true" />
+        </button>
+      </template>
+
+      <div v-if="!editingSummary" class="summary-stats">
+        <div>
+          <span class="caption">
+            <i class="fa-solid fa-clock" aria-hidden="true" />
+            Time
+          </span>
+          <strong>{{ fmtDuration(summaryDuration) }}</strong>
+        </div>
+        <div>
+          <span class="caption">
+            <i class="fa-solid fa-route" aria-hidden="true" />
+            Distance
+          </span>
+          <strong>{{ fmtKm(modelValue.distance_m) }}</strong>
+        </div>
+        <div>
+          <span class="caption">
+            <i class="fa-solid fa-bolt" aria-hidden="true" />
+            TSS
+          </span>
+          <strong>{{ fmtNumber(estimate.tss) }}</strong>
+        </div>
+        <div>
+          <span class="caption">
+            <i class="fa-solid fa-layer-group" aria-hidden="true" />
+            Group
+          </span>
+          <strong>{{ groupLabel }}</strong>
+        </div>
       </div>
 
-      <div class="timeline">
-        <template v-for="(node, nodeIndex) in prescription.nodes" :key="nodeIndex">
-          <fieldset v-if="node.type === 'repeat'" class="repeat">
-            <legend>
-              Repeat
-              <input
-                aria-label="Repeat count"
-                type="number"
-                min="1"
-                :value="node.count"
-                @input="
-                  updateRepeatCount(nodeIndex, Number(($event.target as HTMLInputElement).value))
-                "
-              />
-              times
-            </legend>
-            <div v-for="(step, childIndex) in node.nodes" :key="childIndex" class="block">
-              <template v-if="step.type === 'step'">
-                <div class="block-heading">
-                  <strong>{{ targetLabel(step.power) }}</strong>
-                  <button
-                    type="button"
-                    :aria-label="`Remove ${targetLabel(step.power)}`"
-                    @click="removeNode(nodeIndex, childIndex)"
-                  >
-                    ×
-                  </button>
-                </div>
-                <div class="block-fields">
-                  <label>
-                    End
-                    <select
-                      :value="step.end.kind"
-                      @change="
-                        changeEndKind(
-                          nodeIndex,
-                          childIndex,
-                          ($event.target as HTMLSelectElement).value as 'time' | 'distance' | 'open'
-                        )
-                      "
-                    >
-                      <option value="time">Time</option>
-                      <option value="distance">Distance</option>
-                      <option value="open">Open</option>
-                    </select>
-                  </label>
-                  <label v-if="step.end.kind === 'time'">
-                    Minutes
-                    <input
-                      type="number"
-                      min="1"
-                      :value="step.end.duration_s / 60"
-                      @input="
-                        patchStep(nodeIndex, childIndex, {
-                          end: {
-                            kind: 'time',
-                            duration_s: Number(($event.target as HTMLInputElement).value) * 60,
-                          },
-                        })
-                      "
-                    />
-                  </label>
-                  <label v-else-if="step.end.kind === 'distance'">
-                    Kilometres
-                    <input
-                      type="number"
-                      min="0.1"
-                      step="0.1"
-                      :value="step.end.distance_m / 1000"
-                      @input="
-                        patchStep(nodeIndex, childIndex, {
-                          end: {
-                            ...step.end,
-                            distance_m: Number(($event.target as HTMLInputElement).value) * 1000,
-                          },
-                        })
-                      "
-                    />
-                  </label>
-                  <label>
-                    Power
-                    <select
-                      :value="step.power.basis"
-                      @change="
-                        changePowerBasis(
-                          nodeIndex,
-                          childIndex,
-                          step,
-                          ($event.target as HTMLSelectElement).value as PowerBasis
-                        )
-                      "
-                    >
-                      <option value="ftp">FTP zones</option>
-                      <option value="map">MAP zones</option>
-                      <option value="watts">Watts</option>
-                      <option value="free">Free</option>
-                    </select>
-                  </label>
-                  <template v-if="step.power.basis !== 'free'">
-                    <label>
-                      Minimum
-                      <input
-                        aria-label="Minimum power"
-                        type="number"
-                        min="0"
-                        :value="rangeValue(step.power, 'min')"
-                        @input="
-                          changePowerRange(
-                            nodeIndex,
-                            childIndex,
-                            step,
-                            'min',
-                            ($event.target as HTMLInputElement).value
-                          )
-                        "
-                      />
-                    </label>
-                    <label>
-                      Maximum
-                      <input
-                        aria-label="Maximum power"
-                        type="number"
-                        min="0"
-                        :value="rangeValue(step.power, 'max')"
-                        @input="
-                          changePowerRange(
-                            nodeIndex,
-                            childIndex,
-                            step,
-                            'max',
-                            ($event.target as HTMLInputElement).value
-                          )
-                        "
-                      />
-                    </label>
-                  </template>
-                  <label>
-                    Secondary target
-                    <select
-                      :value="secondaryKind(step)"
-                      @change="
-                        changeSecondary(
-                          nodeIndex,
-                          childIndex,
-                          ($event.target as HTMLSelectElement).value as 'none' | 'cadence' | 'hr'
-                        )
-                      "
-                    >
-                      <option value="none">None</option>
-                      <option value="cadence">Cadence</option>
-                      <option value="hr">Heart rate</option>
-                    </select>
-                  </label>
-                  <template v-if="step.cadence || step.hr">
-                    <label>
-                      Minimum
-                      <input
-                        aria-label="Minimum secondary target"
-                        type="number"
-                        :value="secondaryValue(step.cadence ?? step.hr, 'min')"
-                        @input="
-                          changeSecondaryRange(
-                            nodeIndex,
-                            childIndex,
-                            step,
-                            'min',
-                            ($event.target as HTMLInputElement).value
-                          )
-                        "
-                      />
-                    </label>
-                    <label>
-                      Maximum
-                      <input
-                        aria-label="Maximum secondary target"
-                        type="number"
-                        :value="secondaryValue(step.cadence ?? step.hr, 'max')"
-                        @input="
-                          changeSecondaryRange(
-                            nodeIndex,
-                            childIndex,
-                            step,
-                            'max',
-                            ($event.target as HTMLInputElement).value
-                          )
-                        "
-                      />
-                    </label>
-                  </template>
-                </div>
-              </template>
-            </div>
-          </fieldset>
+      <div v-else class="summary-fields">
+        <label>
+          <span class="caption">
+            <i class="fa-solid fa-clock" aria-hidden="true" />
+            Time
+          </span>
+          <DurationInput
+            aria-label="Total time"
+            :min="60"
+            :model-value="modelValue.total_duration_s ?? null"
+            @update:model-value="
+              (value) => update({ total_duration_s: value == null ? undefined : value })
+            "
+          />
+        </label>
+        <label>
+          <span class="caption">
+            <i class="fa-solid fa-route" aria-hidden="true" />
+            Distance
+          </span>
+          <span class="input-unit">
+            <NumericInput
+              aria-label="Distance in kilometres"
+              :min="0"
+              :max="MAX_DISTANCE_KM"
+              size="7"
+              :model-value="modelValue.distance_m != null ? modelValue.distance_m / 1000 : null"
+              @update:model-value="
+                (value) => update({ distance_m: value == null ? undefined : value * 1000 })
+              "
+            />
+            km
+          </span>
+        </label>
+        <div class="metric">
+          <span class="caption">
+            <i class="fa-solid fa-bolt" aria-hidden="true" />
+            TSS
+          </span>
+          <strong>{{ fmtNumber(estimate.tss) }}</strong>
+        </div>
+        <div v-if="groupEditable" class="field">
+          <span class="caption">
+            <i class="fa-solid fa-layer-group" aria-hidden="true" />
+            Group
+          </span>
+          <MenuSelect
+            :model-value="group"
+            :options="groupOptions"
+            :aria-label="`Group: ${groupLabel}`"
+            align="left"
+            @update:model-value="emit('update:group', $event as TemplateGroup)"
+          />
+        </div>
+        <div v-else class="metric">
+          <span class="caption">
+            <i class="fa-solid fa-layer-group" aria-hidden="true" />
+            Group
+          </span>
+          <strong>{{ groupLabel }}</strong>
+        </div>
+      </div>
 
-          <div v-else class="block">
-            <div class="block-heading">
-              <strong>{{ targetLabel(node.power) }}</strong>
-              <button
-                type="button"
-                :aria-label="`Remove ${targetLabel(node.power)}`"
-                @click="removeNode(nodeIndex, null)"
-              >
-                ×
-              </button>
-            </div>
-            <div class="block-fields">
-              <label>
-                End
-                <select
-                  :value="node.end.kind"
-                  @change="
-                    changeEndKind(
-                      nodeIndex,
-                      null,
-                      ($event.target as HTMLSelectElement).value as 'time' | 'distance' | 'open'
-                    )
-                  "
+      <template #expandableContent>
+        <section class="block-layout">
+          <div class="section-heading">
+            <h3>Block layout</h3>
+            <DropdownMenu align="right" :scrollable="false">
+              <template #trigger="{ open, toggle, triggerAttrs }">
+                <button
+                  v-bind="triggerAttrs"
+                  type="button"
+                  class="icon-action"
+                  :class="{ open }"
+                  aria-label="Add block"
+                  title="Add block"
+                  @click="toggle"
                 >
-                  <option value="time">Time</option>
-                  <option value="distance">Distance</option>
-                  <option value="open">Open</option>
-                </select>
-              </label>
-              <label v-if="node.end.kind === 'time'">
-                Minutes
-                <input
-                  type="number"
-                  min="1"
-                  :value="node.end.duration_s / 60"
-                  @input="
-                    patchStep(nodeIndex, null, {
-                      end: {
-                        kind: 'time',
-                        duration_s: Number(($event.target as HTMLInputElement).value) * 60,
-                      },
-                    })
-                  "
-                />
-              </label>
-              <label v-else-if="node.end.kind === 'distance'">
-                Kilometres
-                <input
-                  type="number"
-                  min="0.1"
-                  step="0.1"
-                  :value="node.end.distance_m / 1000"
-                  @input="
-                    patchStep(nodeIndex, null, {
-                      end: {
-                        ...node.end,
-                        distance_m: Number(($event.target as HTMLInputElement).value) * 1000,
-                      },
-                    })
-                  "
-                />
-              </label>
-              <label>
-                Power
-                <select
-                  :value="node.power.basis"
-                  @change="
-                    changePowerBasis(
-                      nodeIndex,
-                      null,
-                      node,
-                      ($event.target as HTMLSelectElement).value as PowerBasis
-                    )
-                  "
-                >
-                  <option value="ftp">FTP zones</option>
-                  <option value="map">MAP zones</option>
-                  <option value="watts">Watts</option>
-                  <option value="free">Free</option>
-                </select>
-              </label>
-              <template v-if="node.power.basis !== 'free'">
-                <label>
-                  Minimum
-                  <input
-                    aria-label="Minimum power"
-                    type="number"
-                    min="0"
-                    :value="rangeValue(node.power, 'min')"
-                    @input="
-                      changePowerRange(
-                        nodeIndex,
-                        null,
-                        node,
-                        'min',
-                        ($event.target as HTMLInputElement).value
-                      )
-                    "
-                  />
-                </label>
-                <label>
-                  Maximum
-                  <input
-                    aria-label="Maximum power"
-                    type="number"
-                    min="0"
-                    :value="rangeValue(node.power, 'max')"
-                    @input="
-                      changePowerRange(
-                        nodeIndex,
-                        null,
-                        node,
-                        'max',
-                        ($event.target as HTMLInputElement).value
-                      )
-                    "
-                  />
-                </label>
+                  <i class="fa-solid fa-plus" aria-hidden="true" />
+                </button>
               </template>
-              <label>
-                Secondary target
-                <select
-                  :value="secondaryKind(node)"
-                  @change="
-                    changeSecondary(
-                      nodeIndex,
-                      null,
-                      ($event.target as HTMLSelectElement).value as 'none' | 'cadence' | 'hr'
-                    )
+              <template #default="{ close }">
+                <button
+                  type="button"
+                  class="add-option"
+                  role="menuitem"
+                  @click="
+                    () => {
+                      close();
+                      addStep();
+                    }
                   "
                 >
-                  <option value="none">None</option>
-                  <option value="cadence">Cadence</option>
-                  <option value="hr">Heart rate</option>
-                </select>
-              </label>
-              <template v-if="node.cadence || node.hr">
-                <label>
-                  Minimum
-                  <input
-                    aria-label="Minimum secondary target"
-                    type="number"
-                    :value="secondaryValue(node.cadence ?? node.hr, 'min')"
-                    @input="
-                      changeSecondaryRange(
-                        nodeIndex,
-                        null,
-                        node,
-                        'min',
-                        ($event.target as HTMLInputElement).value
-                      )
-                    "
-                  />
-                </label>
-                <label>
-                  Maximum
-                  <input
-                    aria-label="Maximum secondary target"
-                    type="number"
-                    :value="secondaryValue(node.cadence ?? node.hr, 'max')"
-                    @input="
-                      changeSecondaryRange(
-                        nodeIndex,
-                        null,
-                        node,
-                        'max',
-                        ($event.target as HTMLInputElement).value
-                      )
-                    "
-                  />
-                </label>
+                  Single block
+                </button>
+                <button
+                  type="button"
+                  class="add-option"
+                  role="menuitem"
+                  @click="
+                    () => {
+                      close();
+                      addRepeat();
+                    }
+                  "
+                >
+                  Repeated block
+                </button>
               </template>
-            </div>
+            </DropdownMenu>
           </div>
-        </template>
-      </div>
-    </section>
+
+          <div class="timeline">
+            <template v-for="(node, nodeIndex) in blockLayout.nodes" :key="nodeIndex">
+              <ExpandableCard
+                v-if="node.type === 'repeat'"
+                class="repeat-card"
+                title="Repeated block"
+                icon="fa-solid fa-repeat"
+                :is-expandable="false"
+                aria-label="Repeated block"
+              >
+                <template #actions>
+                  <label v-if="editingRepeat === nodeIndex" class="repeat-count">
+                    <NumericInput
+                      aria-label="Repeat count"
+                      integer
+                      :min="1"
+                      :model-value="node.count"
+                      @update:model-value="
+                        (value) => value != null && updateRepeatCount(nodeIndex, value)
+                      "
+                    />
+                    times
+                  </label>
+                  <span v-else class="repeat-count">{{ node.count }} times</span>
+                  <DropdownMenu align="right" :scrollable="false">
+                    <template #trigger="{ open, toggle, triggerAttrs }">
+                      <button
+                        v-bind="triggerAttrs"
+                        type="button"
+                        class="icon-action"
+                        :class="{ open }"
+                        aria-label="Actions for repeated block"
+                        title="Actions"
+                        @click="toggle"
+                      >
+                        <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
+                      </button>
+                    </template>
+                    <template #default="{ close }">
+                      <button
+                        type="button"
+                        class="action-option"
+                        role="menuitem"
+                        :aria-label="
+                          editingRepeat === nodeIndex
+                            ? 'Done editing repeated block'
+                            : 'Edit repeated block'
+                        "
+                        @click="
+                          () => {
+                            close();
+                            editingRepeat = editingRepeat === nodeIndex ? null : nodeIndex;
+                          }
+                        "
+                      >
+                        <i
+                          :class="
+                            editingRepeat === nodeIndex ? 'fa-solid fa-check' : 'fa-solid fa-pen'
+                          "
+                          aria-hidden="true"
+                        />
+                        {{ editingRepeat === nodeIndex ? "Done" : "Edit" }}
+                      </button>
+                      <button
+                        type="button"
+                        class="action-option danger"
+                        role="menuitem"
+                        aria-label="Remove repeated block"
+                        :disabled="blockLayout.nodes.length === 1"
+                        @click="
+                          () => {
+                            if (blockLayout.nodes.length === 1) return;
+                            close();
+                            removeNode(nodeIndex);
+                          }
+                        "
+                      >
+                        <i class="fa-solid fa-trash" aria-hidden="true" />
+                        Remove
+                      </button>
+                    </template>
+                  </DropdownMenu>
+                </template>
+
+                <div class="repeat-steps">
+                  <template v-for="(step, childIndex) in node.nodes" :key="childIndex">
+                    <BlockLayoutStepCard
+                      v-if="step.type === 'step'"
+                      :step="step"
+                      :ftp-watts="ftpWatts"
+                      :map-watts="mapWatts"
+                      :editing="editingRepeat === nodeIndex"
+                      hide-actions
+                      @patch="patchStep(nodeIndex, childIndex, $event)"
+                    />
+                  </template>
+                </div>
+              </ExpandableCard>
+
+              <BlockLayoutStepCard
+                v-else
+                :step="node"
+                :ftp-watts="ftpWatts"
+                :map-watts="mapWatts"
+                :removable="blockLayout.nodes.length > 1"
+                convertible
+                @patch="patchStep(nodeIndex, null, $event)"
+                @remove="removeNode(nodeIndex)"
+                @convert="convertToRepeat(nodeIndex)"
+              />
+            </template>
+          </div>
+        </section>
+      </template>
+    </ExpandableCard>
   </div>
 </template>
 
 <style scoped>
 .planned-workout-editor {
   display: grid;
-  gap: 1.25rem;
+  gap: var(--numbers-20);
 }
 
-.summary {
+.planned-workout-editor :deep(.title-text) {
+  flex: 1;
+}
+
+.summary-toggle,
+.icon-action {
+  display: inline-flex;
+  width: var(--numbers-32);
+  height: var(--numbers-32);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--content-tertiary);
+}
+
+.icon-action:disabled {
+  color: var(--content-muted);
+  cursor: not-allowed;
+}
+
+.summary-toggle:hover,
+.icon-action:hover:not(:disabled),
+.icon-action.open {
+  color: var(--color-brand);
+}
+
+.summary-stats {
   display: grid;
-  padding: 1rem;
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-md);
-  background: var(--background-secondary);
-  gap: 0.75rem;
-  grid-template-columns: minmax(12rem, 2fr) repeat(3, minmax(7rem, 1fr));
+  gap: var(--numbers-12);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.summary-stats div {
+  display: grid;
+  min-width: 0;
+  gap: var(--numbers-4);
+}
+
+.caption {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+  gap: var(--numbers-6);
+}
+
+.summary-stats strong,
+.summary-fields strong {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--content-primary);
+  font-size: var(--text-size-section-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summary-fields {
+  display: grid;
+  gap: var(--numbers-12);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* Cells holding a control are taller than the ones holding plain text. Without
+ * this the shorter cells stretch their rows, dragging their caption and value
+ * out of line with the rest of the row. */
+.summary-fields > * {
+  align-content: start;
 }
 
 label,
-.metric {
+.metric,
+.field {
   display: grid;
   color: var(--content-secondary);
   font-size: var(--text-size-caption);
-  gap: 0.3rem;
+  gap: var(--numbers-4);
+}
+
+.summary-fields :deep(.menu-select) {
+  min-width: 0;
+}
+
+.summary-fields :deep(.trigger) {
+  width: 100%;
+  max-width: none;
+  font-size: inherit;
 }
 
 input,
 select,
-button {
-  border: 1px solid var(--border-secondary);
+button,
+:deep(input) {
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);
@@ -673,41 +551,61 @@ button {
 }
 
 input,
-select {
+select,
+:deep(input) {
   min-width: 0;
-  padding: 0.45rem 0.5rem;
+  padding: var(--input-padding-y) var(--input-padding-x);
+}
+
+input.title-input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+}
+
+input.title-input:focus {
+  border-bottom: var(--stroke-width-md) solid var(--color-brand);
+  box-shadow: none;
+  outline: none;
+}
+
+input.title-input::placeholder {
+  color: var(--content-muted);
+  font-weight: var(--font-weight-semibold);
+  opacity: 1;
 }
 
 button {
-  padding: 0.35rem 0.6rem;
+  padding: var(--numbers-6) var(--numbers-10);
   cursor: pointer;
 }
 
 .input-unit {
-  display: grid;
+  display: inline-grid;
   align-items: center;
   color: var(--content-tertiary);
-  gap: 0.35rem;
-  grid-template-columns: 1fr auto;
+  gap: var(--numbers-6);
+  grid-template-columns: auto auto;
+  justify-self: start;
 }
 
-.metric strong {
-  align-self: end;
-  color: var(--content-primary);
-  font-size: var(--text-size-section-title);
-}
-
-.prescription {
+.block-layout {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--numbers-12);
 }
 
-.section-heading,
-.block-heading {
+.section-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 h3 {
@@ -717,62 +615,73 @@ h3 {
 
 .timeline {
   display: grid;
-  gap: 0.65rem;
+  gap: var(--numbers-10);
 }
 
-.block,
-.repeat {
-  min-width: 0;
-  padding: 0.75rem;
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-md);
-  background: var(--background-tertiary);
-}
-
-.repeat {
-  display: grid;
-  gap: 0.65rem;
-}
-
-.repeat legend {
-  padding: 0 0.3rem;
-  color: var(--content-secondary);
-  font-size: var(--text-size-caption);
-}
-
-.repeat legend input {
-  width: 3.5rem;
-}
-
-.block-heading {
-  margin-bottom: 0.65rem;
-}
-
-.block-heading strong {
-  color: var(--content-primary);
-}
-
-.block-heading button {
-  border: 0;
-  background: transparent;
+.repeat-count {
+  display: flex;
+  align-items: center;
   color: var(--content-tertiary);
-  font-size: var(--text-size-section-title);
+  gap: var(--numbers-6);
 }
 
-.block-fields {
+.repeat-count :deep(input) {
+  width: var(--numbers-56);
+}
+
+.add-option,
+.action-option {
+  display: flex;
+  width: 100%;
+  min-height: var(--numbers-44);
+  align-items: center;
+  padding: var(--numbers-9) var(--numbers-11);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--content-secondary);
+  cursor: pointer;
+  font: inherit;
+  gap: var(--numbers-8);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.action-option i {
+  width: var(--numbers-16);
+  text-align: center;
+}
+
+.action-option.danger {
+  color: var(--content-negative);
+}
+
+.action-option:disabled,
+.action-option.danger:disabled {
+  color: var(--content-muted);
+  cursor: not-allowed;
+}
+
+.add-option:hover,
+.action-option:hover:not(:disabled) {
+  background: var(--background-hover);
+  color: var(--color-brand);
+}
+
+.action-option.danger:hover:not(:disabled) {
+  background: var(--background-hover);
+  color: var(--content-negative);
+}
+
+.repeat-steps {
   display: grid;
-  align-items: end;
-  gap: 0.6rem;
-  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: var(--numbers-10);
 }
 
 @media (width <= 760px) {
-  .summary {
+  .summary-stats,
+  .summary-fields {
     grid-template-columns: 1fr 1fr;
-  }
-
-  .summary .title {
-    grid-column: 1 / -1;
   }
 }
 </style>

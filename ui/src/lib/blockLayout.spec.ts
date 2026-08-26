@@ -1,21 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
-  estimatePrescription,
-  expandPrescription,
-  prescriptionCompliance,
+  estimateBlockLayout,
+  expandBlockLayout,
+  blockLayoutCompliance,
   timeStep,
-} from "./prescription";
-import type { WorkoutPrescription } from "./api";
+} from "./blockLayout";
+import type { BlockLayout } from "./api";
 
-const recipe: WorkoutPrescription = {
+const recipe: BlockLayout = {
   nodes: [timeStep("Work", 600, "ftp", 1.0), timeStep("Rest", 300, "ftp", 0.5)],
   duration_behavior: "fill",
   remaining_target: { basis: "ftp", value: 0.6 },
 };
 
-describe("expandPrescription", () => {
+describe("expandBlockLayout", () => {
   it("uses the midpoint of a power band for TSS", () => {
-    const steps = expandPrescription(
+    const steps = expandBlockLayout(
       {
         nodes: [
           {
@@ -33,11 +33,11 @@ describe("expandPrescription", () => {
     );
     expect(steps[0].pct_ftp).toBeCloseTo(0.9);
     expect(steps[0].resolved_watts).toBeCloseTo(225);
-    expect(estimatePrescription(steps).tss).toBeCloseTo(81);
+    expect(estimateBlockLayout(steps).tss).toBeCloseTo(81);
   });
 
   it("averages a ramp", () => {
-    const steps = expandPrescription({
+    const steps = expandBlockLayout({
       nodes: [
         {
           type: "step",
@@ -55,7 +55,7 @@ describe("expandPrescription", () => {
   });
 
   it("turns distance into duration at the assumed speed", () => {
-    const steps = expandPrescription({
+    const steps = expandBlockLayout({
       nodes: [
         {
           type: "step",
@@ -72,7 +72,7 @@ describe("expandPrescription", () => {
   });
 
   it("fills open steps from leftover session time", () => {
-    const steps = expandPrescription(
+    const steps = expandBlockLayout(
       {
         nodes: [
           timeStep("Work", 600, "ftp", 1.0),
@@ -93,10 +93,10 @@ describe("expandPrescription", () => {
   });
 });
 
-describe("prescriptionCompliance", () => {
+describe("blockLayoutCompliance", () => {
   it("scores samples that sit inside the watt band", () => {
-    const steps = expandPrescription(recipe, { ftpWatts: 200, totalDurationS: 900 });
-    const hit = prescriptionCompliance(steps, [
+    const steps = expandBlockLayout(recipe, { ftpWatts: 200, totalDurationS: 900 });
+    const hit = blockLayoutCompliance(steps, [
       {
         t: 10,
         d: null,

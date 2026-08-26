@@ -56,21 +56,21 @@ async function onSave() {
 <style scoped>
 .roles {
   display: flex;
-  margin-bottom: 0.75rem;
-  gap: 1.25rem;
+  margin-bottom: var(--numbers-12);
+  gap: var(--numbers-20);
 }
 
 .roles label {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--numbers-6);
 }
 
 .action-btn {
   display: inline-flex;
   align-items: center;
-  padding: 0.35rem 0.7rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-6) var(--numbers-11);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-secondary);
   cursor: pointer;

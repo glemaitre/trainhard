@@ -71,20 +71,20 @@ defineEmits<{
   width: 100%;
   align-items: center;
   justify-content: space-between;
-  padding: 0 0.6rem;
+  padding: 0 var(--numbers-10);
 }
 
 .left,
 .right {
   display: inline-flex;
   align-items: center;
-  gap: 0.2rem;
+  gap: var(--numbers-4);
 }
 
 button {
   display: inline-flex;
-  width: 2rem;
-  height: 2rem;
+  width: var(--numbers-32);
+  height: var(--numbers-32);
   align-items: center;
   justify-content: center;
   border: 0;
@@ -95,7 +95,7 @@ button {
 }
 
 button:focus-visible {
-  outline: 2px solid var(--border-focus);
+  outline: var(--stroke-width-lg) solid var(--border-focus);
 }
 
 button:disabled {
@@ -109,9 +109,9 @@ button:hover:not(:disabled) {
 }
 
 .separator {
-  width: 1px;
-  height: 1.5rem;
-  margin: 0 0.25rem;
+  width: var(--numbers-1);
+  height: var(--numbers-24);
+  margin: 0 var(--numbers-4);
   background: var(--border-primary);
 }
 

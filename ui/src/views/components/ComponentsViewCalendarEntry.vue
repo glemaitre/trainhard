@@ -156,13 +156,13 @@ function moveDrawer(offset: number) {
 .playground {
   display: flex;
   flex-direction: column;
-  padding: 1.5rem 0 2.5rem;
+  padding: var(--numbers-24) 0 var(--numbers-40);
   color: var(--content-primary);
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 h2 {
-  margin: 0.75rem 0 0;
+  margin: var(--numbers-12) 0 0;
   font-size: var(--text-size-section-title);
   font-weight: var(--font-weight-semibold);
 }
@@ -177,7 +177,7 @@ p {
   display: flex;
   max-width: 20rem;
   flex-direction: column;
-  gap: 0.18rem;
+  gap: var(--numbers-1);
 }
 
 .day.narrow {
@@ -190,10 +190,10 @@ p {
   width: 11rem;
   height: 250px;
   flex-direction: column;
-  padding: 0.35rem 0.45rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-6) var(--numbers-8);
+  border: var(--stroke-width-md) solid var(--border-primary);
   background: var(--background-primary);
-  gap: 0.25rem;
+  gap: var(--numbers-4);
 }
 
 .cell .day {
@@ -210,7 +210,7 @@ p {
 .fixture-detail {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--numbers-12);
 }
 
 .fixture-detail h2,
@@ -222,6 +222,6 @@ p {
   display: flex;
   flex-wrap: wrap;
   color: var(--content-secondary);
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 </style>

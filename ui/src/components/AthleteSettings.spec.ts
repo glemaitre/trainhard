@@ -69,7 +69,7 @@ describe("AthleteSettings personal info", () => {
     const edit = wrapper.findAll("button").find((b) => b.text() === "Edit");
     await edit!.trigger("click");
 
-    const age = wrapper.get('.edit-form input[type="number"]');
+    const age = wrapper.get('[aria-label="Age"]');
     await age.setValue("34");
     await wrapper.get(".edit-form").trigger("submit");
     await flushPromises();

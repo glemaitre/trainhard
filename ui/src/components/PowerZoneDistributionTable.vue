@@ -60,7 +60,10 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
 </script>
 
 <template>
-  <div class="zone-dist" :style="{ paddingTop: `calc(0.85rem + ${selectorBarHeight}px)` }">
+  <div
+    class="zone-dist"
+    :style="{ paddingTop: `calc(var(--numbers-14) + ${selectorBarHeight}px)` }"
+  >
     <PlotHintLegend
       :title="title"
       :hint="hint"
@@ -118,8 +121,8 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  padding: 0.85rem 1rem 0.9rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-14) var(--numbers-16) var(--numbers-14);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
 }
@@ -135,8 +138,8 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
 }
 
 .zone-table th {
-  padding: 0.5rem 0.65rem 0.55rem;
-  border-bottom: 1px solid var(--border-muted);
+  padding: var(--numbers-8) var(--numbers-10) var(--numbers-9);
+  border-bottom: var(--stroke-width-md) solid var(--border-muted);
   color: var(--content-tertiary);
   font-size: var(--text-size-annotation);
   font-weight: var(--font-weight-semibold);
@@ -146,8 +149,8 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
 }
 
 .zone-table td {
-  padding: 0.55rem 0.65rem;
-  border-bottom: 1px solid var(--border-muted);
+  padding: var(--numbers-9) var(--numbers-10);
+  border-bottom: var(--stroke-width-md) solid var(--border-muted);
   vertical-align: middle;
 }
 
@@ -156,11 +159,11 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
 }
 
 .col-zone {
-  width: 4rem;
+  width: var(--numbers-60);
 }
 
 .col-name {
-  min-width: 6rem;
+  min-width: var(--numbers-96);
 }
 
 .col-range {
@@ -181,24 +184,24 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
 }
 
 .dist-cell {
-  padding-top: 0.45rem !important;
-  padding-bottom: 0.45rem !important;
+  padding-top: var(--numbers-8) !important;
+  padding-bottom: var(--numbers-8) !important;
 }
 
 .dist-inner {
   display: flex;
   width: 100%;
   align-items: center;
-  gap: 0.65rem;
+  gap: var(--numbers-10);
 }
 
 .bar-track {
   display: flex;
   min-width: 0;
-  min-height: 1.55rem;
+  min-height: var(--numbers-24);
   flex: 1;
   align-items: stretch;
-  border: 1px solid var(--border-muted);
+  border: var(--stroke-width-md) solid var(--border-muted);
   border-radius: var(--radius-sm);
   background: var(--background-tertiary);
 }
@@ -209,8 +212,8 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
   box-sizing: border-box;
   align-items: center;
   justify-content: flex-start;
-  padding-right: 0.25rem;
-  padding-left: 0.4rem;
+  padding-right: var(--numbers-4);
+  padding-left: var(--numbers-6);
   border-radius: var(--radius-sm);
   background: var(--data-brand);
   transition: width 0.15s ease;
@@ -234,8 +237,8 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
 .label-out {
   flex-shrink: 0;
   align-self: center;
-  padding-right: 0.35rem;
-  margin-left: 0.45rem;
+  padding-right: var(--numbers-6);
+  margin-left: var(--numbers-8);
   color: var(--content-primary);
   font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);
@@ -243,7 +246,7 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
 }
 
 .pct {
-  min-width: 3.75rem;
+  min-width: var(--numbers-60);
   flex-shrink: 0;
   color: var(--content-secondary);
   font-size: var(--text-size-supporting);
@@ -252,7 +255,7 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
 }
 
 .zone-dist-empty {
-  margin: 0.75rem 0 0;
+  margin: var(--numbers-12) 0 0;
   font-size: var(--text-size-supporting);
 }
 
@@ -269,9 +272,9 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
   .zone-table tbody tr {
     display: grid;
     align-items: baseline;
-    padding: 0.55rem 0.15rem 0.65rem;
-    border-bottom: 1px solid var(--border-muted);
-    gap: 0.35rem 0.55rem;
+    padding: var(--numbers-9) var(--numbers-1) var(--numbers-10);
+    border-bottom: var(--stroke-width-md) solid var(--border-muted);
+    gap: var(--numbers-6) var(--numbers-9);
     grid-template-areas:
       "zone name range"
       "dist dist dist";
@@ -308,7 +311,7 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
   }
 
   .zone-table td.dist-cell {
-    padding-top: 0.15rem !important;
+    padding-top: var(--numbers-1) !important;
     padding-bottom: 0 !important;
     grid-area: dist;
   }

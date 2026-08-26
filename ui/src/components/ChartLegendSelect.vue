@@ -84,7 +84,7 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
    * (Fitness–Fatigue). A stacked trigger is taller, so that case pins both
    * to the first line instead — see :has(.stacked) below. */
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--numbers-6);
   pointer-events: auto;
 }
 
@@ -102,7 +102,7 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
   color: var(--content-tertiary);
   cursor: pointer;
   font: inherit;
-  gap: 0.2rem;
+  gap: var(--numbers-4);
   line-height: inherit;
 }
 
@@ -111,7 +111,7 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
   display: inline-flex;
   min-height: 1lh;
   align-items: center;
-  gap: 0.3rem;
+  gap: var(--numbers-4);
 }
 
 .trigger .date {
@@ -124,16 +124,16 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
 
 .stroke {
   display: inline-block;
-  width: 14px;
-  height: 2px;
+  width: var(--numbers-14);
+  height: var(--numbers-1);
   flex-shrink: 0;
   background: var(--content-muted);
 }
 
 .trigger:focus-visible {
   border-radius: var(--radius-sm);
-  outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
+  outline: var(--stroke-width-lg) solid var(--border-focus);
+  outline-offset: var(--numbers-1);
 }
 
 .info {
@@ -174,12 +174,12 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
 .info :deep(.legend-tooltip) {
   position: absolute;
   z-index: 5;
-  top: calc(100% + 6px);
+  top: calc(100% + var(--numbers-6));
   right: 0;
   min-width: 12rem;
   max-width: 18rem;
-  padding: 0.55rem 0.65rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-9) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   box-shadow: var(--shadow-popover);

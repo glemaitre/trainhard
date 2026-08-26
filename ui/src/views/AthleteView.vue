@@ -1320,7 +1320,7 @@ async function onSelect(key: string) {
 
 <style scoped>
 .state {
-  padding: 2rem;
+  padding: var(--numbers-32);
   color: var(--content-tertiary);
 }
 
@@ -1331,35 +1331,35 @@ async function onSelect(key: string) {
 .athlete-content {
   width: 100%;
   min-width: 0;
-  padding: 1.5rem 0 2.5rem;
+  padding: var(--numbers-24) 0 var(--numbers-40);
   color: var(--content-primary);
   font-family: var(--font-family-workspace);
   font-size: var(--text-size-chart-title);
 }
 
 .block {
-  scroll-margin-top: 1rem;
+  scroll-margin-top: var(--numbers-16);
 }
 
 .block + .block,
 .pc-toolbar + .block {
-  margin-top: 1.25rem;
+  margin-top: var(--numbers-20);
 }
 
 @media (width <= 768px) {
   .athlete-content {
-    padding: 1rem 0 2rem;
+    padding: var(--numbers-16) 0 var(--numbers-32);
   }
 }
 
 .back-bar {
-  margin-bottom: 0.9rem;
+  margin-bottom: var(--numbers-14);
 }
 
 .breadcrumb-back {
   display: inline-block;
-  padding: 0.35rem 0.65rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-6) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-secondary);
@@ -1382,22 +1382,22 @@ async function onSelect(key: string) {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  margin-top: 1.25rem;
+  margin-top: var(--numbers-20);
 }
 
 .zones-controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.6rem 1rem;
+  gap: var(--numbers-10) var(--numbers-16);
 }
 
 .manual-input {
-  width: 5rem;
-  padding: 0.3rem 0.4rem;
-  border: 1px solid var(--border-secondary);
+  width: var(--numbers-72);
+  padding: var(--numbers-4) var(--numbers-6);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
-  margin-left: 0.35rem;
+  margin-left: var(--numbers-6);
   background: var(--background-primary);
   color: var(--content-primary);
   font: inherit;
@@ -1413,25 +1413,25 @@ async function onSelect(key: string) {
 }
 
 .manual-unit {
-  margin-left: 0.25rem;
+  margin-left: var(--numbers-4);
   color: var(--content-tertiary);
   font-size: var(--text-size-compact);
 }
 
 .hr-window-grid {
   display: grid;
-  gap: 0.85rem;
+  gap: var(--numbers-14);
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
 }
 
 .hr-window-card {
   display: flex;
   flex-direction: column;
-  padding: 0.85rem 1rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-14) var(--numbers-16);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-tertiary);
-  gap: 0.25rem;
+  gap: var(--numbers-4);
 }
 
 .hr-window-label {
@@ -1454,7 +1454,7 @@ async function onSelect(key: string) {
 }
 
 .hr-window-unit {
-  margin-left: 0.2rem;
+  margin-left: var(--numbers-4);
   color: var(--content-tertiary);
   font-size: var(--text-size-control);
   font-weight: var(--font-weight-medium);

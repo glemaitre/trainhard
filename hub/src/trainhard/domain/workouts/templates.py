@@ -1,7 +1,7 @@
-"""Workout prescriptions and TSS estimation.
+"""Workout block layouts and TSS estimation.
 
 Legacy in-code templates remain for old planned rows. New catalog entries use
-typed step/repeat prescriptions with native FTP, MAP, watt, and cadence targets.
+typed step/repeat block layouts with native FTP, MAP, watt, and cadence targets.
 Planned TSS is derived from the resolved segment power profile using the
 standard Coggan formula::
 
@@ -9,7 +9,7 @@ standard Coggan formula::
     IF    = NP / FTP
     TSS   = (Σ t_i / 3600) · IF² · 100
 
-Legacy templates speak in %FTP; persisted Grappe prescriptions retain %MAP and
+Legacy templates speak in %FTP; persisted Grappe block layouts retain %MAP and
 are resolved against the athlete's date-effective thresholds when planned.
 """
 
@@ -375,7 +375,7 @@ class OpenEnd(BaseModel):
 StepEnd = Annotated[TimeEnd | DistanceEnd | OpenEnd, Field(discriminator="kind")]
 
 
-class PrescriptionStep(BaseModel):
+class BlockLayoutStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["step"] = "step"
@@ -399,38 +399,38 @@ class PrescriptionStep(BaseModel):
         return migrated
 
 
-class PrescriptionRepeat(BaseModel):
+class BlockLayoutRepeat(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["repeat"] = "repeat"
     count: int = Field(gt=0)
-    nodes: list[PrescriptionNode] = Field(min_length=1)
+    nodes: list[BlockLayoutNode] = Field(min_length=1)
 
 
-PrescriptionNode = Annotated[
-    PrescriptionStep | PrescriptionRepeat,
+BlockLayoutNode = Annotated[
+    BlockLayoutStep | BlockLayoutRepeat,
     Field(discriminator="type"),
 ]
-PrescriptionRepeat.model_rebuild()
+BlockLayoutRepeat.model_rebuild()
 
 
-class WorkoutPrescription(BaseModel):
+class BlockLayout(BaseModel):
     """Ordered workout nodes plus optional duration-extension behavior."""
 
     model_config = ConfigDict(extra="forbid")
 
-    nodes: list[PrescriptionNode] = Field(min_length=1)
+    nodes: list[BlockLayoutNode] = Field(min_length=1)
     duration_behavior: Literal["repeat", "fill"] = "fill"
     remaining_target: PowerTarget | None = None
 
     @model_validator(mode="after")
-    def validate_fill_target(self) -> WorkoutPrescription:
+    def validate_fill_target(self) -> BlockLayout:
         if self.duration_behavior == "fill" and self.remaining_target is None:
-            raise ValueError("fill prescriptions require remaining_target")
+            raise ValueError("fill block layouts require remaining_target")
         return self
 
 
-class ExpandedStep(BaseModel):
+class ExpandedBlockLayoutStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     duration_s: int
@@ -448,17 +448,17 @@ class ExpandedStep(BaseModel):
 
 
 @dataclass(frozen=True)
-class PrescriptionEstimate:
+class BlockLayoutEstimate:
     duration_s: int
     intensity_factor: float
     tss: float
 
 
-def parse_prescription(value: dict[str, Any]) -> WorkoutPrescription:
-    return WorkoutPrescription.model_validate(value)
+def parse_block_layout(value: dict[str, Any]) -> BlockLayout:
+    return BlockLayout.model_validate(value)
 
 
-def nominal_duration_s(step: PrescriptionStep) -> int:
+def nominal_duration_s(step: BlockLayoutStep) -> int:
     end = step.end
     if isinstance(end, TimeEnd):
         return end.duration_s
@@ -469,10 +469,10 @@ def nominal_duration_s(step: PrescriptionStep) -> int:
     return 0
 
 
-def _flatten_nodes(nodes: list[PrescriptionNode]) -> list[PrescriptionStep]:
-    flattened: list[PrescriptionStep] = []
+def _flatten_nodes(nodes: list[BlockLayoutNode]) -> list[BlockLayoutStep]:
+    flattened: list[BlockLayoutStep] = []
     for node in nodes:
-        if isinstance(node, PrescriptionStep):
+        if isinstance(node, BlockLayoutStep):
             flattened.append(node)
         else:
             children = _flatten_nodes(node.nodes)
@@ -515,7 +515,7 @@ def _resolve_power(
     return resolved, pct_ftp, resolved, resolved
 
 
-def _timed_copy(step: PrescriptionStep, duration_s: int) -> PrescriptionStep:
+def _timed_copy(step: BlockLayoutStep, duration_s: int) -> BlockLayoutStep:
     end = step.end
     if isinstance(end, TimeEnd):
         new_end: StepEnd = TimeEnd(duration_s=duration_s)
@@ -527,9 +527,9 @@ def _timed_copy(step: PrescriptionStep, duration_s: int) -> PrescriptionStep:
 
 
 def _prepare_source(
-    steps: list[PrescriptionStep],
+    steps: list[BlockLayoutStep],
     total_duration_s: int | None,
-) -> tuple[list[PrescriptionStep], int]:
+) -> tuple[list[BlockLayoutStep], int]:
     known = sum(nominal_duration_s(step) for step in steps if not isinstance(step.end, OpenEnd))
     opens = [index for index, step in enumerate(steps) if isinstance(step.end, OpenEnd)]
     if total_duration_s is None and not opens:
@@ -538,7 +538,7 @@ def _prepare_source(
         raise ValueError("open steps require an explicit total duration")
     target = total_duration_s if total_duration_s is not None else known
     leftover = max(0, target - known)
-    prepared: list[PrescriptionStep] = []
+    prepared: list[BlockLayoutStep] = []
     if opens and leftover > 0:
         base, extra = divmod(leftover, len(opens))
         open_durations = {
@@ -558,32 +558,32 @@ def _prepare_source(
     return prepared, (total_duration_s if total_duration_s is not None else prepared_known)
 
 
-def expand_prescription(
-    prescription: WorkoutPrescription,
+def expand_block_layout(
+    block_layout: BlockLayout,
     *,
     ftp_watts: float | None = None,
     map_watts: float | None = None,
     total_duration_s: int | None = None,
-) -> list[ExpandedStep]:
+) -> list[ExpandedBlockLayoutStep]:
     """Expand repeats and apply a deterministic total-duration override."""
 
-    flattened = _flatten_nodes(prescription.nodes)
+    flattened = _flatten_nodes(block_layout.nodes)
     source, target_duration = _prepare_source(flattened, total_duration_s)
     if target_duration <= 0:
         raise ValueError("total duration must be positive")
 
-    selected: list[PrescriptionStep] = []
+    selected: list[BlockLayoutStep] = []
     remaining = target_duration
     index = 0
     while remaining > 0 and source:
         if index >= len(source):
-            if prescription.duration_behavior == "fill":
-                assert prescription.remaining_target is not None
+            if block_layout.duration_behavior == "fill":
+                assert block_layout.remaining_target is not None
                 selected.append(
-                    PrescriptionStep(
+                    BlockLayoutStep(
                         label="Remaining time",
                         end=TimeEnd(duration_s=remaining),
-                        power=prescription.remaining_target,
+                        power=block_layout.remaining_target,
                     )
                 )
                 remaining = 0
@@ -595,7 +595,7 @@ def expand_prescription(
         remaining -= duration_s
         index += 1
 
-    expanded: list[ExpandedStep] = []
+    expanded: list[ExpandedBlockLayoutStep] = []
     for step in selected:
         resolved_watts, pct_ftp, watts_min, watts_max = _resolve_power(
             step.power,
@@ -621,7 +621,7 @@ def expand_prescription(
                 else None
             )
         expanded.append(
-            ExpandedStep(
+            ExpandedBlockLayoutStep(
                 duration_s=nominal_duration_s(step),
                 label=step.label,
                 end=step.end,
@@ -639,13 +639,13 @@ def expand_prescription(
     return expanded
 
 
-def estimate_prescription(steps: list[ExpandedStep]) -> PrescriptionEstimate:
+def estimate_block_layout(steps: list[ExpandedBlockLayoutStep]) -> BlockLayoutEstimate:
     total_s = sum(step.duration_s for step in steps)
     if total_s == 0:
-        return PrescriptionEstimate(0, 0.0, 0.0)
+        return BlockLayoutEstimate(0, 0.0, 0.0)
     fourth_sum = sum(step.duration_s * step.pct_ftp**4 for step in steps)
     intensity_factor = (fourth_sum / total_s) ** 0.25
-    return PrescriptionEstimate(
+    return BlockLayoutEstimate(
         duration_s=total_s,
         intensity_factor=intensity_factor,
         tss=(total_s / 3600) * intensity_factor**2 * 100,

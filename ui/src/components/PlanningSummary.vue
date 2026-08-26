@@ -167,8 +167,8 @@ const totals = computed(() => {
 
 .weeks th,
 .weeks td {
-  padding: 0.4rem 0.55rem;
-  border-bottom: 1px solid var(--border-primary);
+  padding: var(--numbers-6) var(--numbers-9);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   text-align: left;
 }
 
@@ -191,8 +191,8 @@ const totals = computed(() => {
 .bar-track {
   overflow: hidden;
   width: 100%;
-  height: 6px;
-  border-radius: 3px;
+  height: var(--numbers-6);
+  border-radius: var(--numbers-1);
   background: var(--background-tertiary);
 }
 

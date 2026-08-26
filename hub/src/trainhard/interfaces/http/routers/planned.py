@@ -13,11 +13,12 @@ from sqlalchemy.orm import Session
 from trainhard.domain.athletes.service import threshold_event_effective_on
 from trainhard.domain.identity.service import require_athlete_access
 from trainhard.domain.workouts.templates import (
-    WorkoutPrescription,
-    estimate_prescription,
-    expand_prescription,
+    BlockLayout,
+    TemplateGroup,
+    estimate_block_layout,
+    expand_block_layout,
     get_template,
-    parse_prescription,
+    parse_block_layout,
 )
 from trainhard.infrastructure.database.models import (
     Athlete,
@@ -74,9 +75,9 @@ def _legacy_category(row: WorkoutSessionTemplate) -> str:
 
 
 def _template_to_out(row: WorkoutSessionTemplate) -> WorkoutTemplateOut:
-    prescription = parse_prescription(row.prescription)
-    steps = expand_prescription(prescription)
-    estimate = estimate_prescription(steps)
+    block_layout = parse_block_layout(row.block_layout)
+    steps = expand_block_layout(block_layout)
+    estimate = estimate_block_layout(steps)
     return WorkoutTemplateOut(
         id=row.id,
         template_id=row.id,
@@ -87,7 +88,7 @@ def _template_to_out(row: WorkoutSessionTemplate) -> WorkoutTemplateOut:
         environment=row.environment,
         default_duration_s=row.default_duration_s,
         default_distance_m=row.default_distance_m,
-        prescription=prescription,
+        block_layout=block_layout,
         archived_at=row.archived_at,
         created_at=row.created_at,
         updated_at=row.updated_at,
@@ -143,7 +144,7 @@ def create_workout_template(
         environment=body.environment,
         default_duration_s=body.default_duration_s,
         default_distance_m=body.default_distance_m,
-        prescription=body.prescription.model_dump(mode="json", exclude_none=True),
+        block_layout=body.block_layout.model_dump(mode="json", exclude_none=True),
     )
     session.add(row)
     session.flush()
@@ -169,8 +170,8 @@ def patch_workout_template(
     ):
         if field in body.model_fields_set:
             setattr(row, field, getattr(body, field))
-    if body.prescription is not None:
-        row.prescription = body.prescription.model_dump(mode="json", exclude_none=True)
+    if body.block_layout is not None:
+        row.block_layout = body.block_layout.model_dump(mode="json", exclude_none=True)
     if body.archived is True:
         row.archived_at = datetime.now(UTC)
     elif body.archived is False:
@@ -242,8 +243,8 @@ def _planned_to_out(row: PlannedWorkout, session: Session) -> PlannedWorkoutOut:
         ),
         template_group=metadata.get("group") or (catalog.group if catalog is not None else None),
         snapshot_name=snapshot.get("name"),
-        snapshot_source_prescription=snapshot.get("source_prescription"),
-        snapshot_prescription=snapshot.get("prescription"),
+        snapshot_source_block_layout=snapshot.get("source_block_layout"),
+        snapshot_block_layout=snapshot.get("block_layout"),
         snapshot_metadata=metadata or None,
         session_type_name=session_type.name if session_type is not None else None,
     )
@@ -267,33 +268,40 @@ def _build_snapshot(
     session: Session,
     athlete: Athlete,
     planned_day: date,
-    template: WorkoutSessionTemplate,
+    template: WorkoutSessionTemplate | None,
     *,
-    prescription: WorkoutPrescription | None = None,
+    block_layout: BlockLayout | None = None,
     name: str | None = None,
+    group: TemplateGroup | None = None,
     total_duration_s: int | None = None,
     distance_m: float | None = None,
 ) -> tuple[dict, float, float, float, float | None, float | None, float | None]:
-    source = prescription or parse_prescription(template.prescription)
+    source = block_layout or (
+        parse_block_layout(template.block_layout) if template is not None else None
+    )
+    if source is None:
+        raise HTTPException(status_code=400, detail="A block layout is required")
     ftp_watts = _threshold_value(session, athlete, "ftp", planned_day)
     map_watts = _threshold_value(session, athlete, "map", planned_day)
-    steps = expand_prescription(
+    default_duration_s = template.default_duration_s if template is not None else None
+    default_distance_m = template.default_distance_m if template is not None else None
+    steps = expand_block_layout(
         source,
         ftp_watts=ftp_watts,
         map_watts=map_watts,
-        total_duration_s=total_duration_s or template.default_duration_s,
+        total_duration_s=total_duration_s or default_duration_s,
     )
-    estimate = estimate_prescription(steps)
-    resolved_distance = distance_m if distance_m is not None else template.default_distance_m
+    estimate = estimate_block_layout(steps)
+    resolved_distance = distance_m if distance_m is not None else default_distance_m
     snapshot = {
-        "name": name or template.name,
-        "source_prescription": source.model_dump(mode="json", exclude_none=True),
-        "prescription": [step.model_dump(mode="json", exclude_none=True) for step in steps],
+        "name": name or (template.name if template is not None else None) or "Planned session",
+        "source_block_layout": source.model_dump(mode="json", exclude_none=True),
+        "block_layout": [step.model_dump(mode="json", exclude_none=True) for step in steps],
         "metadata": {
-            "template_id": template.id,
-            "group": template.group,
-            "description": template.description,
-            "environment": template.environment,
+            "template_id": template.id if template is not None else None,
+            "group": template.group if template is not None else group,
+            "description": template.description if template is not None else "",
+            "environment": template.environment if template is not None else "unspecified",
             "total_duration_s": estimate.duration_s,
             "distance_m": resolved_distance,
         },
@@ -350,8 +358,8 @@ def create_session_type(
         tpl = session.get(WorkoutSessionTemplate, source_id)
         if tpl is None or tpl.archived_at is not None:
             raise HTTPException(status_code=400, detail=f"Unknown template_id {source_id!r}")
-        steps = expand_prescription(parse_prescription(tpl.prescription))
-        est = estimate_prescription(steps)
+        steps = expand_block_layout(parse_block_layout(tpl.block_layout))
+        est = estimate_block_layout(steps)
         name = name or tpl.name
         duration_h = duration_h if duration_h is not None else est.duration_s / 3600
         tss = tss if tss is not None else est.tss
@@ -532,15 +540,30 @@ def create_planned_workout(
             ath,
             body.planned_day,
             tpl,
-            prescription=body.prescription,
+            block_layout=body.block_layout,
             name=body.name,
             total_duration_s=body.total_duration_s,
             distance_m=body.distance_m,
         )
     else:
-        raise HTTPException(
-            status_code=400,
-            detail="Provide session_type_id or template_id",
+        (
+            params,
+            tss,
+            duration_h,
+            intensity,
+            distance_m,
+            ftp_used,
+            map_used,
+        ) = _build_snapshot(
+            session,
+            ath,
+            body.planned_day,
+            None,
+            block_layout=body.block_layout,
+            name=body.name,
+            group=body.group or "endurance",
+            total_duration_s=body.total_duration_s,
+            distance_m=body.distance_m,
         )
     row = PlannedWorkout(
         athlete_id=athlete_id,
@@ -579,7 +602,7 @@ def patch_planned_workout(
     if row.completed_workout_id is not None:
         raise HTTPException(status_code=409, detail="Linked planned workouts cannot be edited")
 
-    structural_fields = {"template_id", "name", "total_duration_s", "distance_m", "prescription"}
+    structural_fields = {"template_id", "name", "total_duration_s", "distance_m", "block_layout"}
     if row.session_type_id is not None and body.model_fields_set & structural_fields:
         raise HTTPException(
             status_code=400, detail="Session-type plans do not support snapshot overrides"
@@ -589,20 +612,20 @@ def patch_planned_workout(
         template_id = (
             body.template_id if "template_id" in body.model_fields_set else row.template_id
         )
-        if template_id is None:
-            raise HTTPException(status_code=400, detail="A template_id is required")
-        template = session.get(WorkoutSessionTemplate, template_id)
-        if template is None or template.archived_at is not None:
-            raise HTTPException(status_code=400, detail=f"Unknown template_id {template_id!r}")
+        template: WorkoutSessionTemplate | None = None
+        if template_id is not None:
+            template = session.get(WorkoutSessionTemplate, template_id)
+            if template is None or template.archived_at is not None:
+                raise HTTPException(status_code=400, detail=f"Unknown template_id {template_id!r}")
 
         previous = (row.params or {}).get("snapshot") or {}
         changing_template = (
             "template_id" in body.model_fields_set and template_id != row.template_id
         )
-        source_data = previous.get("source_prescription")
-        prescription = body.prescription
-        if prescription is None and source_data is not None and not changing_template:
-            prescription = parse_prescription(source_data)
+        source_data = previous.get("source_block_layout")
+        block_layout = body.block_layout
+        if block_layout is None and source_data is not None and not changing_template:
+            block_layout = parse_block_layout(source_data)
         previous_metadata = previous.get("metadata") or {}
         name = (
             body.name
@@ -639,8 +662,9 @@ def patch_planned_workout(
             athlete,
             planned_day,
             template,
-            prescription=prescription,
+            block_layout=block_layout,
             name=name,
+            group=previous_metadata.get("group"),
             total_duration_s=total_duration_s,
             distance_m=distance_m,
         )

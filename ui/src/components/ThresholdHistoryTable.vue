@@ -121,8 +121,8 @@ table {
 
 th,
 td {
-  padding: 0.65rem 0.75rem;
-  border-bottom: 1px solid var(--border-primary);
+  padding: var(--numbers-10) var(--numbers-12);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   text-align: left;
   white-space: nowrap;
 }
@@ -161,8 +161,8 @@ td {
 }
 
 .actions button {
-  width: 2rem;
-  height: 2rem;
+  width: var(--numbers-32);
+  height: var(--numbers-32);
 }
 
 button:disabled {
@@ -174,15 +174,15 @@ button:disabled {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  padding-top: 0.75rem;
+  padding-top: var(--numbers-12);
   color: var(--content-secondary);
   font-size: var(--text-size-caption);
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .pagination button {
-  width: 2rem;
-  height: 2rem;
+  width: var(--numbers-32);
+  height: var(--numbers-32);
 }
 
 .actions button:hover:not(:disabled),

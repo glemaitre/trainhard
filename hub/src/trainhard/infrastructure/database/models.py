@@ -443,7 +443,7 @@ class SessionType(Base):
 
 
 class WorkoutSessionTemplate(Base):
-    """Global workout prescription catalog shared by all athletes."""
+    """Global workout block layout catalog shared by all athletes."""
 
     __tablename__ = "workout_session_templates"
     __table_args__ = (
@@ -466,7 +466,7 @@ class WorkoutSessionTemplate(Base):
     )
     default_duration_s: Mapped[int | None] = mapped_column(Integer)
     default_distance_m: Mapped[float | None] = mapped_column(Float)
-    prescription: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    block_layout: Mapped[dict[str, Any]] = mapped_column(JSONB)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(

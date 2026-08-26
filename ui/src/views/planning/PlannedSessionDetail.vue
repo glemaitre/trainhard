@@ -4,20 +4,20 @@ import ExpandableCard from "../../components/ExpandableCard.vue";
 import PlannedWorkoutEditor from "../../components/PlannedWorkoutEditor.vue";
 import {
   api,
-  type ExpandedPrescriptionStep,
+  type ExpandedBlockLayoutStep,
   type PlannedWorkout,
   type PlannedWorkoutPatch,
   type TemplateGroup,
   type Track,
   type WorkoutDetail,
-  type WorkoutPrescription,
+  type BlockLayout,
 } from "../../lib/api";
 import { fmtDuration, fmtKm, fmtNumber } from "../../lib/format";
 import {
   formatPowerTarget,
-  prescriptionCompliance,
-  prescriptionOverlay,
-} from "../../lib/prescription";
+  blockLayoutCompliance,
+  blockLayoutOverlay,
+} from "../../lib/blockLayout";
 import { templateGroupLabel } from "../../lib/templateGroups";
 import WorkoutView from "../WorkoutView.vue";
 
@@ -39,11 +39,11 @@ function label(row: PlannedWorkout): string {
   return row.snapshot_name ?? row.session_type_name ?? row.template_name ?? "Planned session";
 }
 
-function nativeTarget(step: ExpandedPrescriptionStep): string {
+function nativeTarget(step: ExpandedBlockLayoutStep): string {
   return formatPowerTarget(step.power, planned.value?.ftp_used, planned.value?.map_used);
 }
 
-function cadence(step: ExpandedPrescriptionStep): string | null {
+function cadence(step: ExpandedBlockLayoutStep): string | null {
   if (!step.cadence) return null;
   if (step.cadence.target != null) return `${fmtNumber(step.cadence.target)} rpm`;
   if (step.cadence.min != null || step.cadence.max != null) {
@@ -52,12 +52,12 @@ function cadence(step: ExpandedPrescriptionStep): string | null {
   return null;
 }
 
-function editablePrescription(row: PlannedWorkout): WorkoutPrescription {
-  if (row.snapshot_source_prescription) {
-    return JSON.parse(JSON.stringify(row.snapshot_source_prescription));
+function editableBlockLayout(row: PlannedWorkout): BlockLayout {
+  if (row.snapshot_source_block_layout) {
+    return JSON.parse(JSON.stringify(row.snapshot_source_block_layout));
   }
   return {
-    nodes: (row.snapshot_prescription ?? []).map((step) => ({
+    nodes: (row.snapshot_block_layout ?? []).map((step) => ({
       type: "step" as const,
       label: step.label,
       end: { kind: "time" as const, duration_s: step.duration_s },
@@ -72,15 +72,15 @@ function editablePrescription(row: PlannedWorkout): WorkoutPrescription {
 }
 
 const overlay = computed(() =>
-  planned.value?.snapshot_prescription?.length
-    ? prescriptionOverlay(planned.value.snapshot_prescription)
+  planned.value?.snapshot_block_layout?.length
+    ? blockLayoutOverlay(planned.value.snapshot_block_layout)
     : null
 );
 
 const compliance = computed(() => {
-  const steps = planned.value?.snapshot_prescription;
+  const steps = planned.value?.snapshot_block_layout;
   if (!steps?.length || !track.value) return null;
-  return prescriptionCompliance(steps, track.value.points);
+  return blockLayoutCompliance(steps, track.value.points);
 });
 
 const environment = computed(() => {
@@ -95,7 +95,7 @@ function startEditing() {
     name: label(row),
     total_duration_s: Math.round(row.estimated_duration_h * 3600),
     ...(row.estimated_distance_m == null ? {} : { distance_m: row.estimated_distance_m }),
-    prescription: editablePrescription(row),
+    block_layout: editableBlockLayout(row),
     notes: row.notes,
   };
   saveError.value = null;
@@ -252,10 +252,10 @@ watch(() => [props.athleteId, props.plannedId], load);
         </div>
       </div>
 
-      <section v-if="planned.snapshot_prescription?.length" class="prescription">
-        <h2>Prescription</h2>
+      <section v-if="planned.snapshot_block_layout?.length" class="block-layout">
+        <h2>Block layout</h2>
         <ol>
-          <li v-for="(step, index) in planned.snapshot_prescription" :key="index">
+          <li v-for="(step, index) in planned.snapshot_block_layout" :key="index">
             <strong>{{ step.label }}</strong>
             <span>{{ fmtDuration(step.duration_s / 3600) }}</span>
             <span>{{ nativeTarget(step) }}</span>
@@ -273,7 +273,7 @@ watch(() => [props.athleteId, props.plannedId], load);
       <WorkoutView
         :workout-id="String(planned.completed_workout_id)"
         embedded
-        :prescription-overlay="overlay"
+        :block-layout-overlay="overlay"
       />
     </section>
 
@@ -305,7 +305,7 @@ watch(() => [props.athleteId, props.plannedId], load);
 
 <style scoped>
 .state {
-  padding: 2rem;
+  padding: var(--numbers-32);
   color: var(--content-tertiary);
 }
 
@@ -317,7 +317,7 @@ watch(() => [props.athleteId, props.plannedId], load);
   display: flex;
   min-height: 0;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 .session-heading,
@@ -327,33 +327,33 @@ watch(() => [props.athleteId, props.plannedId], load);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.6rem;
+  gap: var(--numbers-10);
 }
 
 .session-heading h1,
 .session-heading p,
 .completed h2,
-.prescription h2,
+.block-layout h2,
 .modal h2 {
   margin: 0;
 }
 
 .session-heading h1,
 .completed h2,
-.prescription h2 {
+.block-layout h2 {
   font-size: var(--text-size-section-title);
 }
 
 .session-heading p,
 .metadata dt,
 .stats span,
-.prescription span {
+.block-layout span {
   color: var(--content-tertiary);
   font-size: var(--text-size-caption);
 }
 
 .status {
-  padding: 0.2rem 0.5rem;
+  padding: var(--numbers-4) var(--numbers-8);
   border-radius: var(--radius-sm);
   background: var(--background-tertiary);
   color: var(--content-secondary);
@@ -366,8 +366,8 @@ watch(() => [props.athleteId, props.plannedId], load);
 
 .edit,
 .modal button {
-  padding: 0.35rem 0.65rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-6) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-tertiary);
   color: var(--content-primary);
@@ -377,16 +377,16 @@ watch(() => [props.athleteId, props.plannedId], load);
 .stats,
 .scorecard {
   display: grid;
-  margin-top: 1rem;
-  gap: 0.75rem;
-  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  margin-top: var(--numbers-16);
+  gap: var(--numbers-12);
+  grid-template-columns: repeat(auto-fit, minmax(var(--numbers-128), 1fr));
 }
 
 .metadata div,
 .stats > div,
 .scorecard > div {
   display: grid;
-  gap: 0.15rem;
+  gap: var(--numbers-1);
 }
 
 .metadata dt,
@@ -403,24 +403,24 @@ watch(() => [props.athleteId, props.plannedId], load);
   grid-row: span 2;
 }
 
-.prescription {
-  margin-top: 1.2rem;
+.block-layout {
+  margin-top: var(--numbers-20);
 }
 
-.prescription ol {
+.block-layout ol {
   display: grid;
-  padding-left: 1.5rem;
-  gap: 0.45rem;
+  padding-left: var(--numbers-24);
+  gap: var(--numbers-8);
 }
 
-.prescription li {
+.block-layout li {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.35rem 0.7rem;
+  gap: var(--numbers-6) var(--numbers-11);
 }
 
 .notes {
-  margin: 1rem 0 0;
+  margin: var(--numbers-16) 0 0;
   color: var(--content-secondary);
   white-space: pre-wrap;
 }
@@ -430,14 +430,14 @@ watch(() => [props.athleteId, props.plannedId], load);
 }
 
 .completed h2 {
-  margin-bottom: 0.75rem;
+  margin-bottom: var(--numbers-12);
 }
 
 .modal-backdrop {
   position: fixed;
   z-index: 110;
   display: grid;
-  padding: 1.5rem;
+  padding: var(--numbers-24);
   background: var(--background-overlay);
   inset: 0;
   place-items: center;
@@ -448,7 +448,7 @@ watch(() => [props.athleteId, props.plannedId], load);
   width: min(900px, 100%);
   max-height: 94vh;
   flex-direction: column;
-  border: 1px solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-primary);
   box-shadow: var(--shadow-modal);
@@ -456,23 +456,23 @@ watch(() => [props.athleteId, props.plannedId], load);
 
 .modal header,
 .modal footer {
-  padding: 0.8rem 1rem;
+  padding: var(--numbers-12) var(--numbers-16);
   border-width: 0;
   border-style: solid;
   border-color: var(--border-primary);
 }
 
 .modal header {
-  border-bottom-width: 1px;
+  border-bottom-width: var(--stroke-width-md);
 }
 
 .modal footer {
   justify-content: flex-end;
-  border-top-width: 1px;
+  border-top-width: var(--stroke-width-md);
 }
 
 .modal-body {
-  padding: 1rem;
+  padding: var(--numbers-16);
   overflow-y: auto;
 }
 

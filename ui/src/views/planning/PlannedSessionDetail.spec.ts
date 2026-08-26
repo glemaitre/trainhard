@@ -32,8 +32,8 @@ const planned: PlannedWorkout = {
   template_category: null,
   template_group: null,
   snapshot_name: null,
-  snapshot_source_prescription: null,
-  snapshot_prescription: null,
+  snapshot_source_block_layout: null,
+  snapshot_block_layout: null,
   snapshot_metadata: null,
   session_type_name: "Sweet spot",
 };
@@ -74,14 +74,14 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.text()).not.toContain("Edit");
   });
 
-  it("renders the full ordered prescription snapshot and thresholds", async () => {
+  it("renders the full ordered block layout snapshot and thresholds", async () => {
     vi.mocked(api.plannedWorkout).mockResolvedValue({
       ...planned,
       template_group: "power_interval",
       snapshot_name: "MAP repeats",
       ftp_used: 300,
       map_used: 400,
-      snapshot_prescription: [
+      snapshot_block_layout: [
         {
           type: "step",
           label: "First",
@@ -117,7 +117,7 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.text()).toContain("80% MAP");
     expect(wrapper.text()).toContain("320 W");
     expect(wrapper.text()).toContain("100 rpm");
-    expect(wrapper.findAll(".prescription li").map((row) => row.text())).toEqual([
+    expect(wrapper.findAll(".block-layout li").map((row) => row.text())).toEqual([
       expect.stringContaining("First"),
       expect.stringContaining("Second"),
     ]);
@@ -127,7 +127,7 @@ describe("PlannedSessionDetail", () => {
     const snapshot = {
       ...planned,
       template_group: "endurance" as const,
-      snapshot_prescription: [
+      snapshot_block_layout: [
         {
           type: "step" as const,
           label: "Steady",
@@ -149,6 +149,7 @@ describe("PlannedSessionDetail", () => {
     await flushPromises();
 
     await wrapper.get(".edit").trigger("click");
+    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
     await wrapper.get("input[required]").setValue("Easy");
     await wrapper.get('form[aria-label="Edit workout session"]').trigger("submit");
     await flushPromises();

@@ -476,9 +476,9 @@ const cardIcon = computed(() =>
 <style scoped>
 .header-eyebrow {
   display: inline-block;
-  padding: 0.1rem 0.45rem;
+  padding: var(--numbers-1) var(--numbers-8);
   border-radius: var(--radius-sm);
-  margin-right: 0.55rem;
+  margin-right: var(--numbers-9);
   background: var(--background-brand-subtle);
   color: var(--color-brand-hover);
   font-size: var(--text-size-overline-sm);
@@ -492,31 +492,31 @@ const cardIcon = computed(() =>
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.65rem;
+  gap: var(--numbers-10);
 }
 
 .month-nav {
   display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--numbers-6);
 }
 
 .today-btn {
-  padding: 0.3rem 0.65rem;
-  margin-left: 0.4rem;
+  padding: var(--numbers-4) var(--numbers-10);
+  margin-left: var(--numbers-6);
   font-size: var(--text-size-compact);
 }
 
 /* Month grid */
 .cal-head {
   display: grid;
-  border-bottom: 1px solid var(--border-primary);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   background: var(--background-tertiary);
   grid-template-columns: repeat(7, 1fr);
 }
 
 .cal-head-cell {
-  padding: 0.6rem;
+  padding: var(--numbers-10);
   color: var(--content-tertiary);
   font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);
@@ -527,7 +527,7 @@ const cardIcon = computed(() =>
 
 .cal-body {
   display: grid;
-  grid-auto-rows: minmax(110px, auto);
+  grid-auto-rows: minmax(var(--numbers-96), auto);
   grid-template-columns: repeat(7, 1fr);
 }
 
@@ -539,11 +539,11 @@ const cardIcon = computed(() =>
   display: flex;
   min-height: 0;
   flex-direction: column;
-  padding: 0.4rem 0.4rem 0.5rem;
-  border-right: 1px solid var(--border-muted);
-  border-bottom: 1px solid var(--border-muted);
+  padding: var(--numbers-6) var(--numbers-6) var(--numbers-8);
+  border-right: var(--stroke-width-md) solid var(--border-muted);
+  border-bottom: var(--stroke-width-md) solid var(--border-muted);
   background: var(--background-primary);
-  gap: 0.25rem;
+  gap: var(--numbers-4);
 }
 
 .cal-cell:nth-child(7n) {
@@ -557,12 +557,12 @@ const cardIcon = computed(() =>
 
 .cal-day-num {
   display: inline-flex;
-  min-width: 1.5rem;
-  height: 1.5rem;
+  min-width: var(--numbers-24);
+  height: var(--numbers-24);
   align-items: center;
   align-self: flex-start;
   justify-content: center;
-  padding: 0 0.4rem;
+  padding: 0 var(--numbers-6);
   border-radius: 50%;
   font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);
@@ -577,14 +577,14 @@ const cardIcon = computed(() =>
   display: flex;
   overflow: hidden;
   align-items: center;
-  padding: 0.15rem 0.4rem;
-  border: 1px solid var(--border-brand-subtle);
+  padding: var(--numbers-1) var(--numbers-6);
+  border: var(--stroke-width-md) solid var(--border-brand-subtle);
   border-radius: var(--radius-sm);
   background: var(--background-brand-subtle);
   color: var(--color-brand-hover);
   font-size: var(--text-size-overline);
   font-variant-numeric: tabular-nums;
-  gap: 0.3rem;
+  gap: var(--numbers-4);
   white-space: nowrap;
 }
 
@@ -600,7 +600,7 @@ const cardIcon = computed(() =>
 }
 
 .chip-icon {
-  width: 0.85rem;
+  width: var(--numbers-14);
   flex-shrink: 0;
   font-size: var(--text-size-overline);
   text-align: center;
@@ -614,7 +614,7 @@ const cardIcon = computed(() =>
 }
 
 .chip-sep {
-  margin: 0 0.25rem;
+  margin: 0 var(--numbers-4);
   opacity: 0.6;
 }
 
@@ -637,8 +637,8 @@ const cardIcon = computed(() =>
 }
 
 .weeks-table thead th {
-  padding: 0.6rem 0.8rem;
-  border-bottom: 1px solid var(--border-primary);
+  padding: var(--numbers-10) var(--numbers-12);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   background: var(--background-tertiary);
   color: var(--content-tertiary);
   font-size: var(--text-size-overline-sm);
@@ -653,8 +653,8 @@ const cardIcon = computed(() =>
 }
 
 .weeks-table tbody td {
-  padding: 0.55rem 0.8rem;
-  border-bottom: 1px solid var(--border-muted);
+  padding: var(--numbers-9) var(--numbers-12);
+  border-bottom: var(--stroke-width-md) solid var(--border-muted);
   color: var(--content-primary);
 }
 
@@ -704,12 +704,12 @@ const cardIcon = computed(() =>
 }
 
 .error {
-  padding: 0.5rem 1rem;
+  padding: var(--numbers-8) var(--numbers-16);
   color: var(--content-negative);
 }
 
 .pmc-error {
-  padding: 0.5rem 0.8rem;
+  padding: var(--numbers-8) var(--numbers-12);
   font-size: var(--text-size-supporting);
 }
 
@@ -724,29 +724,29 @@ const cardIcon = computed(() =>
  * losing the day-of-week alignment — so reduce density instead. */
 @media (width <= 640px) {
   .cal-body {
-    grid-auto-rows: minmax(72px, auto);
+    grid-auto-rows: minmax(var(--numbers-72), auto);
   }
 
   .cal-cell {
-    padding: 0.25rem 0.2rem 0.3rem;
-    gap: 0.15rem;
+    padding: var(--numbers-4) var(--numbers-4) var(--numbers-4);
+    gap: var(--numbers-1);
   }
 
   .cal-head-cell {
-    padding: 0.4rem 0.2rem;
+    padding: var(--numbers-6) var(--numbers-4);
     font-size: var(--text-size-tiny);
   }
 
   .cal-day-num {
-    min-width: 1.25rem;
-    height: 1.25rem;
+    min-width: var(--numbers-20);
+    height: var(--numbers-20);
     font-size: var(--text-size-overline-sm);
   }
 
   .workout-chip {
-    padding: 0.1rem 0.25rem;
+    padding: var(--numbers-1) var(--numbers-4);
     font-size: var(--text-size-micro-lg);
-    gap: 0.2rem;
+    gap: var(--numbers-4);
   }
 
   /* At phone widths we can't fit "12.3 km · 1:05" inside a 50px cell —
@@ -763,11 +763,11 @@ const cardIcon = computed(() =>
 
   .weeks-table thead th,
   .weeks-table tbody td {
-    padding: 0.45rem 0.55rem;
+    padding: var(--numbers-8) var(--numbers-9);
   }
 
   .header-eyebrow {
-    padding: 0.08rem 0.35rem;
+    padding: var(--numbers-1) var(--numbers-6);
     font-size: var(--text-size-micro-lg);
   }
 }

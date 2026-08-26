@@ -29,6 +29,8 @@ export interface Breadcrumb {
   current?: string;
   tab?: BreadcrumbSelect;
   block?: BreadcrumbSelect;
+  /** The entries a submenu entry owns, e.g. the sections inside a card. */
+  entry?: BreadcrumbSelect;
 }
 
 interface WorkspaceCrumbItem extends BreadcrumbSelectOption {
@@ -43,11 +45,20 @@ export function workspaceCrumbSelects(
   activeTab: string,
   activeBlock: string | null,
   select: (key: string) => void
-): Pick<Breadcrumb, "tab" | "block"> {
+): Pick<Breadcrumb, "tab" | "block" | "entry"> {
   const tabs = items.filter((item) => item.parentKey == null);
   const activeTabItem = tabs.find((item) => item.key === activeTab);
   const children = items.filter((item) => item.parentKey === activeTab);
-  const activeChild = children.find((item) => item.key === activeBlock);
+  const active = items.find((item) => item.key === activeBlock);
+  // An entry one level deeper — a section inside a card — keeps its own parent
+  // as the block segment and takes a segment of its own.
+  const activeChild = children.find(
+    (child) => child.key === active?.key || child.key === active?.parentKey
+  );
+  const entries = activeChild
+    ? items.filter((item) => item.parentKey === activeChild.key)
+    : ([] as WorkspaceCrumbItem[]);
+  const activeEntry = entries.find((entry) => entry.key === activeBlock);
   return {
     tab: activeTabItem
       ? {
@@ -62,6 +73,14 @@ export function workspaceCrumbSelects(
           activeKey: activeChild.key,
           label: activeChild.label,
           options: children,
+          select,
+        }
+      : undefined,
+    entry: activeEntry
+      ? {
+          activeKey: activeEntry.key,
+          label: activeEntry.label,
+          options: entries,
           select,
         }
       : undefined,

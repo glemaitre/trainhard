@@ -30,6 +30,16 @@ describe("ExpandableCard", () => {
     expect(wrapper.get(".actions").text()).toBe("Edit");
   });
 
+  it("lets the title slot replace the title text", () => {
+    const wrapper = mount(ExpandableCard, {
+      props: { title: "Ride", icon: "fa-solid fa-bicycle" },
+      slots: { title: '<input aria-label="Title" value="Ride" />' },
+    });
+
+    expect(wrapper.find('.title-text [aria-label="Title"]').exists()).toBe(true);
+    expect(wrapper.get(".title-text").text()).not.toContain("Ride");
+  });
+
   it("toggles expandable content and emits expanded", async () => {
     const wrapper = mount(ExpandableCard, {
       props: { title: "Section", icon: "fa-solid fa-chart-line" },

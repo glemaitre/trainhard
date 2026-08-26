@@ -360,19 +360,19 @@ function save() {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.5rem 0.75rem;
+  gap: var(--numbers-8) var(--numbers-12);
 }
 
 .segmented {
   display: inline-flex;
   overflow: hidden;
-  border: 1px solid var(--border-secondary);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-md);
   background: var(--background-tertiary);
 }
 
 .segmented-btn {
-  padding: 0.32rem 0.6rem;
+  padding: var(--numbers-6) var(--numbers-10);
   border: none;
   margin: 0;
   background: transparent;
@@ -398,20 +398,20 @@ function save() {
 .pills {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: var(--numbers-6);
 }
 
 .pill {
   display: inline-flex;
   align-items: center;
-  padding: 0.15rem 0.45rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-1) var(--numbers-8);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-tertiary);
   color: var(--content-secondary);
   font-size: var(--text-size-supporting);
   font-weight: var(--font-weight-semibold);
-  gap: 0.3rem;
+  gap: var(--numbers-4);
   white-space: nowrap;
 }
 
@@ -428,14 +428,14 @@ function save() {
 .curve-toolbar {
   display: flex;
   justify-content: flex-end;
-  margin-bottom: 0.65rem;
+  margin-bottom: var(--numbers-10);
 }
 
 .thresholds {
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
-  scroll-margin-top: 1rem;
+  gap: var(--numbers-12);
+  scroll-margin-top: var(--numbers-16);
 }
 
 .thresholds h2 {
@@ -448,11 +448,11 @@ function save() {
 .history {
   display: flex;
   flex-direction: column;
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--border-primary);
-  margin-top: 0.9rem;
-  gap: 0.8rem;
-  scroll-margin-top: 1rem;
+  padding-top: var(--numbers-14);
+  border-top: var(--stroke-width-md) solid var(--border-primary);
+  margin-top: var(--numbers-14);
+  gap: var(--numbers-12);
+  scroll-margin-top: var(--numbers-16);
 }
 
 .history h2 {
@@ -467,13 +467,13 @@ function save() {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.65rem 1rem;
+  gap: var(--numbers-10) var(--numbers-16);
 }
 
 .legend-frame {
   display: inline-flex;
-  padding: 0.3rem 0.55rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-4) var(--numbers-9);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
 }
@@ -491,7 +491,7 @@ function save() {
 .sources {
   display: grid;
   align-items: stretch;
-  gap: 0.65rem;
+  gap: var(--numbers-10);
   grid-template-columns: 3fr 1fr;
 }
 
@@ -499,7 +499,7 @@ function save() {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: var(--numbers-10);
 }
 
 .save-row {
@@ -507,7 +507,7 @@ function save() {
   min-width: 0;
   flex-wrap: wrap;
   align-items: end;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .effective-date {
@@ -517,15 +517,15 @@ function save() {
   flex-direction: column;
   color: var(--content-secondary);
   font-size: var(--text-size-caption);
-  gap: 0.3rem;
+  gap: var(--numbers-4);
 }
 
 .effective-date input {
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-6) var(--numbers-8);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);
@@ -538,11 +538,11 @@ function save() {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding: 0.85rem 1rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-14) var(--numbers-16);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-tertiary);
-  gap: 0.5rem 1rem;
+  gap: var(--numbers-8) var(--numbers-16);
 }
 
 .threshold.changed {
@@ -559,13 +559,13 @@ function save() {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: var(--numbers-4);
 }
 
 .threshold-head {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: var(--numbers-8);
 }
 
 .threshold-label {
@@ -576,7 +576,7 @@ function save() {
 }
 
 .threshold-flag {
-  padding: 0.05rem 0.4rem;
+  padding: var(--numbers-1) var(--numbers-6);
   border-radius: var(--radius-sm);
   background: var(--color-brand);
   color: var(--content-inverse);
@@ -600,7 +600,7 @@ function save() {
 }
 
 .threshold-unit {
-  margin-left: 0.2rem;
+  margin-left: var(--numbers-4);
   color: var(--content-tertiary);
   font-size: var(--text-size-control);
   font-weight: var(--font-weight-medium);
@@ -628,8 +628,8 @@ function save() {
   align-items: center;
   align-self: stretch;
   justify-content: center;
-  padding: 0.55rem 1.1rem;
-  border: 1px solid transparent;
+  padding: var(--numbers-9) var(--numbers-18);
+  border: var(--stroke-width-md) solid transparent;
   border-radius: var(--radius-md);
   background: var(--color-brand);
   color: var(--content-inverse);
@@ -637,7 +637,7 @@ function save() {
   font: inherit;
   font-size: var(--text-size-control);
   font-weight: var(--font-weight-semibold);
-  gap: 0.4rem;
+  gap: var(--numbers-6);
   white-space: nowrap;
 }
 

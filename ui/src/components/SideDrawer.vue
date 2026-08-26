@@ -101,13 +101,13 @@ watch(
   display: flex;
   overflow: hidden;
   max-width: 100dvw;
-  height: calc(100dvh - 2rem);
+  height: calc(100dvh - var(--numbers-32));
   min-height: 0;
   box-sizing: border-box;
   flex-direction: column;
-  border: 1px solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-lg);
-  margin: 1rem 1rem 1rem 0;
+  margin: var(--numbers-16) var(--numbers-16) var(--numbers-16) 0;
   background: var(--background-primary);
   box-shadow: var(--shadow-modal);
   outline: none;
@@ -115,15 +115,15 @@ watch(
 
 .toolbar {
   display: flex;
-  min-height: 3rem;
+  min-height: var(--numbers-48);
   flex-shrink: 0;
   align-items: center;
-  border-bottom: 1px solid var(--border-primary);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
 }
 
 .title {
-  padding: 0.75rem 1rem;
-  border-bottom: 1px solid var(--border-muted);
+  padding: var(--numbers-12) var(--numbers-16);
+  border-bottom: var(--stroke-width-md) solid var(--border-muted);
 }
 
 .scroller {
@@ -135,7 +135,7 @@ watch(
 
 .body {
   min-height: 100%;
-  padding: 1rem;
+  padding: var(--numbers-16);
 }
 
 .drawer-enter-active,
@@ -160,10 +160,10 @@ watch(
 
 @media (width < 800px) {
   .surface {
-    width: calc(100dvw - 1rem) !important;
+    width: calc(100dvw - var(--numbers-16)) !important;
     max-width: none;
-    height: calc(100dvh - 1rem);
-    margin: 0.5rem;
+    height: calc(100dvh - var(--numbers-16));
+    margin: var(--numbers-8);
   }
 }
 </style>

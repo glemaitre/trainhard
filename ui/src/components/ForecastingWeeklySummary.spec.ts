@@ -24,8 +24,8 @@ const planned: PlannedWorkout = {
   template_category: null,
   template_group: null,
   snapshot_name: null,
-  snapshot_source_prescription: null,
-  snapshot_prescription: null,
+  snapshot_source_block_layout: null,
+  snapshot_block_layout: null,
   snapshot_metadata: null,
   session_type_name: "Sweet spot",
 };

@@ -185,9 +185,9 @@ defineExpose({ close, open });
   z-index: 1002;
   display: flex;
   width: max-content;
-  max-width: calc(100vw - 2rem);
+  max-width: calc(100vw - var(--numbers-32));
   flex-direction: column;
-  border: 1px solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
   box-shadow: var(--shadow-large);
@@ -203,7 +203,7 @@ defineExpose({ close, open });
 }
 
 .dropdown-body::-webkit-scrollbar {
-  width: 11px;
+  width: var(--numbers-11);
 }
 
 .dropdown-body::-webkit-scrollbar-track {
@@ -211,7 +211,7 @@ defineExpose({ close, open });
 }
 
 .dropdown-body::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
+  border: var(--stroke-width-lg) solid transparent;
   border-radius: var(--radius-lg);
   background: var(--scrollbar-thumb);
   background-clip: content-box;

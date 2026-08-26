@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { TemplateGroup, WorkoutPrescription } from "../lib/api";
-import { expandPrescription } from "../lib/prescription";
+import type { TemplateGroup, BlockLayout } from "../lib/api";
+import { expandBlockLayout } from "../lib/blockLayout";
 import { templateGroupColor } from "../lib/templateGroups";
 
 const props = defineProps<{
-  prescription: WorkoutPrescription;
+  blockLayout: BlockLayout;
   group?: TemplateGroup | null;
   ftpWatts?: number | null;
   mapWatts?: number | null;
@@ -14,7 +14,7 @@ const props = defineProps<{
 
 const steps = computed(() => {
   try {
-    return expandPrescription(props.prescription, {
+    return expandBlockLayout(props.blockLayout, {
       ftpWatts: props.ftpWatts,
       mapWatts: props.mapWatts,
       totalDurationS: props.totalDurationS,
@@ -49,22 +49,22 @@ const color = computed(() => templateGroupColor(props.group) ?? "var(--color-bra
 .profile {
   display: flex;
   overflow: hidden;
-  height: 1.35rem;
+  height: var(--numbers-22);
   border-radius: var(--radius-sm);
   background: var(--background-tertiary);
 }
 
 .block {
-  min-width: 2px;
+  min-width: var(--numbers-1);
 }
 
 .block.free {
   background: repeating-linear-gradient(
     -45deg,
     var(--background-tertiary),
-    var(--background-tertiary) 4px,
-    var(--border-secondary) 4px,
-    var(--border-secondary) 8px
+    var(--background-tertiary) var(--numbers-4),
+    var(--border-secondary) var(--numbers-4),
+    var(--border-secondary) var(--numbers-8)
   );
   opacity: 1 !important;
 }

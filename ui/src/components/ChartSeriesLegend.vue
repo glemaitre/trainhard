@@ -27,11 +27,11 @@ defineProps<{ items: ChartSeriesLegendItem[] }>();
   display: flex;
   min-width: 14rem;
   flex-direction: column;
-  padding-bottom: 0.35rem;
+  padding-bottom: var(--numbers-6);
 }
 
 .heading {
-  padding: 0.6rem 0.8rem 0.4rem;
+  padding: var(--numbers-10) var(--numbers-12) var(--numbers-6);
   margin: 0;
   color: var(--content-primary);
   font-size: var(--text-size-body);
@@ -41,11 +41,11 @@ defineProps<{ items: ChartSeriesLegendItem[] }>();
 /* Indented under the heading, so the rows read as belonging to the section. */
 .row {
   display: flex;
-  min-height: 2rem;
+  min-height: var(--numbers-32);
   align-items: center;
-  padding: 0.3rem 1rem 0.3rem 1.6rem;
+  padding: var(--numbers-4) var(--numbers-16) var(--numbers-4) var(--numbers-26);
   color: var(--content-secondary);
-  gap: 0.5rem;
+  gap: var(--numbers-8);
   white-space: nowrap;
 }
 
@@ -56,8 +56,8 @@ defineProps<{ items: ChartSeriesLegendItem[] }>();
 
 .swatch.line,
 .swatch.dashed {
-  width: 18px;
-  border-top: 2px solid currentcolor;
+  width: var(--numbers-18);
+  border-top: var(--stroke-width-lg) solid currentcolor;
 }
 
 .swatch.dashed {
@@ -65,8 +65,8 @@ defineProps<{ items: ChartSeriesLegendItem[] }>();
 }
 
 .swatch.point {
-  width: 9px;
-  height: 9px;
+  width: var(--numbers-9);
+  height: var(--numbers-9);
   border-radius: 50%;
   background: currentcolor;
 }

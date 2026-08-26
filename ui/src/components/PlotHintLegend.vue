@@ -42,7 +42,7 @@ const emit = defineEmits<{
 .legend {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--numbers-6);
 }
 
 .legend-title {
@@ -93,12 +93,12 @@ const emit = defineEmits<{
 .legend-tooltip {
   position: absolute;
   z-index: 5;
-  top: calc(100% + 6px);
+  top: calc(100% + var(--numbers-6));
   right: 0;
   min-width: 12rem;
   max-width: 18rem;
-  padding: 0.55rem 0.65rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-9) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   box-shadow: var(--shadow-popover);

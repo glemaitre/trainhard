@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { WorkoutTemplateCreate } from "../lib/api";
 import SideDrawer from "./SideDrawer.vue";
-import WorkoutPrescriptionEditor from "./WorkoutPrescriptionEditor.vue";
+import WorkoutBlockLayoutEditor from "./WorkoutBlockLayoutEditor.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -78,7 +78,7 @@ function close() {
       class="editor-form"
       @submit.prevent="emit('save')"
     >
-      <WorkoutPrescriptionEditor
+      <WorkoutBlockLayoutEditor
         :model-value="modelValue"
         :ftp-watts="ftpWatts"
         :map-watts="mapWatts"
@@ -95,11 +95,11 @@ function close() {
   width: 100%;
   align-items: center;
   justify-content: space-between;
-  padding: 0 0.6rem;
+  padding: 0 var(--numbers-10);
 
   button {
-    padding: 0.4rem 0.7rem;
-    border: 1px solid var(--border-secondary);
+    padding: var(--numbers-6) var(--numbers-11);
+    border: var(--stroke-width-md) solid var(--border-secondary);
     border-radius: var(--radius-sm);
     background: var(--background-primary);
     color: var(--content-primary);
@@ -114,8 +114,8 @@ function close() {
 
   .icon-button {
     display: inline-flex;
-    width: 2rem;
-    height: 2rem;
+    width: var(--numbers-32);
+    height: var(--numbers-32);
     align-items: center;
     justify-content: center;
     padding: 0;
@@ -133,13 +133,13 @@ function close() {
 
 .actions {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .drawer-title {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: var(--numbers-10);
 
   h2,
   p {
@@ -151,7 +151,7 @@ function close() {
   }
 
   p {
-    margin-top: 0.15rem;
+    margin-top: var(--numbers-1);
     color: var(--content-tertiary);
     font-size: var(--text-size-caption);
   }
@@ -159,7 +159,7 @@ function close() {
 
 .editor-form {
   display: grid;
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 .error {

@@ -1,13 +1,48 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
 from fastapi.testclient import TestClient
+from trainhard.infrastructure.database.models import Ride, Workout
+from trainhard.infrastructure.database.session import session_scope
 
 
 def test_athletes_requires_auth(client: TestClient) -> None:
     resp = client.get("/api/athletes")
     assert resp.status_code == 401
+
+
+def test_workout_summary_reports_ride_duration_and_distance(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    workout_id = uuid.uuid4().int % 10**9
+
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=uuid.UUID(athlete_id),
+                workout_day=date(2026, 8, 23),
+                title="FIT-only ride",
+            )
+        )
+        session.flush()
+        session.add(
+            Ride(
+                workout_id=workout_id,
+                total_elapsed_time_s=5400,
+                total_distance_m=42000,
+            )
+        )
+
+    listed = client.get(f"/api/athletes/{athlete_id}/workouts", headers=headers)
+    assert listed.status_code == 200, listed.text
+    row = next(item for item in listed.json() if item["workout_id"] == workout_id)
+    assert row["total_time_actual_h"] == 1.5
+    assert row["distance_actual_m"] == 42000
 
 
 def test_athletes_list_empty_for_new_user(

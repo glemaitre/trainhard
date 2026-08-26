@@ -1,18 +1,21 @@
+import { toRaw } from "vue";
 import type {
-  ExpandedPrescriptionStep,
+  ExpandedBlockLayoutStep,
   PowerBasis,
   PowerTarget,
-  PrescriptionNode,
-  PrescriptionStep,
+  BlockLayoutNode,
+  BlockLayoutStep,
   TrackPoint,
-  WorkoutPrescription,
+  BlockLayout,
 } from "./api";
 import { POWER_ZONE_ROWS } from "./zones";
 
 export const FTP_OVER_MAP = 0.79;
 export const ASSUMED_SPEED_MPS = 7.5;
+/** Longest ride a distance field accepts, in kilometres. */
+export const MAX_DISTANCE_KM = 9999.9;
 
-export function timeEnd(durationS: number): PrescriptionStep["end"] {
+export function timeEnd(durationS: number): BlockLayoutStep["end"] {
   return { kind: "time", duration_s: Math.max(1, durationS) };
 }
 
@@ -21,8 +24,8 @@ export function timeStep(
   durationS: number,
   basis: PowerBasis,
   value: number | null,
-  extra: Partial<PrescriptionStep> = {}
-): PrescriptionStep {
+  extra: Partial<BlockLayoutStep> = {}
+): BlockLayoutStep {
   return {
     type: "step",
     label,
@@ -64,7 +67,7 @@ export function powerTargetLabel(target: PowerTarget): string {
   return `${zone[system].key} · ${name}`;
 }
 
-export function stepDurationS(step: PrescriptionStep): number {
+export function stepDurationS(step: BlockLayoutStep): number {
   if (step.end.kind === "time") return step.end.duration_s;
   if (step.end.kind === "distance") {
     if (step.end.expected_duration_s) return step.end.expected_duration_s;
@@ -73,10 +76,10 @@ export function stepDurationS(step: PrescriptionStep): number {
   return 0;
 }
 
-function flatten(nodes: PrescriptionNode[]): PrescriptionStep[] {
-  const out: PrescriptionStep[] = [];
+function flatten(nodes: BlockLayoutNode[]): BlockLayoutStep[] {
+  const out: BlockLayoutStep[] = [];
   for (const node of nodes) {
-    if (node.type === "step") out.push(node);
+    if (node.type === "step") out.push(toRaw(node));
     else {
       const children = flatten(node.nodes);
       for (let i = 0; i < node.count; i++)
@@ -124,14 +127,14 @@ function resolvePower(
   };
 }
 
-function timedCopy(step: PrescriptionStep, durationS: number): PrescriptionStep {
+function timedCopy(step: BlockLayoutStep, durationS: number): BlockLayoutStep {
   const next = structuredClone(step);
   if (next.end.kind === "distance") next.end.expected_duration_s = durationS;
   else next.end = timeEnd(durationS);
   return next;
 }
 
-function prepareSource(steps: PrescriptionStep[], totalDurationS: number | null) {
+function prepareSource(steps: BlockLayoutStep[], totalDurationS: number | null) {
   const known = steps.reduce(
     (sum, step) => sum + (step.end.kind === "open" ? 0 : stepDurationS(step)),
     0
@@ -159,26 +162,26 @@ function prepareSource(steps: PrescriptionStep[], totalDurationS: number | null)
   return { source, target };
 }
 
-export function expandPrescription(
-  prescription: WorkoutPrescription,
+export function expandBlockLayout(
+  block_layout: BlockLayout,
   options: {
     ftpWatts?: number | null;
     mapWatts?: number | null;
     totalDurationS?: number | null;
   } = {}
-): ExpandedPrescriptionStep[] {
-  const flattened = flatten(prescription.nodes);
+): ExpandedBlockLayoutStep[] {
+  const flattened = flatten(block_layout.nodes);
   const { source, target } = prepareSource(flattened, options.totalDurationS ?? null);
   if (target <= 0) throw new Error("total duration must be positive");
-  const selected: PrescriptionStep[] = [];
+  const selected: BlockLayoutStep[] = [];
   let remaining = target;
   let index = 0;
   while (remaining > 0 && source.length) {
     if (index >= source.length) {
-      if (prescription.duration_behavior === "fill" && prescription.remaining_target) {
+      if (block_layout.duration_behavior === "fill" && block_layout.remaining_target) {
         selected.push(
           timeStep("Remaining time", remaining, "free", null, {
-            power: prescription.remaining_target,
+            power: block_layout.remaining_target,
           })
         );
         break;
@@ -218,7 +221,7 @@ export function expandPrescription(
   });
 }
 
-export function estimatePrescription(steps: ExpandedPrescriptionStep[]) {
+export function estimateBlockLayout(steps: ExpandedBlockLayoutStep[]) {
   const durationS = steps.reduce((sum, step) => sum + step.duration_s, 0);
   if (!durationS) return { duration_s: 0, intensity_factor: 0, tss: 0 };
   const fourth = steps.reduce((sum, step) => sum + step.duration_s * step.pct_ftp ** 4, 0);
@@ -230,7 +233,7 @@ export function estimatePrescription(steps: ExpandedPrescriptionStep[]) {
   };
 }
 
-export function prescriptionOverlay(steps: ExpandedPrescriptionStep[]): {
+export function blockLayoutOverlay(steps: ExpandedBlockLayoutStep[]): {
   xs: number[];
   ys: (number | null)[];
 } {
@@ -247,8 +250,8 @@ export function prescriptionOverlay(steps: ExpandedPrescriptionStep[]): {
   return { xs, ys };
 }
 
-export function prescriptionCompliance(
-  steps: ExpandedPrescriptionStep[],
+export function blockLayoutCompliance(
+  steps: ExpandedBlockLayoutStep[],
   points: TrackPoint[]
 ): number | null {
   const scored = points.filter((point) => point.t != null && point.power != null);
@@ -276,7 +279,7 @@ export function prescriptionCompliance(
   return counted ? hits / counted : null;
 }
 
-export function nodeDurationS(node: PrescriptionNode): number {
+export function nodeDurationS(node: BlockLayoutNode): number {
   if (node.type === "step") return stepDurationS(node);
   return node.count * node.nodes.reduce((sum, child) => sum + nodeDurationS(child), 0);
 }

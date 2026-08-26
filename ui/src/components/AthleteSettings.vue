@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import type { AthleteDetail, AthleteEditPayload } from "../lib/api";
 import ExpandableCard from "./ExpandableCard.vue";
+import NumericInput from "./NumericInput.vue";
 
 const props = defineProps<{
   athlete: AthleteDetail;
@@ -34,26 +35,13 @@ function formatTimestamp(iso: string | null | undefined): string {
   });
 }
 
-/**
- * Vue applies the `.number` modifier automatically to `<input type="number">`,
- * so these drafts start as a string and become a number once edited.
- */
-type NumericDraft = string | number;
-
-function parseNumericDraft(value: NumericDraft): number | null {
-  const text = String(value).trim();
-  if (!text) return null;
-  const parsed = Number(text);
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
 const personalEditing = ref(false);
 const personalSaving = ref(false);
 const personalError = ref<string | null>(null);
 const draftFirstName = ref("");
 const draftLastName = ref("");
 const draftEmail = ref("");
-const draftAge = ref<NumericDraft>("");
+const draftAge = ref<number | null>(null);
 const draftGender = ref("");
 const draftTimeZone = ref("");
 const draftUnits = ref("");
@@ -63,7 +51,7 @@ function startPersonalEdit() {
   draftFirstName.value = props.athlete.first_name ?? "";
   draftLastName.value = props.athlete.last_name ?? "";
   draftEmail.value = props.athlete.email ?? "";
-  draftAge.value = settings.value?.age != null ? String(settings.value.age) : "";
+  draftAge.value = settings.value?.age ?? null;
   draftGender.value = String(settings.value?.gender ?? "");
   draftTimeZone.value = String(settings.value?.timeZone ?? "");
   draftUnits.value = String(settings.value?.units ?? "");
@@ -79,7 +67,7 @@ async function savePersonal() {
   personalSaving.value = true;
   personalError.value = null;
   try {
-    const ageNum = parseNumericDraft(draftAge.value);
+    const ageNum = draftAge.value;
     const settingsPatch: Record<string, unknown> = {};
     if (draftGender.value.trim()) settingsPatch.gender = draftGender.value.trim();
     else settingsPatch.gender = null;
@@ -105,7 +93,7 @@ async function savePersonal() {
 }
 
 const tpConnectOpen = ref(false);
-const tpConnectId = ref<NumericDraft>("");
+const tpConnectId = ref<number | null>(null);
 const tpConnectSaving = ref(false);
 const tpDisconnectSaving = ref(false);
 const syncActivitiesLoading = ref(false);
@@ -115,14 +103,14 @@ watch(
   () => props.athlete.athlete_id,
   () => {
     tpConnectOpen.value = false;
-    tpConnectId.value = "";
+    tpConnectId.value = null;
     integrationError.value = null;
   },
   { immediate: true }
 );
 
 async function connectTp() {
-  const id = parseNumericDraft(tpConnectId.value);
+  const id = tpConnectId.value;
   if (id === null || id <= 0) {
     integrationError.value = "Enter a valid TrainingPeaks athlete id.";
     return;
@@ -132,7 +120,7 @@ async function connectTp() {
   try {
     await props.editAthlete({ tp_athlete_id: id });
     tpConnectOpen.value = false;
-    tpConnectId.value = "";
+    tpConnectId.value = null;
     emit("updated");
   } catch (e) {
     integrationError.value = (e as Error).message;
@@ -246,7 +234,7 @@ async function syncActivities() {
         </label>
         <label>
           Age
-          <input v-model="draftAge" type="number" min="0" step="1" />
+          <NumericInput v-model="draftAge" integer :min="0" aria-label="Age" />
         </label>
         <label>
           Gender
@@ -332,11 +320,10 @@ async function syncActivities() {
           <form v-else class="connect-form" @submit.prevent="connectTp">
             <label>
               TrainingPeaks athlete id
-              <input
+              <NumericInput
                 v-model="tpConnectId"
-                type="number"
-                min="1"
-                step="1"
+                integer
+                :min="1"
                 required
                 placeholder="e.g. 1234567"
               />
@@ -366,25 +353,25 @@ async function syncActivities() {
 .athlete-settings {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 .athlete-settings :deep(.expandable-card) {
-  scroll-margin-top: 1rem;
+  scroll-margin-top: var(--numbers-16);
 }
 
 .card-actions {
   display: flex;
   flex-wrap: wrap;
   margin-left: auto;
-  gap: 0.45rem;
+  gap: var(--numbers-8);
 }
 
 .action-btn {
   display: inline-flex;
   align-items: center;
-  padding: 0.35rem 0.75rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-6) var(--numbers-12);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-secondary);
@@ -392,7 +379,7 @@ async function syncActivities() {
   font: inherit;
   font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);
-  gap: 0.4rem;
+  gap: var(--numbers-6);
   transition:
     color 0.12s ease,
     border-color 0.12s ease,
@@ -431,7 +418,7 @@ async function syncActivities() {
 }
 
 .action-error {
-  margin: 0.65rem 0 0;
+  margin: var(--numbers-10) 0 0;
   color: var(--content-negative);
   font-size: var(--text-size-supporting);
 }
@@ -446,13 +433,13 @@ async function syncActivities() {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding: 0.5rem 0;
-  border-bottom: 1px solid var(--border-muted);
-  gap: 0.8rem;
+  padding: var(--numbers-8) 0;
+  border-bottom: var(--stroke-width-md) solid var(--border-muted);
+  gap: var(--numbers-12);
 }
 
 .info-grid.compact .row {
-  padding: 0.35rem 0;
+  padding: var(--numbers-6) 0;
 }
 
 .info-grid dt {
@@ -468,7 +455,7 @@ async function syncActivities() {
 
 .edit-form {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--numbers-12);
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
 }
 
@@ -478,13 +465,13 @@ async function syncActivities() {
   flex-direction: column;
   color: var(--content-secondary);
   font-size: var(--text-size-supporting);
-  gap: 0.3rem;
+  gap: var(--numbers-4);
 }
 
-.edit-form input,
-.connect-form input {
-  padding: 0.45rem 0.55rem;
-  border: 1px solid var(--border-secondary);
+.edit-form :deep(input),
+.connect-form :deep(input) {
+  padding: var(--input-padding-y) var(--input-padding-x);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);
@@ -500,13 +487,13 @@ async function syncActivities() {
 .integration-row {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--numbers-12);
 }
 
 .integration-header {
   display: flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: var(--numbers-10);
 }
 
 .integration-name {
@@ -515,7 +502,7 @@ async function syncActivities() {
 }
 
 .status-badge {
-  padding: 0.15rem 0.5rem;
+  padding: var(--numbers-1) var(--numbers-8);
   border-radius: 999px;
   font-size: var(--text-size-overline);
   font-weight: var(--font-weight-semibold);
@@ -524,13 +511,13 @@ async function syncActivities() {
 }
 
 .status-badge.connected {
-  border: 1px solid var(--border-brand-subtle);
+  border: var(--stroke-width-md) solid var(--border-brand-subtle);
   background: var(--background-brand-subtle);
   color: var(--color-brand);
 }
 
 .status-badge.disconnected {
-  border: 1px solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-primary);
   background: var(--background-tertiary);
   color: var(--content-tertiary);
 }
@@ -539,13 +526,13 @@ async function syncActivities() {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .connect-form {
   display: flex;
   max-width: 280px;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: var(--numbers-10);
 }
 </style>

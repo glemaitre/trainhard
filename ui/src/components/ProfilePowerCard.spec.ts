@@ -289,4 +289,18 @@ describe("ProfilePowerCard", () => {
     // 400 W MAP estimate × 0.79.
     expect(wrapper.findAll(".threshold")[0].get(".threshold-value").text()).toContain("316");
   });
+
+  it("keeps a manual threshold override to three digits", async () => {
+    const wrapper = mountCard({ storedFtpSource: null, ftpData, mapData });
+
+    await wrapper.get(".more").trigger("click");
+    await wrapper.get('[aria-label^="using the following method"]').trigger("click");
+    await wrapper
+      .findAll('[role="menuitem"]')
+      .find((item) => item.text().includes("Manual override"))!
+      .trigger("click");
+
+    const manual = wrapper.get('[aria-label="Manual FTP (W)"]');
+    expect(manual.attributes("maxlength")).toBe("3");
+  });
 });

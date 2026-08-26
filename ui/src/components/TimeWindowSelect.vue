@@ -87,11 +87,11 @@ function applyRange() {
   display: flex;
   min-width: 14rem;
   flex-direction: column;
-  padding-bottom: 0.35rem;
+  padding-bottom: var(--numbers-6);
 }
 
 .heading {
-  padding: 0.6rem 0.8rem 0.4rem;
+  padding: var(--numbers-10) var(--numbers-12) var(--numbers-6);
   margin: 0;
   color: var(--content-primary);
   font-size: var(--text-size-body);
@@ -102,9 +102,9 @@ function applyRange() {
 .option {
   display: flex;
   width: 100%;
-  min-height: 2.25rem;
+  min-height: var(--numbers-36);
   align-items: center;
-  padding: 0.4rem 1rem 0.4rem 1.6rem;
+  padding: var(--numbers-6) var(--numbers-16) var(--numbers-6) var(--numbers-26);
   border: 0;
   background: transparent;
   color: var(--content-secondary);
@@ -125,9 +125,9 @@ function applyRange() {
 .range {
   display: flex;
   align-items: center;
-  padding: 0.35rem 1rem 0.35rem 1.6rem;
+  padding: var(--numbers-6) var(--numbers-16) var(--numbers-6) var(--numbers-26);
   color: var(--content-secondary);
-  gap: 0.35rem;
+  gap: var(--numbers-6);
 }
 
 .range.selected {
@@ -135,8 +135,8 @@ function applyRange() {
 }
 
 .range input {
-  padding: 0.2rem 0.35rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-4) var(--numbers-6);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);
@@ -145,10 +145,10 @@ function applyRange() {
 }
 
 .apply {
-  padding: 0.25rem 0.6rem;
+  padding: var(--numbers-4) var(--numbers-10);
   border: 0;
   border-radius: var(--radius-sm);
-  margin-left: 0.15rem;
+  margin-left: var(--numbers-1);
   background: var(--background-brand);
   color: var(--content-inverse);
   font: inherit;
@@ -164,6 +164,6 @@ function applyRange() {
 
 .section.nested .option,
 .section.nested .range {
-  padding-left: 0.4rem;
+  padding-left: var(--numbers-6);
 }
 </style>

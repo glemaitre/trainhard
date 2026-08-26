@@ -53,7 +53,7 @@ defineProps<{
   display: inline-flex;
   max-width: min(14rem, 25vw);
   align-items: center;
-  padding: 0.4rem 0.5rem;
+  padding: var(--numbers-6) var(--numbers-8);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -61,7 +61,7 @@ defineProps<{
   cursor: pointer;
   font: inherit;
   font-weight: var(--font-weight-medium);
-  gap: 0.4rem;
+  gap: var(--numbers-6);
   white-space: nowrap;
 }
 
@@ -87,23 +87,23 @@ defineProps<{
 .breadcrumb-option {
   display: flex;
   width: 100%;
-  max-width: calc(100vw - 3rem);
-  min-height: 2.75rem;
+  max-width: calc(100vw - var(--numbers-48));
+  min-height: var(--numbers-44);
   align-items: center;
-  padding: 0.55rem 0.7rem;
+  padding: var(--numbers-9) var(--numbers-11);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--content-secondary);
   cursor: pointer;
   font: inherit;
-  gap: 0.55rem;
+  gap: var(--numbers-9);
   text-align: left;
   white-space: nowrap;
 }
 
 .breadcrumb-option i {
-  width: 1rem;
+  width: var(--numbers-16);
   flex-shrink: 0;
   font-size: var(--text-size-tiny);
   text-align: center;

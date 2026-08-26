@@ -6,7 +6,8 @@ import ComponentsViewBreadcrumb from "./ComponentsViewBreadcrumb.vue";
 import ComponentsViewCalendarEntry from "./ComponentsViewCalendarEntry.vue";
 import ComponentsViewDropdown from "./ComponentsViewDropdown.vue";
 import ComponentsViewExpandableCard from "./ComponentsViewExpandableCard.vue";
-import ComponentsViewPrescription from "./ComponentsViewPrescription.vue";
+import ComponentsViewInputs from "./ComponentsViewInputs.vue";
+import ComponentsViewBlockLayout from "./ComponentsViewBlockLayout.vue";
 import ComponentsViewTypography from "./ComponentsViewTypography.vue";
 import ComponentsViewUserMenu from "./ComponentsViewUserMenu.vue";
 import ComponentsViewWorkspace from "./ComponentsViewWorkspace.vue";
@@ -17,8 +18,9 @@ const catalogItems: WorkspaceNavItem[] = [
   { key: "user-menu", label: "User menu", icon: "fa-solid fa-user" },
   { key: "workspace", label: "Workspace", icon: "fa-solid fa-table-columns" },
   { key: "card", label: "Card", icon: "fa-solid fa-address-card" },
+  { key: "inputs", label: "Inputs", icon: "fa-solid fa-keyboard" },
   { key: "calendar-entry", label: "Calendar entry", icon: "fa-solid fa-calendar-day" },
-  { key: "prescription", label: "Prescription", icon: "fa-solid fa-chart-simple" },
+  { key: "block-layout", label: "Block layout", icon: "fa-solid fa-chart-simple" },
   { key: "typography", label: "Typography", icon: "fa-solid fa-font" },
 ];
 
@@ -52,8 +54,9 @@ function onSelect(key: string) {
       <ComponentsViewUserMenu v-else-if="activeTab === 'user-menu'" />
       <ComponentsViewWorkspace v-else-if="activeTab === 'workspace'" />
       <ComponentsViewExpandableCard v-else-if="activeTab === 'card'" />
+      <ComponentsViewInputs v-else-if="activeTab === 'inputs'" />
       <ComponentsViewCalendarEntry v-else-if="activeTab === 'calendar-entry'" />
-      <ComponentsViewPrescription v-else-if="activeTab === 'prescription'" />
+      <ComponentsViewBlockLayout v-else-if="activeTab === 'block-layout'" />
       <ComponentsViewTypography v-else-if="activeTab === 'typography'" />
     </div>
   </WorkspaceLayout>
@@ -62,7 +65,7 @@ function onSelect(key: string) {
 <style scoped>
 .catalog {
   min-width: 0;
-  padding: 1.25rem 0 2rem;
+  padding: var(--numbers-20) 0 var(--numbers-32);
 }
 
 h1 {

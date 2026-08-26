@@ -4,6 +4,37 @@
  * semantic color and typography layers below it. Light is the default;
  * `useTheme.ts` applies `[data-theme='dark']` to <html> when needed. */
 :root {
+  /* Relative number primitives shared with the Skore Hub design system. */
+  --numbers-1: 0.125rem;
+  --numbers-4: 0.25rem;
+  --numbers-6: 0.375rem;
+  --numbers-8: 0.5rem;
+  --numbers-9: 0.5625rem;
+  --numbers-10: 0.625rem;
+  --numbers-11: 0.6875rem;
+  --numbers-12: 0.75rem;
+  --numbers-14: 0.875rem;
+  --numbers-16: 1rem;
+  --numbers-18: 1.125rem;
+  --numbers-20: 1.25rem;
+  --numbers-22: 1.375rem;
+  --numbers-24: 1.5rem;
+  --numbers-26: 1.625rem;
+  --numbers-28: 1.75rem;
+  --numbers-30: 1.875rem;
+  --numbers-32: 2rem;
+  --numbers-36: 2.25rem;
+  --numbers-40: 2.5rem;
+  --numbers-44: 2.75rem;
+  --numbers-48: 3rem;
+  --numbers-56: 3.5rem;
+  --numbers-60: 3.75rem;
+  --numbers-72: 4.5rem;
+  --numbers-96: 6rem;
+  --numbers-128: 8rem;
+  --stroke-width-md: 1px;
+  --stroke-width-lg: 2px;
+
   /* Color primitives */
   --palette-white: #fff;
   --palette-black: #000;
@@ -102,45 +133,45 @@
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
 
-  /* Semantic typography scale. Values intentionally preserve the current UI. */
-  --text-size-micro: 0.52rem;
-  --text-size-micro-sm: 0.55rem;
-  --text-size-micro-md: 0.6rem;
-  --text-size-micro-lg: 0.62rem;
-  --text-size-tiny: 0.65rem;
-  --text-size-tiny-md: 0.66rem;
-  --text-size-tiny-lg: 0.68rem;
-  --text-size-overline-sm: 0.7rem;
-  --text-size-overline: 0.72rem;
-  --text-size-table-heading: 0.74rem;
-  --text-size-badge: 0.75rem;
-  --text-size-annotation: 0.76rem;
-  --text-size-caption: 0.78rem;
-  --text-size-compact: 0.8rem;
-  --text-size-supporting: 0.82rem;
-  --text-size-table: 0.84rem;
-  --text-size-control: 0.85rem;
-  --text-size-control-lg: 0.86rem;
-  --text-size-nav: 0.875rem;
-  --text-size-body-compact: 0.88rem;
-  --text-size-body: 0.9rem;
-  --text-size-chart-title: 0.92rem;
-  --text-size-card-title: 0.95rem;
-  --text-size-base: 1rem;
-  --text-size-feature: 1.02rem;
-  --text-size-section-title: 1.05rem;
-  --text-size-nav-mobile: 1.15rem;
-  --text-size-workout-title: 1.3rem;
-  --text-size-display-sm: 1.4rem;
-  --text-size-brand: 1.45rem;
-  --text-size-stat: 1.55rem;
-  --text-size-page-stat: 1.6rem;
-  --text-size-page-title: 1.75rem;
-  --text-size-hero-title: clamp(2.4rem, 6vw, 3.6rem);
-  --text-size-hero-subtitle: clamp(1.05rem, 2.2vw, 1.35rem);
-  --text-size-responsive-title: clamp(1.25rem, 2.4vw, 1.5rem);
-  --text-size-workout-responsive: clamp(0.95rem, 2.4vw, 1.4rem);
-  --text-size-workout-responsive-sm: clamp(0.8rem, 2vw, 0.98rem);
+  /* Semantic typography scale, aligned to the relative number primitives. */
+  --text-size-micro: var(--numbers-8);
+  --text-size-micro-sm: var(--numbers-9);
+  --text-size-micro-md: var(--numbers-10);
+  --text-size-micro-lg: var(--numbers-10);
+  --text-size-tiny: var(--numbers-10);
+  --text-size-tiny-md: var(--numbers-11);
+  --text-size-tiny-lg: var(--numbers-11);
+  --text-size-overline-sm: var(--numbers-11);
+  --text-size-overline: var(--numbers-12);
+  --text-size-table-heading: var(--numbers-12);
+  --text-size-badge: var(--numbers-12);
+  --text-size-annotation: var(--numbers-12);
+  --text-size-caption: var(--numbers-12);
+  --text-size-compact: var(--numbers-12);
+  --text-size-supporting: var(--numbers-14);
+  --text-size-table: var(--numbers-14);
+  --text-size-control: var(--numbers-14);
+  --text-size-control-lg: var(--numbers-14);
+  --text-size-nav: var(--numbers-14);
+  --text-size-body-compact: var(--numbers-14);
+  --text-size-body: var(--numbers-14);
+  --text-size-chart-title: var(--numbers-14);
+  --text-size-card-title: var(--numbers-16);
+  --text-size-base: var(--numbers-16);
+  --text-size-feature: var(--numbers-16);
+  --text-size-section-title: var(--numbers-16);
+  --text-size-nav-mobile: var(--numbers-18);
+  --text-size-workout-title: var(--numbers-20);
+  --text-size-display-sm: var(--numbers-22);
+  --text-size-brand: var(--numbers-24);
+  --text-size-stat: var(--numbers-24);
+  --text-size-page-stat: var(--numbers-26);
+  --text-size-page-title: var(--numbers-28);
+  --text-size-hero-title: clamp(var(--numbers-40), 6vw, var(--numbers-56));
+  --text-size-hero-subtitle: clamp(var(--numbers-16), 2.2vw, var(--numbers-22));
+  --text-size-responsive-title: clamp(var(--numbers-20), 2.4vw, var(--numbers-24));
+  --text-size-workout-responsive: clamp(var(--numbers-16), 2.4vw, var(--numbers-22));
+  --text-size-workout-responsive-sm: clamp(var(--numbers-12), 2vw, var(--numbers-16));
   --text-size-icon-relative: 0.8em;
   --text-size-code-relative: 0.85em;
   --text-size-nav-relative: 0.95em;
@@ -271,23 +302,29 @@
     var(--palette-brand-200) 70%,
     var(--palette-brand-100) 100%
   );
-  --navbar-height: 60px;
-  --workspace-tab-height: 52px;
+  --navbar-height: var(--numbers-60);
+  --workspace-tab-height: var(--numbers-48);
 
   /* Fallback until WorkspaceLayout measures its widest submenu entry. */
   --workspace-panel-width: 272px;
   --workspace-panel-max-width: 340px;
-  --workspace-panel-rail-width: 48px;
+  --workspace-panel-rail-width: var(--numbers-48);
   --workspace-collapse-duration: 0.2s;
   --workspace-collapse-easing: ease-in-out;
-  --page-padding: 0.75rem;
+  --page-padding: var(--numbers-12);
 
   /* Plot height a ResizablePlot sets inline on its slot wrapper. Left invalid
    * here so charts fall back to their responsive default. */
   --chart-height: initial;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
+  --radius-sm: var(--numbers-6);
+  --radius-md: var(--numbers-10);
+  --radius-lg: var(--numbers-14);
+
+  /* Form control padding. Every text, numeric, and duration field shares these
+   * so controls sitting side by side keep the same height. A form may override
+   * them locally for a denser layout. */
+  --input-padding-y: var(--numbers-8);
+  --input-padding-x: var(--numbers-9);
 
   background: var(--background-secondary);
   color: var(--content-primary);
@@ -370,7 +407,7 @@ button {
 }
 
 .btn-brand {
-  padding: 0.5rem 0.9rem;
+  padding: var(--numbers-8) var(--numbers-14);
   border: none;
   border-radius: var(--radius-sm);
   background: var(--background-brand);
@@ -384,8 +421,8 @@ button {
 }
 
 .btn-ghost {
-  padding: 0.4rem 0.8rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-6) var(--numbers-12);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--content-secondary);
@@ -402,8 +439,8 @@ button {
   overflow: hidden;
   min-width: 0;
   flex-direction: column;
-  border: 1px solid var(--border-primary);
-  border-radius: 12px;
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--numbers-12);
   background: var(--background-card);
   box-shadow: var(--shadow-card);
 }
@@ -418,7 +455,7 @@ button {
 .pmc-period {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: var(--numbers-8);
 }
 
 .pmc-period-label {
@@ -427,8 +464,8 @@ button {
 }
 
 .pmc-period-select {
-  padding: 0.3rem 0.55rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-4) var(--numbers-9);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);
@@ -442,7 +479,7 @@ button {
   position: relative;
   display: inline-flex;
   align-items: center;
-  margin-left: 0.2rem;
+  margin-left: var(--numbers-4);
   vertical-align: middle;
 }
 
@@ -474,12 +511,12 @@ button {
 .pmc-tooltip {
   position: absolute;
   z-index: 5;
-  top: calc(100% + 6px);
+  top: calc(100% + var(--numbers-6));
   left: 0;
   min-width: 18rem;
   max-width: 24rem;
-  padding: 0.55rem 0.7rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-9) var(--numbers-11);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   box-shadow: var(--shadow-popover);
@@ -504,7 +541,7 @@ button {
 
 /* Single-line status messages (loading, error, empty-state) inside a card. */
 .state-line {
-  margin: 0.4rem 0;
+  margin: var(--numbers-6) 0;
 }
 
 .state-line.error {
@@ -513,31 +550,31 @@ button {
 
 .container {
   max-width: 1200px;
-  padding: 1.5rem;
+  padding: var(--numbers-24);
   margin: 0 auto;
 }
 
 @media (width >= 801px) {
   :root {
-    --page-padding: 1.25rem;
+    --page-padding: var(--numbers-20);
   }
 }
 
 @media (width >= 1025px) {
   :root {
-    --page-padding: 1.5rem;
+    --page-padding: var(--numbers-24);
   }
 }
 
 @media (width >= 1279px) {
   :root {
-    --page-padding: 2rem;
+    --page-padding: var(--numbers-32);
   }
 }
 
 @media (width <= 640px) {
   .container {
-    padding: 1rem;
+    padding: var(--numbers-16);
   }
 }
 

@@ -59,12 +59,12 @@ function select(value: ZoneDisplay, disabled: boolean) {
   display: flex;
   min-width: 14rem;
   flex-direction: column;
-  padding-bottom: 0.35rem;
-  border-top: 1px solid var(--border-primary);
+  padding-bottom: var(--numbers-6);
+  border-top: var(--stroke-width-md) solid var(--border-primary);
 }
 
 .heading {
-  padding: 0.6rem 0.8rem 0.4rem;
+  padding: var(--numbers-10) var(--numbers-12) var(--numbers-6);
   margin: 0;
   color: var(--content-primary);
   font-size: var(--text-size-body);
@@ -75,15 +75,15 @@ function select(value: ZoneDisplay, disabled: boolean) {
 .option {
   display: flex;
   width: 100%;
-  min-height: 2.25rem;
+  min-height: var(--numbers-36);
   align-items: center;
-  padding: 0.4rem 1rem 0.4rem 1.6rem;
+  padding: var(--numbers-6) var(--numbers-16) var(--numbers-6) var(--numbers-26);
   border: 0;
   background: transparent;
   color: var(--content-secondary);
   cursor: pointer;
   font: inherit;
-  gap: 0.55rem;
+  gap: var(--numbers-9);
   text-align: left;
   white-space: nowrap;
 }
@@ -104,8 +104,8 @@ function select(value: ZoneDisplay, disabled: boolean) {
 .preview {
   display: inline-flex;
   overflow: hidden;
-  width: 2.2rem;
-  height: 0.5rem;
+  width: var(--numbers-36);
+  height: var(--numbers-8);
   flex-shrink: 0;
   border-radius: var(--radius-sm);
 }
@@ -116,7 +116,7 @@ function select(value: ZoneDisplay, disabled: boolean) {
 }
 
 .preview.none {
-  border: 1px solid var(--border-secondary);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   background: var(--background-tertiary);
 }
 </style>

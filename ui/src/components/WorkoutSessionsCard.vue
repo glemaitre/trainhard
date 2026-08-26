@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import type {
-  PrescriptionNode,
-  PrescriptionStep,
+  BlockLayoutNode,
+  BlockLayoutStep,
   TemplateGroup,
   WorkoutTemplate,
   WorkoutTemplateCreate,
   WorkoutTemplatePatch,
 } from "../lib/api";
 import { fmtDuration, fmtKm } from "../lib/format";
-import { nodeDurationS, timeStep } from "../lib/prescription";
+import { nodeDurationS, timeStep } from "../lib/blockLayout";
 import { TEMPLATE_GROUPS, templateGroupColor, templateGroupLabel } from "../lib/templateGroups";
 import ExpandableCard from "./ExpandableCard.vue";
-import WorkoutPrescriptionProfile from "./WorkoutPrescriptionProfile.vue";
+import WorkoutBlockLayoutProfile from "./WorkoutBlockLayoutProfile.vue";
 import WorkoutSessionEditorDrawer from "./WorkoutSessionEditorDrawer.vue";
 
 const props = defineProps<{
@@ -52,7 +52,7 @@ function defaultDraft(group: TemplateGroup = "endurance"): WorkoutTemplateCreate
     environment: "unspecified",
     default_duration_s: 3600,
     default_distance_m: null,
-    prescription: {
+    block_layout: {
       nodes: [timeStep("Steady endurance", 3600, "ftp", 0.65)],
       duration_behavior: "fill",
       remaining_target: { basis: "free", value: null },
@@ -101,7 +101,7 @@ function openEdit(template: WorkoutTemplate) {
     environment: template.environment,
     default_duration_s: template.default_duration_s,
     default_distance_m: template.default_distance_m,
-    prescription: JSON.parse(JSON.stringify(template.prescription)),
+    block_layout: JSON.parse(JSON.stringify(template.block_layout)),
   };
 }
 
@@ -138,7 +138,7 @@ async function saveDraft() {
         description: draft.value.description,
         default_duration_s: draft.value.default_duration_s,
         default_distance_m: draft.value.default_distance_m,
-        prescription: draft.value.prescription,
+        block_layout: draft.value.block_layout,
       };
       await props.patchTemplate(editingId.value, body);
     } else {
@@ -167,7 +167,7 @@ async function archive(template: WorkoutTemplate) {
   }
 }
 
-function powerSummary(step: PrescriptionStep): string {
+function powerSummary(step: BlockLayoutStep): string {
   if (step.power.basis === "free") return "free";
   const value =
     step.power.basis === "watts"
@@ -181,7 +181,7 @@ function powerSummary(step: PrescriptionStep): string {
   return `${value}${cadence}`;
 }
 
-function nodeSummary(node: PrescriptionNode): string {
+function nodeSummary(node: BlockLayoutNode): string {
   if (node.type === "repeat") {
     return `${node.count}× (${node.nodes.map(nodeSummary).join(", ")})`;
   }
@@ -193,8 +193,8 @@ function nodeSummary(node: PrescriptionNode): string {
   return `${duration} ${node.label} · ${powerSummary(node)}`;
 }
 
-function prescriptionSummary(template: WorkoutTemplate): string {
-  return template.prescription.nodes.map(nodeSummary).join(" → ");
+function blockLayoutSummary(template: WorkoutTemplate): string {
+  return template.block_layout.nodes.map(nodeSummary).join(" → ");
 }
 
 onMounted(load);
@@ -221,7 +221,7 @@ onMounted(load);
                 <th class="number">Distance</th>
                 <th class="number">TSS</th>
                 <th class="number">IF</th>
-                <th>Prescription</th>
+                <th>Block layout</th>
                 <th v-if="isCoach"><span class="sr-only">Actions</span></th>
               </tr>
             </thead>
@@ -232,9 +232,9 @@ onMounted(load);
                   :style="{ borderLeftColor: templateGroupColor(template.group) ?? undefined }"
                 >
                   <strong>{{ template.name }}</strong>
-                  <WorkoutPrescriptionProfile
+                  <WorkoutBlockLayoutProfile
                     class="sparkline"
-                    :prescription="template.prescription"
+                    :block-layout="template.block_layout"
                     :group="template.group"
                     :ftp-watts="ftpWatts"
                     :map-watts="mapWatts"
@@ -261,8 +261,8 @@ onMounted(load);
                 </td>
                 <td class="number">{{ Math.round(template.tss) }}</td>
                 <td class="number">{{ template.intensity_factor.toFixed(2) }}</td>
-                <td class="prescription" :title="prescriptionSummary(template)">
-                  {{ prescriptionSummary(template) }}
+                <td class="block-layout" :title="blockLayoutSummary(template)">
+                  {{ blockLayoutSummary(template) }}
                 </td>
                 <td v-if="isCoach" class="actions">
                   <button
@@ -314,8 +314,8 @@ onMounted(load);
 
 <style scoped>
 .new-session {
-  padding: 0.35rem 0.65rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-6) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);
@@ -325,14 +325,14 @@ onMounted(load);
 
 .workout-sessions {
   display: grid;
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 .actions {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
   white-space: nowrap;
 }
 
@@ -348,8 +348,8 @@ table {
 
 th,
 td {
-  padding: 0.5rem 0.6rem;
-  border-bottom: 1px solid var(--border-primary);
+  padding: var(--numbers-8) var(--numbers-10);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   text-align: left;
   vertical-align: middle;
 }
@@ -374,13 +374,13 @@ tbody tr:hover {
   display: grid;
   width: 18rem;
   max-width: 18rem;
-  padding-left: 0.55rem;
+  padding-left: var(--numbers-9);
   border-left: 3px solid transparent;
-  gap: 0.25rem;
+  gap: var(--numbers-4);
 }
 
 .sparkline {
-  height: 1.1rem;
+  height: var(--numbers-18);
 }
 
 .session strong,
@@ -404,13 +404,13 @@ tbody tr:hover {
 .group-label {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: var(--numbers-6);
   white-space: nowrap;
 }
 
 .group-label i {
-  width: 0.55rem;
-  height: 0.55rem;
+  width: var(--numbers-9);
+  height: var(--numbers-9);
   flex-shrink: 0;
   border-radius: 50%;
 }
@@ -421,7 +421,7 @@ tbody tr:hover {
   white-space: nowrap;
 }
 
-.prescription {
+.block-layout {
   overflow: hidden;
   width: 24rem;
   max-width: 24rem;
@@ -438,8 +438,8 @@ tbody tr:hover {
 
 .workout-sessions .actions button {
   display: inline-flex;
-  width: 1.8rem;
-  height: 1.8rem;
+  width: var(--numbers-28);
+  height: var(--numbers-28);
   align-items: center;
   justify-content: center;
   padding: 0;
@@ -466,7 +466,7 @@ tbody tr:hover {
 @media (width <= 640px) {
   th,
   td {
-    padding: 0.4rem 0.45rem;
+    padding: var(--numbers-6) var(--numbers-8);
   }
 }
 </style>

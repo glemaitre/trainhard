@@ -29,7 +29,7 @@ onBeforeUnmount(clearCrumb);
 .planned-session {
   height: 100%;
   box-sizing: border-box;
-  padding: 1.25rem;
+  padding: var(--numbers-20);
   overflow-y: auto;
 }
 </style>

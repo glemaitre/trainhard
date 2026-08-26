@@ -14,7 +14,7 @@ function draft(): WorkoutTemplateCreate {
     description: "",
     default_duration_s: 3600,
     default_distance_m: null,
-    prescription: {
+    block_layout: {
       nodes: [
         {
           type: "step",
@@ -40,9 +40,9 @@ function factory(props: Partial<InstanceType<typeof WorkoutSessionEditorDrawer>[
     },
     global: {
       stubs: {
-        WorkoutPrescriptionEditor: {
+        WorkoutBlockLayoutEditor: {
           props: ["modelValue"],
-          template: "<div class='prescription-editor-stub'>Prescription</div>",
+          template: "<div class='block_layout-editor-stub'>Block layout</div>",
         },
       },
     },

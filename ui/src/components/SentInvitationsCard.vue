@@ -49,12 +49,12 @@ defineProps<{
 }
 
 .invite-list {
-  padding-left: 1.1rem;
+  padding-left: var(--numbers-18);
   margin: 0;
   font-size: var(--text-size-body);
 }
 
 .invite-list li {
-  margin-bottom: 0.35rem;
+  margin-bottom: var(--numbers-6);
 }
 </style>

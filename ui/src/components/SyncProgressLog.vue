@@ -36,26 +36,26 @@ const barWidth = computed(() => {
 .sync-log {
   position: fixed;
   z-index: 1000;
-  right: 1.25rem;
-  bottom: 1.25rem;
+  right: var(--numbers-20);
+  bottom: var(--numbers-20);
   display: flex;
   width: 16rem;
   flex-direction: column;
-  padding: 0.65rem 0.75rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-10) var(--numbers-12);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-primary);
   box-shadow: var(--shadow-popover);
   color: var(--content-secondary);
   font-size: var(--text-size-caption);
-  gap: 0.45rem;
+  gap: var(--numbers-8);
 }
 
 .head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: var(--numbers-12);
 }
 
 .head strong {
@@ -65,7 +65,7 @@ const barWidth = computed(() => {
 
 .track {
   overflow: hidden;
-  height: 0.35rem;
+  height: var(--numbers-6);
   border-radius: var(--radius-sm);
   background: var(--background-hover);
 }

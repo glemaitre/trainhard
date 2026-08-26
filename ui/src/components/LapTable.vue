@@ -54,11 +54,11 @@ withDefaults(
 
 <style scoped>
 .lap-card {
-  padding: 1.1rem 1.2rem 1.3rem;
+  padding: var(--numbers-18) var(--numbers-20) var(--numbers-20);
 }
 
 .card-title {
-  margin-bottom: 0.7rem;
+  margin-bottom: var(--numbers-11);
   font-size: var(--text-size-base);
   font-weight: var(--font-weight-bold);
 }
@@ -75,14 +75,14 @@ table {
 
 th,
 td {
-  padding: 0.45rem 0.6rem;
+  padding: var(--numbers-8) var(--numbers-10);
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
 }
 
 th {
-  border-bottom: 1px solid var(--border-primary);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   color: var(--content-tertiary);
   font-size: var(--text-size-table-heading);
   font-weight: var(--font-weight-semibold);
@@ -95,7 +95,7 @@ tbody tr:hover {
 }
 
 tbody tr + tr td {
-  border-top: 1px solid var(--border-muted);
+  border-top: var(--stroke-width-md) solid var(--border-muted);
 }
 
 th:first-child,
@@ -105,7 +105,7 @@ td:first-child {
 
 @media (width <= 640px) {
   .lap-card {
-    padding: 0.85rem 0.9rem 1rem;
+    padding: var(--numbers-14) var(--numbers-14) var(--numbers-16);
   }
 
   table {
@@ -114,7 +114,7 @@ td:first-child {
 
   th,
   td {
-    padding: 0.35rem 0.45rem;
+    padding: var(--numbers-6) var(--numbers-8);
   }
 }
 </style>

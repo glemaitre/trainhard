@@ -34,8 +34,9 @@ describe("ComponentsView", () => {
       "User menu",
       "Workspace",
       "Card",
+      "Inputs",
       "Calendar entry",
-      "Prescription",
+      "Block layout",
       "Typography",
     ]);
     expect(wrapper.text()).toContain("Short menu (left align)");
@@ -64,5 +65,36 @@ describe("ComponentsView", () => {
     await flushPromises();
     expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("Endurance 2h");
     wrapper.unmount();
+  });
+
+  it("shows the inputs playground", async () => {
+    const { wrapper } = await mountCatalog("#inputs");
+
+    expect(wrapper.get('[aria-label="Title"]').element).toBeTruthy();
+    expect((wrapper.get('[aria-label="Age"]').element as HTMLInputElement).value).toBe("34");
+    expect((wrapper.get('[aria-label="Duration hours"]').element as HTMLInputElement).value).toBe(
+      "01"
+    );
+    expect(
+      (wrapper.get('[aria-label="Empty duration minutes"]').element as HTMLInputElement).value
+    ).toBe("");
+    expect(wrapper.text()).toContain("Time of interest");
+    expect(wrapper.find('input[type="date"]').exists()).toBe(true);
+  });
+
+  it("shows the Block layout playground", async () => {
+    const { wrapper } = await mountCatalog("#block-layout");
+
+    const profile = wrapper.findAll('[aria-label="Workout power profile"]')[0];
+    expect(profile.findAll(".block").length).toBe(9);
+    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("TSS");
+    expect(wrapper.find('[aria-label="Actions for repeated block"]').exists()).toBe(false);
+
+    await wrapper.get('[aria-label="Workout summary"] .more').trigger("click");
+    await wrapper.get('[aria-label="Actions for repeated block"]').trigger("click");
+    await wrapper.get('[aria-label="Edit repeated block"]').trigger("click");
+    const repeat = wrapper.get('[aria-label="Repeat count"]').element as HTMLInputElement;
+    expect(repeat.value).toBe("3");
+    expect(wrapper.findAll('[aria-label="Power basis"]').length).toBeGreaterThan(0);
   });
 });

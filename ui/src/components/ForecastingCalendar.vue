@@ -159,9 +159,13 @@ function spanBounds(): { start: string; end: string } {
   return { start: first, end: addDaysIso(last, 6) };
 }
 
-/** Scroll offset of a week, matching the grid's header row and 1px gaps. */
+/**
+ * Scroll offset of a week. The weekday row is pinned over the top of the
+ * viewport, so a week stops one header short of its own top edge — otherwise
+ * the row covers the day numbers.
+ */
 function weekOffset(index: number): number {
-  return WEEK_HEAD_HEIGHT + GRID_GAP + index * ROW_STRIDE;
+  return GRID_GAP + index * ROW_STRIDE;
 }
 
 function scrollToIndex(index: number, instant = false) {
@@ -223,7 +227,7 @@ function onScroll() {
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = 0;
     const top = scroller.value?.scrollTop ?? 0;
-    const index = Math.round((top - WEEK_HEAD_HEIGHT - GRID_GAP) / ROW_STRIDE);
+    const index = Math.round((top - GRID_GAP) / ROW_STRIDE);
     anchorIndex.value = Math.min(Math.max(index, 0), weekStarts.value.length - 1);
     void ensureBuffer();
   });
@@ -431,10 +435,6 @@ defineExpose({ reload: reloadSpan });
         </button>
         <button type="button" class="today-btn" @click="goToday">Today</button>
       </div>
-      <p class="hint">
-        Completed rides and unmatched plans share the same day. Scroll to move week by week; hover a
-        day and use + to add a workout session.
-      </p>
     </header>
     <p v-if="initialLoading" class="state-line">Loading calendar…</p>
     <p v-else-if="error" class="state-line error">{{ error }}</p>
@@ -504,7 +504,7 @@ defineExpose({ reload: reloadSpan });
       </div>
     </ResizablePlot>
     <TemplatePickerModal
-      v-if="pickerDay"
+      :open="pickerDay != null"
       :day="pickerDay"
       :load-templates="loadTemplates"
       :create-planned="createPlanned"
@@ -520,7 +520,7 @@ defineExpose({ reload: reloadSpan });
 .forecast-cal {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--numbers-12);
 }
 
 .cal-head {
@@ -528,13 +528,13 @@ defineExpose({ reload: reloadSpan });
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .cal-nav {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--numbers-6);
 }
 
 .cal-title {
@@ -547,8 +547,8 @@ defineExpose({ reload: reloadSpan });
 
 .nav-btn,
 .today-btn {
-  padding: 0.25rem 0.65rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-4) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);
@@ -556,17 +556,11 @@ defineExpose({ reload: reloadSpan });
   font: inherit;
 }
 
-.hint {
-  margin: 0;
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
-}
-
 /* The handle sets the viewport; fixed-height weeks scroll inside it. */
 .grid-scroll {
   height: var(--chart-height, clamp(420px, 60vh, 640px));
   box-sizing: border-box;
-  border: 1px solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--border-primary);
   overflow-y: auto;
@@ -587,7 +581,7 @@ defineExpose({ reload: reloadSpan });
   top: 0;
   display: flex;
   align-items: center;
-  padding: 0 0.5rem;
+  padding: 0 var(--numbers-8);
   background: var(--background-tertiary);
   color: var(--content-tertiary);
   font-size: var(--text-size-overline);
@@ -598,7 +592,7 @@ defineExpose({ reload: reloadSpan });
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.25rem;
+  gap: var(--numbers-4);
 }
 
 .cell-load {
@@ -611,12 +605,12 @@ defineExpose({ reload: reloadSpan });
  * grid stays quiet until there is somewhere to drop a session. */
 .add-slot {
   display: flex;
-  min-height: 1.4rem;
+  min-height: var(--numbers-22);
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px dashed var(--border-secondary);
+  border: var(--stroke-width-md) dashed var(--border-secondary);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--content-tertiary);
@@ -642,9 +636,9 @@ defineExpose({ reload: reloadSpan });
   display: flex;
   min-height: 0;
   flex-direction: column;
-  padding: 0.35rem 0.45rem;
+  padding: var(--numbers-6) var(--numbers-8);
   background: var(--background-primary);
-  gap: 0.25rem;
+  gap: var(--numbers-4);
 }
 
 .cell.past {
@@ -652,8 +646,8 @@ defineExpose({ reload: reloadSpan });
 }
 
 .cell.today {
-  outline: 2px solid var(--color-brand);
-  outline-offset: -2px;
+  outline: var(--stroke-width-lg) solid var(--color-brand);
+  outline-offset: calc(var(--numbers-1) * -1);
 }
 
 /* A busy day scrolls inside its cell rather than stretching the whole grid. */
@@ -661,7 +655,7 @@ defineExpose({ reload: reloadSpan });
   display: flex;
   min-height: 0;
   flex-direction: column;
-  gap: 0.18rem;
+  gap: var(--numbers-1);
   overflow-y: auto;
 }
 
@@ -674,7 +668,7 @@ defineExpose({ reload: reloadSpan });
 
 .grid-scroll::-webkit-scrollbar,
 .chips::-webkit-scrollbar {
-  width: 11px;
+  width: var(--numbers-11);
 }
 
 .grid-scroll::-webkit-scrollbar-track,
@@ -684,7 +678,7 @@ defineExpose({ reload: reloadSpan });
 
 .grid-scroll::-webkit-scrollbar-thumb,
 .chips::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
+  border: var(--stroke-width-lg) solid transparent;
   border-radius: var(--radius-lg);
   background: var(--scrollbar-thumb);
   background-clip: content-box;

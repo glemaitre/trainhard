@@ -397,8 +397,8 @@ defineExpose({
   flex: 0 0 auto;
   align-items: center;
   padding: 0 var(--page-padding);
-  border-bottom: 1px solid var(--border-primary);
-  gap: 0.5rem;
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
+  gap: var(--numbers-8);
 }
 
 /* Heading mode: the bar takes the body columns, so the heading sits above the
@@ -418,8 +418,8 @@ defineExpose({
 
 .panel-toggle {
   display: inline-flex;
-  width: 2rem;
-  height: 2rem;
+  width: var(--numbers-32);
+  height: var(--numbers-32);
   align-items: center;
   justify-content: center;
   border: none;
@@ -443,14 +443,14 @@ defineExpose({
   min-height: var(--workspace-tab-height);
   flex-shrink: 0;
   align-items: center;
-  padding: 0 0.25rem;
+  padding: 0 var(--numbers-4);
   border: none;
   background: transparent;
   color: var(--content-secondary);
   cursor: pointer;
   font: inherit;
   font-size: var(--text-size-control-lg);
-  gap: 0.45rem;
+  gap: var(--numbers-8);
   transition: color 0.12s ease;
   white-space: nowrap;
 }
@@ -471,13 +471,13 @@ defineExpose({
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.25rem 1rem;
+  gap: var(--numbers-4) var(--numbers-16);
 }
 
 /* Content-column inset plus ExpandableCard's 0.25rem chrome and 1rem header
  * padding, so the title and date line up with the card titles. */
 .workspace-bar.aligned .bar-heading {
-  padding: 0 calc(var(--page-padding) + 1.25rem);
+  padding: 0 calc(var(--page-padding) + var(--numbers-20));
 }
 
 .bar-title {
@@ -488,7 +488,7 @@ defineExpose({
   color: var(--content-primary);
   font-size: var(--text-size-workout-title);
   font-weight: var(--font-weight-bold);
-  gap: 0.5rem;
+  gap: var(--numbers-8);
   letter-spacing: var(--tracking-tight);
   line-height: var(--line-height-heading);
 }
@@ -521,7 +521,7 @@ defineExpose({
   flex: 1 1 auto;
   flex-flow: row wrap;
   align-items: stretch;
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 .tab-slot {
@@ -533,7 +533,7 @@ defineExpose({
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  padding: 0.25rem 0.55rem;
+  padding: var(--numbers-4) var(--numbers-9);
   border: none;
   border-radius: var(--radius-sm);
   margin-left: auto;
@@ -542,7 +542,7 @@ defineExpose({
   cursor: pointer;
   font: inherit;
   font-size: var(--text-size-nav-relative);
-  gap: 0.4rem;
+  gap: var(--numbers-6);
   transition:
     color 0.12s ease,
     background 0.12s ease;
@@ -563,15 +563,15 @@ defineExpose({
   display: inline-flex;
   min-height: var(--workspace-tab-height);
   align-items: center;
-  padding: 0 0.25rem;
+  padding: 0 var(--numbers-4);
   border: none;
-  border-bottom: 2px solid transparent;
+  border-bottom: var(--stroke-width-lg) solid transparent;
   background: transparent;
   color: var(--content-primary);
   cursor: pointer;
   font: inherit;
   font-size: var(--text-size-control-lg);
-  gap: 0.5rem;
+  gap: var(--numbers-8);
   transition:
     color var(--workspace-collapse-duration) var(--workspace-collapse-easing),
     border-color var(--workspace-collapse-duration) var(--workspace-collapse-easing);
@@ -640,7 +640,7 @@ defineExpose({
   display: flex;
   max-width: var(--workspace-panel-max-width);
   flex-direction: column;
-  padding: 0.5rem 0;
+  padding: var(--numbers-8) 0;
 }
 
 .panel-scroller {
@@ -654,14 +654,15 @@ defineExpose({
   display: flex;
   width: 100%;
   align-items: center;
-  padding: 0.4rem 1.1rem 0.4rem calc(1.1rem - 3px);
+  padding: var(--numbers-6) var(--numbers-18) var(--numbers-6)
+    calc(var(--numbers-18) - var(--numbers-1));
   border: none;
   border-left: 3px solid transparent;
   background: transparent;
   color: var(--content-tertiary);
   font: inherit;
   font-size: var(--text-size-control);
-  gap: 0.6rem;
+  gap: var(--numbers-10);
   text-align: left;
   transition:
     color 0.12s ease,
@@ -678,7 +679,7 @@ defineExpose({
 
 /* Entries of a submenu entry, e.g. the sections behind a card's "See more". */
 .panel-item.nested {
-  padding-left: calc(2.2rem - 3px);
+  padding-left: calc(var(--numbers-36) - var(--numbers-1));
   font-size: var(--text-size-supporting);
 }
 
@@ -705,24 +706,24 @@ defineExpose({
 /* Folded rail: only the icons remain, so entries centre inside the 48px strip. */
 .workspace-panel.collapsed .panel-item {
   justify-content: center;
-  padding: 0.5rem 0;
+  padding: var(--numbers-8) 0;
 }
 
 .panel-footer {
   display: flex;
   max-width: var(--workspace-panel-max-width);
   flex: 0 0 auto;
-  padding: 0.4rem 0.5rem;
-  border-top: 1px solid var(--border-muted);
+  padding: var(--numbers-6) var(--numbers-8);
+  border-top: var(--stroke-width-md) solid var(--border-muted);
 }
 
 .footer-toggle {
   width: 100%;
   justify-content: flex-start;
-  padding: 0 0.6rem;
+  padding: 0 var(--numbers-10);
   font: inherit;
   font-size: var(--text-size-control);
-  gap: 0.6rem;
+  gap: var(--numbers-10);
   white-space: nowrap;
 }
 

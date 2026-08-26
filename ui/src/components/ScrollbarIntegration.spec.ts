@@ -23,6 +23,7 @@ describe("scrollbar integrations", () => {
     remember(
       mount(TemplatePickerModal, {
         props: {
+          open: true,
           day: "2026-08-22",
           loadTemplates: vi.fn().mockResolvedValue([]),
           createPlanned: vi.fn().mockResolvedValue(undefined),

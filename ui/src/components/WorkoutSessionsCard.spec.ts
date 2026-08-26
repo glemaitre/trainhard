@@ -14,7 +14,7 @@ function template(group: TemplateGroup = "endurance"): WorkoutTemplate {
     description: "A useful workout.",
     default_duration_s: 3600,
     default_distance_m: 30_000,
-    prescription: {
+    block_layout: {
       nodes: [
         {
           type: "step",
@@ -63,7 +63,7 @@ function factory(isCoach = true) {
 }
 
 describe("WorkoutSessionsCard", () => {
-  it("shows compact rows with group and prescription metadata", async () => {
+  it("shows compact rows with group and block_layout metadata", async () => {
     const { wrapper } = factory(false);
     await flushPromises();
 

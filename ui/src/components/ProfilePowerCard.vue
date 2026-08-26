@@ -19,6 +19,7 @@ import ExpandableCard from "./ExpandableCard.vue";
 import FtpChart from "./FtpChart.vue";
 import MapChart from "./MapChart.vue";
 import MenuSelect, { type MenuSelectOption } from "./MenuSelect.vue";
+import NumericInput from "./NumericInput.vue";
 import PowerCurveCompare from "./PowerCurveCompare.vue";
 import PowerCurveWindows from "./PowerCurveWindows.vue";
 import ResizablePlot from "./ResizablePlot.vue";
@@ -429,13 +430,13 @@ function save() {
                     align="left"
                     @update:model-value="ftpSource = $event as FtpSource"
                   />
-                  <input
+                  <NumericInput
                     v-if="ftpSource === 'manual'"
-                    v-model.number="ftpManual"
-                    type="number"
-                    min="50"
-                    max="600"
-                    step="1"
+                    v-model="ftpManual"
+                    integer
+                    :min="50"
+                    :max="600"
+                    maxlength="3"
                     class="manual-input"
                     aria-label="Manual FTP (W)"
                   />
@@ -474,13 +475,13 @@ function save() {
                     align="left"
                     @update:model-value="mapSource = $event as MapSource"
                   />
-                  <input
+                  <NumericInput
                     v-if="mapSource === 'manual'"
-                    v-model.number="mapManual"
-                    type="number"
-                    min="100"
-                    max="800"
-                    step="1"
+                    v-model="mapManual"
+                    integer
+                    :min="100"
+                    :max="800"
+                    maxlength="3"
                     class="manual-input"
                     aria-label="Manual MAP (W)"
                   />
@@ -640,19 +641,19 @@ function save() {
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.5rem 0.75rem;
+  gap: var(--numbers-8) var(--numbers-12);
 }
 
 .segmented {
   display: inline-flex;
   overflow: hidden;
-  border: 1px solid var(--border-secondary);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-md);
   background: var(--background-tertiary);
 }
 
 .segmented-btn {
-  padding: 0.32rem 0.6rem;
+  padding: var(--numbers-6) var(--numbers-10);
   border: none;
   margin: 0;
   background: transparent;
@@ -678,27 +679,27 @@ function save() {
 .segmented-btn:focus-visible {
   position: relative;
   z-index: 1;
-  outline: 2px solid var(--border-focus);
-  outline-offset: -2px;
+  outline: var(--stroke-width-lg) solid var(--border-focus);
+  outline-offset: calc(var(--numbers-1) * -1);
 }
 
 .pills {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: 0.35rem;
+  gap: var(--numbers-6);
 }
 
 .pill {
   display: inline-flex;
   align-items: center;
-  padding: 0.15rem 0.45rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-1) var(--numbers-8);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-tertiary);
   color: var(--content-secondary);
   font-size: var(--text-size-supporting);
   font-weight: var(--font-weight-semibold);
-  gap: 0.3rem;
+  gap: var(--numbers-4);
   white-space: nowrap;
 }
 
@@ -715,7 +716,7 @@ function save() {
 .curve-toolbar {
   display: flex;
   justify-content: flex-end;
-  margin-bottom: 0.65rem;
+  margin-bottom: var(--numbers-10);
   color: var(--content-secondary);
   font-size: var(--text-size-caption);
   line-height: var(--line-height-snug);
@@ -724,7 +725,7 @@ function save() {
 .define {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: var(--numbers-14);
 }
 
 .define h2 {
@@ -739,14 +740,14 @@ function save() {
 .history {
   display: flex;
   flex-direction: column;
-  gap: 0.8rem;
-  scroll-margin-top: 1rem;
+  gap: var(--numbers-12);
+  scroll-margin-top: var(--numbers-16);
 }
 
 .estimates,
 .history {
-  padding-top: 0.9rem;
-  border-top: 1px solid var(--border-primary);
+  padding-top: var(--numbers-14);
+  border-top: var(--stroke-width-md) solid var(--border-primary);
 }
 
 .section-heading {
@@ -756,7 +757,7 @@ function save() {
   justify-content: space-between;
   color: var(--content-secondary);
   font-size: var(--text-size-caption);
-  gap: 0.65rem 1rem;
+  gap: var(--numbers-10) var(--numbers-16);
   line-height: var(--line-height-snug);
 }
 
@@ -764,8 +765,8 @@ function save() {
  * reads the same way. */
 .legend-frame {
   display: inline-flex;
-  padding: 0.3rem 0.55rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-4) var(--numbers-9);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
 }
@@ -783,14 +784,14 @@ function save() {
 .sources {
   display: grid;
   align-items: stretch;
-  gap: 0.65rem;
+  gap: var(--numbers-10);
   grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
 }
 
 .history-grid {
   display: grid;
   align-items: start;
-  gap: 0.75rem 1rem;
+  gap: var(--numbers-12) var(--numbers-16);
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
@@ -798,7 +799,7 @@ function save() {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: var(--numbers-6);
 }
 
 .history-pane h3 {
@@ -816,7 +817,7 @@ function save() {
   flex-direction: column;
   align-items: stretch;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .effective-date {
@@ -824,14 +825,14 @@ function save() {
   flex-direction: column;
   color: var(--content-secondary);
   font-size: var(--text-size-caption);
-  gap: 0.3rem;
+  gap: var(--numbers-4);
 }
 
 .effective-date input {
   width: 100%;
   box-sizing: border-box;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-6) var(--numbers-8);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);
@@ -844,18 +845,18 @@ function save() {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  padding: 0.85rem 1rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-14) var(--numbers-16);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-tertiary);
-  gap: 0.5rem 1rem;
+  gap: var(--numbers-8) var(--numbers-16);
 }
 
 .threshold-main {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: var(--numbers-4);
 }
 
 .threshold-method {
@@ -863,7 +864,7 @@ function save() {
   min-width: 0;
   flex-direction: column;
   align-items: flex-end;
-  gap: 0.3rem;
+  gap: var(--numbers-4);
 }
 
 .threshold.changed {
@@ -874,7 +875,7 @@ function save() {
 .threshold-head {
   display: flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: var(--numbers-8);
 }
 
 .threshold-label {
@@ -890,7 +891,7 @@ function save() {
 }
 
 .threshold-flag {
-  padding: 0.05rem 0.4rem;
+  padding: var(--numbers-1) var(--numbers-6);
   border-radius: var(--radius-sm);
   background: var(--color-brand);
   color: var(--content-inverse);
@@ -914,7 +915,7 @@ function save() {
 }
 
 .threshold-unit {
-  margin-left: 0.2rem;
+  margin-left: var(--numbers-4);
   color: var(--content-tertiary);
   font-size: var(--text-size-control);
   font-weight: var(--font-weight-medium);
@@ -935,13 +936,15 @@ function save() {
   display: inline-flex;
   flex-wrap: nowrap;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--numbers-6);
 }
 
-.manual-input {
-  width: 5rem;
-  padding: 0.3rem 0.4rem;
-  border: 1px solid var(--border-secondary);
+/* NumericInput renders a fragment, so it never carries this component's scope
+ * attribute: the rule has to reach it through :deep(). */
+:deep(.manual-input) {
+  width: var(--numbers-48);
+  padding: var(--input-padding-y) var(--input-padding-x);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);
@@ -967,8 +970,8 @@ function save() {
   align-items: center;
   align-self: stretch;
   justify-content: center;
-  padding: 0.55rem 1.1rem;
-  border: 1px solid transparent;
+  padding: var(--numbers-9) var(--numbers-18);
+  border: var(--stroke-width-md) solid transparent;
   border-radius: var(--radius-md);
   background: var(--color-brand);
   color: var(--content-inverse);
@@ -976,7 +979,7 @@ function save() {
   font: inherit;
   font-size: var(--text-size-control);
   font-weight: var(--font-weight-semibold);
-  gap: 0.4rem;
+  gap: var(--numbers-6);
   white-space: nowrap;
 }
 

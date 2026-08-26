@@ -252,7 +252,7 @@ function chipColor(category: string | null): string {
     </div>
 
     <TemplatePickerModal
-      v-if="pickerDay"
+      :open="pickerDay != null"
       :day="pickerDay"
       :load-templates="loadTemplates"
       :create-planned="createPlanned"
@@ -266,7 +266,7 @@ function chipColor(category: string | null): string {
 .plan-cal {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--numbers-12);
 }
 
 .cal-head {
@@ -274,13 +274,13 @@ function chipColor(category: string | null): string {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .cal-nav {
   display: inline-flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--numbers-6);
 }
 
 .cal-title {
@@ -293,8 +293,8 @@ function chipColor(category: string | null): string {
 
 .nav-btn,
 .today-btn {
-  padding: 0.25rem 0.65rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-4) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);
@@ -304,7 +304,7 @@ function chipColor(category: string | null): string {
 }
 
 .today-btn {
-  margin-left: 0.4rem;
+  margin-left: var(--numbers-6);
   font-size: var(--text-size-caption);
 }
 
@@ -323,15 +323,15 @@ function chipColor(category: string | null): string {
 .grid {
   display: grid;
   overflow: hidden;
-  border: 1px solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--border-primary);
-  gap: 1px;
+  gap: var(--numbers-1);
   grid-template-columns: repeat(7, 1fr);
 }
 
 .grid-head {
-  padding: 0.35rem 0.5rem;
+  padding: var(--numbers-6) var(--numbers-8);
   background: var(--background-tertiary);
   color: var(--content-tertiary);
   font-size: var(--text-size-overline);
@@ -342,11 +342,11 @@ function chipColor(category: string | null): string {
 
 .cell {
   display: flex;
-  min-height: 92px;
+  min-height: var(--numbers-96);
   flex-direction: column;
-  padding: 0.35rem 0.45rem;
+  padding: var(--numbers-6) var(--numbers-8);
   background: var(--background-primary);
-  gap: 0.25rem;
+  gap: var(--numbers-4);
 }
 
 .cell:hover {
@@ -364,8 +364,8 @@ function chipColor(category: string | null): string {
 }
 
 .cell.today {
-  outline: 2px solid var(--color-brand);
-  outline-offset: -2px;
+  outline: var(--stroke-width-lg) solid var(--color-brand);
+  outline-offset: calc(var(--numbers-1) * -1);
 }
 
 .cell.past {
@@ -376,19 +376,19 @@ function chipColor(category: string | null): string {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.25rem;
+  gap: var(--numbers-4);
 }
 
 /* An empty slot that only shows up when the day is hovered or focused, so the
  * grid stays quiet until there is somewhere to drop a session. */
 .add-slot {
   display: flex;
-  min-height: 1.4rem;
+  min-height: var(--numbers-22);
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px dashed var(--border-secondary);
+  border: var(--stroke-width-md) dashed var(--border-secondary);
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--content-tertiary);
@@ -424,19 +424,19 @@ function chipColor(category: string | null): string {
 .chips {
   display: flex;
   flex-direction: column;
-  gap: 0.18rem;
+  gap: var(--numbers-1);
 }
 
 .chip {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.15rem 0.3rem;
-  border-radius: 3px;
+  padding: var(--numbers-1) var(--numbers-4);
+  border-radius: var(--numbers-1);
   border-left: 3px solid var(--color-brand);
   background: var(--background-tertiary);
   font-size: var(--text-size-table-heading);
-  gap: 0.25rem;
+  gap: var(--numbers-4);
   line-height: var(--line-height-chip);
 }
 
@@ -448,7 +448,7 @@ function chipColor(category: string | null): string {
 
 .chip-del {
   flex-shrink: 0;
-  padding: 0 0.15rem;
+  padding: 0 var(--numbers-1);
   border: none;
   background: transparent;
   color: var(--content-tertiary);

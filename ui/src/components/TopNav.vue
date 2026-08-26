@@ -46,6 +46,7 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
           :current="crumb?.athlete ? crumb.current : undefined"
           :tab="crumb?.tab"
           :block="crumb?.block"
+          :entry="crumb?.entry"
           :athletes="athletes"
           :loading="athletesLoading"
           :error="athletesError"
@@ -65,6 +66,10 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
           <template v-if="crumb.block">
             <span class="breadcrumb-sep block-separator">/</span>
             <BreadcrumbSelect class="breadcrumb-block" :select="crumb.block" label="Subsection" />
+          </template>
+          <template v-if="crumb.entry">
+            <span class="breadcrumb-sep block-separator">/</span>
+            <BreadcrumbSelect class="breadcrumb-block" :select="crumb.entry" label="Detail" />
           </template>
         </nav>
       </div>
@@ -93,7 +98,7 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
   left: 0;
   width: 100%;
   height: var(--navbar-height);
-  border-bottom: 1px solid var(--border-primary);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   background: var(--background-primary);
 }
 
@@ -105,7 +110,7 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
   align-items: center;
   justify-content: space-between;
   padding: 0 var(--page-padding);
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 /* The wordmark is the first crumb: it shares the trail's separator rhythm
@@ -115,7 +120,7 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
   min-width: 0;
   flex-shrink: 1;
   align-items: center;
-  gap: 0.4rem;
+  gap: var(--numbers-6);
 }
 
 .trail-separator {
@@ -155,7 +160,7 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
   min-width: 0;
   align-items: center;
   font-size: var(--text-size-nav);
-  gap: 0.35rem;
+  gap: var(--numbers-6);
 }
 
 .breadcrumb-back {
@@ -187,17 +192,17 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 0.65rem;
+  gap: var(--numbers-10);
 }
 
 .help-button {
   display: flex;
-  width: 40px;
-  height: 40px;
+  width: var(--numbers-40);
+  height: var(--numbers-40);
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-secondary);
@@ -231,11 +236,11 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
 
 @media (width <= 480px) {
   .navbar-container {
-    gap: 0.5rem;
+    gap: var(--numbers-8);
   }
 
   .navbar-nav {
-    gap: 0.35rem;
+    gap: var(--numbers-6);
   }
 
   .brand-name {

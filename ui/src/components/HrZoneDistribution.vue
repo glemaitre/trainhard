@@ -175,11 +175,11 @@ const options = computed(() => ({
   display: flex;
   min-width: 0;
   flex-direction: column;
-  padding: 0.85rem 1rem 0.9rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-14) var(--numbers-16) var(--numbers-14);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
-  gap: 0.4rem;
+  gap: var(--numbers-6);
 }
 
 .dist-header {
@@ -187,7 +187,7 @@ const options = computed(() => ({
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .title {
@@ -206,7 +206,7 @@ const options = computed(() => ({
 }
 
 .state-line {
-  padding: 2rem 0;
+  padding: var(--numbers-32) 0;
   margin: 0;
   color: var(--content-secondary);
   font-size: var(--text-size-supporting);

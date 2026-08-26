@@ -139,7 +139,7 @@ onBeforeUnmount(() => {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .drawer-title strong {

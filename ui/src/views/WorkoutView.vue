@@ -50,7 +50,7 @@ const props = defineProps<{
   /** Rendered inside another page (drawer, planned session): no breadcrumb of
    * our own, no workspace shell, and the host owns the scroll. */
   embedded?: boolean;
-  prescriptionOverlay?: { xs: number[]; ys: (number | null)[] } | null;
+  blockLayoutOverlay?: { xs: number[]; ys: (number | null)[] } | null;
 }>();
 
 /** Lets an embedded host (the drawer) label the activity with its start time. */
@@ -803,9 +803,9 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
                 :unit="powerSpec.unit"
                 :xs="fullTrackPoints.map((point) => point.t ?? 0)"
                 :ys="fullTrackPoints.map(powerSpec.accessor)"
-                :overlay-xs="prescriptionOverlay?.xs"
-                :overlay-ys="prescriptionOverlay?.ys"
-                overlay-label="Prescription"
+                :overlay-xs="blockLayoutOverlay?.xs"
+                :overlay-ys="blockLayoutOverlay?.ys"
+                overlay-label="Block layout"
                 :total-duration="tt.totalDuration.value"
                 :range="powerRange"
                 :height="METRIC_CHART_HEIGHT"
@@ -1054,11 +1054,11 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 /* Own route: the workspace shell owns the horizontal padding and the scroll.
  * Embedded, the drawer or host page already pads and scrolls. */
 .workout.page {
-  padding: 1.25rem 0;
+  padding: var(--numbers-20) 0;
 }
 
 .state {
-  padding: 2rem;
+  padding: var(--numbers-32);
   color: var(--content-tertiary);
 }
 
@@ -1069,14 +1069,14 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 .cards {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 /* ---- Overview body: notes and summary stats share the row equally ---- */
 .overview-main {
   display: grid;
   align-items: stretch;
-  gap: 1rem 1.25rem;
+  gap: var(--numbers-16) var(--numbers-20);
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
@@ -1085,7 +1085,7 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
   min-width: 0;
   flex-direction: column;
   align-items: flex-start;
-  gap: 0.6rem;
+  gap: var(--numbers-10);
 }
 
 .notes-empty {
@@ -1105,25 +1105,25 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 
 .stats-inline .stats-big {
   display: grid;
-  padding: 0 0 0.75rem;
-  border-bottom: 1px solid var(--border-muted);
+  padding: 0 0 var(--numbers-12);
+  border-bottom: var(--stroke-width-md) solid var(--border-muted);
   margin: 0;
-  gap: 0.35rem 0.4rem;
+  gap: var(--numbers-6) var(--numbers-6);
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .stats-inline .stats-sub {
   display: grid;
-  padding: 0.75rem 0 0;
+  padding: var(--numbers-12) 0 0;
   margin: 0;
-  gap: 0.3rem 0.4rem;
+  gap: var(--numbers-4) var(--numbers-6);
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .stat-big {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
+  gap: var(--numbers-1);
 }
 
 .stat-big .value {
@@ -1156,7 +1156,7 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 .stat-sub {
   display: flex;
   flex-direction: column;
-  gap: 0.1rem;
+  gap: var(--numbers-1);
 }
 
 .stat-sub .value {
@@ -1196,14 +1196,14 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 .overview-details {
   display: flex;
   flex-direction: column;
-  gap: 1.35rem;
+  gap: var(--numbers-22);
 }
 
 .overview-section {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
-  scroll-margin-top: 1rem;
+  gap: var(--numbers-12);
+  scroll-margin-top: var(--numbers-16);
 }
 
 .overview-section h2 {
@@ -1217,7 +1217,7 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
   display: flex;
   min-height: 100%;
   flex-direction: column;
-  gap: 0.7rem;
+  gap: var(--numbers-11);
 }
 
 .prose {
@@ -1225,14 +1225,14 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  padding: 0.75rem 0.95rem;
-  border: 1px solid var(--border-muted);
+  padding: var(--numbers-12) var(--numbers-16);
+  border: var(--stroke-width-md) solid var(--border-muted);
   border-radius: var(--radius-md);
   background: var(--background-secondary);
 }
 
 .prose h3 {
-  margin: 0 0 0.2rem;
+  margin: 0 0 var(--numbers-4);
   color: var(--content-tertiary);
   font-size: var(--text-size-tiny-lg);
   font-weight: var(--font-weight-semibold);
@@ -1250,7 +1250,7 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 
 .map-block {
   overflow: hidden;
-  border: 1px solid var(--border-muted);
+  border: var(--stroke-width-md) solid var(--border-muted);
   border-radius: var(--radius-md);
 }
 
@@ -1281,15 +1281,15 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 
 .ride-table th,
 .ride-table td {
-  padding: 0.26rem 0;
+  padding: var(--numbers-4) 0;
   color: var(--content-primary);
   font-weight: var(--font-weight-medium);
   text-align: right;
 }
 
 .ride-table thead th {
-  padding-bottom: 0.3rem;
-  border-bottom: 1px solid var(--border-primary);
+  padding-bottom: var(--numbers-4);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   color: var(--content-tertiary);
   font-size: var(--text-size-micro);
   font-weight: var(--font-weight-semibold);
@@ -1298,7 +1298,7 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 }
 
 .ride-table tbody tr {
-  border-bottom: 1px solid var(--border-muted);
+  border-bottom: var(--stroke-width-md) solid var(--border-muted);
 }
 
 .ride-table .col-key {
@@ -1316,19 +1316,19 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 .plots {
   display: flex;
   flex-direction: column;
-  gap: 0.9rem;
+  gap: var(--numbers-14);
 }
 
 .segmented {
   display: inline-flex;
   overflow: hidden;
-  border: 1px solid var(--border-secondary);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-md);
   background: var(--background-tertiary);
 }
 
 .segmented-btn {
-  padding: 0.38rem 0.65rem;
+  padding: var(--numbers-6) var(--numbers-10);
   border: none;
   margin: 0;
   background: transparent;

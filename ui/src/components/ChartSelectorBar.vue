@@ -53,13 +53,13 @@ onBeforeUnmount(() => {
   right: 0;
   display: inline-flex;
   align-items: flex-start;
-  padding: 0.3rem 0.55rem;
+  padding: var(--numbers-4) var(--numbers-9);
   border-radius: 0 0 0 var(--radius-md);
-  border-bottom: 1px solid var(--border-primary);
-  border-left: 1px solid var(--border-primary);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
+  border-left: var(--stroke-width-md) solid var(--border-primary);
   background: var(--background-card);
   font-size: var(--text-size-caption);
-  gap: 0.75rem;
+  gap: var(--numbers-12);
   line-height: var(--line-height-snug);
 }
 </style>

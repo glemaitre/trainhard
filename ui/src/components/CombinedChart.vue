@@ -155,8 +155,8 @@ const options = computed<ChartOptions<"line">>(() => {
   position: relative;
   overflow: hidden;
   box-sizing: border-box;
-  padding: 0.85rem 1rem 1rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-14) var(--numbers-16) var(--numbers-16);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
 }

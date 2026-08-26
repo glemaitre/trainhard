@@ -139,11 +139,11 @@ function toggleEditor(id: string) {
   display: flex;
   min-width: 16rem;
   flex-direction: column;
-  padding-bottom: 0.35rem;
+  padding-bottom: var(--numbers-6);
 }
 
 .heading {
-  padding: 0.6rem 0.8rem 0.4rem;
+  padding: var(--numbers-10) var(--numbers-12) var(--numbers-6);
   margin: 0;
   color: var(--content-primary);
   font-size: var(--text-size-body);
@@ -152,10 +152,10 @@ function toggleEditor(id: string) {
 
 .row {
   display: flex;
-  min-height: 2.25rem;
+  min-height: var(--numbers-36);
   align-items: center;
-  padding: 0.1rem 0.6rem 0.1rem 1.6rem;
-  gap: 0.3rem;
+  padding: var(--numbers-1) var(--numbers-10) var(--numbers-1) var(--numbers-26);
+  gap: var(--numbers-4);
 }
 
 .range {
@@ -168,7 +168,7 @@ function toggleEditor(id: string) {
   color: var(--content-tertiary);
   cursor: pointer;
   font: inherit;
-  gap: 0.3rem;
+  gap: var(--numbers-4);
   text-align: left;
   white-space: nowrap;
 }
@@ -184,8 +184,8 @@ function toggleEditor(id: string) {
 
 .swatch {
   display: inline-block;
-  width: 14px;
-  height: 2px;
+  width: var(--numbers-14);
+  height: var(--numbers-1);
   flex-shrink: 0;
 }
 
@@ -196,8 +196,8 @@ function toggleEditor(id: string) {
 
 .remove {
   display: inline-flex;
-  width: 1.4rem;
-  height: 1.4rem;
+  width: var(--numbers-22);
+  height: var(--numbers-22);
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
@@ -219,16 +219,16 @@ function toggleEditor(id: string) {
 }
 
 .editor {
-  padding: 0 0.4rem 0.3rem 2rem;
+  padding: 0 var(--numbers-6) var(--numbers-4) var(--numbers-32);
 }
 
 .add {
   display: flex;
   width: 100%;
-  min-height: 2.25rem;
+  min-height: var(--numbers-36);
   align-items: center;
-  padding: 0.55rem 1rem 0.55rem 0.8rem;
-  border-top: 1px solid var(--border-primary);
+  padding: var(--numbers-9) var(--numbers-16) var(--numbers-9) var(--numbers-12);
+  border-top: var(--stroke-width-md) solid var(--border-primary);
   border-right: 0;
   border-bottom: 0;
   border-left: 0;

@@ -149,17 +149,17 @@ async function acceptWithRegister() {
 <style scoped>
 .auth-page {
   max-width: 480px;
-  margin: 3rem auto;
+  margin: var(--numbers-48) auto;
 }
 
 .auth-card {
-  padding: 1.5rem;
+  padding: var(--numbers-24);
 }
 
 .peek-dl {
   display: grid;
-  margin: 1rem 0;
-  gap: 0.35rem 1rem;
+  margin: var(--numbers-16) 0;
+  gap: var(--numbers-6) var(--numbers-16);
   grid-template-columns: auto 1fr;
 }
 
@@ -170,20 +170,20 @@ async function acceptWithRegister() {
 .auth-form {
   display: flex;
   flex-direction: column;
-  margin-top: 1rem;
-  gap: 0.85rem;
+  margin-top: var(--numbers-16);
+  gap: var(--numbers-14);
 }
 
 label {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: var(--numbers-6);
 }
 
 input,
 select {
-  padding: 0.55rem 0.65rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-9) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);

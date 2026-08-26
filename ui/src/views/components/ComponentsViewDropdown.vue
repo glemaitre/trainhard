@@ -100,13 +100,13 @@ const longItems = ["Overview", "Analysis", "Laps", "Power curve", "Heart rate", 
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 1.5rem 0 2.5rem;
+  padding: var(--numbers-24) 0 var(--numbers-40);
   color: var(--content-primary);
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 h2 {
-  margin: 0.75rem 0 0;
+  margin: var(--numbers-12) 0 0;
   font-size: var(--text-size-section-title);
   font-weight: var(--font-weight-semibold);
 }
@@ -114,14 +114,14 @@ h2 {
 .trigger {
   display: inline-flex;
   align-items: center;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-6) var(--numbers-8);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-card);
   color: var(--content-secondary);
   cursor: pointer;
   font: inherit;
-  gap: 0.4rem;
+  gap: var(--numbers-6);
 }
 
 .trigger:hover,
@@ -132,9 +132,9 @@ h2 {
 .option {
   display: flex;
   width: 100%;
-  min-height: 2.75rem;
+  min-height: var(--numbers-44);
   align-items: center;
-  padding: 0.55rem 0.7rem;
+  padding: var(--numbers-9) var(--numbers-11);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;

@@ -13,6 +13,7 @@ const props = defineProps<{
   current?: string;
   tab?: BreadcrumbSelectModel;
   block?: BreadcrumbSelectModel;
+  entry?: BreadcrumbSelectModel;
   athletes: Athlete[] | null;
   loading: boolean;
   error: string | null;
@@ -104,6 +105,14 @@ function fullName(athlete: Athlete): string {
       />
       <BreadcrumbSelect class="breadcrumb-block" :select="block" label="Subsection" />
     </template>
+
+    <template v-if="entry">
+      <i
+        class="breadcrumb-separator block-separator fa-solid fa-chevron-right"
+        aria-hidden="true"
+      />
+      <BreadcrumbSelect class="breadcrumb-block" :select="entry" label="Detail" />
+    </template>
   </nav>
 </template>
 
@@ -113,7 +122,7 @@ function fullName(athlete: Athlete): string {
   min-width: 0;
   align-items: center;
   font-size: var(--text-size-nav);
-  gap: 0.4rem;
+  gap: var(--numbers-6);
 }
 
 .breadcrumb-link,
@@ -123,18 +132,18 @@ function fullName(athlete: Athlete): string {
   border-radius: var(--radius-sm);
   color: var(--content-secondary);
   font-weight: var(--font-weight-medium);
-  gap: 0.4rem;
+  gap: var(--numbers-6);
   text-decoration: none;
   white-space: nowrap;
 }
 
 .breadcrumb-link {
-  padding: 0.4rem 0.5rem;
+  padding: var(--numbers-6) var(--numbers-8);
 }
 
 .athlete-trigger {
   max-width: min(18rem, 35vw);
-  padding: 0.4rem 0.5rem;
+  padding: var(--numbers-6) var(--numbers-8);
   border: 0;
   background: transparent;
   cursor: pointer;
@@ -180,10 +189,10 @@ function fullName(athlete: Athlete): string {
 
 .athlete-option {
   display: flex;
-  max-width: calc(100vw - 3rem);
-  min-height: 2.75rem;
+  max-width: calc(100vw - var(--numbers-48));
+  min-height: var(--numbers-44);
   align-items: center;
-  padding: 0.55rem 0.7rem;
+  padding: var(--numbers-9) var(--numbers-11);
   border-radius: var(--radius-sm);
   color: var(--content-secondary);
   text-decoration: none;
@@ -207,7 +216,7 @@ function fullName(athlete: Athlete): string {
 }
 
 .menu-state {
-  padding: 0.75rem;
+  padding: var(--numbers-12);
   margin: 0;
   color: var(--content-tertiary);
   font-size: var(--text-size-supporting);

@@ -55,13 +55,13 @@ const periodOptions = [
 .playground {
   display: flex;
   flex-direction: column;
-  padding: 1.5rem 0 2.5rem;
+  padding: var(--numbers-24) 0 var(--numbers-40);
   color: var(--content-primary);
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 h2 {
-  margin: 0.75rem 0 0;
+  margin: var(--numbers-12) 0 0;
   font-size: var(--text-size-section-title);
   font-weight: var(--font-weight-semibold);
 }
@@ -81,7 +81,7 @@ p {
   height: var(--chart-height, 200px);
   align-items: center;
   justify-content: center;
-  border: 1px dashed var(--border-primary);
+  border: var(--stroke-width-md) dashed var(--border-primary);
   border-radius: var(--radius-md);
   color: var(--content-secondary);
   font-size: var(--text-size-body);

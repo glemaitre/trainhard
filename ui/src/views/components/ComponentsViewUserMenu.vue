@@ -45,13 +45,13 @@ function onViewMode(mode: ViewMode) {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 1.5rem 0 2.5rem;
+  padding: var(--numbers-24) 0 var(--numbers-40);
   color: var(--content-primary);
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 h2 {
-  margin: 0.75rem 0 0;
+  margin: var(--numbers-12) 0 0;
   font-size: var(--text-size-section-title);
   font-weight: var(--font-weight-semibold);
 }
@@ -60,8 +60,8 @@ h2 {
   display: flex;
   width: 100%;
   justify-content: flex-end;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-8) var(--numbers-12);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-card);
 }

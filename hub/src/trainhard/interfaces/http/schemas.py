@@ -14,9 +14,9 @@ from trainhard.domain.identity.service import (
     require_athlete_access,
 )
 from trainhard.domain.workouts.templates import (
+    BlockLayout,
     SessionEnvironment,
     TemplateGroup,
-    WorkoutPrescription,
 )
 from trainhard.infrastructure.database.models import Athlete, User, Workout
 
@@ -401,7 +401,7 @@ class WorkoutTemplateOut(BaseModel):
     environment: SessionEnvironment = "unspecified"
     default_duration_s: int | None
     default_distance_m: float | None
-    prescription: WorkoutPrescription
+    block_layout: BlockLayout
     archived_at: datetime | None
     created_at: datetime
     updated_at: datetime
@@ -421,7 +421,7 @@ class WorkoutTemplateCreateIn(BaseModel):
     environment: SessionEnvironment = "unspecified"
     default_duration_s: int | None = Field(default=None, gt=0)
     default_distance_m: float | None = Field(default=None, gt=0)
-    prescription: WorkoutPrescription
+    block_layout: BlockLayout
 
 
 class WorkoutTemplatePatchIn(BaseModel):
@@ -433,7 +433,7 @@ class WorkoutTemplatePatchIn(BaseModel):
     environment: SessionEnvironment | None = None
     default_duration_s: int | None = Field(default=None, gt=0)
     default_distance_m: float | None = Field(default=None, gt=0)
-    prescription: WorkoutPrescription | None = None
+    block_layout: BlockLayout | None = None
     archived: bool | None = None
 
 
@@ -443,10 +443,11 @@ class PlannedWorkoutCreateIn(BaseModel):
     planned_day: date
     template_id: str | None = None
     session_type_id: int | None = None
+    group: TemplateGroup | None = None
     name: str | None = None
     total_duration_s: int | None = Field(default=None, gt=0)
     distance_m: float | None = Field(default=None, gt=0)
-    prescription: WorkoutPrescription | None = None
+    block_layout: BlockLayout | None = None
     notes: str | None = None
 
 
@@ -458,7 +459,7 @@ class PlannedWorkoutPatchIn(BaseModel):
     name: str | None = None
     total_duration_s: int | None = Field(default=None, gt=0)
     distance_m: float | None = Field(default=None, gt=0)
-    prescription: WorkoutPrescription | None = None
+    block_layout: BlockLayout | None = None
     notes: str | None = None
 
 
@@ -481,8 +482,8 @@ class PlannedWorkoutOut(BaseModel):
     template_category: str | None
     template_group: TemplateGroup | None = None
     snapshot_name: str | None = None
-    snapshot_source_prescription: WorkoutPrescription | None = None
-    snapshot_prescription: list[dict[str, Any]] | None = None
+    snapshot_source_block_layout: BlockLayout | None = None
+    snapshot_block_layout: list[dict[str, Any]] | None = None
     snapshot_metadata: dict[str, Any] | None = None
     session_type_name: str | None = None
 

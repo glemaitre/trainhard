@@ -49,12 +49,12 @@ const sizes = [
 
 <style scoped>
 .playground {
-  padding: 1.5rem 0 2.5rem;
+  padding: var(--numbers-24) 0 var(--numbers-40);
   color: var(--content-primary);
 }
 
 h2 {
-  margin: 0 0 0.75rem;
+  margin: 0 0 var(--numbers-12);
   font-size: var(--text-size-section-title);
   font-weight: var(--font-weight-semibold);
 }
@@ -62,12 +62,12 @@ h2 {
 .weights,
 .sizes {
   padding: 0;
-  margin: 0 0 1.5rem;
+  margin: 0 0 var(--numbers-24);
   list-style: none;
 }
 
 .weights li,
 .sizes li {
-  padding: 0.2rem 0;
+  padding: var(--numbers-4) 0;
 }
 </style>

@@ -63,27 +63,27 @@ function initials(a: Athlete): string {
 
 <style scoped>
 .page-header {
-  margin-bottom: 1.5rem;
+  margin-bottom: var(--numbers-24);
 }
 
 .page-header h1 {
-  margin: 0 0 0.25rem;
+  margin: 0 0 var(--numbers-4);
   font-size: var(--text-size-page-title);
   letter-spacing: var(--tracking-tight);
 }
 
 .grid {
   display: grid;
-  gap: 1rem;
+  gap: var(--numbers-16);
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
 }
 
 .athlete-card {
   display: flex;
   align-items: center;
-  padding: 1.1rem 1.2rem;
+  padding: var(--numbers-18) var(--numbers-20);
   color: var(--content-primary);
-  gap: 1rem;
+  gap: var(--numbers-16);
   transition:
     transform 0.12s ease,
     box-shadow 0.12s ease,
@@ -99,8 +99,8 @@ function initials(a: Athlete): string {
 
 .avatar {
   display: flex;
-  width: 48px;
-  height: 48px;
+  width: var(--numbers-48);
+  height: var(--numbers-48);
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
@@ -120,7 +120,7 @@ function initials(a: Athlete): string {
 }
 
 .count {
-  margin-top: 0.35rem;
+  margin-top: var(--numbers-6);
   color: var(--color-brand);
   font-size: var(--text-size-compact);
   font-weight: var(--font-weight-medium);
@@ -131,8 +131,8 @@ function initials(a: Athlete): string {
 }
 
 code {
-  padding: 0.1rem 0.35rem;
-  border-radius: 4px;
+  padding: var(--numbers-1) var(--numbers-6);
+  border-radius: var(--numbers-4);
   background: var(--background-tertiary);
   font-size: var(--text-size-code-relative);
 }

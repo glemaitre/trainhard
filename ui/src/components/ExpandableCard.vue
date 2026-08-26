@@ -52,7 +52,9 @@ defineExpose({ expand, collapse });
       <div class="title">
         <i class="title-icon" :class="icon" aria-hidden="true" />
         <span class="title-text">
-          <span>{{ title }}</span>
+          <slot name="title">
+            <span>{{ title }}</span>
+          </slot>
           <slot name="title-extra" />
         </span>
       </div>
@@ -92,11 +94,11 @@ defineExpose({ expand, collapse });
   min-width: 0;
   min-height: 0;
   flex-direction: column;
-  padding: 0.25rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-4);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-lg);
   background: var(--background-tertiary);
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .header {
@@ -104,21 +106,21 @@ defineExpose({ expand, collapse });
   min-width: 0;
   align-items: center;
   justify-content: space-between;
-  padding: 0.25rem 1rem;
-  gap: 0.75rem;
+  padding: var(--numbers-4) var(--numbers-16);
+  gap: var(--numbers-12);
 }
 
 .title {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 .title-icon {
   display: inline-flex;
-  width: 2rem;
-  height: 2rem;
+  width: var(--numbers-32);
+  height: var(--numbers-32);
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
@@ -135,21 +137,21 @@ defineExpose({ expand, collapse });
   color: var(--content-primary);
   font-size: var(--text-size-card-title);
   font-weight: var(--font-weight-semibold);
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .actions {
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .pane {
   min-height: 0;
   flex: 1 1 auto;
-  padding: 1rem 1.1rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-16) var(--numbers-18);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-lg);
   background: var(--background-card);
 }
@@ -163,9 +165,9 @@ defineExpose({ expand, collapse });
   display: inline-flex;
   align-items: center;
   align-self: flex-start;
-  padding: 0.15rem 0;
+  padding: var(--numbers-1) 0;
   border: none;
-  margin-left: 1rem;
+  margin-left: var(--numbers-16);
   background: transparent;
   color: var(--content-brand);
   cursor: pointer;
@@ -178,7 +180,7 @@ defineExpose({ expand, collapse });
 }
 
 .more i {
-  margin-left: 0.5rem;
+  margin-left: var(--numbers-8);
   font-size: var(--text-size-tiny);
   transition: transform 0.2s ease-in-out;
 }

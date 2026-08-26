@@ -92,7 +92,7 @@ function onKeydown(event: KeyboardEvent) {
 
 .resize-handle {
   display: flex;
-  height: 0.9rem;
+  height: var(--numbers-14);
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
@@ -101,8 +101,8 @@ function onKeydown(event: KeyboardEvent) {
 }
 
 .grip {
-  width: 2.5rem;
-  height: 3px;
+  width: var(--numbers-40);
+  height: var(--numbers-1);
   border-radius: var(--radius-sm);
   background: var(--border-primary);
   transition: background 0.15s ease;
@@ -115,7 +115,7 @@ function onKeydown(event: KeyboardEvent) {
 
 .resize-handle:focus-visible {
   border-radius: var(--radius-sm);
-  outline: 2px solid var(--border-focus);
-  outline-offset: -2px;
+  outline: var(--stroke-width-lg) solid var(--border-focus);
+  outline-offset: calc(var(--numbers-1) * -1);
 }
 </style>

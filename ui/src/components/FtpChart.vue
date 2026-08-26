@@ -309,13 +309,13 @@ const conversionPct = computed(() => Math.round(props.data.cp_to_ftp_ratio * 100
 .ftp-chart {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--numbers-12);
 }
 
 .readout {
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: var(--numbers-4);
 }
 
 .methods {
@@ -326,8 +326,8 @@ const conversionPct = computed(() => Math.round(props.data.cp_to_ftp_ratio * 100
 
 .methods th,
 .methods td {
-  padding: 0.32rem 0.55rem;
-  border-bottom: 1px solid var(--border-primary);
+  padding: var(--numbers-6) var(--numbers-9);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   text-align: left;
 }
 
@@ -355,10 +355,10 @@ const conversionPct = computed(() => Math.round(props.data.cp_to_ftp_ratio * 100
 
 .swatch {
   display: inline-block;
-  width: 10px;
-  height: 10px;
+  width: var(--numbers-10);
+  height: var(--numbers-10);
   border-radius: 50%;
-  margin-right: 0.35rem;
+  margin-right: var(--numbers-6);
   vertical-align: middle;
 }
 
@@ -378,8 +378,8 @@ const conversionPct = computed(() => Math.round(props.data.cp_to_ftp_ratio * 100
   height: var(--chart-height, clamp(320px, 55vh, 460px));
   box-sizing: border-box;
   flex-direction: column;
-  padding: 0.85rem 1rem 0.9rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-14) var(--numbers-16) var(--numbers-14);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
 }

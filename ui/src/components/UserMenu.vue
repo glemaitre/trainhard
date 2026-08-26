@@ -219,12 +219,12 @@ function closeForNav() {
 <style scoped>
 .menu-trigger {
   display: flex;
-  width: 40px;
-  height: 40px;
+  width: var(--numbers-40);
+  height: var(--numbers-40);
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: 1px solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-secondary);
@@ -243,15 +243,15 @@ function closeForNav() {
 .user-menu-content {
   width: max-content;
   min-width: 17.5rem;
-  max-width: calc(100vw - 2rem);
+  max-width: calc(100vw - var(--numbers-32));
 }
 
 .menu-section {
-  padding: 0.75rem;
+  padding: var(--numbers-12);
 }
 
 .menu-section-title {
-  margin-bottom: 0.5rem;
+  margin-bottom: var(--numbers-8);
   color: var(--content-tertiary);
   font-size: var(--text-size-overline-sm);
   font-weight: var(--font-weight-semibold);
@@ -261,23 +261,23 @@ function closeForNav() {
 
 .menu-divider {
   border: none;
-  border-top: 1px solid var(--border-primary);
+  border-top: var(--stroke-width-md) solid var(--border-primary);
   margin: 0;
 }
 
 .user-card {
   display: flex;
   align-items: center;
-  padding: 0.65rem 0.75rem;
+  padding: var(--numbers-10) var(--numbers-12);
   border-radius: var(--radius-sm);
   background: var(--background-tertiary);
-  gap: 0.75rem;
+  gap: var(--numbers-12);
 }
 
 .user-avatar {
   display: flex;
-  width: 36px;
-  height: 36px;
+  width: var(--numbers-36);
+  height: var(--numbers-36);
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
@@ -303,15 +303,15 @@ function closeForNav() {
 }
 
 .user-view-label {
-  margin-top: 0.125rem;
+  margin-top: var(--numbers-1);
   color: var(--content-tertiary);
   font-size: var(--text-size-badge);
 }
 
 .disconnect-btn {
   display: flex;
-  width: 32px;
-  height: 32px;
+  width: var(--numbers-32);
+  height: var(--numbers-32);
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
@@ -333,7 +333,7 @@ function closeForNav() {
   display: flex;
   justify-content: center;
   border-radius: var(--radius-sm);
-  margin-bottom: 0.35rem;
+  margin-bottom: var(--numbers-6);
   background: var(--color-brand);
   color: var(--content-inverse);
   font-weight: var(--font-weight-semibold);
@@ -353,13 +353,13 @@ function closeForNav() {
 
 .view-mode-toggle {
   display: flex;
-  gap: 0.35rem;
+  gap: var(--numbers-6);
 }
 
 .view-mode-btn {
   flex: 1;
-  padding: 0.45rem 0.65rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-8) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-secondary);
@@ -382,20 +382,20 @@ function closeForNav() {
 }
 
 .view-mode-label {
-  padding: 0.25rem 0;
+  padding: var(--numbers-4) 0;
   color: var(--content-secondary);
   font-size: var(--text-size-control);
 }
 
 .profile-link {
-  margin-top: 0.45rem;
+  margin-top: var(--numbers-8);
 }
 
 .menu-item {
   display: flex;
   width: 100%;
   align-items: center;
-  padding: 0.55rem 0.65rem;
+  padding: var(--numbers-9) var(--numbers-10);
   border: none;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -403,7 +403,7 @@ function closeForNav() {
   cursor: pointer;
   font: inherit;
   font-size: var(--text-size-nav);
-  gap: 0.65rem;
+  gap: var(--numbers-10);
   text-align: left;
   text-decoration: none;
   transition: background 0.15s ease;
@@ -434,10 +434,10 @@ function closeForNav() {
 }
 
 .settings-dropdown {
-  padding-left: 0.75rem;
-  border-left: 2px solid var(--border-primary);
-  margin-top: 0.25rem;
-  margin-left: 1.25rem;
+  padding-left: var(--numbers-12);
+  border-left: var(--stroke-width-lg) solid var(--border-primary);
+  margin-top: var(--numbers-4);
+  margin-left: var(--numbers-20);
 }
 
 .theme-option.active {

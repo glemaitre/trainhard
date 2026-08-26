@@ -5,21 +5,24 @@ import type {
   HeartRateTarget,
   PowerBasis,
   PowerTarget,
-  PrescriptionNode,
-  PrescriptionStep,
+  BlockLayoutNode,
+  BlockLayoutStep,
   TemplateGroup,
   WorkoutTemplateCreate,
 } from "../lib/api";
 import {
-  estimatePrescription,
-  expandPrescription,
+  MAX_DISTANCE_KM,
+  estimateBlockLayout,
+  expandBlockLayout,
   formatPowerTarget,
   nodeDurationS,
   stepDurationS,
   timeStep,
-} from "../lib/prescription";
+} from "../lib/blockLayout";
 import { TEMPLATE_GROUPS } from "../lib/templateGroups";
-import WorkoutPrescriptionProfile from "./WorkoutPrescriptionProfile.vue";
+import DurationInput from "./DurationInput.vue";
+import NumericInput from "./NumericInput.vue";
+import WorkoutBlockLayoutProfile from "./WorkoutBlockLayoutProfile.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -34,67 +37,60 @@ const emit = defineEmits<{ "update:modelValue": [value: WorkoutTemplateCreate] }
 
 const selected = ref<{ node: number; child?: number }>({ node: 0 });
 
-const PRESETS: Record<TemplateGroup, { nodes: PrescriptionNode[]; remainingTarget: PowerTarget }> =
-  {
-    endurance: {
-      nodes: [timeStep("One-hour endurance block", 3600, "ftp", 0.65)],
-      remainingTarget: { basis: "ftp", value: 0.65 },
-    },
-    sprint: {
-      nodes: [
-        timeStep("Warmup", 900, "ftp", 0.55),
-        {
-          type: "repeat",
-          count: 8,
-          nodes: [
-            timeStep("Maximal burst", 10, "free", null),
-            timeStep("Recovery", 180, "ftp", 0.5),
-          ],
-        },
-        timeStep("Cooldown", 600, "ftp", 0.5),
-      ],
-      remainingTarget: { basis: "ftp", value: 0.55 },
-    },
-    power_interval: {
-      nodes: [
-        timeStep("Warmup", 900, "ftp", 0.55),
-        {
-          type: "repeat",
-          count: 4,
-          nodes: [
-            timeStep("Work interval", 300, "ftp", 1.1),
-            timeStep("Recovery", 300, "ftp", 0.5),
-          ],
-        },
-        timeStep("Cooldown", 600, "ftp", 0.5),
-      ],
-      remainingTarget: { basis: "ftp", value: 0.55 },
-    },
-    cadence_force: {
-      nodes: [
-        timeStep("Warmup", 900, "ftp", 0.55),
-        {
-          type: "repeat",
-          count: 4,
-          nodes: [
-            timeStep("Force interval", 300, "ftp", 0.75, {
-              cadence: { target: 55, min: null, max: null },
-            }),
-            timeStep("Easy spin", 180, "ftp", 0.5, {
-              cadence: { target: 90, min: null, max: null },
-            }),
-          ],
-        },
-        timeStep("Cooldown", 600, "ftp", 0.5),
-      ],
-      remainingTarget: { basis: "ftp", value: 0.55 },
-    },
-  };
+const PRESETS: Record<TemplateGroup, { nodes: BlockLayoutNode[]; remainingTarget: PowerTarget }> = {
+  endurance: {
+    nodes: [timeStep("One-hour endurance block", 3600, "ftp", 0.65)],
+    remainingTarget: { basis: "ftp", value: 0.65 },
+  },
+  sprint: {
+    nodes: [
+      timeStep("Warmup", 900, "ftp", 0.55),
+      {
+        type: "repeat",
+        count: 8,
+        nodes: [timeStep("Maximal burst", 10, "free", null), timeStep("Recovery", 180, "ftp", 0.5)],
+      },
+      timeStep("Cooldown", 600, "ftp", 0.5),
+    ],
+    remainingTarget: { basis: "ftp", value: 0.55 },
+  },
+  power_interval: {
+    nodes: [
+      timeStep("Warmup", 900, "ftp", 0.55),
+      {
+        type: "repeat",
+        count: 4,
+        nodes: [timeStep("Work interval", 300, "ftp", 1.1), timeStep("Recovery", 300, "ftp", 0.5)],
+      },
+      timeStep("Cooldown", 600, "ftp", 0.5),
+    ],
+    remainingTarget: { basis: "ftp", value: 0.55 },
+  },
+  cadence_force: {
+    nodes: [
+      timeStep("Warmup", 900, "ftp", 0.55),
+      {
+        type: "repeat",
+        count: 4,
+        nodes: [
+          timeStep("Force interval", 300, "ftp", 0.75, {
+            cadence: { target: 55, min: null, max: null },
+          }),
+          timeStep("Easy spin", 180, "ftp", 0.5, {
+            cadence: { target: 90, min: null, max: null },
+          }),
+        ],
+      },
+      timeStep("Cooldown", 600, "ftp", 0.5),
+    ],
+    remainingTarget: { basis: "ftp", value: 0.55 },
+  },
+};
 
 const estimate = computed(() => {
   try {
-    return estimatePrescription(
-      expandPrescription(props.modelValue.prescription, {
+    return estimateBlockLayout(
+      expandBlockLayout(props.modelValue.block_layout, {
         ftpWatts: props.ftpWatts,
         mapWatts: props.mapWatts,
         totalDurationS: props.modelValue.default_duration_s ?? null,
@@ -105,8 +101,8 @@ const estimate = computed(() => {
   }
 });
 
-const selectedStep = computed<PrescriptionStep | null>(() => {
-  const node = props.modelValue.prescription.nodes[selected.value.node];
+const selectedStep = computed<BlockLayoutStep | null>(() => {
+  const node = props.modelValue.block_layout.nodes[selected.value.node];
   if (!node) return null;
   if (selected.value.child != null && node.type === "repeat") {
     const child = node.nodes[selected.value.child];
@@ -134,23 +130,23 @@ function applyPreset(group: TemplateGroup) {
   const draft = cloneDraft();
   const preset = PRESETS[group];
   draft.group = group;
-  draft.prescription.nodes = structuredClone(preset.nodes);
-  draft.prescription.duration_behavior = "fill";
-  draft.prescription.remaining_target = structuredClone(preset.remainingTarget);
+  draft.block_layout.nodes = structuredClone(preset.nodes);
+  draft.block_layout.duration_behavior = "fill";
+  draft.block_layout.remaining_target = structuredClone(preset.remainingTarget);
   selected.value = { node: 0 };
   commit(draft);
 }
 
-function patchSelected(patch: Partial<PrescriptionStep>) {
+function patchSelected(patch: Partial<BlockLayoutStep>) {
   const draft = cloneDraft();
-  const node = draft.prescription.nodes[selected.value.node];
+  const node = draft.block_layout.nodes[selected.value.node];
   if (!node) return;
   if (selected.value.child != null && node.type === "repeat") {
     const child = node.nodes[selected.value.child];
     if (child?.type !== "step") return;
     node.nodes[selected.value.child] = { ...child, ...patch };
   } else if (node.type === "step") {
-    draft.prescription.nodes[selected.value.node] = { ...node, ...patch };
+    draft.block_layout.nodes[selected.value.node] = { ...node, ...patch };
   }
   commit(draft);
 }
@@ -183,20 +179,20 @@ function updateCadence(enabled: boolean) {
   patchSelected({ cadence: enabled ? { target: 90, min: null, max: null } : null });
 }
 
-function updateCadenceValue(field: keyof CadenceTarget, value: string) {
+function updateCadenceValue(field: keyof CadenceTarget, value: number | null) {
   const step = selectedStep.value;
   if (!step?.cadence) return;
-  patchSelected({ cadence: { ...step.cadence, [field]: value === "" ? null : Number(value) } });
+  patchSelected({ cadence: { ...step.cadence, [field]: value } });
 }
 
 function updateHr(enabled: boolean) {
   patchSelected({ hr: enabled ? { target: 150, min: null, max: null } : null });
 }
 
-function updateHrValue(field: keyof HeartRateTarget, value: string) {
+function updateHrValue(field: keyof HeartRateTarget, value: number | null) {
   const step = selectedStep.value;
   if (!step?.hr) return;
-  patchSelected({ hr: { ...step.hr, [field]: value === "" ? null : Number(value) } });
+  patchSelected({ hr: { ...step.hr, [field]: value } });
 }
 
 function updateEndKind(kind: "time" | "distance" | "open") {
@@ -215,74 +211,59 @@ function updateEndKind(kind: "time" | "distance" | "open") {
   } else patchSelected({ end: { kind: "open" } });
 }
 
-function durationParts(duration: number) {
-  return { minutes: Math.floor(duration / 60), seconds: duration % 60 };
-}
-
-function setTimeDuration(part: "minutes" | "seconds", value: string) {
-  const step = selectedStep.value;
-  if (!step || step.end.kind !== "time") return;
-  const current = durationParts(step.end.duration_s);
-  current[part] = Math.max(0, Number(value) || 0);
-  patchSelected({
-    end: { kind: "time", duration_s: Math.max(1, current.minutes * 60 + current.seconds) },
-  });
-}
-
 function addStep() {
   const draft = cloneDraft();
-  draft.prescription.nodes.push(timeStep("New step", 300, "free", null));
-  selected.value = { node: draft.prescription.nodes.length - 1 };
+  draft.block_layout.nodes.push(timeStep("New step", 300, "free", null));
+  selected.value = { node: draft.block_layout.nodes.length - 1 };
   commit(draft);
 }
 
 function addRepeat() {
   const draft = cloneDraft();
-  draft.prescription.nodes.push({
+  draft.block_layout.nodes.push({
     type: "repeat",
     count: 4,
     nodes: [timeStep("Work", 300, "ftp", 1.05), timeStep("Recovery", 180, "ftp", 0.55)],
   });
-  selected.value = { node: draft.prescription.nodes.length - 1, child: 0 };
+  selected.value = { node: draft.block_layout.nodes.length - 1, child: 0 };
   commit(draft);
 }
 
 function removeNode(index: number) {
   const draft = cloneDraft();
-  if (draft.prescription.nodes.length === 1) return;
-  draft.prescription.nodes.splice(index, 1);
+  if (draft.block_layout.nodes.length === 1) return;
+  draft.block_layout.nodes.splice(index, 1);
   selected.value = { node: Math.max(0, index - 1) };
   commit(draft);
 }
 
 function updateRepeatCount(index: number, count: number) {
   const draft = cloneDraft();
-  const node = draft.prescription.nodes[index];
+  const node = draft.block_layout.nodes[index];
   if (node?.type !== "repeat") return;
   node.count = Math.max(1, count);
   commit(draft);
 }
 
-function nodeWidth(node: PrescriptionNode): number {
+function nodeWidth(node: BlockLayoutNode): number {
   if (node.type === "step")
     return Math.max(stepDurationS(node), node.end.kind === "open" ? 240 : 60);
   return Math.max(1, nodeDurationS(node));
 }
 
-function powerInputValue(target: PowerTarget): number | "" {
-  if (target.basis === "free") return "";
+function powerInputValue(target: PowerTarget): number | null {
+  if (target.basis === "free") return null;
   const raw = target.value ?? target.min ?? 0;
   return target.basis === "watts" ? raw : Math.round(raw * 1000) / 10;
 }
 
-function parsePowerInput(basis: PowerBasis, value: string): number {
-  const parsed = Number(value);
-  return basis === "watts" ? parsed : parsed / 100;
+function parsePowerInput(basis: PowerBasis, value: number): number {
+  return basis === "watts" ? value : value / 100;
 }
 </script>
 
 <template>
-  <div class="prescription-editor">
+  <div class="block-layout-editor">
     <div v-if="mode === 'template'" class="preset-row" aria-label="Quick presets">
       <span>Quick preset</span>
       <button
@@ -318,35 +299,23 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
         </select>
       </label>
       <label>
-        {{ mode === "planned" ? "Total duration (minutes)" : "Default duration (minutes)" }}
-        <input
-          type="number"
-          min="1"
-          :value="modelValue.default_duration_s ? modelValue.default_duration_s / 60 : ''"
-          @input="
-            updateField(
-              'default_duration_s',
-              ($event.target as HTMLInputElement).value
-                ? Number(($event.target as HTMLInputElement).value) * 60
-                : null
-            )
-          "
+        {{ mode === "planned" ? "Total duration" : "Default duration" }}
+        <DurationInput
+          :aria-label="mode === 'planned' ? 'Total duration' : 'Default duration'"
+          :min="60"
+          :model-value="modelValue.default_duration_s ?? null"
+          @update:model-value="(value) => updateField('default_duration_s', value)"
         />
       </label>
       <label>
         {{ mode === "planned" ? "Distance (km)" : "Default distance (km)" }}
-        <input
-          type="number"
-          min="0"
-          step="0.1"
-          :value="modelValue.default_distance_m ? modelValue.default_distance_m / 1000 : ''"
-          @input="
-            updateField(
-              'default_distance_m',
-              ($event.target as HTMLInputElement).value
-                ? Number(($event.target as HTMLInputElement).value) * 1000
-                : null
-            )
+        <NumericInput
+          :min="0"
+          :max="MAX_DISTANCE_KM"
+          size="7"
+          :model-value="modelValue.default_distance_m ? modelValue.default_distance_m / 1000 : null"
+          @update:model-value="
+            (value) => updateField('default_distance_m', value == null ? null : value * 1000)
           "
         />
       </label>
@@ -383,8 +352,8 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
       <span>IF {{ estimate.intensity_factor.toFixed(2) }}</span>
       <span>TSS {{ Math.round(estimate.tss) }}</span>
     </div>
-    <WorkoutPrescriptionProfile
-      :prescription="modelValue.prescription"
+    <WorkoutBlockLayoutProfile
+      :block-layout="modelValue.block_layout"
       :group="modelValue.group"
       :ftp-watts="ftpWatts"
       :map-watts="mapWatts"
@@ -392,24 +361,24 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
     />
 
     <div class="steps-heading">
-      <strong>Prescription</strong>
+      <strong>Block layout</strong>
       <div>
         <button type="button" @click="addStep">Add step</button>
         <button type="button" @click="addRepeat">Add repeat</button>
       </div>
     </div>
     <ol class="timeline">
-      <li v-for="(node, nodeIndex) in modelValue.prescription.nodes" :key="nodeIndex">
+      <li v-for="(node, nodeIndex) in modelValue.block_layout.nodes" :key="nodeIndex">
         <div v-if="node.type === 'repeat'" class="repeat">
           <div class="repeat-heading">
             <label>
               Repeat
-              <input
-                type="number"
-                min="1"
-                :value="node.count"
-                @input="
-                  updateRepeatCount(nodeIndex, Number(($event.target as HTMLInputElement).value))
+              <NumericInput
+                integer
+                :min="1"
+                :model-value="node.count"
+                @update:model-value="
+                  (value) => value != null && updateRepeatCount(nodeIndex, value)
                 "
               />
               times
@@ -417,7 +386,7 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
             <button
               type="button"
               class="remove"
-              :disabled="modelValue.prescription.nodes.length === 1"
+              :disabled="modelValue.block_layout.nodes.length === 1"
               @click="removeNode(nodeIndex)"
             >
               Remove
@@ -481,44 +450,33 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
           <option value="open">Open</option>
         </select>
       </label>
-      <template v-if="selectedStep.end.kind === 'time'">
-        <label>
-          Min
-          <input
-            aria-label="Minutes"
-            type="number"
-            min="0"
-            :value="durationParts(selectedStep.end.duration_s).minutes"
-            @input="setTimeDuration('minutes', ($event.target as HTMLInputElement).value)"
-          />
-        </label>
-        <label>
-          Sec
-          <input
-            aria-label="Seconds"
-            type="number"
-            min="0"
-            max="59"
-            :value="durationParts(selectedStep.end.duration_s).seconds"
-            @input="setTimeDuration('seconds', ($event.target as HTMLInputElement).value)"
-          />
-        </label>
-      </template>
+      <label v-if="selectedStep.end.kind === 'time'">
+        Duration
+        <DurationInput
+          aria-label="Step duration"
+          :min="1"
+          :model-value="selectedStep.end.duration_s"
+          @update:model-value="
+            (value) => value != null && patchSelected({ end: { kind: 'time', duration_s: value } })
+          "
+        />
+      </label>
       <template v-else-if="selectedStep.end.kind === 'distance'">
         <label>
           Distance (km)
-          <input
-            type="number"
-            min="0.1"
-            step="0.1"
-            :value="selectedStep.end.distance_m / 1000"
-            @input="
-              patchSelected({
-                end: {
-                  ...selectedStep.end,
-                  distance_m: Number(($event.target as HTMLInputElement).value) * 1000,
-                },
-              })
+          <NumericInput
+            :min="0.1"
+            :max="MAX_DISTANCE_KM"
+            size="7"
+            :model-value="selectedStep.end.distance_m / 1000"
+            @update:model-value="
+              (value) => {
+                const step = selectedStep;
+                if (value == null || step == null || step.end.kind !== 'distance') return;
+                patchSelected({
+                  end: { kind: 'distance', distance_m: value * 1000 },
+                });
+              }
             "
           />
         </label>
@@ -546,59 +504,63 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
       </label>
       <label v-if="selectedStep.power.basis !== 'free' && selectedStep.power.min == null">
         Target
-        <input
+        <NumericInput
           aria-label="Power value"
-          type="number"
-          min="0"
-          step="0.1"
-          :value="powerInputValue(selectedStep.power)"
-          @input="
-            patchSelected({
-              power: {
-                ...selectedStep.power,
-                value: parsePowerInput(
-                  selectedStep.power.basis,
-                  ($event.target as HTMLInputElement).value
-                ),
-              },
-            })
+          :integer="selectedStep.power.basis === 'watts'"
+          :min="0"
+          :model-value="powerInputValue(selectedStep.power)"
+          @update:model-value="
+            (value) => {
+              const step = selectedStep;
+              if (value == null || step == null) return;
+              patchSelected({
+                power: {
+                  ...step.power,
+                  value: parsePowerInput(step.power.basis, value),
+                },
+              });
+            }
           "
         />
       </label>
       <template v-else-if="selectedStep.power.min != null && selectedStep.power.max != null">
         <label>
           Min
-          <input
-            type="number"
-            :value="powerInputValue({ ...selectedStep.power, value: selectedStep.power.min })"
-            @input="
-              patchSelected({
-                power: {
-                  ...selectedStep.power,
-                  min: parsePowerInput(
-                    selectedStep.power.basis,
-                    ($event.target as HTMLInputElement).value
-                  ),
-                },
-              })
+          <NumericInput
+            :integer="selectedStep.power.basis === 'watts'"
+            :min="0"
+            :model-value="powerInputValue({ ...selectedStep.power, value: selectedStep.power.min })"
+            @update:model-value="
+              (value) => {
+                const step = selectedStep;
+                if (value == null || step == null) return;
+                patchSelected({
+                  power: {
+                    ...step.power,
+                    min: parsePowerInput(step.power.basis, value),
+                  },
+                });
+              }
             "
           />
         </label>
         <label>
           Max
-          <input
-            type="number"
-            :value="powerInputValue({ ...selectedStep.power, value: selectedStep.power.max })"
-            @input="
-              patchSelected({
-                power: {
-                  ...selectedStep.power,
-                  max: parsePowerInput(
-                    selectedStep.power.basis,
-                    ($event.target as HTMLInputElement).value
-                  ),
-                },
-              })
+          <NumericInput
+            :integer="selectedStep.power.basis === 'watts'"
+            :min="0"
+            :model-value="powerInputValue({ ...selectedStep.power, value: selectedStep.power.max })"
+            @update:model-value="
+              (value) => {
+                const step = selectedStep;
+                if (value == null || step == null) return;
+                patchSelected({
+                  power: {
+                    ...step.power,
+                    max: parsePowerInput(step.power.basis, value),
+                  },
+                });
+              }
             "
           />
         </label>
@@ -613,26 +575,26 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
         Cadence
       </label>
       <template v-if="selectedStep.cadence">
-        <input
+        <NumericInput
           aria-label="Cadence target rpm"
-          type="number"
+          integer
           placeholder="Target"
-          :value="selectedStep.cadence.target ?? ''"
-          @input="updateCadenceValue('target', ($event.target as HTMLInputElement).value)"
+          :model-value="selectedStep.cadence.target"
+          @update:model-value="(value) => updateCadenceValue('target', value)"
         />
-        <input
+        <NumericInput
           aria-label="Cadence minimum rpm"
-          type="number"
+          integer
           placeholder="Min"
-          :value="selectedStep.cadence.min ?? ''"
-          @input="updateCadenceValue('min', ($event.target as HTMLInputElement).value)"
+          :model-value="selectedStep.cadence.min"
+          @update:model-value="(value) => updateCadenceValue('min', value)"
         />
-        <input
+        <NumericInput
           aria-label="Cadence maximum rpm"
-          type="number"
+          integer
           placeholder="Max"
-          :value="selectedStep.cadence.max ?? ''"
-          @input="updateCadenceValue('max', ($event.target as HTMLInputElement).value)"
+          :model-value="selectedStep.cadence.max"
+          @update:model-value="(value) => updateCadenceValue('max', value)"
         />
       </template>
       <label class="cadence-toggle">
@@ -644,23 +606,23 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
         HR
       </label>
       <template v-if="selectedStep.hr">
-        <input
-          type="number"
+        <NumericInput
+          integer
           placeholder="Target"
-          :value="selectedStep.hr.target ?? ''"
-          @input="updateHrValue('target', ($event.target as HTMLInputElement).value)"
+          :model-value="selectedStep.hr.target"
+          @update:model-value="(value) => updateHrValue('target', value)"
         />
-        <input
-          type="number"
+        <NumericInput
+          integer
           placeholder="Min"
-          :value="selectedStep.hr.min ?? ''"
-          @input="updateHrValue('min', ($event.target as HTMLInputElement).value)"
+          :model-value="selectedStep.hr.min"
+          @update:model-value="(value) => updateHrValue('min', value)"
         />
-        <input
-          type="number"
+        <NumericInput
+          integer
           placeholder="Max"
-          :value="selectedStep.hr.max ?? ''"
-          @input="updateHrValue('max', ($event.target as HTMLInputElement).value)"
+          :model-value="selectedStep.hr.max"
+          @update:model-value="(value) => updateHrValue('max', value)"
         />
       </template>
     </div>
@@ -670,14 +632,14 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
       <label>
         <input
           type="radio"
-          :checked="modelValue.prescription.duration_behavior === 'fill'"
+          :checked="modelValue.block_layout.duration_behavior === 'fill'"
           @change="
             commit({
               ...modelValue,
-              prescription: {
-                ...modelValue.prescription,
+              block_layout: {
+                ...modelValue.block_layout,
                 duration_behavior: 'fill',
-                remaining_target: modelValue.prescription.remaining_target ?? {
+                remaining_target: modelValue.block_layout.remaining_target ?? {
                   basis: 'ftp',
                   value: 0.65,
                 },
@@ -688,13 +650,13 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
         Fill remaining at
       </label>
       <select
-        v-if="modelValue.prescription.duration_behavior === 'fill'"
-        :value="modelValue.prescription.remaining_target?.basis ?? 'ftp'"
+        v-if="modelValue.block_layout.duration_behavior === 'fill'"
+        :value="modelValue.block_layout.remaining_target?.basis ?? 'ftp'"
         @change="
           commit({
             ...modelValue,
-            prescription: {
-              ...modelValue.prescription,
+            block_layout: {
+              ...modelValue.block_layout,
               remaining_target: {
                 basis: ($event.target as HTMLSelectElement).value as PowerBasis,
                 value: ($event.target as HTMLSelectElement).value === 'free' ? null : 0.65,
@@ -710,11 +672,11 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
       <label>
         <input
           type="radio"
-          :checked="modelValue.prescription.duration_behavior === 'repeat'"
+          :checked="modelValue.block_layout.duration_behavior === 'repeat'"
           @change="
             commit({
               ...modelValue,
-              prescription: { ...modelValue.prescription, duration_behavior: 'repeat' },
+              block_layout: { ...modelValue.block_layout, duration_behavior: 'repeat' },
             })
           "
         />
@@ -725,16 +687,20 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
 </template>
 
 <style scoped>
-.prescription-editor {
+.block-layout-editor {
+  --input-padding-y: var(--numbers-6);
+  --input-padding-x: var(--numbers-8);
+
   display: grid;
-  gap: 1rem;
+  gap: var(--numbers-16);
 
   button,
   input,
   select,
-  textarea {
-    padding: 0.35rem 0.5rem;
-    border: 1px solid var(--border-secondary);
+  textarea,
+  :deep(input) {
+    padding: var(--input-padding-y) var(--input-padding-x);
+    border: var(--stroke-width-md) solid var(--border-secondary);
     border-radius: var(--radius-sm);
     background: var(--background-primary);
     color: var(--content-primary);
@@ -749,7 +715,7 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
     display: grid;
     color: var(--content-secondary);
     font-size: var(--text-size-caption);
-    gap: 0.25rem;
+    gap: var(--numbers-4);
   }
 }
 
@@ -761,7 +727,7 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .preset-row span,
@@ -772,7 +738,7 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
 
 .details-grid {
   display: grid;
-  gap: 0.75rem;
+  gap: var(--numbers-12);
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
@@ -788,19 +754,19 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
   display: grid;
   padding: 0;
   margin: 0;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
   list-style: none;
 }
 
 .block {
   display: grid;
-  min-width: 6rem;
-  padding: 0.55rem 0.65rem;
-  border: 1px solid var(--border-primary);
+  min-width: var(--numbers-96);
+  padding: var(--numbers-9) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-tertiary);
   color: var(--content-primary);
-  gap: 0.15rem;
+  gap: var(--numbers-1);
   text-align: left;
 }
 
@@ -814,8 +780,8 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
 }
 
 .repeat {
-  padding: 0.6rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-tertiary);
 }
@@ -826,20 +792,20 @@ function parsePowerInput(basis: PowerBasis, value: string): number {
   justify-content: space-between;
 }
 
-.repeat-heading input[type="number"] {
-  width: 4rem;
+.repeat-heading :deep(input) {
+  width: var(--numbers-60);
 }
 
 .repeat-track {
   display: flex;
-  margin-top: 0.45rem;
-  gap: 0.35rem;
+  margin-top: var(--numbers-8);
+  gap: var(--numbers-6);
 }
 
 .inspector {
   align-items: end;
-  padding: 0.75rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-12);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
 }
 

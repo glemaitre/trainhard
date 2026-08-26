@@ -354,8 +354,8 @@ const options = computed<ChartOptions<"line">>(() => ({
   height: var(--chart-height, clamp(320px, 60vh, 480px));
   box-sizing: border-box;
   flex-direction: column;
-  padding: 0.85rem 1rem 0.9rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-14) var(--numbers-16) var(--numbers-14);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
 }
@@ -364,14 +364,14 @@ const options = computed<ChartOptions<"line">>(() => ({
   display: flex;
   flex-shrink: 0;
   align-items: baseline;
-  margin-bottom: 0.3rem;
-  gap: 0.5rem;
+  margin-bottom: var(--numbers-4);
+  gap: var(--numbers-8);
 }
 
 .dot {
   display: inline-block;
-  width: 9px;
-  height: 9px;
+  width: var(--numbers-9);
+  height: var(--numbers-9);
   border-radius: 50%;
   background: var(--data-brand);
   transform: translateY(-1px);
@@ -391,12 +391,12 @@ const options = computed<ChartOptions<"line">>(() => ({
 .pc-chart-overlay {
   position: absolute;
   z-index: 2;
-  top: 0.65rem;
+  top: var(--numbers-10);
   right: 0;
   display: flex;
-  max-width: calc(100% - 1.7rem);
+  max-width: calc(100% - var(--numbers-28));
   align-items: center;
-  gap: 0.55rem;
+  gap: var(--numbers-9);
   pointer-events: none;
 }
 
@@ -407,7 +407,7 @@ const options = computed<ChartOptions<"line">>(() => ({
   justify-content: flex-end;
   color: var(--content-secondary);
   font-size: var(--text-size-caption);
-  gap: 0.65rem;
+  gap: var(--numbers-10);
   line-height: var(--line-height-snug);
 }
 
@@ -415,13 +415,13 @@ const options = computed<ChartOptions<"line">>(() => ({
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 0.35rem;
+  gap: var(--numbers-6);
 }
 
 .legend-swatch {
   display: inline-block;
-  width: 18px;
-  height: 2px;
+  width: var(--numbers-18);
+  height: var(--numbers-1);
   flex-shrink: 0;
   vertical-align: middle;
 }
@@ -433,7 +433,7 @@ const options = computed<ChartOptions<"line">>(() => ({
 .legend-swatch.agg {
   background: var(--data-slate-dark);
   background-image: linear-gradient(to right, var(--data-slate-dark) 0 4px, transparent 4px 8px);
-  background-size: 8px 100%;
+  background-size: var(--numbers-8) 100%;
 }
 
 .pc-info-wrap {
@@ -477,11 +477,11 @@ const options = computed<ChartOptions<"line">>(() => ({
 .pc-tooltip {
   position: absolute;
   z-index: 5;
-  top: calc(100% + 6px);
+  top: calc(100% + var(--numbers-6));
   right: 0;
   min-width: 12rem;
-  padding: 0.55rem 0.65rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-9) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   box-shadow: var(--shadow-popover);
@@ -506,17 +506,17 @@ const options = computed<ChartOptions<"line">>(() => ({
   display: flex;
   align-items: flex-start;
   margin: 0;
-  gap: 0.45rem;
+  gap: var(--numbers-8);
 }
 
 .pc-tip-line + .pc-tip-line {
-  margin-top: 0.35rem;
+  margin-top: var(--numbers-6);
 }
 
 .pc-tip-line i {
-  width: 0.95rem;
+  width: var(--numbers-16);
   flex-shrink: 0;
-  margin-top: 0.12rem;
+  margin-top: var(--numbers-1);
   color: var(--content-tertiary);
   text-align: center;
 }

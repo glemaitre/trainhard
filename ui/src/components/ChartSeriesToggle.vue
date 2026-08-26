@@ -59,11 +59,11 @@ function toggle(value: string) {
   display: flex;
   min-width: 14rem;
   flex-direction: column;
-  padding-bottom: 0.35rem;
+  padding-bottom: var(--numbers-6);
 }
 
 .heading {
-  padding: 0.6rem 0.8rem 0.4rem;
+  padding: var(--numbers-10) var(--numbers-12) var(--numbers-6);
   margin: 0;
   color: var(--content-primary);
   font-size: var(--text-size-body);
@@ -74,15 +74,15 @@ function toggle(value: string) {
 .option {
   display: flex;
   width: 100%;
-  min-height: 2.25rem;
+  min-height: var(--numbers-36);
   align-items: center;
-  padding: 0.4rem 1rem 0.4rem 1.6rem;
+  padding: var(--numbers-6) var(--numbers-16) var(--numbers-6) var(--numbers-26);
   border: 0;
   background: transparent;
   color: var(--content-secondary);
   cursor: pointer;
   font: inherit;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
   text-align: left;
   white-space: nowrap;
 }
@@ -96,7 +96,7 @@ function toggle(value: string) {
 }
 
 .check {
-  width: 0.75rem;
+  width: var(--numbers-12);
   color: var(--content-tertiary);
   font-size: var(--text-size-tiny);
   text-align: center;
@@ -113,8 +113,8 @@ function toggle(value: string) {
 
 .swatch.line,
 .swatch.dashed {
-  width: 18px;
-  border-top: 2px solid currentcolor;
+  width: var(--numbers-18);
+  border-top: var(--stroke-width-lg) solid currentcolor;
 }
 
 .swatch.dashed {
@@ -122,9 +122,9 @@ function toggle(value: string) {
 }
 
 .swatch.bar {
-  width: 9px;
-  height: 9px;
-  border-radius: 2px;
+  width: var(--numbers-9);
+  height: var(--numbers-9);
+  border-radius: var(--numbers-1);
   background: currentcolor;
 }
 </style>

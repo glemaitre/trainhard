@@ -14,7 +14,7 @@ function template(group: TemplateGroup, name: string): WorkoutTemplate {
     description: `${name} details`,
     default_duration_s: 3600,
     default_distance_m: 30000,
-    prescription: {
+    block_layout: {
       nodes: [
         {
           type: "step",
@@ -48,17 +48,14 @@ const wrappers: ReturnType<typeof mount>[] = [];
 
 async function mountPicker() {
   const createPlanned = vi.fn().mockResolvedValue(undefined);
+  const loadTemplates = vi.fn().mockResolvedValue(templates);
   const wrapper = mount(TemplatePickerModal, {
-    props: {
-      day: "2026-08-24",
-      loadTemplates: vi.fn().mockResolvedValue(templates),
-      createPlanned,
-    },
+    props: { open: true, day: "2026-08-24", loadTemplates, createPlanned },
     attachTo: document.body,
   });
   wrappers.push(wrapper);
   await flushPromises();
-  return { wrapper, createPlanned };
+  return { wrapper, createPlanned, loadTemplates };
 }
 
 async function openGroup(label: string) {
@@ -98,6 +95,40 @@ describe("TemplatePickerModal", () => {
     expect(options[0].textContent).toContain("60 min · 81 TSS");
   });
 
+  it("leaves closing to the drawer arrows and keeps a plus CTA", async () => {
+    await mountPicker();
+
+    const toolbar = document.body.querySelector(".drawer-toolbar")!;
+    expect(toolbar.textContent).not.toContain("Cancel");
+    expect(toolbar.querySelector('[aria-label="Close"]')).not.toBeNull();
+
+    const cta = document.body.querySelector<HTMLButtonElement>('[data-testid="add-to-calendar"]')!;
+    expect(cta.getAttribute("aria-label")).toBe("Add to calendar");
+    expect(cta.querySelector("i")?.className).toBe("fa-solid fa-plus");
+  });
+
+  it("stays mounted while closed so the drawer can animate out and back in", async () => {
+    const { wrapper, loadTemplates } = await mountPicker();
+    await openGroup("Endurance");
+    document.body.querySelector<HTMLButtonElement>(".template")?.click();
+    await flushPromises();
+    expect(document.body.querySelector(".group-trigger.active")?.textContent).toContain(
+      "Long ride"
+    );
+
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click();
+    await flushPromises();
+    expect(wrapper.emitted("cancel")).toHaveLength(1);
+
+    await wrapper.setProps({ open: false, day: null });
+    await wrapper.setProps({ open: true, day: "2026-08-25" });
+    await flushPromises();
+
+    expect(document.body.querySelector(".drawer-title h2")?.textContent).toBe("Tue, Aug 25, 2026");
+    expect(document.body.querySelector(".group-trigger.active")).toBeNull();
+    expect(loadTemplates).toHaveBeenCalledTimes(2);
+  });
+
   it("moves the selected calendar day with Notion-style arrows", async () => {
     const { createPlanned } = await mountPicker();
 
@@ -123,6 +154,43 @@ describe("TemplatePickerModal", () => {
     );
   });
 
+  it("starts with an empty form and creates a session without a template", async () => {
+    const { createPlanned } = await mountPicker();
+
+    const summary = document.body.querySelector('[aria-label="Workout summary"]')!;
+    expect(summary.textContent).toContain("Untitled");
+    expect(summary.textContent).toContain("Endurance");
+    expect(summary.textContent).toContain("1h00");
+
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Edit summary"]')?.click();
+    await flushPromises();
+
+    await new DOMWrapper(
+      document.body.querySelector<HTMLButtonElement>('[aria-label="Group: Endurance"]')!
+    ).trigger("click");
+    [...document.body.querySelectorAll<HTMLButtonElement>(".menu-select .option")]
+      .find((button) => button.textContent?.includes("Sprint"))
+      ?.click();
+    await flushPromises();
+    await new DOMWrapper(document.body.querySelector("input[required]")!).setValue("Solo ride");
+
+    document.body.querySelector<HTMLButtonElement>('[data-testid="add-to-calendar"]')?.click();
+    await flushPromises();
+
+    expect(createPlanned).toHaveBeenCalledWith(
+      expect.objectContaining({
+        planned_day: "2026-08-24",
+        group: "sprint",
+        name: "Solo ride",
+        notes: null,
+        block_layout: expect.objectContaining({
+          nodes: [expect.objectContaining({ label: "Free" })],
+        }),
+      })
+    );
+    expect(createPlanned.mock.calls[0][0]).not.toHaveProperty("template_id");
+  });
+
   it("creates from the template with instance overrides", async () => {
     const { createPlanned } = await mountPicker();
     await openGroup("Power interval");
@@ -137,10 +205,12 @@ describe("TemplatePickerModal", () => {
       )?.textContent
     ).toContain("VO2 set");
 
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Edit summary"]')?.click();
+    await flushPromises();
     await new DOMWrapper(document.body.querySelector("input[required]")!).setValue("Tuesday VO2");
     await new DOMWrapper(
-      document.body.querySelector('[aria-label="Total time in minutes"]')!
-    ).setValue("75");
+      document.body.querySelector('[aria-label="Total time minutes"]')!
+    ).setValue("15");
     await new DOMWrapper(
       document.body.querySelector('[aria-label="Distance in kilometres"]')!
     ).setValue("42");
@@ -156,7 +226,7 @@ describe("TemplatePickerModal", () => {
         total_duration_s: 4500,
         distance_m: 42000,
         notes: null,
-        prescription: expect.objectContaining({
+        block_layout: expect.objectContaining({
           nodes: [expect.objectContaining({ label: "Z3 · Tempo" })],
         }),
       })

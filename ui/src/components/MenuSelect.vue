@@ -77,7 +77,7 @@ const selectedLabel = computed(
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: 0.45rem;
+  gap: var(--numbers-8);
 }
 
 .caption {
@@ -89,15 +89,15 @@ const selectedLabel = computed(
   display: inline-flex;
   max-width: 16rem;
   align-items: center;
-  padding: 0.4rem 0.5rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--input-padding-y) var(--input-padding-x);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-card);
   color: var(--content-secondary);
   cursor: pointer;
   font: inherit;
   font-size: var(--text-size-control);
-  gap: 0.4rem;
+  gap: var(--numbers-6);
 }
 
 .trigger:hover,
@@ -125,9 +125,9 @@ const selectedLabel = computed(
 .option {
   display: flex;
   width: 100%;
-  min-height: 2.75rem;
+  min-height: var(--numbers-44);
   align-items: center;
-  padding: 0.55rem 0.7rem;
+  padding: var(--numbers-9) var(--numbers-11);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;

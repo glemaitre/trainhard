@@ -25,6 +25,7 @@ from trainhard.domain.identity.service import (
 from trainhard.infrastructure.database.models import (
     Athlete,
     AthleteThresholdEvent,
+    Ride,
     User,
     Workout,
     WorkoutFile,
@@ -338,6 +339,18 @@ def athlete_activity_years(
     return [int(y) for (y,) in rows]
 
 
+def _actual_duration_h(workout: Workout, ride: Ride | None) -> float | None:
+    if ride is not None and ride.total_elapsed_time_s is not None:
+        return ride.total_elapsed_time_s / 3600
+    return workout.total_time_actual_h
+
+
+def _actual_distance_m(workout: Workout, ride: Ride | None) -> float | None:
+    if ride is not None and ride.total_distance_m is not None:
+        return ride.total_distance_m
+    return workout.distance_actual_m
+
+
 @router.get(
     "/api/athletes/{athlete_id}/workouts",
     response_model=list[WorkoutSummaryOut],
@@ -357,13 +370,19 @@ def athlete_workouts(
         stmt = stmt.where(Workout.workout_day <= end)
     stmt = stmt.order_by(Workout.workout_day)
     rows = session.scalars(stmt).all()
+    workout_ids = [w.workout_id for w in rows] or [-1]
     file_workout_ids: set[int] = set(
         session.scalars(
-            select(WorkoutFile.workout_id).where(
-                WorkoutFile.workout_id.in_([w.workout_id for w in rows] or [-1])
-            )
+            select(WorkoutFile.workout_id).where(WorkoutFile.workout_id.in_(workout_ids))
         ).all()
     )
+    # The recorded ride is the same source the workout detail reports, so a
+    # FIT-only workout shows the same duration and distance in both places.
+    rides: dict[int, Ride] = {}
+    for ride in session.scalars(
+        select(Ride).where(Ride.workout_id.in_(workout_ids)).order_by(Ride.id)
+    ).all():
+        rides.setdefault(ride.workout_id, ride)
     return [
         WorkoutSummaryOut(
             workout_id=w.workout_id,
@@ -372,9 +391,9 @@ def athlete_workouts(
             sport=w.sport,
             completed=w.completed,
             total_time_planned_h=w.total_time_planned_h,
-            total_time_actual_h=w.total_time_actual_h,
+            total_time_actual_h=_actual_duration_h(w, rides.get(w.workout_id)),
             distance_planned_m=w.distance_planned_m,
-            distance_actual_m=w.distance_actual_m,
+            distance_actual_m=_actual_distance_m(w, rides.get(w.workout_id)),
             tss_planned=w.tss_planned,
             tss_actual=w.tss_actual,
             elevation_gain_m=w.elevation_gain_m,

@@ -62,42 +62,42 @@ onMounted(() => {
 <style scoped>
 .auth-page {
   max-width: 420px;
-  margin: 3rem auto;
+  margin: var(--numbers-48) auto;
 }
 
 .auth-card {
-  padding: 1.5rem;
+  padding: var(--numbers-24);
 }
 
 .auth-card h1 {
-  margin: 0 0 0.35rem;
+  margin: 0 0 var(--numbers-6);
 }
 
 .auth-form {
   display: flex;
   flex-direction: column;
-  margin-top: 1rem;
-  gap: 0.85rem;
+  margin-top: var(--numbers-16);
+  gap: var(--numbers-14);
 }
 
 label {
   display: flex;
   flex-direction: column;
   font-size: var(--text-size-body);
-  gap: 0.35rem;
+  gap: var(--numbers-6);
 }
 
 input,
 select {
-  padding: 0.55rem 0.65rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-9) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: var(--content-primary);
 }
 
 .footer-link {
-  margin-top: 1rem;
+  margin-top: var(--numbers-16);
   font-size: var(--text-size-body);
 }
 </style>

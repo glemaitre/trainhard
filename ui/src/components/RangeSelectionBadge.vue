@@ -24,23 +24,23 @@ const emit = defineEmits<{
 <style scoped>
 .range-badge {
   display: inline-flex;
-  min-height: 1.5rem;
+  min-height: var(--numbers-24);
   align-items: center;
-  padding: 0.15rem 0.25rem 0.15rem 0.55rem;
-  border: 1px solid var(--border-brand-subtle);
+  padding: var(--numbers-1) var(--numbers-4) var(--numbers-1) var(--numbers-9);
+  border: var(--stroke-width-md) solid var(--border-brand-subtle);
   border-radius: var(--radius-lg);
   background: var(--background-brand-subtle);
   color: var(--content-brand);
   font-size: var(--text-size-caption);
   font-weight: var(--font-weight-medium);
-  gap: 0.25rem;
+  gap: var(--numbers-4);
   white-space: nowrap;
 }
 
 .range-badge button {
   display: grid;
-  width: 1.1rem;
-  height: 1.1rem;
+  width: var(--numbers-18);
+  height: var(--numbers-18);
   padding: 0;
   border: 0;
   border-radius: 50%;

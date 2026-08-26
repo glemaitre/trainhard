@@ -77,21 +77,21 @@ const ratio = computed(() =>
 .zones {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
+  gap: var(--numbers-10);
 }
 
 .anchor-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem;
+  gap: var(--numbers-8);
 }
 
 .anchor-pill {
   display: inline-flex;
   align-items: center;
-  padding: 0.22rem 0.55rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-4) var(--numbers-9);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--background-tertiary);
   color: var(--content-primary);
@@ -119,8 +119,8 @@ const ratio = computed(() =>
 
 .ztable th,
 .ztable td {
-  padding: 0.4rem 0.55rem;
-  border-bottom: 1px solid var(--border-primary);
+  padding: var(--numbers-6) var(--numbers-9);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   text-align: left;
 }
 

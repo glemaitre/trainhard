@@ -123,18 +123,18 @@ const entryStyle = computed(() => {
   display: flex;
   min-width: 0;
   flex-direction: column;
-  padding: 0.2rem 0.3rem;
-  border-radius: 3px;
+  padding: var(--numbers-4) var(--numbers-4);
+  border-radius: var(--numbers-1);
   background: var(--background-tertiary);
   color: var(--content-primary);
   cursor: pointer;
-  gap: 0.12rem;
+  gap: var(--numbers-1);
   text-decoration: none;
 }
 
 .entry:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: -2px;
+  outline: var(--stroke-width-lg) solid var(--border-focus);
+  outline-offset: calc(var(--numbers-1) * -1);
 }
 
 .entry.planned {
@@ -153,7 +153,7 @@ const entryStyle = computed(() => {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 0.25rem;
+  gap: var(--numbers-4);
 }
 
 .status-icon {
@@ -185,7 +185,7 @@ const entryStyle = computed(() => {
   flex-wrap: wrap;
   color: var(--content-secondary);
   font-size: var(--text-size-micro-lg);
-  gap: 0.35rem;
+  gap: var(--numbers-6);
   line-height: var(--line-height-chip);
 }
 
@@ -193,7 +193,7 @@ const entryStyle = computed(() => {
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: 0.18rem;
+  gap: var(--numbers-1);
 }
 
 .stat i {

@@ -98,7 +98,7 @@ async function save() {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 1.5rem;
+  padding: var(--numbers-24);
   background: var(--background-overlay);
   inset: 0;
 }
@@ -107,8 +107,8 @@ async function save() {
   overflow: auto;
   width: min(640px, 100%);
   max-height: 90vh;
-  padding: 1rem 1.1rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-16) var(--numbers-18);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-primary);
 }
@@ -118,7 +118,7 @@ async function save() {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: var(--numbers-8);
 }
 
 .head h3,
@@ -132,17 +132,17 @@ async function save() {
 
 .cols {
   display: grid;
-  gap: 1rem;
+  gap: var(--numbers-16);
   grid-template-columns: 1fr 1fr;
 }
 
 .chip {
   display: block;
   width: 100%;
-  padding: 0.4rem 0.55rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-6) var(--numbers-9);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
-  margin-bottom: 0.35rem;
+  margin-bottom: var(--numbers-6);
   background: var(--background-tertiary);
   color: inherit;
   cursor: pointer;
@@ -155,14 +155,14 @@ async function save() {
 }
 
 .label {
-  margin: 0 0 0.35rem;
+  margin: 0 0 var(--numbers-6);
   color: var(--content-tertiary);
   font-size: var(--text-size-caption);
 }
 
 .btn {
-  padding: 0.45rem 0.85rem;
-  border: 1px solid var(--border-secondary);
+  padding: var(--numbers-8) var(--numbers-14);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-primary);
   color: inherit;
@@ -189,6 +189,6 @@ async function save() {
 }
 
 .day {
-  margin: 0.9rem 0;
+  margin: var(--numbers-14) 0;
 }
 </style>

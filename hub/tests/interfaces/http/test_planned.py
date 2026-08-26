@@ -103,6 +103,61 @@ def test_planned_workout_prefers_stored_ftp(
     assert created.json()["ftp_used"] == 290
 
 
+def test_planned_workout_without_template(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    me = client.get("/api/users/me", headers=headers)
+    athlete_id = me.json()["owned_athlete_id"]
+    block_layout = {
+        "nodes": [
+            {
+                "type": "step",
+                "label": "Z2 · Endurance",
+                "end": {"kind": "time", "duration_s": 3600},
+                "power": {"basis": "ftp", "min": 0.56, "max": 0.75},
+            }
+        ],
+        "duration_behavior": "fill",
+        "remaining_target": {"basis": "free"},
+    }
+
+    missing_block_layout = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={"planned_day": date.today().isoformat(), "name": "From scratch"},
+    )
+    assert missing_block_layout.status_code == 400, missing_block_layout.text
+
+    created = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={
+            "planned_day": date.today().isoformat(),
+            "name": "From scratch",
+            "group": "power_interval",
+            "block_layout": block_layout,
+        },
+    )
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body["template_id"] is None
+    assert body["snapshot_name"] == "From scratch"
+    assert body["template_group"] == "power_interval"
+    assert body["estimated_duration_h"] == 1.0
+    assert body["estimated_tss"] > 0
+
+    patched = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{body['id']}",
+        headers=headers,
+        json={"name": "Renamed", "total_duration_s": 5400},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["snapshot_name"] == "Renamed"
+    assert patched.json()["template_group"] == "power_interval"
+    assert patched.json()["estimated_duration_h"] == 1.5
+
+
 def test_session_type_from_catalog_and_planned_from_session_type(
     client: TestClient, registered_user: dict[str, str]
 ) -> None:
@@ -190,7 +245,7 @@ def test_template_catalog_is_readable_by_athletes_and_writable_by_coaches(
     }.isdisjoint(seeded_ids)
     force = next(row for row in catalog if row["id"] == "grappe-session-11")
     assert force["group"] == "cadence_force"
-    assert force["prescription"]["nodes"][1]["nodes"][0]["cadence"]["target"] == 45
+    assert force["block_layout"]["nodes"][1]["nodes"][0]["cadence"]["target"] == 45
 
     template_id = f"test-catalog-{uuid.uuid4().hex[:8]}"
     payload = {
@@ -199,7 +254,7 @@ def test_template_catalog_is_readable_by_athletes_and_writable_by_coaches(
         "group": "endurance",
         "description": "Test template",
         "default_duration_s": 600,
-        "prescription": {
+        "block_layout": {
             "nodes": [
                 {
                     "type": "step",
@@ -248,7 +303,7 @@ def test_native_threshold_snapshot_is_immutable_and_linked_plan_rejects_patch(
         "group": "power_interval",
         "description": "Native MAP snapshot",
         "default_duration_s": 1200,
-        "prescription": {
+        "block_layout": {
             "nodes": [
                 {
                     "type": "step",
@@ -280,11 +335,11 @@ def test_native_threshold_snapshot_is_immutable_and_linked_plan_rejects_patch(
     plan = planned.json()
     assert plan["ftp_used"] == 300
     assert plan["map_used"] == 400
-    assert plan["snapshot_source_prescription"]["nodes"][0]["type"] == "step"
-    assert plan["snapshot_prescription"][0]["power"] == {"basis": "map", "value": 0.8}
-    assert plan["snapshot_prescription"][0]["resolved_watts"] == 320
+    assert plan["snapshot_source_block_layout"]["nodes"][0]["type"] == "step"
+    assert plan["snapshot_block_layout"][0]["power"] == {"basis": "map", "value": 0.8}
+    assert plan["snapshot_block_layout"][0]["resolved_watts"] == 320
 
-    changed_payload = template_payload["prescription"] | {
+    changed_payload = template_payload["block_layout"] | {
         "nodes": [
             {
                 "type": "step",
@@ -297,14 +352,14 @@ def test_native_threshold_snapshot_is_immutable_and_linked_plan_rejects_patch(
     changed = client.patch(
         f"/api/workout-templates/{template_id}",
         headers=headers,
-        json={"prescription": changed_payload},
+        json={"block_layout": changed_payload},
     )
     assert changed.status_code == 200, changed.text
     unchanged = client.get(
         f"/api/athletes/{athlete_id}/planned-workouts/{plan['id']}",
         headers=headers,
     ).json()
-    assert unchanged["snapshot_prescription"][0]["power"]["value"] == 0.8
+    assert unchanged["snapshot_block_layout"][0]["power"]["value"] == 0.8
 
     patched = client.patch(
         f"/api/athletes/{athlete_id}/planned-workouts/{plan['id']}",

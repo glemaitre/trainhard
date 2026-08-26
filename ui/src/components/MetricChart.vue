@@ -40,7 +40,7 @@ const props = withDefaults(
     overlayYs?: (number | null)[];
     overlayLabel?: string;
   }>(),
-  { fill: false, height: 160, unit: "", overlayLabel: "Prescription" }
+  { fill: false, height: 160, unit: "", overlayLabel: "Block layout" }
 );
 
 const emit = defineEmits<{
@@ -318,8 +318,8 @@ onBeforeUnmount(endDrag);
   overflow: hidden;
   box-sizing: border-box;
   flex-direction: column;
-  padding: 0.85rem 1rem 0.9rem;
-  border: 1px solid var(--border-primary);
+  padding: var(--numbers-14) var(--numbers-16) var(--numbers-14);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
 }
@@ -344,7 +344,7 @@ onBeforeUnmount(endDrag);
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 14px;
+  width: var(--numbers-14);
   cursor: grab;
   pointer-events: auto;
   transform: translateX(-50%);
@@ -359,7 +359,7 @@ onBeforeUnmount(endDrag);
   top: 0;
   bottom: 0;
   left: 50%;
-  width: 1px;
+  width: var(--numbers-1);
   background: var(--content-warning);
   transform: translateX(-50%);
 }
@@ -369,28 +369,28 @@ onBeforeUnmount(endDrag);
   top: 50%;
   left: 50%;
   display: flex;
-  width: 12px;
-  height: 36px;
+  width: var(--numbers-12);
+  height: var(--numbers-36);
   box-sizing: border-box;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--border-secondary);
-  border-radius: 3px;
+  border: var(--stroke-width-md) solid var(--border-secondary);
+  border-radius: var(--numbers-1);
   background: var(--background-primary);
-  gap: 1px;
+  gap: var(--numbers-1);
   transform: translate(-50%, -50%);
 }
 
 .grip {
-  width: 1px;
-  height: 6px;
+  width: var(--numbers-1);
+  height: var(--numbers-6);
   background: var(--content-warning);
 }
 
 .x-cursor:hover .handle,
 .x-cursor.active .handle,
 .x-cursor:focus-visible .handle {
-  border-width: 2px;
+  border-width: var(--stroke-width-lg);
   border-color: var(--border-focus);
 }
 

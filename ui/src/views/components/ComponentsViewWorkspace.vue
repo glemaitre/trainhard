@@ -119,9 +119,9 @@ function onSelect(key: string) {
 .playground {
   display: flex;
   flex-direction: column;
-  padding: 1.5rem 0 2.5rem;
+  padding: var(--numbers-24) 0 var(--numbers-40);
   color: var(--content-primary);
-  gap: 1rem;
+  gap: var(--numbers-16);
 }
 
 h2 {
@@ -134,13 +134,13 @@ h2 {
   overflow: hidden;
   height: 28rem;
   min-height: 28rem;
-  border: 1px solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-primary);
 }
 
 .frame :deep(.expandable-card + .expandable-card) {
-  margin-top: 1rem;
+  margin-top: var(--numbers-16);
 }
 
 p {
