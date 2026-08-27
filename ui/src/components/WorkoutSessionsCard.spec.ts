@@ -1,9 +1,15 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, DOMWrapper } from "@vue/test-utils";
+import { nextTick } from "vue";
 import { describe, expect, it, vi } from "vitest";
 import type { TemplateGroup, WorkoutTemplate } from "../lib/api";
+import type { WorkoutSessionFilter } from "../lib/workoutSessionFilters";
+import WorkoutSessionFilterBar from "./WorkoutSessionFilterBar.vue";
 import WorkoutSessionsCard from "./WorkoutSessionsCard.vue";
 
-function template(group: TemplateGroup = "endurance"): WorkoutTemplate {
+function template(
+  group: TemplateGroup = "endurance",
+  overrides: Partial<WorkoutTemplate> = {}
+): WorkoutTemplate {
   return {
     id: `${group}-session`,
     template_id: `${group}-session`,
@@ -34,13 +40,14 @@ function template(group: TemplateGroup = "endurance"): WorkoutTemplate {
     duration_h: 1,
     intensity_factor: 0.65,
     tss: 42,
+    ...overrides,
   };
 }
 
-function factory(isCoach = true) {
+function factory(isCoach = true, templates = [template("endurance"), template("sprint")]) {
   const props = {
     isCoach,
-    loadTemplates: vi.fn().mockResolvedValue([template("endurance"), template("sprint")]),
+    loadTemplates: vi.fn().mockResolvedValue(templates),
     createTemplate: vi.fn().mockResolvedValue(undefined),
     patchTemplate: vi.fn().mockResolvedValue(undefined),
     archiveTemplate: vi.fn().mockResolvedValue(undefined),
@@ -63,14 +70,20 @@ function factory(isCoach = true) {
 }
 
 describe("WorkoutSessionsCard", () => {
-  it("shows compact rows with group and block_layout metadata", async () => {
+  it("shows compact rows without a separate group column", async () => {
     const { wrapper } = factory(false);
     await flushPromises();
 
     expect(wrapper.find("table").exists()).toBe(true);
     expect(wrapper.findAll("tbody tr")).toHaveLength(2);
-    expect(wrapper.text()).toContain("Endurance");
-    expect(wrapper.text()).toContain("Sprint");
+    expect(wrapper.findAll("thead th").map((header) => header.text())).toEqual([
+      "Session",
+      "Duration",
+      "Distance",
+      "TSS",
+      "IF",
+      "Block layout",
+    ]);
     expect(wrapper.text()).toContain("1h00");
     expect(wrapper.text()).toContain("42");
     expect(wrapper.text()).toContain("0.65");
@@ -85,17 +98,46 @@ describe("WorkoutSessionsCard", () => {
     const { wrapper } = factory(false);
     await flushPromises();
 
-    expect(wrapper.findAll("button")).toHaveLength(0);
+    expect(wrapper.find('[aria-label="New workout session"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label^="Edit "]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label^="Duplicate "]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label^="Delete "]').exists()).toBe(false);
+    expect(wrapper.get(".add-filter-trigger")).toBeDefined();
+  });
+
+  it("combines filters and shows a filtered empty state", async () => {
+    const { wrapper } = factory(false, [
+      template("endurance", { duration_h: 1, tss: 42, intensity_factor: 0.65 }),
+      template("sprint", { duration_h: 2, tss: 90, intensity_factor: 0.9 }),
+    ]);
+    await flushPromises();
+
+    const filterBar = wrapper.getComponent(WorkoutSessionFilterBar);
+    filterBar.vm.$emit("update:modelValue", [
+      { id: "group", selected: ["sprint"] },
+      { id: "duration", min: 5400, max: null },
+      { id: "tss", min: 80, max: 100 },
+      { id: "if", min: 0.8, max: 1 },
+    ] satisfies WorkoutSessionFilter[]);
+    await nextTick();
+
+    expect(wrapper.findAll("tbody tr")).toHaveLength(1);
+    expect(wrapper.get("tbody tr").text()).toContain("sprint session");
+
+    filterBar.vm.$emit("update:modelValue", [
+      { id: "if", min: null, max: 0.5 },
+    ] satisfies WorkoutSessionFilter[]);
+    await nextTick();
+
+    expect(wrapper.find("table").exists()).toBe(false);
+    expect(wrapper.text()).toContain("No workout sessions match these filters.");
   });
 
   it("creates, edits, duplicates, and archives through view-owned callbacks", async () => {
     const { wrapper, props } = factory(true);
     await flushPromises();
 
-    await wrapper
-      .findAll("button")
-      .find((button) => button.text() === "New")!
-      .trigger("click");
+    await wrapper.get('[aria-label="New workout session"]').trigger("click");
     expect(wrapper.get(".mode").text()).toBe("new");
     expect(wrapper.find(".editor-panel").exists()).toBe(false);
     await wrapper.get("form").trigger("submit");
@@ -121,7 +163,15 @@ describe("WorkoutSessionsCard", () => {
       expect.objectContaining({ name: "endurance session copy" })
     );
 
-    await wrapper.get('[aria-label="Archive endurance session"]').trigger("click");
+    await wrapper.get('[aria-label="Delete endurance session"]').trigger("click");
+    await flushPromises();
+    expect(props.archiveTemplate).not.toHaveBeenCalled();
+    await new DOMWrapper(document.body.querySelector(".confirm-dialog .ghost")!).trigger("click");
+    await flushPromises();
+    expect(props.archiveTemplate).not.toHaveBeenCalled();
+
+    await wrapper.get('[aria-label="Delete endurance session"]').trigger("click");
+    await new DOMWrapper(document.body.querySelector(".confirm-dialog .confirm")!).trigger("click");
     await flushPromises();
     expect(props.archiveTemplate).toHaveBeenCalledWith("endurance-session");
     expect(props.loadTemplates).toHaveBeenCalledTimes(5);

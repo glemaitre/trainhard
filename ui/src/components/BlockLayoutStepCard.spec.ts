@@ -1,4 +1,4 @@
-import { mount } from "@vue/test-utils";
+import { DOMWrapper, mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import type { BlockLayoutStep } from "../lib/api";
 import BlockLayoutStepCard from "./BlockLayoutStepCard.vue";
@@ -18,7 +18,6 @@ function factory(value = step()) {
 }
 
 async function chooseAction(wrapper: ReturnType<typeof factory>, name: "Edit" | "Remove") {
-  await wrapper.get('[aria-label="Actions for Z2 · Endurance"]').trigger("click");
   await wrapper.get(`[aria-label="${name} Z2 · Endurance"]`).trigger("click");
 }
 
@@ -34,18 +33,19 @@ describe("BlockLayoutStepCard", () => {
     expect(wrapper.find(".more").exists()).toBe(false);
   });
 
-  it("swaps the recap for the fields while editing, and the ellipsis for a tick", async () => {
+  it("swaps the recap for the fields while editing, and the pen for a tick", async () => {
     const wrapper = factory();
 
     await chooseAction(wrapper, "Edit");
     expect(wrapper.find(".recap").exists()).toBe(false);
     expect(wrapper.get(".block-fields").text()).toContain("Power");
-    expect(wrapper.find('[aria-label="Actions for Z2 · Endurance"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Edit Z2 · Endurance"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-label="Remove Z2 · Endurance"]').element).toBeTruthy();
 
     await wrapper.get('[aria-label="Done editing Z2 · Endurance"]').trigger("click");
     expect(wrapper.find(".block-fields").exists()).toBe(false);
     expect(wrapper.find(".recap").exists()).toBe(true);
-    expect(wrapper.find('[aria-label="Actions for Z2 · Endurance"]').exists()).toBe(true);
+    expect(wrapper.get('[aria-label="Edit Z2 · Endurance"]').element).toBeTruthy();
   });
 
   it("patches the power range with the zone label it generates", async () => {
@@ -66,11 +66,20 @@ describe("BlockLayoutStepCard", () => {
     expect(wrapper.get(".recap").text()).toContain("80–95 rpm");
   });
 
-  it("emits remove from the actions menu", async () => {
+  it("emits remove after the confirm dialog", async () => {
     const wrapper = factory();
 
     await chooseAction(wrapper, "Remove");
+    expect(wrapper.emitted("remove")).toBeUndefined();
+    expect(document.body.querySelector('[aria-label="Remove block"]')?.textContent).toContain(
+      'Are you sure you want to remove "Z2 · Endurance"?'
+    );
 
+    await new DOMWrapper(document.body.querySelector(".confirm-dialog .ghost")!).trigger("click");
+    expect(wrapper.emitted("remove")).toBeUndefined();
+
+    await chooseAction(wrapper, "Remove");
+    await new DOMWrapper(document.body.querySelector(".confirm-dialog .confirm")!).trigger("click");
     expect(wrapper.emitted("remove")).toHaveLength(1);
   });
 
@@ -78,7 +87,6 @@ describe("BlockLayoutStepCard", () => {
     const wrapper = factory();
     await wrapper.setProps({ removable: false });
 
-    await wrapper.get('[aria-label="Actions for Z2 · Endurance"]').trigger("click");
     expect(
       wrapper.get('[aria-label="Remove Z2 · Endurance"]').attributes("disabled")
     ).toBeDefined();
@@ -91,7 +99,8 @@ describe("BlockLayoutStepCard", () => {
     const wrapper = factory();
     await wrapper.setProps({ editing: true, hideActions: true });
 
-    expect(wrapper.find('[aria-label^="Actions for"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Edit Z2 · Endurance"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Remove Z2 · Endurance"]').exists()).toBe(false);
     expect(wrapper.find(".recap").exists()).toBe(false);
     expect(wrapper.get(".block-fields").text()).toContain("Power");
 
@@ -100,11 +109,21 @@ describe("BlockLayoutStepCard", () => {
     expect(wrapper.find(".recap").exists()).toBe(true);
   });
 
+  it("keeps remove when the parent forces editing", async () => {
+    const wrapper = factory();
+    await wrapper.setProps({ editing: true });
+
+    expect(wrapper.find(".recap").exists()).toBe(false);
+    expect(wrapper.get(".block-fields").text()).toContain("Power");
+    expect(wrapper.find('[aria-label="Done editing Z2 · Endurance"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Edit Z2 · Endurance"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-label="Remove Z2 · Endurance"]').element).toBeTruthy();
+  });
+
   it("offers conversion when enabled", async () => {
     const wrapper = factory();
     await wrapper.setProps({ convertible: true });
 
-    await wrapper.get('[aria-label="Actions for Z2 · Endurance"]').trigger("click");
     await wrapper.get('[aria-label="Convert Z2 · Endurance to repeated block"]').trigger("click");
 
     expect(wrapper.emitted("convert")).toHaveLength(1);

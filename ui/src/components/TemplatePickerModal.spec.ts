@@ -157,8 +157,9 @@ describe("TemplatePickerModal", () => {
   it("starts with an empty form and creates a session without a template", async () => {
     const { createPlanned } = await mountPicker();
 
+    const workout = document.body.querySelector('[aria-label="Workout"]')!;
     const summary = document.body.querySelector('[aria-label="Workout summary"]')!;
-    expect(summary.textContent).toContain("Untitled");
+    expect(workout.textContent).toContain("Untitled");
     expect(summary.textContent).toContain("Endurance");
     expect(summary.textContent).toContain("1h00");
 
@@ -171,6 +172,8 @@ describe("TemplatePickerModal", () => {
     [...document.body.querySelectorAll<HTMLButtonElement>(".menu-select .option")]
       .find((button) => button.textContent?.includes("Sprint"))
       ?.click();
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Edit title"]')?.click();
     await flushPromises();
     await new DOMWrapper(document.body.querySelector("input[required]")!).setValue("Solo ride");
 
@@ -205,9 +208,11 @@ describe("TemplatePickerModal", () => {
       )?.textContent
     ).toContain("VO2 set");
 
-    document.body.querySelector<HTMLButtonElement>('[aria-label="Edit summary"]')?.click();
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Edit title"]')?.click();
     await flushPromises();
     await new DOMWrapper(document.body.querySelector("input[required]")!).setValue("Tuesday VO2");
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Edit summary"]')?.click();
+    await flushPromises();
     await new DOMWrapper(
       document.body.querySelector('[aria-label="Total time minutes"]')!
     ).setValue("15");

@@ -1,4 +1,4 @@
-import { mount } from "@vue/test-utils";
+import { DOMWrapper, mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import type { PlannedWorkoutPatch } from "../lib/api";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
@@ -84,7 +84,6 @@ function barShades(wrapper: ReturnType<typeof factory>): number[] {
 }
 
 async function editBlock(wrapper: ReturnType<typeof factory>, label = "Z2 · Endurance") {
-  await wrapper.get(`[aria-label="Actions for ${label}"]`).trigger("click");
   await wrapper.get(`[aria-label="Edit ${label}"]`).trigger("click");
 }
 
@@ -92,8 +91,11 @@ describe("PlannedWorkoutEditor", () => {
   it("renders the summary and derives the block name from its FTP zone", () => {
     const wrapper = factory();
 
+    const workout = wrapper.get('[aria-label="Workout"]');
+    expect(workout.text()).toContain("Endurance");
+    expect(workout.get(".description-empty").text()).toBe("No description");
+
     const summary = wrapper.get('[aria-label="Workout summary"]');
-    expect(summary.text()).toContain("Endurance");
     expect(summary.text()).toContain("Group");
     expect(summary.text()).toContain("1h00");
     expect(summary.text()).toContain("30.0 km");
@@ -102,55 +104,82 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.get(".step-card .title-text").text()).toContain("Z2 · Endurance");
     expect(wrapper.text()).not.toContain("Old manual label");
     expect(wrapper.find('[aria-label="Step label"]').exists()).toBe(false);
-    expect(wrapper.get(".description-empty").text()).toBe("No description");
   });
 
   it("opens the block layout without waiting for See more", () => {
     const wrapper = factory();
 
-    expect(wrapper.get(".more").text()).toContain("See less");
+    expect(wrapper.get('[aria-label="Workout summary"] .more').text()).toContain("See less");
     expect(wrapper.get(".block-layout h3").text()).toBe("Block layout");
   });
 
-  it("edits title, time, and distance after switching the summary to edit mode", async () => {
+  it("edits the title independently of the summary metrics", async () => {
+    const wrapper = factory();
+
+    await wrapper.get('[aria-label="Edit title"]').trigger("click");
+    expect(wrapper.find(".title-text .title-input").exists()).toBe(true);
+    expect(wrapper.find(".summary-fields").exists()).toBe(false);
+    await wrapper.get('.title-text [aria-label="Title"]').setValue("Tuesday endurance");
+    await wrapper.get('[aria-label="Done editing title"]').trigger("click");
+
+    expect(wrapper.props("modelValue").name).toBe("Tuesday endurance");
+    expect(wrapper.get('[aria-label="Workout"]').text()).toContain("Tuesday endurance");
+  });
+
+  it("edits time and distance after switching the summary to edit mode", async () => {
     const wrapper = factory();
 
     await wrapper.get('[aria-label="Edit summary"]').trigger("click");
-    expect(wrapper.find(".title-text .title-input").exists()).toBe(true);
+    expect(wrapper.find(".title-text .title-input").exists()).toBe(false);
     expect(wrapper.find(".summary-fields .caption .fa-clock").exists()).toBe(true);
     expect(wrapper.find(".summary-fields .caption .fa-route").exists()).toBe(true);
     expect(wrapper.find(".summary-fields .caption .fa-bolt").exists()).toBe(true);
     expect(wrapper.find(".summary-fields .caption .fa-layer-group").exists()).toBe(true);
-    await wrapper.get('.title-text [aria-label="Title"]').setValue("Tuesday endurance");
     await wrapper.get('[aria-label="Total time minutes"]').setValue("15");
     await wrapper.get('[aria-label="Distance in kilometres"]').setValue("42");
     await wrapper.get('[aria-label="Done editing summary"]').trigger("click");
 
     expect(wrapper.props("modelValue")).toMatchObject({
-      name: "Tuesday endurance",
       total_duration_s: 4500,
       distance_m: 42000,
     });
-    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("Tuesday endurance");
     expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("1h15");
     expect(wrapper.find('[aria-label="Total time"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Step duration hours"]').exists()).toBe(false);
   });
 
-  it("edits the markdown description with the summary", async () => {
+  it("opens every block's fields with the summary editor", async () => {
     const wrapper = factory();
 
+    expect(wrapper.find('[aria-label="Step duration hours"]').exists()).toBe(false);
+
     await wrapper.get('[aria-label="Edit summary"]').trigger("click");
-    await wrapper.get('[aria-label="Description"]').setValue("Hold **Z2** on the climbs.");
+    expect(wrapper.get('[aria-label="Step duration hours"]').element).toBeTruthy();
+    expect(wrapper.get(".block-fields").text()).toContain("Power");
+    expect(wrapper.find('[aria-label="Done editing Z2 · Endurance"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Edit Z2 · Endurance"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-label="Remove Z2 · Endurance"]').element).toBeTruthy();
+
     await wrapper.get('[aria-label="Done editing summary"]').trigger("click");
+    expect(wrapper.find('[aria-label="Step duration hours"]').exists()).toBe(false);
+    expect(wrapper.find(".recap").exists()).toBe(true);
+  });
+
+  it("edits the markdown description with the title card", async () => {
+    const wrapper = factory();
+
+    await wrapper.get('[aria-label="Edit title"]').trigger("click");
+    await wrapper.get('[aria-label="Description"]').setValue("Hold **Z2** on the climbs.");
+    await wrapper.get('[aria-label="Done editing title"]').trigger("click");
 
     expect(wrapper.props("modelValue").notes).toBe("Hold **Z2** on the climbs.");
-    expect(wrapper.get(".summary-description .prose").html()).toContain("<strong>Z2</strong>");
+    expect(wrapper.get('[aria-label="Workout"] .prose').html()).toContain("<strong>Z2</strong>");
   });
 
   it("shows Untitled in the title field when the name is empty", async () => {
     const wrapper = factory({ ...draft(), name: "" });
 
-    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
+    await wrapper.get('[aria-label="Edit title"]').trigger("click");
     expect(wrapper.get('[aria-label="Title"]').attributes("placeholder")).toBe("Untitled");
     expect((wrapper.get('[aria-label="Title"]').element as HTMLInputElement).value).toBe("");
   });
@@ -232,14 +261,13 @@ describe("PlannedWorkoutEditor", () => {
     expect(step.type === "step" && step.hr).toBeNull();
   });
 
-  it("edits the repeated block from its outer actions menu", async () => {
+  it("edits the repeated block from its title actions", async () => {
     const wrapper = factory(repeatDraft());
 
     expect(wrapper.get('[aria-label="Repeated block"] .repeat-count').text()).toBe("3 times");
     expect(wrapper.find('[aria-label="Repeat count"]').exists()).toBe(false);
-    expect(wrapper.findAll(".repeat-steps [aria-label^='Actions for']")).toHaveLength(0);
+    expect(wrapper.findAll(".repeat-steps [aria-label^='Edit ']")).toHaveLength(0);
 
-    await wrapper.get('[aria-label="Actions for repeated block"]').trigger("click");
     await wrapper.get('[aria-label="Edit repeated block"]').trigger("click");
 
     const count = wrapper.get('[aria-label="Repeated block"] .actions [aria-label="Repeat count"]');
@@ -250,19 +278,37 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.findAll(".repeat-steps .step-card")).toHaveLength(2);
     expect(wrapper.findAll(".repeat-steps .block-fields")).toHaveLength(2);
 
-    // While editing, the ellipsis is replaced by the tick that leaves edit mode.
-    expect(wrapper.find('[aria-label="Actions for repeated block"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Edit repeated block"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-label="Remove repeated block"]').element).toBeTruthy();
     await wrapper.get('[aria-label="Done editing repeated block"]').trigger("click");
     expect(wrapper.findAll(".repeat-steps .recap")).toHaveLength(2);
-    expect(wrapper.find('[aria-label="Actions for repeated block"]').exists()).toBe(true);
+    expect(wrapper.get('[aria-label="Edit repeated block"]').element).toBeTruthy();
+  });
+
+  it("opens repeated blocks from the summary editor", async () => {
+    const wrapper = factory(repeatDraft());
+
+    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
+
+    expect(wrapper.get('[aria-label="Repeat count"]').element).toBeTruthy();
+    expect(wrapper.findAll(".repeat-steps .block-fields")).toHaveLength(2);
+    expect(wrapper.find('[aria-label="Done editing repeated block"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Edit repeated block"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-label="Remove repeated block"]').element).toBeTruthy();
+
+    await wrapper.get('[aria-label="Done editing summary"]').trigger("click");
+    expect(wrapper.find('[aria-label="Repeat count"]').exists()).toBe(false);
+    expect(wrapper.findAll(".repeat-steps .recap")).toHaveLength(2);
   });
 
   it("removes only the whole repeated block", async () => {
     const wrapper = factory(repeatWithSiblingDraft());
 
-    expect(wrapper.findAll(".repeat-steps [aria-label^='Actions for']")).toHaveLength(0);
-    await wrapper.get('[aria-label="Actions for repeated block"]').trigger("click");
+    expect(wrapper.findAll(".repeat-steps [aria-label^='Remove ']")).toHaveLength(0);
     await wrapper.get('[aria-label="Remove repeated block"]').trigger("click");
+    expect(wrapper.props("modelValue").block_layout!.nodes).toHaveLength(2);
+
+    await new DOMWrapper(document.body.querySelector(".confirm-dialog .confirm")!).trigger("click");
 
     const nodes = wrapper.props("modelValue").block_layout!.nodes;
     expect(nodes).toHaveLength(1);
@@ -272,7 +318,6 @@ describe("PlannedWorkoutEditor", () => {
   it("disables remove on the last remaining top-level block", async () => {
     const wrapper = factory();
 
-    await wrapper.get('[aria-label="Actions for Z2 · Endurance"]').trigger("click");
     expect(
       wrapper.get('[aria-label="Remove Z2 · Endurance"]').attributes("disabled")
     ).toBeDefined();
@@ -311,7 +356,6 @@ describe("PlannedWorkoutEditor", () => {
   it("converts a single block to a repeated block in place", async () => {
     const wrapper = factory();
 
-    await wrapper.get('[aria-label="Actions for Z2 · Endurance"]').trigger("click");
     await wrapper.get('[aria-label="Convert Z2 · Endurance to repeated block"]').trigger("click");
 
     const nodes = wrapper.props("modelValue").block_layout!.nodes;
@@ -333,6 +377,33 @@ describe("PlannedWorkoutEditor", () => {
       ],
     });
     expect(wrapper.find('[aria-label="Repeated block"]').exists()).toBe(true);
+  });
+
+  it("converts a repeated block to its first inner step", async () => {
+    const wrapper = factory(repeatDraft());
+
+    await wrapper.get('[aria-label="Convert repeated block to single block"]').trigger("click");
+
+    const nodes = wrapper.props("modelValue").block_layout!.nodes;
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]).toMatchObject({
+      type: "step",
+      end: { kind: "time", duration_s: 300 },
+      power: { basis: "ftp", min: 1.0, max: 1.1 },
+    });
+    expect(wrapper.find('[aria-label="Repeated block"]').exists()).toBe(false);
+    expect(wrapper.get(".step-card .title-text").text()).toContain("Z4 · Threshold");
+  });
+
+  it("round-trips a single block through a repeated block", async () => {
+    const wrapper = factory();
+    const original = JSON.parse(JSON.stringify(wrapper.props("modelValue").block_layout!.nodes[0]));
+
+    await wrapper.get('[aria-label="Convert Z2 · Endurance to repeated block"]').trigger("click");
+    await wrapper.get('[aria-label="Convert repeated block to single block"]').trigger("click");
+
+    expect(wrapper.props("modelValue").block_layout!.nodes).toEqual([original]);
+    expect(wrapper.find('[aria-label="Repeated block"]').exists()).toBe(false);
   });
 
   it("draws one group-coloured profile per top-level block, with repeats unrolled", () => {

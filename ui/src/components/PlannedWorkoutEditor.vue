@@ -19,6 +19,7 @@ import {
   timeStep,
 } from "../lib/blockLayout";
 import { TEMPLATE_GROUPS, templateGroupColor, templateGroupLabel } from "../lib/templateGroups";
+import ConfirmDialog from "./ConfirmDialog.vue";
 import DropdownMenu from "./DropdownMenu.vue";
 import DurationInput from "./DurationInput.vue";
 import ExpandableCard from "./ExpandableCard.vue";
@@ -45,8 +46,10 @@ const emit = defineEmits<{
   "update:group": [value: TemplateGroup];
 }>();
 
-const editingSummary = ref(false);
+const editingTitle = ref(false);
+const editingMetrics = ref(false);
 const editingRepeat = ref<number | null>(null);
+const pendingRepeatRemove = ref<number | null>(null);
 
 const groupOptions = computed<MenuSelectOption[]>(() =>
   TEMPLATE_GROUPS.map((item) => ({ value: item.value, label: item.label }))
@@ -147,6 +150,13 @@ function removeNode(nodeIndex: number) {
   commitBlockLayout(next);
 }
 
+function confirmRemoveRepeat() {
+  const index = pendingRepeatRemove.value;
+  pendingRepeatRemove.value = null;
+  if (index == null) return;
+  removeNode(index);
+}
+
 function addStep() {
   const next = cloneBlockLayout();
   next.nodes.push(
@@ -190,6 +200,17 @@ function convertToRepeat(nodeIndex: number) {
   };
   commitBlockLayout(next);
 }
+
+function convertToStep(nodeIndex: number) {
+  const next = cloneBlockLayout();
+  const node = next.nodes[nodeIndex];
+  if (node?.type !== "repeat") return;
+  const first = node.nodes[0];
+  if (first?.type !== "step") return;
+  next.nodes[nodeIndex] = first;
+  editingRepeat.value = null;
+  commitBlockLayout(next);
+}
 </script>
 
 <template>
@@ -197,10 +218,10 @@ function convertToRepeat(nodeIndex: number) {
     <ExpandableCard
       :title="summaryTitle"
       icon="fa-solid fa-bicycle"
-      initially-expanded
-      aria-label="Workout summary"
+      :is-expandable="false"
+      aria-label="Workout"
     >
-      <template v-if="editingSummary" #title>
+      <template v-if="editingTitle" #title>
         <input
           class="title-input"
           required
@@ -215,15 +236,44 @@ function convertToRepeat(nodeIndex: number) {
         <button
           type="button"
           class="summary-toggle"
-          :aria-label="editingSummary ? 'Done editing summary' : 'Edit summary'"
-          :title="editingSummary ? 'Done' : 'Edit'"
-          @click="editingSummary = !editingSummary"
+          :aria-label="editingTitle ? 'Done editing title' : 'Edit title'"
+          :title="editingTitle ? 'Done' : 'Edit'"
+          @click="editingTitle = !editingTitle"
         >
-          <i :class="editingSummary ? 'fa-solid fa-check' : 'fa-solid fa-pen'" aria-hidden="true" />
+          <i :class="editingTitle ? 'fa-solid fa-check' : 'fa-solid fa-pen'" aria-hidden="true" />
         </button>
       </template>
 
-      <div v-if="!editingSummary" class="summary-stats">
+      <MarkdownNote
+        v-if="editingTitle || modelValue.notes"
+        :model-value="modelValue.notes ?? ''"
+        :editing="editingTitle"
+        placeholder="What should the athlete know about this session?"
+        aria-label="Description"
+        @update:model-value="update({ notes: $event.trim() ? $event : null })"
+      />
+      <p v-else class="description-empty">No description</p>
+    </ExpandableCard>
+
+    <ExpandableCard
+      title="Summary"
+      icon="fa-solid fa-clock"
+      initially-expanded
+      aria-label="Workout summary"
+    >
+      <template #actions>
+        <button
+          type="button"
+          class="summary-toggle"
+          :aria-label="editingMetrics ? 'Done editing summary' : 'Edit summary'"
+          :title="editingMetrics ? 'Done' : 'Edit'"
+          @click="editingMetrics = !editingMetrics"
+        >
+          <i :class="editingMetrics ? 'fa-solid fa-check' : 'fa-solid fa-pen'" aria-hidden="true" />
+        </button>
+      </template>
+
+      <div v-if="!editingMetrics" class="summary-stats">
         <div>
           <span class="caption">
             <i class="fa-solid fa-clock" aria-hidden="true" />
@@ -317,22 +367,6 @@ function convertToRepeat(nodeIndex: number) {
         </div>
       </div>
 
-      <div class="summary-description">
-        <span class="caption">
-          <i class="fa-solid fa-align-left" aria-hidden="true" />
-          Description
-        </span>
-        <MarkdownNote
-          v-if="editingSummary || modelValue.notes"
-          :model-value="modelValue.notes ?? ''"
-          :editing="editingSummary"
-          placeholder="What should the athlete know about this session?"
-          aria-label="Description"
-          @update:model-value="update({ notes: $event.trim() ? $event : null })"
-        />
-        <p v-else class="description-empty">No description</p>
-      </div>
-
       <template #expandableContent>
         <section class="block-layout">
           <div class="section-heading">
@@ -363,6 +397,7 @@ function convertToRepeat(nodeIndex: number) {
                     }
                   "
                 >
+                  <i class="fa-solid fa-bolt" aria-hidden="true" />
                   Single block
                 </button>
                 <button
@@ -376,6 +411,7 @@ function convertToRepeat(nodeIndex: number) {
                     }
                   "
                 >
+                  <i class="fa-solid fa-repeat" aria-hidden="true" />
                   Repeated block
                 </button>
               </template>
@@ -404,7 +440,7 @@ function convertToRepeat(nodeIndex: number) {
                 aria-label="Repeated block"
               >
                 <template #actions>
-                  <label v-if="editingRepeat === nodeIndex" class="repeat-count">
+                  <label v-if="editingMetrics || editingRepeat === nodeIndex" class="repeat-count">
                     <NumericInput
                       aria-label="Repeat count"
                       integer
@@ -418,7 +454,7 @@ function convertToRepeat(nodeIndex: number) {
                   </label>
                   <span v-else class="repeat-count">{{ node.count }} times</span>
                   <button
-                    v-if="editingRepeat === nodeIndex"
+                    v-if="editingRepeat === nodeIndex && !editingMetrics"
                     type="button"
                     class="icon-action"
                     aria-label="Done editing repeated block"
@@ -427,55 +463,40 @@ function convertToRepeat(nodeIndex: number) {
                   >
                     <i class="fa-solid fa-check" aria-hidden="true" />
                   </button>
-                  <DropdownMenu v-else align="right" :scrollable="false">
-                    <template #trigger="{ open, toggle, triggerAttrs }">
-                      <button
-                        v-bind="triggerAttrs"
-                        type="button"
-                        class="icon-action"
-                        :class="{ open }"
-                        aria-label="Actions for repeated block"
-                        title="Actions"
-                        @click="toggle"
-                      >
-                        <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
-                      </button>
-                    </template>
-                    <template #default="{ close }">
-                      <button
-                        type="button"
-                        class="action-option"
-                        role="menuitem"
-                        aria-label="Edit repeated block"
-                        @click="
-                          () => {
-                            close();
-                            editingRepeat = nodeIndex;
-                          }
-                        "
-                      >
-                        <i class="fa-solid fa-pen" aria-hidden="true" />
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        class="action-option danger"
-                        role="menuitem"
-                        aria-label="Remove repeated block"
-                        :disabled="blockLayout.nodes.length === 1"
-                        @click="
-                          () => {
-                            if (blockLayout.nodes.length === 1) return;
-                            close();
-                            removeNode(nodeIndex);
-                          }
-                        "
-                      >
-                        <i class="fa-solid fa-trash" aria-hidden="true" />
-                        Remove
-                      </button>
-                    </template>
-                  </DropdownMenu>
+                  <button
+                    v-else-if="!editingMetrics"
+                    type="button"
+                    class="icon-action"
+                    aria-label="Edit repeated block"
+                    title="Edit"
+                    @click="editingRepeat = nodeIndex"
+                  >
+                    <i class="fa-solid fa-pen" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    class="icon-action"
+                    aria-label="Convert repeated block to single block"
+                    title="Convert to single block"
+                    @click="convertToStep(nodeIndex)"
+                  >
+                    <i class="fa-solid fa-repeat" aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    class="icon-action danger"
+                    aria-label="Remove repeated block"
+                    title="Remove"
+                    :disabled="blockLayout.nodes.length === 1"
+                    @click="
+                      () => {
+                        if (blockLayout.nodes.length === 1) return;
+                        pendingRepeatRemove = nodeIndex;
+                      }
+                    "
+                  >
+                    <i class="fa-solid fa-trash" aria-hidden="true" />
+                  </button>
                 </template>
 
                 <div class="repeat-steps">
@@ -485,7 +506,7 @@ function convertToRepeat(nodeIndex: number) {
                       :step="step"
                       :ftp-watts="ftpWatts"
                       :map-watts="mapWatts"
-                      :editing="editingRepeat === nodeIndex"
+                      :editing="editingMetrics || editingRepeat === nodeIndex || null"
                       hide-actions
                       @patch="patchStep(nodeIndex, childIndex, $event)"
                     />
@@ -498,6 +519,7 @@ function convertToRepeat(nodeIndex: number) {
                 :step="node"
                 :ftp-watts="ftpWatts"
                 :map-watts="mapWatts"
+                :editing="editingMetrics || null"
                 :removable="blockLayout.nodes.length > 1"
                 convertible
                 @patch="patchStep(nodeIndex, null, $event)"
@@ -509,6 +531,14 @@ function convertToRepeat(nodeIndex: number) {
         </section>
       </template>
     </ExpandableCard>
+    <ConfirmDialog
+      :open="pendingRepeatRemove != null"
+      title="Remove repeated block"
+      message="Are you sure you want to remove this repeated block?"
+      confirm-text="Remove"
+      @cancel="pendingRepeatRemove = null"
+      @confirm="confirmRemoveRepeat"
+    />
   </div>
 </template>
 
@@ -542,9 +572,12 @@ function convertToRepeat(nodeIndex: number) {
 }
 
 .summary-toggle:hover,
-.icon-action:hover:not(:disabled),
-.icon-action.open {
+.icon-action:hover:not(:disabled) {
   color: var(--color-brand);
+}
+
+.icon-action.danger:hover:not(:disabled) {
+  color: var(--content-negative);
 }
 
 .summary-stats {
@@ -589,12 +622,6 @@ function convertToRepeat(nodeIndex: number) {
  * out of line with the rest of the row. */
 .summary-fields > * {
   align-content: start;
-}
-
-.summary-description {
-  display: grid;
-  margin-top: var(--numbers-12);
-  gap: var(--numbers-4);
 }
 
 .description-empty {
@@ -756,8 +783,7 @@ h3 {
   width: var(--numbers-56);
 }
 
-.add-option,
-.action-option {
+.add-option {
   display: flex;
   width: 100%;
   min-height: var(--numbers-44);
@@ -774,30 +800,9 @@ h3 {
   white-space: nowrap;
 }
 
-.action-option i {
-  width: var(--numbers-16);
-  text-align: center;
-}
-
-.action-option.danger {
-  color: var(--content-negative);
-}
-
-.action-option:disabled,
-.action-option.danger:disabled {
-  color: var(--content-muted);
-  cursor: not-allowed;
-}
-
-.add-option:hover,
-.action-option:hover:not(:disabled) {
+.add-option:hover {
   background: var(--background-hover);
   color: var(--color-brand);
-}
-
-.action-option.danger:hover:not(:disabled) {
-  background: var(--background-hover);
-  color: var(--content-negative);
 }
 
 @media (width <= 760px) {

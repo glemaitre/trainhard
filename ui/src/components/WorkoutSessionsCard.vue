@@ -10,10 +10,16 @@ import type {
 } from "../lib/api";
 import { fmtDuration, fmtKm } from "../lib/format";
 import { nodeDurationS, timeStep } from "../lib/blockLayout";
-import { TEMPLATE_GROUPS, templateGroupColor, templateGroupLabel } from "../lib/templateGroups";
+import { TEMPLATE_GROUPS, templateGroupColor } from "../lib/templateGroups";
+import {
+  matchesWorkoutSessionFilter,
+  type WorkoutSessionFilter,
+} from "../lib/workoutSessionFilters";
+import ConfirmDialog from "./ConfirmDialog.vue";
 import ExpandableCard from "./ExpandableCard.vue";
 import WorkoutBlockLayoutProfile from "./WorkoutBlockLayoutProfile.vue";
 import WorkoutSessionEditorDrawer from "./WorkoutSessionEditorDrawer.vue";
+import WorkoutSessionFilterBar from "./WorkoutSessionFilterBar.vue";
 
 const props = defineProps<{
   isCoach: boolean;
@@ -33,6 +39,12 @@ const editorError = ref<string | null>(null);
 const editorMode = ref<"new" | "edit" | "duplicate">("new");
 const editingId = ref<string | null>(null);
 const draft = ref<WorkoutTemplateCreate | null>(null);
+const filters = ref<WorkoutSessionFilter[]>([]);
+const pendingDelete = ref<WorkoutTemplate | null>(null);
+
+const deleteMessage = computed(() =>
+  pendingDelete.value ? `Are you sure you want to delete "${pendingDelete.value.name}"?` : ""
+);
 
 const sortedTemplates = computed(() => {
   const groupOrder = new Map(TEMPLATE_GROUPS.map((group, index) => [group.value, index]));
@@ -42,6 +54,11 @@ const sortedTemplates = computed(() => {
       left.name.localeCompare(right.name)
   );
 });
+const filteredTemplates = computed(() =>
+  sortedTemplates.value.filter((template) =>
+    filters.value.every((filter) => matchesWorkoutSessionFilter(template, filter))
+  )
+);
 
 function defaultDraft(group: TemplateGroup = "endurance"): WorkoutTemplateCreate {
   return {
@@ -167,6 +184,13 @@ async function archive(template: WorkoutTemplate) {
   }
 }
 
+async function confirmDelete() {
+  const template = pendingDelete.value;
+  pendingDelete.value = null;
+  if (!template) return;
+  await archive(template);
+}
+
 function powerSummary(step: BlockLayoutStep): string {
   if (step.power.basis === "free") return "free";
   const value =
@@ -203,20 +227,40 @@ onMounted(load);
 <template>
   <ExpandableCard title="Workout sessions" icon="fa-solid fa-layer-group" :is-expandable="false">
     <template v-if="isCoach" #actions>
-      <button type="button" class="new-session" @click="openNew">New</button>
+      <button
+        type="button"
+        class="new-session"
+        aria-label="New workout session"
+        title="New workout session"
+        @click="openNew"
+      >
+        <i class="fa-solid fa-plus" aria-hidden="true" />
+      </button>
     </template>
     <div class="workout-sessions">
       <p v-if="loading" class="state">Loading workout sessions…</p>
       <p v-else-if="error && templates.length === 0" class="state error">{{ error }}</p>
       <template v-else>
         <p v-if="error" class="state error">{{ error }}</p>
+        <WorkoutSessionFilterBar v-if="templates.length > 0" v-model="filters" />
         <p v-if="templates.length === 0" class="state">No workout sessions yet.</p>
+        <p v-else-if="filteredTemplates.length === 0" class="state">
+          No workout sessions match these filters.
+        </p>
         <div v-else class="table-scroll">
           <table>
+            <colgroup>
+              <col class="session-column" />
+              <col class="duration-column" />
+              <col class="distance-column" />
+              <col class="tss-column" />
+              <col class="if-column" />
+              <col class="layout-column" />
+              <col v-if="isCoach" class="actions-column" />
+            </colgroup>
             <thead>
               <tr>
                 <th>Session</th>
-                <th>Group</th>
                 <th class="number">Duration</th>
                 <th class="number">Distance</th>
                 <th class="number">TSS</th>
@@ -226,7 +270,7 @@ onMounted(load);
               </tr>
             </thead>
             <tbody>
-              <tr v-for="template in sortedTemplates" :key="template.id">
+              <tr v-for="template in filteredTemplates" :key="template.id">
                 <td
                   class="session"
                   :style="{ borderLeftColor: templateGroupColor(template.group) ?? undefined }"
@@ -245,15 +289,6 @@ onMounted(load);
                       {{ template.description }}
                     </small>
                   </div>
-                </td>
-                <td>
-                  <span class="group-label">
-                    <i
-                      :style="{ backgroundColor: templateGroupColor(template.group) ?? undefined }"
-                      aria-hidden="true"
-                    />
-                    {{ templateGroupLabel(template.group) }}
-                  </span>
                 </td>
                 <td class="number">{{ fmtDuration(template.duration_h) }}</td>
                 <td class="number">
@@ -286,12 +321,13 @@ onMounted(load);
                     </button>
                     <button
                       type="button"
-                      :aria-label="`Archive ${template.name}`"
-                      title="Archive"
+                      class="danger"
+                      :aria-label="`Delete ${template.name}`"
+                      title="Delete"
                       :disabled="saving"
-                      @click="archive(template)"
+                      @click="pendingDelete = template"
                     >
-                      <i class="fa-solid fa-box-archive" aria-hidden="true" />
+                      <i class="fa-solid fa-trash" aria-hidden="true" />
                     </button>
                   </div>
                 </td>
@@ -314,26 +350,44 @@ onMounted(load);
     @close="closeEditor"
     @save="saveDraft"
   />
+  <ConfirmDialog
+    :open="pendingDelete != null"
+    title="Delete workout session"
+    :message="deleteMessage"
+    confirm-text="Delete"
+    @cancel="pendingDelete = null"
+    @confirm="confirmDelete"
+  />
 </template>
 
 <style scoped>
 .new-session {
-  padding: var(--numbers-6) var(--numbers-10);
-  border: var(--stroke-width-md) solid var(--border-secondary);
+  display: inline-flex;
+  width: var(--numbers-32);
+  height: var(--numbers-32);
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
   border-radius: var(--radius-sm);
-  background: var(--background-primary);
+  background: transparent;
   color: var(--content-primary);
   cursor: pointer;
   font: inherit;
 }
 
+.new-session:hover {
+  background: var(--background-hover);
+  color: var(--content-brand);
+}
+
 .workout-sessions {
   display: grid;
+  min-width: 0;
   gap: var(--numbers-16);
 }
 
 .actions {
-  width: var(--numbers-128);
   text-align: right;
   white-space: nowrap;
 }
@@ -346,13 +400,32 @@ onMounted(load);
 }
 
 .table-scroll {
+  max-width: 100%;
   overflow-x: auto;
 }
 
 table {
   width: 100%;
-  min-width: 68rem;
   border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.session-column {
+  width: 30%;
+}
+
+.duration-column,
+.distance-column {
+  width: var(--numbers-96);
+}
+
+.tss-column,
+.if-column {
+  width: var(--numbers-60);
+}
+
+.actions-column {
+  width: var(--numbers-128);
 }
 
 th,
@@ -386,7 +459,7 @@ tbody tr:hover {
 
 .session-body {
   display: grid;
-  width: 18rem;
+  min-width: 0;
   gap: var(--numbers-4);
   grid-template-columns: minmax(0, 1fr);
 }
@@ -414,20 +487,6 @@ tbody tr:hover {
   font-size: var(--text-size-caption);
 }
 
-.group-label {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--numbers-6);
-  white-space: nowrap;
-}
-
-.group-label i {
-  width: var(--numbers-9);
-  height: var(--numbers-9);
-  flex-shrink: 0;
-  border-radius: 50%;
-}
-
 .number {
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -435,7 +494,7 @@ tbody tr:hover {
 }
 
 .block-layout {
-  width: 24rem;
+  min-width: 0;
   color: var(--content-tertiary);
   cursor: help;
 }
@@ -443,7 +502,7 @@ tbody tr:hover {
 .block-layout-text {
   display: block;
   overflow: hidden;
-  max-width: 24rem;
+  max-width: 100%;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -472,9 +531,17 @@ tbody tr:hover {
   opacity: 0.45;
 }
 
+.workout-sessions .actions button.danger {
+  color: var(--content-negative);
+}
+
 .workout-sessions .actions button:hover:not(:disabled) {
   background: var(--background-hover);
   color: var(--content-primary);
+}
+
+.workout-sessions .actions button.danger:hover:not(:disabled) {
+  color: var(--content-negative);
 }
 
 .error {
@@ -485,6 +552,12 @@ tbody tr:hover {
   th,
   td {
     padding: var(--numbers-6) var(--numbers-8);
+  }
+}
+
+@media (width <= 900px) {
+  table {
+    min-width: 56rem;
   }
 }
 </style>

@@ -97,7 +97,6 @@ describe("ComponentsView", () => {
     expect(profile.findAll(".block").length).toBe(9);
     expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("TSS");
 
-    await wrapper.get('[aria-label="Actions for repeated block"]').trigger("click");
     await wrapper.get('[aria-label="Edit repeated block"]').trigger("click");
     const repeat = wrapper.get('[aria-label="Repeat count"]').element as HTMLInputElement;
     expect(repeat.value).toBe("3");

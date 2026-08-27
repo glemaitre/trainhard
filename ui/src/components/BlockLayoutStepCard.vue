@@ -14,7 +14,7 @@ import {
   powerMidpoint,
   powerTargetLabel,
 } from "../lib/blockLayout";
-import DropdownMenu from "./DropdownMenu.vue";
+import ConfirmDialog from "./ConfirmDialog.vue";
 import DurationInput from "./DurationInput.vue";
 import ExpandableCard from "./ExpandableCard.vue";
 import NumericInput from "./NumericInput.vue";
@@ -45,9 +45,11 @@ const emit = defineEmits<{
 }>();
 
 const localEditing = ref(false);
+const confirmingRemove = ref(false);
 
 const label = computed(() => powerTargetLabel(props.step.power));
 const isEditing = computed(() => props.editing ?? localEditing.value);
+const removeMessage = computed(() => `Are you sure you want to remove "${label.value}"?`);
 
 const endLabel = computed(() => {
   const end = props.step.end;
@@ -160,7 +162,7 @@ function changeSecondaryRange(edge: "min" | "max", value: number | null) {
   >
     <template v-if="!hideActions" #actions>
       <button
-        v-if="isEditing"
+        v-if="isEditing && editing == null"
         type="button"
         class="icon-action"
         :aria-label="`Done editing ${label}`"
@@ -169,72 +171,51 @@ function changeSecondaryRange(edge: "min" | "max", value: number | null) {
       >
         <i class="fa-solid fa-check" aria-hidden="true" />
       </button>
-      <DropdownMenu v-else align="right" :scrollable="false">
-        <template #trigger="{ open, toggle, triggerAttrs }">
-          <button
-            v-bind="triggerAttrs"
-            type="button"
-            class="icon-action"
-            :class="{ open }"
-            :aria-label="`Actions for ${label}`"
-            title="Actions"
-            @click="toggle"
-          >
-            <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
-          </button>
-        </template>
-        <template #default="{ close }">
-          <button
-            type="button"
-            class="menu-option"
-            role="menuitem"
-            :aria-label="`Edit ${label}`"
-            @click="
-              () => {
-                close();
-                localEditing = true;
-              }
-            "
-          >
-            <i class="fa-solid fa-pen" aria-hidden="true" />
-            Edit
-          </button>
-          <button
-            v-if="convertible"
-            type="button"
-            class="menu-option"
-            role="menuitem"
-            :aria-label="`Convert ${label} to repeated block`"
-            @click="
-              () => {
-                close();
-                emit('convert');
-              }
-            "
-          >
-            <i class="fa-solid fa-repeat" aria-hidden="true" />
-            Convert to repeated block
-          </button>
-          <button
-            type="button"
-            class="menu-option danger"
-            role="menuitem"
-            :aria-label="`Remove ${label}`"
-            :disabled="!removable"
-            @click="
-              () => {
-                if (!removable) return;
-                close();
-                emit('remove');
-              }
-            "
-          >
-            <i class="fa-solid fa-trash" aria-hidden="true" />
-            Remove
-          </button>
-        </template>
-      </DropdownMenu>
+      <button
+        v-else-if="editing !== true"
+        type="button"
+        class="icon-action"
+        :aria-label="`Edit ${label}`"
+        title="Edit"
+        @click="localEditing = true"
+      >
+        <i class="fa-solid fa-pen" aria-hidden="true" />
+      </button>
+      <button
+        v-if="convertible"
+        type="button"
+        class="icon-action"
+        :aria-label="`Convert ${label} to repeated block`"
+        title="Convert to repeated block"
+        @click="emit('convert')"
+      >
+        <i class="fa-solid fa-repeat" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        class="icon-action danger"
+        :aria-label="`Remove ${label}`"
+        title="Remove"
+        :disabled="!removable"
+        @click="removable && (confirmingRemove = true)"
+      >
+        <i class="fa-solid fa-trash" aria-hidden="true" />
+      </button>
     </template>
+
+    <ConfirmDialog
+      :open="confirmingRemove"
+      title="Remove block"
+      :message="removeMessage"
+      confirm-text="Remove"
+      @cancel="confirmingRemove = false"
+      @confirm="
+        () => {
+          confirmingRemove = false;
+          emit('remove');
+        }
+      "
+    />
 
     <div v-if="!isEditing" class="recap">
       <div>
@@ -394,50 +375,11 @@ function changeSecondaryRange(edge: "min" | "max", value: number | null) {
     cursor: not-allowed;
   }
 
-  .icon-action:hover:not(:disabled),
-  .icon-action.open {
+  .icon-action:hover:not(:disabled) {
     color: var(--color-brand);
   }
 
-  .menu-option {
-    display: flex;
-    width: 100%;
-    min-height: var(--numbers-44);
-    align-items: center;
-    padding: var(--numbers-9) var(--numbers-11);
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--content-secondary);
-    cursor: pointer;
-    font: inherit;
-    gap: var(--numbers-8);
-    text-align: left;
-    white-space: nowrap;
-  }
-
-  .menu-option i {
-    width: var(--numbers-16);
-    text-align: center;
-  }
-
-  .menu-option.danger {
-    color: var(--content-negative);
-  }
-
-  .menu-option:disabled,
-  .menu-option.danger:disabled {
-    color: var(--content-muted);
-    cursor: not-allowed;
-  }
-
-  .menu-option:hover:not(:disabled) {
-    background: var(--background-hover);
-    color: var(--color-brand);
-  }
-
-  .menu-option.danger:hover:not(:disabled) {
-    background: var(--background-hover);
+  .icon-action.danger:hover:not(:disabled) {
     color: var(--content-negative);
   }
 

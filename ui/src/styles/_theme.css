@@ -225,6 +225,8 @@
   --content-negative: var(--palette-red-700);
   --content-positive: var(--palette-emerald-600);
   --content-warning: var(--palette-orange-700);
+  --background-negative-subtle: var(--palette-red-15);
+  --border-negative: var(--palette-red-500);
   --border-primary: var(--palette-gray-200);
   --border-secondary: var(--palette-gray-300);
   --border-muted: var(--palette-gray-100);
