@@ -66,7 +66,7 @@ const template: WorkoutTemplate = {
       },
     ],
     duration_behavior: "fill",
-    remaining_target: { basis: "free", value: null },
+    default_power: { basis: "map", value: 0.575 },
   },
   archived_at: null,
   created_at: "2026-08-01T00:00:00Z",
@@ -131,6 +131,8 @@ describe("ForecastingCalendar", () => {
 
     expect(wrapper.text()).toContain("Sweet spot");
     expect(wrapper.text()).toContain("Endurance");
+    expect(wrapper.find(".cell-load .fa-bolt").exists()).toBe(true);
+    expect(wrapper.find('.cell-load [aria-label="TSS definition"]').exists()).toBe(true);
     // Four weeks back through eight ahead of the current week.
     expect(loadPlanned).toHaveBeenCalledWith("2026-07-20", "2026-10-18");
     expect(wrapper.get(".cal-title").text()).toBe("August 2026");

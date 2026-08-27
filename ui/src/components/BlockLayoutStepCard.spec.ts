@@ -8,7 +8,7 @@ function step(): BlockLayoutStep {
     type: "step",
     label: "Old manual label",
     end: { kind: "time", duration_s: 600 },
-    power: { basis: "ftp", value: null, min: 0.56, max: 0.75 },
+    power: { basis: "ftp", value: 0.65 },
     cadence: null,
   };
 }
@@ -28,7 +28,7 @@ describe("BlockLayoutStepCard", () => {
     expect(wrapper.get(".title-text").text()).toContain("Z2 · Endurance");
     expect(wrapper.text()).not.toContain("Old manual label");
     expect(wrapper.get(".recap").text()).toContain("10:00");
-    expect(wrapper.get(".recap").text()).toContain("56–75% FTP");
+    expect(wrapper.get(".recap").text()).toContain("65% FTP");
     expect(wrapper.find(".block-fields").exists()).toBe(false);
     expect(wrapper.find(".more").exists()).toBe(false);
   });
@@ -48,14 +48,14 @@ describe("BlockLayoutStepCard", () => {
     expect(wrapper.get('[aria-label="Edit Z2 · Endurance"]').element).toBeTruthy();
   });
 
-  it("patches the power range with the zone label it generates", async () => {
+  it("patches the power value with the zone label it generates", async () => {
     const wrapper = factory();
 
     await chooseAction(wrapper, "Edit");
-    await wrapper.get('[aria-label="Maximum power"]').setValue("100");
+    await wrapper.get('[aria-label="Power value"]').setValue("83");
 
     expect(wrapper.emitted("patch")?.at(-1)).toEqual([
-      { label: "Z3 · Tempo", power: { basis: "ftp", value: null, min: 0.56, max: 1 } },
+      { label: "Z3 · Tempo", power: { basis: "ftp", value: 0.83 } },
     ]);
   });
 

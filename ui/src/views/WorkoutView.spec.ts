@@ -420,7 +420,7 @@ describe("WorkoutView", () => {
     const { wrapper } = await mountWorkout();
     const tss = card(wrapper, "Overview")
       .findAll(".stat-big")
-      .find((stat) => stat.get(".label").text() === "TSS")!;
+      .find((stat) => stat.find('[aria-label="TSS definition"]').exists())!;
 
     expect(tss.get(".value").text()).toBe("80");
   });

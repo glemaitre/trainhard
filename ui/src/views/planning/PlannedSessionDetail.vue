@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import ExpandableCard from "../../components/ExpandableCard.vue";
 import MarkdownNote from "../../components/MarkdownNote.vue";
+import MetricHint from "../../components/MetricHint.vue";
 import WorkoutSessionEditorDrawer from "../../components/WorkoutSessionEditorDrawer.vue";
 import {
   api,
@@ -17,8 +18,9 @@ import {
 import {
   blockLayoutCompliance,
   blockLayoutOverlay,
+  fallbackBlockLayout,
   formatPowerTarget,
-  timeStep,
+  normalizeBlockLayout,
 } from "../../lib/blockLayout";
 import { fmtDuration, fmtKm, fmtNumber } from "../../lib/format";
 import { templateGroupLabel } from "../../lib/templateGroups";
@@ -57,7 +59,7 @@ function cadence(step: ExpandedBlockLayoutStep): string | null {
 
 function editableBlockLayout(row: PlannedWorkout): BlockLayout {
   if (row.snapshot_source_block_layout) {
-    return JSON.parse(JSON.stringify(row.snapshot_source_block_layout));
+    return normalizeBlockLayout(JSON.parse(JSON.stringify(row.snapshot_source_block_layout)));
   }
   return {
     nodes: (row.snapshot_block_layout ?? []).map((step) => ({
@@ -70,7 +72,7 @@ function editableBlockLayout(row: PlannedWorkout): BlockLayout {
       hr: step.hr ?? null,
     })),
     duration_behavior: "fill",
-    remaining_target: { basis: "free", value: null },
+    default_power: { basis: "map", value: 0.575 },
   };
 }
 
@@ -101,11 +103,7 @@ const editorDraft = computed<WorkoutTemplateCreate | null>(() => {
     environment: "unspecified",
     default_duration_s: draft.value.total_duration_s ?? null,
     default_distance_m: draft.value.distance_m ?? null,
-    block_layout: draft.value.block_layout ?? {
-      nodes: [timeStep("Free", draft.value.total_duration_s ?? 3600, "free", null)],
-      duration_behavior: "fill",
-      remaining_target: { basis: "free", value: null },
-    },
+    block_layout: draft.value.block_layout ?? fallbackBlockLayout(),
   };
 });
 
@@ -252,12 +250,12 @@ watch(() => [props.athleteId, props.plannedId], load);
         <div>
           <strong>{{ fmtNumber(planned.estimated_tss) }}</strong>
           <span>→ {{ fmtNumber(completedWorkout.tss_actual) }}</span>
-          <em>TSS</em>
+          <em>TSS <MetricHint metric="tss" /></em>
         </div>
         <div>
           <strong>{{ fmtNumber(planned.estimated_if, 2) }}</strong>
           <span>→ {{ fmtNumber(completedWorkout.if_actual, 2) }}</span>
-          <em>IF</em>
+          <em>IF <MetricHint metric="if" /></em>
         </div>
         <div v-if="compliance != null">
           <strong>{{ Math.round(compliance * 100) }}%</strong>
@@ -279,12 +277,12 @@ watch(() => [props.athleteId, props.plannedId], load);
         <div>
           <i class="fa-solid fa-bolt" aria-hidden="true" />
           <strong>{{ fmtNumber(planned.estimated_tss) }}</strong>
-          <span>Estimated TSS</span>
+          <span>Estimated TSS <MetricHint metric="tss" /></span>
         </div>
         <div>
           <i class="fa-solid fa-gauge-high" aria-hidden="true" />
           <strong>{{ fmtNumber(planned.estimated_if, 2) }}</strong>
-          <span>Estimated IF</span>
+          <span>Estimated IF <MetricHint metric="if" /></span>
         </div>
       </div>
 
@@ -424,6 +422,13 @@ watch(() => [props.athleteId, props.plannedId], load);
 .stats i {
   color: var(--color-brand);
   grid-row: span 2;
+}
+
+.stats span,
+.scorecard em {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--numbers-4);
 }
 
 .block-layout {

@@ -1,23 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type {
-  CadenceTarget,
-  HeartRateTarget,
-  PowerBasis,
-  PowerTarget,
-  BlockLayoutStep,
-} from "../lib/api";
+import type { CadenceTarget, HeartRateTarget, PowerTarget, BlockLayoutStep } from "../lib/api";
 import { fmtKm, fmtNumber, fmtSecondsAsHMS } from "../lib/format";
-import {
-  MAX_DISTANCE_KM,
-  formatPowerTarget,
-  powerMidpoint,
-  powerTargetLabel,
-} from "../lib/blockLayout";
+import { MAX_DISTANCE_KM, formatPowerTarget, powerTargetLabel } from "../lib/blockLayout";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import DurationInput from "./DurationInput.vue";
 import ExpandableCard from "./ExpandableCard.vue";
 import NumericInput from "./NumericInput.vue";
+import PowerTargetFields from "./PowerTargetFields.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -81,43 +71,6 @@ const secondary = computed(() => {
 
 function normalized(power: PowerTarget): Partial<BlockLayoutStep> {
   return { label: powerTargetLabel(power), power };
-}
-
-function changePowerBasis(basis: PowerBasis) {
-  const defaults: Record<Exclude<PowerBasis, "free">, [number, number]> = {
-    ftp: [0.56, 0.75],
-    map: [0.5, 0.65],
-    watts: [150, 200],
-  };
-  const power: PowerTarget =
-    basis === "free"
-      ? { basis: "free", value: null, min: null, max: null }
-      : { basis, value: null, min: defaults[basis][0], max: defaults[basis][1] };
-  emit("patch", normalized(power));
-}
-
-function rangeValue(target: PowerTarget, edge: "min" | "max"): number | null {
-  const value = target[edge] ?? target.value;
-  if (value == null) return null;
-  return target.basis === "watts" ? Math.round(value) : Math.round(value * 1000) / 10;
-}
-
-function changePowerRange(edge: "min" | "max", raw: number | null) {
-  const current = props.step.power;
-  if (current.basis === "free" || raw == null) return;
-  const value = current.basis === "watts" ? raw : raw / 100;
-  const midpoint = powerMidpoint(current) ?? value;
-  const min = edge === "min" ? value : (current.min ?? midpoint);
-  const max = edge === "max" ? value : (current.max ?? midpoint);
-  emit(
-    "patch",
-    normalized({
-      basis: current.basis,
-      value: null,
-      min: Math.min(min, max),
-      max: Math.max(min, max),
-    })
-  );
 }
 
 function changeEndKind(kind: "time" | "distance" | "open") {
@@ -282,40 +235,11 @@ function changeSecondaryRange(edge: "min" | "max", value: number | null) {
           "
         />
       </label>
-      <label>
-        Power
-        <select
-          :value="step.power.basis"
-          @change="changePowerBasis(($event.target as HTMLSelectElement).value as PowerBasis)"
-        >
-          <option value="ftp">FTP zones</option>
-          <option value="map">MAP zones</option>
-          <option value="watts">Watts</option>
-          <option value="free">Free</option>
-        </select>
-      </label>
-      <template v-if="step.power.basis !== 'free'">
-        <label>
-          Minimum
-          <NumericInput
-            aria-label="Minimum power"
-            :integer="step.power.basis === 'watts'"
-            :min="0"
-            :model-value="rangeValue(step.power, 'min')"
-            @update:model-value="(value) => changePowerRange('min', value)"
-          />
-        </label>
-        <label>
-          Maximum
-          <NumericInput
-            aria-label="Maximum power"
-            :integer="step.power.basis === 'watts'"
-            :min="0"
-            :model-value="rangeValue(step.power, 'max')"
-            @update:model-value="(value) => changePowerRange('max', value)"
-          />
-        </label>
-      </template>
+      <PowerTargetFields
+        label="Power"
+        :model-value="step.power"
+        @update:model-value="(power) => emit('patch', normalized(power))"
+      />
       <label>
         Secondary target
         <select
@@ -415,6 +339,10 @@ function changeSecondaryRange(edge: "min" | "max", value: number | null) {
 
   .block-fields {
     align-items: end;
+  }
+
+  .block-fields :deep(.power-target-fields) {
+    justify-self: start;
   }
 
   label {

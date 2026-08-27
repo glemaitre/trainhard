@@ -23,7 +23,7 @@ function draft(): WorkoutTemplateCreate {
         },
       ],
       duration_behavior: "fill",
-      remaining_target: { basis: "free", value: null },
+      default_power: { basis: "map", value: 0.575 },
     },
   };
 }
@@ -47,7 +47,7 @@ describe("WorkoutBlockLayoutEditor", () => {
     expect(node.type === "step" && node.end).toEqual({ kind: "time", duration_s: 330 });
   });
 
-  it("uses native power targets and removes the value for free riding", async () => {
+  it("uses native measurable power targets without a free option", async () => {
     const wrapper = mount(WorkoutBlockLayoutEditor, {
       props: {
         modelValue: draft(),
@@ -57,24 +57,58 @@ describe("WorkoutBlockLayoutEditor", () => {
       },
     });
 
-    await wrapper.get('[aria-label="Power basis"]').setValue("map");
-    let node = wrapper.props("modelValue").block_layout.nodes[0];
+    const basis = wrapper.get('[aria-label="Power basis"]');
+    await basis.trigger("click");
+    expect(wrapper.findAll(".option").map((option) => option.text())).not.toContain("Free");
+    await wrapper
+      .findAll(".option")
+      .find((option) => option.text() === "% MAP")!
+      .trigger("click");
+    const node = wrapper.props("modelValue").block_layout.nodes[0];
     expect(node.type === "step" && node.power).toEqual({
       basis: "map",
       value: 1.05,
-      min: null,
-      max: null,
+    });
+  });
+
+  it("allows removing the last block", async () => {
+    const wrapper = mount(WorkoutBlockLayoutEditor, {
+      props: {
+        modelValue: draft(),
+        "onUpdate:modelValue": async (value: WorkoutTemplateCreate) => {
+          await wrapper.setProps({ modelValue: value });
+        },
+      },
     });
 
-    await wrapper.get('[aria-label="Power basis"]').setValue("free");
-    node = wrapper.props("modelValue").block_layout.nodes[0];
-    expect(node.type === "step" && node.power).toEqual({
-      basis: "free",
-      value: null,
-      min: null,
-      max: null,
+    await wrapper.get('[aria-label="Remove selected block"]').trigger("click");
+
+    expect(wrapper.props("modelValue").block_layout.nodes).toEqual([]);
+  });
+
+  it("edits default power used to fill leftover session time", async () => {
+    const wrapper = mount(WorkoutBlockLayoutEditor, {
+      props: {
+        modelValue: draft(),
+        "onUpdate:modelValue": async (value: WorkoutTemplateCreate) => {
+          await wrapper.setProps({ modelValue: value });
+        },
+      },
     });
-    expect(wrapper.find('[aria-label="Power value"]').exists()).toBe(false);
+
+    const basis = wrapper.get('[aria-label="Default power basis"]');
+    expect(basis.text()).toContain("MAP");
+    await basis.trigger("click");
+    expect(wrapper.findAll(".option").map((option) => option.text())).not.toContain("Free");
+    await wrapper
+      .findAll(".option")
+      .find((option) => option.text() === "% FTP")!
+      .trigger("click");
+    expect(wrapper.props("modelValue").block_layout.default_power).toMatchObject({
+      basis: "ftp",
+      value: 0.575,
+    });
+    expect(wrapper.find('[aria-label="Repeat the recipe"]').exists()).toBe(false);
   });
 
   it("adds and edits optional native cadence targets", async () => {

@@ -32,6 +32,7 @@ import ProfileHrCard from "../components/ProfileHrCard.vue";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
 import ChartLegendSelect from "../components/ChartLegendSelect.vue";
+import FloatingTooltip from "../components/FloatingTooltip.vue";
 import ChartSeriesToggle from "../components/ChartSeriesToggle.vue";
 import TimeWindowSelect from "../components/TimeWindowSelect.vue";
 import SyncProgressLog from "../components/SyncProgressLog.vue";
@@ -1127,14 +1128,23 @@ async function onSelect(key: string) {
                   :range="timeWindowRangeLabels(profilePmcWindow)"
                 >
                   <template #info>
-                    <button type="button" class="legend-info-btn" aria-label="Model details">
-                      <i class="fa-solid fa-circle-info" aria-hidden="true" />
-                    </button>
-                    <span class="legend-tooltip" role="tooltip">
-                      Fitness–fatigue model · τ<sub>CTL</sub>={{ profilePmcData.tau_ctl }}d ·
-                      τ<sub>ATL</sub>={{ profilePmcData.tau_atl }}d ·
-                      {{ profilePmcData.ride_count }} TSS-bearing workouts.
-                    </span>
+                    <FloatingTooltip placement="bottom-end">
+                      <template #default="{ tooltipId }">
+                        <button
+                          type="button"
+                          class="model-info-button"
+                          aria-label="Model details"
+                          :aria-describedby="tooltipId"
+                        >
+                          <i class="fa-solid fa-circle-info" aria-hidden="true" />
+                        </button>
+                      </template>
+                      <template #tooltipContent>
+                        Fitness–fatigue model · τ<sub>CTL</sub>={{ profilePmcData.tau_ctl }}d ·
+                        τ<sub>ATL</sub>={{ profilePmcData.tau_atl }}d ·
+                        {{ profilePmcData.ride_count }} TSS-bearing workouts.
+                      </template>
+                    </FloatingTooltip>
                   </template>
                   <template #default="{ close }">
                     <TimeWindowSelect v-model="profilePmcWindow" @done="close" />
@@ -1477,5 +1487,29 @@ async function onSelect(key: string) {
 
 .hr-best-link:hover {
   text-decoration: underline;
+}
+
+.model-info-button {
+  display: grid;
+  padding: 0;
+  border: none;
+  margin: 0;
+  background: transparent;
+  color: var(--content-tertiary);
+  cursor: help;
+  font-size: inherit;
+  line-height: var(--line-height-none);
+  place-items: center;
+}
+
+.model-info-button i {
+  display: block;
+  line-height: var(--line-height-none);
+}
+
+.model-info-button:hover,
+.model-info-button:focus-visible {
+  color: var(--color-brand);
+  outline: none;
 }
 </style>

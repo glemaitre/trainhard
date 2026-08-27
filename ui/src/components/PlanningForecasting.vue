@@ -2,6 +2,7 @@
 import { onMounted, ref, watch } from "vue";
 import type { AthletePmc } from "../lib/api";
 import ExpandableCard from "./ExpandableCard.vue";
+import FloatingTooltip from "./FloatingTooltip.vue";
 import PmcChart from "./PmcChart.vue";
 
 const props = defineProps<{
@@ -37,16 +38,23 @@ watch([() => props.athleteId, period], load);
 <template>
   <ExpandableCard title="Forecast" icon="fa-solid fa-chart-line">
     <template v-if="data && data.points.length > 0" #title-extra>
-      <span class="pmc-info-wrap">
-        <button type="button" class="pmc-info-btn" aria-label="Forecast details">
-          <i class="fa-solid fa-circle-info" aria-hidden="true" />
-        </button>
-        <span class="pmc-tooltip" role="tooltip">
+      <FloatingTooltip placement="bottom-start" class="forecast-info">
+        <template #default="{ tooltipId }">
+          <button
+            type="button"
+            class="forecast-info-button"
+            aria-label="Forecast details"
+            :aria-describedby="tooltipId"
+          >
+            <i class="fa-solid fa-circle-info" aria-hidden="true" />
+          </button>
+        </template>
+        <template #tooltipContent>
           Same fitness–fatigue model as the Performance manager, but the next
           {{ FORECAST_DAYS }} days take their TSS from planned workouts — days without a plan get
           zero, so fatigue decays and fitness drifts down.
-        </span>
-      </span>
+        </template>
+      </FloatingTooltip>
     </template>
     <template #actions>
       <label class="pmc-period">
@@ -69,3 +77,36 @@ watch([() => props.athleteId, period], load);
     <p v-else class="state-line text-muted">No TSS data yet for this athlete.</p>
   </ExpandableCard>
 </template>
+
+<style scoped>
+.forecast-info {
+  align-items: center;
+  margin-left: var(--numbers-4);
+  vertical-align: middle;
+}
+
+.forecast-info-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  margin: 0;
+  background: transparent;
+  color: var(--content-tertiary);
+  cursor: help;
+  font-size: var(--text-size-code-relative);
+  line-height: var(--line-height-none);
+}
+
+.forecast-info-button i {
+  display: block;
+  line-height: var(--line-height-none);
+}
+
+.forecast-info-button:hover,
+.forecast-info-button:focus-visible {
+  color: var(--content-brand);
+  outline: none;
+}
+</style>

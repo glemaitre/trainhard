@@ -39,6 +39,7 @@ import CombinedChart from "../components/CombinedChart.vue";
 import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
 import MarkdownNote from "../components/MarkdownNote.vue";
+import MetricHint from "../components/MetricHint.vue";
 import RangeSelectionBadge from "../components/RangeSelectionBadge.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
@@ -631,7 +632,7 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
                   </div>
                   <div class="stat-big">
                     <div class="value accent">{{ fmtNumber(m.tss, 0) }}</div>
-                    <div class="label">TSS</div>
+                    <div class="label">TSS <MetricHint metric="tss" /></div>
                   </div>
                 </div>
 
@@ -650,7 +651,7 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
                   </div>
                   <div class="stat-sub">
                     <div class="value">{{ fmtNumber(m.intensity, 2) }}</div>
-                    <div class="label">IF</div>
+                    <div class="label">IF <MetricHint metric="if" /></div>
                   </div>
                 </div>
               </div>
@@ -1152,9 +1153,12 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 }
 
 .stat-big .label {
+  display: inline-flex;
+  align-items: center;
   color: var(--content-tertiary);
   font-size: var(--text-size-tiny-md);
   font-weight: var(--font-weight-semibold);
+  gap: var(--numbers-4);
   letter-spacing: var(--tracking-badge);
   text-transform: uppercase;
 }
@@ -1172,9 +1176,12 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 }
 
 .stat-sub .label {
+  display: inline-flex;
+  align-items: center;
   color: var(--content-tertiary);
   font-size: var(--text-size-tiny);
   font-weight: var(--font-weight-semibold);
+  gap: var(--numbers-4);
   letter-spacing: var(--tracking-badge);
   text-transform: uppercase;
 }

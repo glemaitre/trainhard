@@ -76,7 +76,7 @@ def _legacy_category(row: WorkoutSessionTemplate) -> str:
 
 def _template_to_out(row: WorkoutSessionTemplate) -> WorkoutTemplateOut:
     block_layout = parse_block_layout(row.block_layout)
-    steps = expand_block_layout(block_layout)
+    steps = expand_block_layout(block_layout, total_duration_s=row.default_duration_s)
     estimate = estimate_block_layout(steps)
     return WorkoutTemplateOut(
         id=row.id,
@@ -358,7 +358,9 @@ def create_session_type(
         tpl = session.get(WorkoutSessionTemplate, source_id)
         if tpl is None or tpl.archived_at is not None:
             raise HTTPException(status_code=400, detail=f"Unknown template_id {source_id!r}")
-        steps = expand_block_layout(parse_block_layout(tpl.block_layout))
+        steps = expand_block_layout(
+            parse_block_layout(tpl.block_layout), total_duration_s=tpl.default_duration_s
+        )
         est = estimate_block_layout(steps)
         name = name or tpl.name
         duration_h = duration_h if duration_h is not None else est.duration_s / 3600

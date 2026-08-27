@@ -137,7 +137,6 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
 }
 
 .info {
-  position: relative;
   display: inline-flex;
 
   /* Same used height as `.head`, so a stacked legend still centres the
@@ -145,60 +144,5 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
   height: 1lh;
   align-items: center;
   justify-content: center;
-}
-
-.info :deep(.legend-info-btn) {
-  display: grid;
-  padding: 0;
-  border: none;
-  margin: 0;
-  background: transparent;
-  color: var(--content-tertiary);
-  cursor: help;
-  font-size: inherit;
-  line-height: var(--line-height-none);
-  place-items: center;
-}
-
-.info :deep(.legend-info-btn i) {
-  display: block;
-  line-height: var(--line-height-none);
-}
-
-.info :deep(.legend-info-btn:hover),
-.info :deep(.legend-info-btn:focus-visible) {
-  color: var(--color-brand);
-  outline: none;
-}
-
-.info :deep(.legend-tooltip) {
-  position: absolute;
-  z-index: 5;
-  top: calc(100% + var(--numbers-6));
-  right: 0;
-  min-width: 12rem;
-  max-width: 18rem;
-  padding: var(--numbers-9) var(--numbers-10);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  background: var(--background-primary);
-  box-shadow: var(--shadow-popover);
-  color: var(--content-secondary);
-  font-size: var(--text-size-annotation);
-  font-weight: var(--font-weight-normal);
-  line-height: var(--line-height-copy);
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity 0.12s ease,
-    visibility 0.12s ease;
-  visibility: hidden;
-  white-space: normal;
-}
-
-.info:hover :deep(.legend-tooltip),
-.info:focus-within :deep(.legend-tooltip) {
-  opacity: 1;
-  visibility: visible;
 }
 </style>

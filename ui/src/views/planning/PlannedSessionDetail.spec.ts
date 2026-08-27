@@ -64,6 +64,8 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.text()).toContain("40.0 km");
     expect(wrapper.text()).toContain("1h30");
     expect(wrapper.text()).toContain("80");
+    expect(wrapper.find('[aria-label="TSS definition"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="IF definition"]').exists()).toBe(true);
     expect(wrapper.text()).toContain("Keep it steady.");
     expect(wrapper.get(".notes .prose").html()).toContain("<strong>it</strong>");
     expect(wrapper.findComponent({ name: "WorkoutView" }).exists()).toBe(false);

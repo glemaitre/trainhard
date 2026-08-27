@@ -112,6 +112,7 @@ function moveDrawer(offset: number) {
           :distance-m="entry.distanceM"
           :duration-h="entry.durationH"
           :tss="entry.tss"
+          :planned-tss="entry.plannedTss"
           @open="openDrawer(busyDay.indexOf(entry))"
         />
       </div>

@@ -267,8 +267,6 @@ export type SessionEnvironment = "indoor" | "outdoor" | "unspecified";
 export interface PowerTarget {
   basis: PowerBasis;
   value: number | null;
-  min?: number | null;
-  max?: number | null;
 }
 
 export interface CadenceTarget {
@@ -308,8 +306,8 @@ export type BlockLayoutNode = BlockLayoutStep | BlockLayoutRepeat;
 
 export interface BlockLayout {
   nodes: BlockLayoutNode[];
-  duration_behavior: "repeat" | "fill";
-  remaining_target: PowerTarget | null;
+  duration_behavior: "fill";
+  default_power: PowerTarget | null;
 }
 
 export interface ExpandedBlockLayoutStep extends BlockLayoutStep {

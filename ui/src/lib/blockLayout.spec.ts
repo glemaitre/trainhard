@@ -3,6 +3,7 @@ import {
   estimateBlockLayout,
   expandBlockLayout,
   blockLayoutCompliance,
+  normalizePowerTarget,
   timeStep,
 } from "./blockLayout";
 import type { BlockLayout } from "./api";
@@ -10,24 +11,31 @@ import type { BlockLayout } from "./api";
 const recipe: BlockLayout = {
   nodes: [timeStep("Work", 600, "ftp", 1.0), timeStep("Rest", 300, "ftp", 0.5)],
   duration_behavior: "fill",
-  remaining_target: { basis: "ftp", value: 0.6 },
+  default_power: { basis: "ftp", value: 0.6 },
 };
 
 describe("expandBlockLayout", () => {
-  it("uses the midpoint of a power band for TSS", () => {
+  it("collapses a legacy power band to its midpoint", () => {
+    expect(normalizePowerTarget({ basis: "ftp", value: null, min: 0.8, max: 1.0 })).toEqual({
+      basis: "ftp",
+      value: 0.9,
+    });
+  });
+
+  it("uses a point power target for TSS", () => {
     const steps = expandBlockLayout(
       {
         nodes: [
           {
             type: "step",
-            label: "Band",
+            label: "Threshold",
             end: { kind: "time", duration_s: 3600 },
-            power: { basis: "ftp", value: null, min: 0.8, max: 1.0 },
+            power: { basis: "ftp", value: 0.9 },
             cadence: null,
           },
         ],
         duration_behavior: "fill",
-        remaining_target: { basis: "free", value: null },
+        default_power: { basis: "map", value: 0.575 },
       },
       { ftpWatts: 250 }
     );
@@ -43,13 +51,13 @@ describe("expandBlockLayout", () => {
           type: "step",
           label: "Ramp",
           end: { kind: "time", duration_s: 3600 },
-          power: { basis: "ftp", value: 0.5, min: null, max: null },
-          power_end: { basis: "ftp", value: 1.0, min: null, max: null },
+          power: { basis: "ftp", value: 0.5 },
+          power_end: { basis: "ftp", value: 1.0 },
           cadence: null,
         },
       ],
       duration_behavior: "fill",
-      remaining_target: { basis: "free", value: null },
+      default_power: { basis: "map", value: 0.575 },
     });
     expect(steps[0].pct_ftp).toBeCloseTo(0.75);
   });
@@ -61,12 +69,12 @@ describe("expandBlockLayout", () => {
           type: "step",
           label: "5 km",
           end: { kind: "distance", distance_m: 7500 },
-          power: { basis: "ftp", value: 0.7, min: null, max: null },
+          power: { basis: "ftp", value: 0.7 },
           cadence: null,
         },
       ],
       duration_behavior: "fill",
-      remaining_target: { basis: "free", value: null },
+      default_power: { basis: "map", value: 0.575 },
     });
     expect(steps[0].duration_s).toBe(1000);
   });
@@ -80,16 +88,82 @@ describe("expandBlockLayout", () => {
             type: "step",
             label: "Until the roundabout",
             end: { kind: "open" },
-            power: { basis: "ftp", value: 0.65, min: null, max: null },
+            power: { basis: "ftp", value: 0.65 },
             cadence: null,
           },
         ],
         duration_behavior: "fill",
-        remaining_target: { basis: "free", value: null },
+        default_power: { basis: "map", value: 0.575 },
       },
       { totalDurationS: 1200 }
     );
     expect(steps.map((step) => step.duration_s)).toEqual([600, 600]);
+  });
+
+  it("fills leftover session time with default power", () => {
+    const steps = expandBlockLayout(recipe, { ftpWatts: 200, totalDurationS: 1200 });
+    expect(steps.map((step) => [step.label, step.duration_s])).toEqual([
+      ["Work", 600],
+      ["Rest", 300],
+      ["Default power", 300],
+    ]);
+    expect(steps[2].pct_ftp).toBeCloseTo(0.6);
+    expect(steps[2].resolved_watts).toBeCloseTo(120);
+  });
+
+  it("uses default power for the full duration when there are no blocks", () => {
+    const steps = expandBlockLayout(
+      {
+        nodes: [],
+        duration_behavior: "fill",
+        default_power: { basis: "map", value: 0.575 },
+      },
+      { ftpWatts: 300, mapWatts: 400, totalDurationS: 3600 }
+    );
+    expect(steps).toHaveLength(1);
+    expect(steps[0]).toMatchObject({
+      label: "Default power",
+      duration_s: 3600,
+    });
+    expect(steps[0].resolved_watts).toBeCloseTo(230);
+  });
+
+  it("removes legacy free-power blocks", () => {
+    const steps = expandBlockLayout(
+      {
+        nodes: [timeStep("Free", 3600, "free", null)],
+        duration_behavior: "fill",
+        default_power: { basis: "map", value: 0.575 },
+      },
+      { totalDurationS: 3600 }
+    );
+    expect(steps).toHaveLength(1);
+    expect(steps[0].label).toBe("Default power");
+  });
+
+  it("accepts legacy remaining_target as default_power", () => {
+    const steps = expandBlockLayout(
+      {
+        nodes: [timeStep("Work", 600, "ftp", 1.0)],
+        duration_behavior: "fill",
+        remaining_target: { basis: "ftp", value: 0.55 },
+      },
+      { totalDurationS: 900 }
+    );
+    expect(steps[1].label).toBe("Default power");
+    expect(steps[1].power).toMatchObject({ basis: "ftp", value: 0.55 });
+  });
+
+  it("replaces legacy repeat and free defaults with 57.5% MAP", () => {
+    const steps = expandBlockLayout(
+      {
+        nodes: [timeStep("Work", 600, "ftp", 1.0)],
+        duration_behavior: "repeat",
+        default_power: { basis: "free", value: null },
+      },
+      { totalDurationS: 900 }
+    );
+    expect(steps[1].power).toMatchObject({ basis: "map", value: 0.575 });
   });
 });
 

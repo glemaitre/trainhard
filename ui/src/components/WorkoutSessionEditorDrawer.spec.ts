@@ -24,8 +24,8 @@ function draft(): WorkoutTemplateCreate {
           cadence: null,
         },
       ],
-      duration_behavior: "repeat",
-      remaining_target: { basis: "ftp", value: 0.65 },
+      duration_behavior: "fill",
+      default_power: { basis: "ftp", value: 0.65 },
     },
   };
 }

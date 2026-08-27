@@ -1,9 +1,16 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { Line } from "vue-chartjs";
 import PowerCurveCompare from "./PowerCurveCompare.vue";
+import FloatingTooltip from "./FloatingTooltip.vue";
 import type { AthletePowerCurve } from "../lib/api";
 import { formatIsoDay } from "../lib/timeWindow";
+
+afterEach(() => {
+  document.body
+    .querySelectorAll(".floating-tooltip-content")
+    .forEach((element) => element.remove());
+});
 
 const athlete: AthletePowerCurve = {
   athlete_id: "a",
@@ -88,6 +95,20 @@ describe("PowerCurveCompare zone bands", () => {
     });
     expect(wrapper.find(".chart-selector-bar").exists()).toBe(false);
     expect(wrapper.text()).toContain("Best");
+  });
+
+  it("shows aggregation details in the shared floating tooltip", async () => {
+    const wrapper = mount(PowerCurveCompare, {
+      props: { ride: null, athlete, heading: false },
+    });
+
+    expect(wrapper.findComponent(FloatingTooltip).props("placement")).toBe("bottom-end");
+    await wrapper.get(".pc-info-wrap").trigger("mouseenter");
+
+    const tooltip = document.body.querySelector<HTMLElement>('[role="tooltip"]');
+    expect(tooltip?.textContent).toContain("Based on 4 rides");
+    expect(tooltip?.textContent).toContain("Outlier filtering on");
+    expect(wrapper.get(".pc-info-btn").attributes("aria-describedby")).toBe(tooltip?.id);
   });
 
   it("plots extra time windows instead of the single Best series", () => {

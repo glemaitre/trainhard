@@ -25,7 +25,7 @@ function template(group: TemplateGroup, name: string): WorkoutTemplate {
         },
       ],
       duration_behavior: "fill",
-      remaining_target: { basis: "free", value: null },
+      default_power: { basis: "map", value: 0.575 },
     },
     archived_at: null,
     created_at: "2026-08-01T00:00:00Z",
@@ -92,7 +92,7 @@ describe("TemplatePickerModal", () => {
     const options = [...document.body.querySelectorAll<HTMLButtonElement>(".template")];
     expect(options).toHaveLength(1);
     expect(options[0].textContent).toContain("Long ride");
-    expect(options[0].textContent).toContain("60 min · 81 TSS");
+    expect(options[0].textContent).toContain("60 min · 81 TSS · 0.90 IF");
   });
 
   it("leaves closing to the drawer arrows and keeps a plus CTA", async () => {
@@ -162,6 +162,13 @@ describe("TemplatePickerModal", () => {
     expect(workout.textContent).toContain("Untitled");
     expect(summary.textContent).toContain("Endurance");
     expect(summary.textContent).toContain("1h00");
+    expect(summary.querySelector(".block-layout")).toBeNull();
+    expect(
+      document.body.querySelector('[aria-label="Workout summary"] .more .text')?.textContent
+    ).toBe("See more");
+    expect(
+      document.body.querySelector<HTMLButtonElement>('[data-testid="clear-template"]')?.disabled
+    ).toBe(true);
 
     document.body.querySelector<HTMLButtonElement>('[aria-label="Edit summary"]')?.click();
     await flushPromises();
@@ -187,7 +194,8 @@ describe("TemplatePickerModal", () => {
         name: "Solo ride",
         notes: null,
         block_layout: expect.objectContaining({
-          nodes: [expect.objectContaining({ label: "Free" })],
+          nodes: [],
+          default_power: { basis: "map", value: 0.575 },
         }),
       })
     );
@@ -207,6 +215,10 @@ describe("TemplatePickerModal", () => {
         (button) => button.getAttribute("aria-label") === "Power interval"
       )?.textContent
     ).toContain("VO2 set");
+    expect(document.body.querySelector(".block-layout h3")?.textContent).toBe("Block layout");
+    expect(
+      document.body.querySelector('[aria-label="Workout summary"] .more .text')?.textContent
+    ).toBe("See less");
 
     document.body.querySelector<HTMLButtonElement>('[aria-label="Edit title"]')?.click();
     await flushPromises();
@@ -236,5 +248,35 @@ describe("TemplatePickerModal", () => {
         }),
       })
     );
+  });
+
+  it("clears the selected template and blocks back to the empty drawer", async () => {
+    await mountPicker();
+    await openGroup("Endurance");
+    document.body.querySelector<HTMLButtonElement>(".template")?.click();
+    await flushPromises();
+
+    const clear = document.body.querySelector<HTMLButtonElement>('[data-testid="clear-template"]')!;
+    expect(clear.disabled).toBe(false);
+    expect(document.body.querySelector(".group-trigger.active")?.textContent).toContain(
+      "Long ride"
+    );
+    expect(document.body.querySelector(".block-layout h3")?.textContent).toBe("Block layout");
+
+    clear.click();
+    await flushPromises();
+
+    expect(document.body.querySelector(".group-trigger.active")).toBeNull();
+    expect(document.body.querySelector('[aria-label="Workout"]')?.textContent).toContain(
+      "Untitled"
+    );
+    expect(document.body.querySelector('[aria-label="Workout summary"]')?.textContent).toContain(
+      "Endurance"
+    );
+    expect(document.body.querySelector('[aria-label="Workout summary"] .block-layout')).toBeNull();
+    expect(
+      document.body.querySelector('[aria-label="Workout summary"] .more .text')?.textContent
+    ).toBe("See more");
+    expect(clear.disabled).toBe(true);
   });
 });

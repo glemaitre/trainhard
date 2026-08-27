@@ -6,6 +6,7 @@ import { fmtDuration, fmtKm } from "../lib/format";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import ChartSeriesToggle from "./ChartSeriesToggle.vue";
 import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "./PmcChart.vue";
+import MetricHint from "./MetricHint.vue";
 import { addDaysIso, formatIsoDay, todayIso } from "../lib/timeWindow";
 
 type View = "chart" | "table";
@@ -391,7 +392,10 @@ defineExpose({ reload: load });
             <th class="num">Sessions</th>
             <th class="num">Expected time</th>
             <th class="num">Expected distance</th>
-            <th class="num">TSS</th>
+            <th class="num">
+              <span>TSS</span>
+              <MetricHint metric="tss" />
+            </th>
             <th class="num pmc">Fitness</th>
             <th class="num pmc">Fatigue</th>
             <th class="num pmc">Form</th>
@@ -618,6 +622,14 @@ tbody tr:hover {
 
 .num {
   text-align: right;
+}
+
+th.num {
+  white-space: nowrap;
+}
+
+th.num span {
+  margin-right: var(--numbers-4);
 }
 
 .week {

@@ -8,6 +8,8 @@ import type {
   TrackPoint,
   BlockLayout,
 } from "./api";
+
+type LegacyPowerTarget = PowerTarget & { min?: number | null; max?: number | null };
 import { POWER_ZONE_ROWS } from "./zones";
 
 export const FTP_OVER_MAP = 0.79;
@@ -17,6 +19,66 @@ export const MAX_DISTANCE_KM = 9999.9;
 
 export function timeEnd(durationS: number): BlockLayoutStep["end"] {
   return { kind: "time", duration_s: Math.max(1, durationS) };
+}
+
+/** Stored layouts may still use `remaining_target`; expand always reads `default_power`. */
+export type LegacyBlockLayout = Omit<BlockLayout, "default_power" | "duration_behavior"> & {
+  duration_behavior?: "fill" | "repeat";
+  default_power?: PowerTarget | null;
+  remaining_target?: PowerTarget | null;
+};
+
+export function normalizePowerTarget(target: LegacyPowerTarget): PowerTarget {
+  if (target.basis === "free") return { basis: "free", value: null };
+  if (target.value != null) return { basis: target.basis, value: target.value };
+  if (target.min != null && target.max != null) {
+    return { basis: target.basis, value: (target.min + target.max) / 2 };
+  }
+  if (target.min != null) return { basis: target.basis, value: target.min };
+  if (target.max != null) return { basis: target.basis, value: target.max };
+  return { basis: target.basis, value: null };
+}
+
+function normalizeLayoutNode(node: BlockLayoutNode): BlockLayoutNode | null {
+  if (node.type === "repeat") {
+    const nodes = node.nodes
+      .map(normalizeLayoutNode)
+      .filter((child): child is BlockLayoutNode => child != null);
+    return nodes.length ? { ...node, nodes } : null;
+  }
+  if (node.power.basis === "free") return null;
+  return {
+    ...node,
+    power: normalizePowerTarget(node.power as LegacyPowerTarget),
+    ...(node.power_end
+      ? { power_end: normalizePowerTarget(node.power_end as LegacyPowerTarget) }
+      : {}),
+  };
+}
+
+export function normalizeBlockLayout(layout: LegacyBlockLayout): BlockLayout {
+  const cloned = JSON.parse(JSON.stringify(toRaw(layout))) as LegacyBlockLayout;
+  const { remaining_target: remainingTarget, default_power: defaultPower, ...rest } = cloned;
+  const power = defaultPower ?? remainingTarget;
+  return {
+    ...rest,
+    nodes: rest.nodes
+      .map(normalizeLayoutNode)
+      .filter((node): node is BlockLayoutNode => node != null),
+    duration_behavior: "fill",
+    default_power:
+      power == null || power.basis === "free"
+        ? { basis: "map", value: 0.575 }
+        : normalizePowerTarget(power as LegacyPowerTarget),
+  };
+}
+
+export function fallbackBlockLayout(): BlockLayout {
+  return {
+    nodes: [],
+    duration_behavior: "fill",
+    default_power: { basis: "map", value: 0.575 },
+  };
 }
 
 export function timeStep(
@@ -30,7 +92,7 @@ export function timeStep(
     type: "step",
     label,
     end: timeEnd(durationS),
-    power: extra.power ?? { basis, value, min: null, max: null },
+    power: extra.power ? normalizePowerTarget(extra.power) : { basis, value },
     power_end: extra.power_end ?? null,
     cadence: extra.cadence ?? null,
     hr: extra.hr ?? null,
@@ -39,9 +101,7 @@ export function timeStep(
 
 export function powerMidpoint(target: PowerTarget): number | null {
   if (target.basis === "free") return null;
-  if (target.value != null) return target.value;
-  if (target.min != null && target.max != null) return (target.min + target.max) / 2;
-  return null;
+  return target.value;
 }
 
 /** Resolved intensity of one step, or `null` when it has no measurable target. */
@@ -58,12 +118,7 @@ export function stepPctFtp(
 export function powerTargetLabel(target: PowerTarget): string {
   if (target.basis === "free") return "Free";
   const midpoint = powerMidpoint(target);
-  if (target.basis === "watts") {
-    if (target.min != null && target.max != null) {
-      return `${Math.round(target.min)}–${Math.round(target.max)} W`;
-    }
-    return `${Math.round(midpoint ?? 0)} W`;
-  }
+  if (target.basis === "watts") return `${Math.round(midpoint ?? 0)} W`;
   const system = target.basis === "ftp" ? "coggan" : "grappe";
   const zone = POWER_ZONE_ROWS.find((row) => {
     const spec = row[system];
@@ -123,14 +178,6 @@ function resolvePower(
   const mid = powerMidpoint(target);
   if (mid == null) return { watts: null, pctFtp: 0, minWatts: null, maxWatts: null };
   const resolved = asWattsPct(mid);
-  if (target.min != null && target.max != null) {
-    return {
-      watts: resolved.watts,
-      pctFtp: resolved.pctFtp,
-      minWatts: asWattsPct(target.min).watts,
-      maxWatts: asWattsPct(target.max).watts,
-    };
-  }
   return {
     watts: resolved.watts,
     pctFtp: resolved.pctFtp,
@@ -175,30 +222,39 @@ function prepareSource(steps: BlockLayoutStep[], totalDurationS: number | null) 
 }
 
 export function expandBlockLayout(
-  block_layout: BlockLayout,
+  block_layout: LegacyBlockLayout,
   options: {
     ftpWatts?: number | null;
     mapWatts?: number | null;
     totalDurationS?: number | null;
   } = {}
 ): ExpandedBlockLayoutStep[] {
-  const flattened = flattenBlockLayout(block_layout.nodes);
+  const layout = normalizeBlockLayout(block_layout);
+  const flattened = flattenBlockLayout(layout.nodes);
   const { source, target } = prepareSource(flattened, options.totalDurationS ?? null);
-  if (target <= 0) throw new Error("total duration must be positive");
+  if (target <= 0) {
+    if (!source.length) return [];
+    throw new Error("total duration must be positive");
+  }
   const selected: BlockLayoutStep[] = [];
   let remaining = target;
   let index = 0;
-  while (remaining > 0 && source.length) {
+  while (remaining > 0) {
     if (index >= source.length) {
-      if (block_layout.duration_behavior === "fill" && block_layout.remaining_target) {
+      if (layout.default_power) {
         selected.push(
-          timeStep("Remaining time", remaining, "free", null, {
-            power: block_layout.remaining_target,
-          })
+          timeStep(
+            "Default power",
+            remaining,
+            layout.default_power.basis,
+            layout.default_power.value,
+            {
+              power: layout.default_power,
+            }
+          )
         );
         break;
       }
-      index = 0;
     }
     const step = source[index];
     const duration = Math.min(stepDurationS(step), remaining);
@@ -303,15 +359,17 @@ export function formatPowerTarget(
 ): string {
   if (target.basis === "free") return "Free";
   const scale = target.basis === "watts" ? 1 : 100;
-  const display = (raw: number) =>
-    target.basis === "watts" ? String(Math.round(raw)) : String(Math.round(raw * scale));
+  const display = (raw: number) => {
+    const scaled = raw * scale;
+    const rounded = Math.round(scaled * 10) / 10;
+    return target.basis === "watts" || Number.isInteger(rounded)
+      ? String(Math.round(rounded))
+      : rounded.toFixed(1);
+  };
   const suffix = (raw: string) =>
     target.basis === "watts" ? `${raw} W` : `${raw}% ${target.basis.toUpperCase()}`;
-  let text: string;
-  if (target.min != null && target.max != null)
-    text = suffix(`${display(target.min)}–${display(target.max)}`);
-  else if (target.value != null) text = suffix(display(target.value));
-  else return "—";
+  if (target.value == null) return "—";
+  let text = suffix(display(target.value));
   const resolved = resolvePower(target, ftpWatts ?? null, mapWatts ?? null).watts;
   if (resolved != null && target.basis !== "watts") text += ` · ${Math.round(resolved)} W`;
   return text;

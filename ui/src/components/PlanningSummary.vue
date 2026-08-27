@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import type { PlannedWorkout } from "../lib/api";
 import ExpandableCard from "./ExpandableCard.vue";
+import MetricHint from "./MetricHint.vue";
 
 const props = defineProps<{
   athleteId: string;
@@ -125,7 +126,10 @@ const totals = computed(() => {
           <th>Week</th>
           <th class="num">Sessions</th>
           <th class="num">Duration</th>
-          <th class="num">TSS</th>
+          <th class="num">
+            <span>TSS</span>
+            <MetricHint metric="tss" />
+          </th>
           <th class="bar-col">Load</th>
         </tr>
       </thead>
@@ -176,6 +180,14 @@ const totals = computed(() => {
 .weeks td.num {
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+.weeks th.num {
+  white-space: nowrap;
+}
+
+.weeks th.num span {
+  margin-right: var(--numbers-4);
 }
 
 .weeks th {

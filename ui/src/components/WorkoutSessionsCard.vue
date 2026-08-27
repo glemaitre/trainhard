@@ -17,6 +17,7 @@ import {
 } from "../lib/workoutSessionFilters";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import ExpandableCard from "./ExpandableCard.vue";
+import MetricHint from "./MetricHint.vue";
 import WorkoutBlockLayoutProfile from "./WorkoutBlockLayoutProfile.vue";
 import WorkoutSessionEditorDrawer from "./WorkoutSessionEditorDrawer.vue";
 import WorkoutSessionFilterBar from "./WorkoutSessionFilterBar.vue";
@@ -72,7 +73,7 @@ function defaultDraft(group: TemplateGroup = "endurance"): WorkoutTemplateCreate
     block_layout: {
       nodes: [timeStep("Steady endurance", 3600, "ftp", 0.65)],
       duration_behavior: "fill",
-      remaining_target: { basis: "free", value: null },
+      default_power: { basis: "map", value: 0.575 },
     },
   };
 }
@@ -263,8 +264,14 @@ onMounted(load);
                 <th>Session</th>
                 <th class="number">Duration</th>
                 <th class="number">Distance</th>
-                <th class="number">TSS</th>
-                <th class="number">IF</th>
+                <th class="number">
+                  <span>TSS</span>
+                  <MetricHint metric="tss" />
+                </th>
+                <th class="number">
+                  <span>IF</span>
+                  <MetricHint metric="if" />
+                </th>
                 <th>Block layout</th>
                 <th v-if="isCoach" class="actions">Actions</th>
               </tr>
@@ -421,7 +428,7 @@ table {
 
 .tss-column,
 .if-column {
-  width: var(--numbers-60);
+  width: var(--numbers-72);
 }
 
 .actions-column {
@@ -491,6 +498,10 @@ tbody tr:hover {
   font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
+}
+
+th.number span {
+  margin-right: var(--numbers-4);
 }
 
 .block-layout {

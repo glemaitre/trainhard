@@ -32,6 +32,7 @@ import ChartSelectorBar, {
   CHART_SELECTOR_BAR_GAP,
   CHART_SELECTOR_BAR_PADDING,
 } from "./ChartSelectorBar.vue";
+import FloatingTooltip from "./FloatingTooltip.vue";
 
 ChartJS.register(
   CategoryScale,
@@ -322,11 +323,18 @@ const options = computed<ChartOptions<"line">>(() => ({
             <span>{{ athleteLabel ?? "Best" }}</span>
           </div>
         </div>
-        <div v-if="aggregateInfo" class="pc-info-wrap">
-          <button type="button" class="pc-info-btn" aria-label="Aggregation details">
-            <i class="fa-solid fa-circle-info" aria-hidden="true" />
-          </button>
-          <div class="pc-tooltip" role="tooltip">
+        <FloatingTooltip v-if="aggregateInfo" placement="bottom-end" class="pc-info-wrap">
+          <template #default="{ tooltipId }">
+            <button
+              type="button"
+              class="pc-info-btn"
+              aria-label="Aggregation details"
+              :aria-describedby="tooltipId"
+            >
+              <i class="fa-solid fa-circle-info" aria-hidden="true" />
+            </button>
+          </template>
+          <template #tooltipContent>
             <p class="pc-tip-line">
               <i class="fa-solid fa-person-biking" aria-hidden="true" />
               <span>Based on {{ aggregateInfo.rideCount }} rides</span>
@@ -335,8 +343,8 @@ const options = computed<ChartOptions<"line">>(() => ({
               <i class="fa-solid fa-filter" aria-hidden="true" />
               <span>{{ aggregateInfo.outliersLabel }}</span>
             </p>
-          </div>
-        </div>
+          </template>
+        </FloatingTooltip>
       </div>
       <Line :data="chartData" :options="options" :plugins="chartPlugins" />
     </div>
@@ -437,8 +445,6 @@ const options = computed<ChartOptions<"line">>(() => ({
 }
 
 .pc-info-wrap {
-  position: relative;
-  display: flex;
   flex-shrink: 0;
   align-items: center;
   pointer-events: auto;
@@ -472,34 +478,6 @@ const options = computed<ChartOptions<"line">>(() => ({
 
 .pc-info-btn:focus-visible {
   box-shadow: 0 0 0 2px var(--border-focus);
-}
-
-.pc-tooltip {
-  position: absolute;
-  z-index: 5;
-  top: calc(100% + var(--numbers-6));
-  right: 0;
-  min-width: 12rem;
-  padding: var(--numbers-9) var(--numbers-10);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  background: var(--background-primary);
-  box-shadow: var(--shadow-popover);
-  color: var(--content-secondary);
-  font-size: var(--text-size-annotation);
-  line-height: var(--line-height-copy);
-  opacity: 0;
-  pointer-events: none;
-  transition:
-    opacity 0.12s ease,
-    visibility 0.12s ease;
-  visibility: hidden;
-}
-
-.pc-info-wrap:hover .pc-tooltip,
-.pc-info-wrap:focus-within .pc-tooltip {
-  opacity: 1;
-  visibility: visible;
 }
 
 .pc-tip-line {

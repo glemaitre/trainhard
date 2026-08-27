@@ -23,6 +23,7 @@ import ChartSelectorBar, {
   CHART_SELECTOR_BAR_GAP,
   CHART_SELECTOR_BAR_PADDING,
 } from "./ChartSelectorBar.vue";
+import MetricHint from "./MetricHint.vue";
 import TimeWindowSelect from "./TimeWindowSelect.vue";
 
 ChartJS.register(BarController, BarElement, CategoryScale, LinearScale, Tooltip);
@@ -479,7 +480,10 @@ watch(window, load, { deep: true, immediate: true });
             <th class="num">Time</th>
             <th class="num">Distance</th>
             <th class="num">Elevation</th>
-            <th class="num">TSS</th>
+            <th class="num">
+              <span>TSS</span>
+              <MetricHint metric="tss" />
+            </th>
             <th class="num pmc">Fitness</th>
             <th class="num pmc">Fatigue</th>
             <th class="num pmc">Form</th>
@@ -750,6 +754,14 @@ tbody tr:hover {
 
 .num {
   text-align: right;
+}
+
+th.num {
+  white-space: nowrap;
+}
+
+th.num span {
+  margin-right: var(--numbers-4);
 }
 
 .week {

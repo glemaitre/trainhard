@@ -26,7 +26,7 @@ const draft = ref<WorkoutTemplateCreate>({
       timeStep("Cooldown", 600, "ftp", 0.5),
     ],
     duration_behavior: "fill",
-    remaining_target: { basis: "ftp", value: 0.55 },
+    default_power: { basis: "map", value: 0.575 },
   },
 });
 
@@ -41,7 +41,7 @@ const block = ref<BlockLayoutStep>({
   type: "step",
   label: "Z3 · Tempo",
   end: { kind: "time", duration_s: 900 },
-  power: { basis: "ftp", value: null, min: 0.76, max: 0.9 },
+  power: { basis: "ftp", value: 0.83 },
   cadence: { target: null, min: 85, max: 95 },
 });
 

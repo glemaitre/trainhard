@@ -1,4 +1,4 @@
-import { DOMWrapper, mount } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import type { PlannedWorkoutPatch } from "../lib/api";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
@@ -19,7 +19,7 @@ function draft(): PlannedWorkoutPatch {
         },
       ],
       duration_behavior: "fill",
-      remaining_target: { basis: "free", value: null },
+      default_power: { basis: "map", value: 0.575 },
     },
   };
 }
@@ -37,21 +37,21 @@ function repeatDraft(): PlannedWorkoutPatch {
               type: "step",
               label: "Work",
               end: { kind: "time", duration_s: 300 },
-              power: { basis: "ftp", value: null, min: 1.0, max: 1.1 },
+              power: { basis: "ftp", value: 1.05 },
               cadence: null,
             },
             {
               type: "step",
               label: "Recover",
               end: { kind: "time", duration_s: 180 },
-              power: { basis: "ftp", value: null, min: 0.5, max: 0.6 },
+              power: { basis: "ftp", value: 0.55 },
               cadence: null,
             },
           ],
         },
       ],
       duration_behavior: "fill",
-      remaining_target: { basis: "free", value: null },
+      default_power: { basis: "map", value: 0.575 },
     },
   };
 }
@@ -83,7 +83,13 @@ function barShades(wrapper: ReturnType<typeof factory>): number[] {
     .map((bar) => Number.parseFloat((bar.element as HTMLElement).style.opacity));
 }
 
+async function openLayout(wrapper: ReturnType<typeof factory>) {
+  const more = wrapper.get('[aria-label="Workout summary"] .more');
+  if (more.get(".text").text() === "See more") await more.trigger("click");
+}
+
 async function editBlock(wrapper: ReturnType<typeof factory>, label = "Z2 · Endurance") {
+  await openLayout(wrapper);
   await wrapper.get(`[aria-label="Edit ${label}"]`).trigger("click");
 }
 
@@ -101,15 +107,28 @@ describe("PlannedWorkoutEditor", () => {
     expect(summary.text()).toContain("30.0 km");
     expect(summary.text()).toContain("42");
     expect(wrapper.find('[aria-label="Total time"]').exists()).toBe(false);
-    expect(wrapper.get(".step-card .title-text").text()).toContain("Z2 · Endurance");
+    expect(wrapper.find(".step-card").exists()).toBe(false);
     expect(wrapper.text()).not.toContain("Old manual label");
+  });
+
+  it("keeps the block layout collapsed until See more", async () => {
+    const wrapper = factory();
+
+    expect(wrapper.get('[aria-label="Workout summary"] .more .text').text()).toBe("See more");
+    expect(wrapper.find(".block-layout").exists()).toBe(false);
+
+    await openLayout(wrapper);
+    expect(wrapper.get('[aria-label="Workout summary"] .more .text').text()).toBe("See less");
+    expect(wrapper.get(".block-layout h3").text()).toBe("Block layout");
+    expect(wrapper.get(".step-card .title-text").text()).toContain("Z2 · Endurance");
     expect(wrapper.find('[aria-label="Step label"]').exists()).toBe(false);
   });
 
-  it("opens the block layout without waiting for See more", () => {
+  it("opens the block layout when the parent reveals it", async () => {
     const wrapper = factory();
+    await wrapper.setProps({ revealBlockLayout: true });
+    await flushPromises();
 
-    expect(wrapper.get('[aria-label="Workout summary"] .more').text()).toContain("See less");
     expect(wrapper.get(".block-layout h3").text()).toBe("Block layout");
   });
 
@@ -150,6 +169,7 @@ describe("PlannedWorkoutEditor", () => {
 
   it("opens every block's fields with the summary editor", async () => {
     const wrapper = factory();
+    await openLayout(wrapper);
 
     expect(wrapper.find('[aria-label="Step duration hours"]').exists()).toBe(false);
 
@@ -221,22 +241,47 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.emitted("update:group")?.at(-1)).toEqual(["sprint"]);
   });
 
-  it("edits a MAP power range inline and persists its generated zone label", async () => {
+  it("edits the measurable default power from the summary", async () => {
+    const wrapper = factory();
+
+    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("Default power");
+    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("57.5% MAP");
+    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("IF");
+    expect(wrapper.find('[aria-label="TSS definition"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="IF definition"]').exists()).toBe(true);
+
+    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
+    const basis = wrapper.get('[aria-label="Default power basis"]');
+    expect(basis.text()).toContain("MAP");
+    await basis.trigger("click");
+    const options = wrapper.findAll(".option").map((option) => option.text());
+    expect(options).not.toContain("Free");
+    expect(wrapper.find('[aria-label="Repeat the recipe"]').exists()).toBe(false);
+    await wrapper
+      .findAll(".option")
+      .find((option) => option.text() === "% FTP")!
+      .trigger("click");
+    expect(wrapper.props("modelValue").block_layout!.default_power).toMatchObject({
+      basis: "ftp",
+      value: 0.575,
+    });
+  });
+
+  it("edits a MAP power target inline and persists its generated zone label", async () => {
     const wrapper = factory();
 
     await editBlock(wrapper);
-    const selects = wrapper.findAll(".block-fields select");
-
-    await selects[1].setValue("map");
-    await wrapper.get('[aria-label="Maximum power"]').setValue("85");
-    await wrapper.get('[aria-label="Minimum power"]').setValue("75");
+    await wrapper.get('[aria-label="Power basis"]').trigger("click");
+    await wrapper
+      .findAll(".option")
+      .find((option) => option.text() === "% MAP")!
+      .trigger("click");
+    await wrapper.get('[aria-label="Power value"]').setValue("80");
 
     const step = wrapper.props("modelValue").block_layout!.nodes[0];
     expect(step.type === "step" && step.power).toEqual({
       basis: "map",
-      value: null,
-      min: 0.75,
-      max: 0.85,
+      value: 0.8,
     });
     expect(step.type === "step" && step.label).toBe("I4 · Threshold (SV2)");
     expect(wrapper.get(".step-card .title-text").text()).toContain("I4 · Threshold (SV2)");
@@ -248,7 +293,7 @@ describe("PlannedWorkoutEditor", () => {
     await editBlock(wrapper);
     const selects = wrapper.findAll(".block-fields select");
 
-    await selects[2].setValue("cadence");
+    await selects[1].setValue("cadence");
     await wrapper.get('[aria-label="Minimum secondary target"]').setValue("85");
     await wrapper.get('[aria-label="Maximum secondary target"]').setValue("95");
 
@@ -263,6 +308,7 @@ describe("PlannedWorkoutEditor", () => {
 
   it("edits the repeated block from its title actions", async () => {
     const wrapper = factory(repeatDraft());
+    await openLayout(wrapper);
 
     expect(wrapper.get('[aria-label="Repeated block"] .repeat-count').text()).toBe("3 times");
     expect(wrapper.find('[aria-label="Repeat count"]').exists()).toBe(false);
@@ -287,6 +333,7 @@ describe("PlannedWorkoutEditor", () => {
 
   it("opens repeated blocks from the summary editor", async () => {
     const wrapper = factory(repeatDraft());
+    await openLayout(wrapper);
 
     await wrapper.get('[aria-label="Edit summary"]').trigger("click");
 
@@ -303,6 +350,7 @@ describe("PlannedWorkoutEditor", () => {
 
   it("removes only the whole repeated block", async () => {
     const wrapper = factory(repeatWithSiblingDraft());
+    await openLayout(wrapper);
 
     expect(wrapper.findAll(".repeat-steps [aria-label^='Remove ']")).toHaveLength(0);
     await wrapper.get('[aria-label="Remove repeated block"]').trigger("click");
@@ -315,19 +363,19 @@ describe("PlannedWorkoutEditor", () => {
     expect(nodes[0].type).toBe("step");
   });
 
-  it("disables remove on the last remaining top-level block", async () => {
+  it("allows removing the last remaining top-level block", async () => {
     const wrapper = factory();
+    await openLayout(wrapper);
 
-    expect(
-      wrapper.get('[aria-label="Remove Z2 · Endurance"]').attributes("disabled")
-    ).toBeDefined();
     await wrapper.get('[aria-label="Remove Z2 · Endurance"]').trigger("click");
+    await new DOMWrapper(document.body.querySelector(".confirm-dialog .confirm")!).trigger("click");
 
-    expect(wrapper.props("modelValue").block_layout!.nodes).toHaveLength(1);
+    expect(wrapper.props("modelValue").block_layout!.nodes).toEqual([]);
   });
 
   it("adds a block or a repeat from the plus menu", async () => {
     const wrapper = factory();
+    await openLayout(wrapper);
 
     await wrapper.get('[aria-label="Add block"]').trigger("click");
     await wrapper
@@ -338,7 +386,7 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.props("modelValue").block_layout!.nodes).toHaveLength(2);
     expect(wrapper.props("modelValue").block_layout!.nodes[1]).toMatchObject({
       type: "step",
-      power: { basis: "ftp", min: 0.56, max: 0.75 },
+      power: { basis: "ftp", value: 0.65 },
     });
 
     await wrapper.get('[aria-label="Add block"]').trigger("click");
@@ -355,6 +403,7 @@ describe("PlannedWorkoutEditor", () => {
 
   it("converts a single block to a repeated block in place", async () => {
     const wrapper = factory();
+    await openLayout(wrapper);
 
     await wrapper.get('[aria-label="Convert Z2 · Endurance to repeated block"]').trigger("click");
 
@@ -372,7 +421,7 @@ describe("PlannedWorkoutEditor", () => {
         {
           type: "step",
           end: { kind: "time", duration_s: 180 },
-          power: { basis: "ftp", min: 0.56, max: 0.75 },
+          power: { basis: "ftp", value: 0.65 },
         },
       ],
     });
@@ -381,6 +430,7 @@ describe("PlannedWorkoutEditor", () => {
 
   it("converts a repeated block to its first inner step", async () => {
     const wrapper = factory(repeatDraft());
+    await openLayout(wrapper);
 
     await wrapper.get('[aria-label="Convert repeated block to single block"]').trigger("click");
 
@@ -389,7 +439,7 @@ describe("PlannedWorkoutEditor", () => {
     expect(nodes[0]).toMatchObject({
       type: "step",
       end: { kind: "time", duration_s: 300 },
-      power: { basis: "ftp", min: 1.0, max: 1.1 },
+      power: { basis: "ftp", value: 1.05 },
     });
     expect(wrapper.find('[aria-label="Repeated block"]').exists()).toBe(false);
     expect(wrapper.get(".step-card .title-text").text()).toContain("Z4 · Threshold");
@@ -397,6 +447,7 @@ describe("PlannedWorkoutEditor", () => {
 
   it("round-trips a single block through a repeated block", async () => {
     const wrapper = factory();
+    await openLayout(wrapper);
     const original = JSON.parse(JSON.stringify(wrapper.props("modelValue").block_layout!.nodes[0]));
 
     await wrapper.get('[aria-label="Convert Z2 · Endurance to repeated block"]').trigger("click");
@@ -406,8 +457,9 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.find('[aria-label="Repeated block"]').exists()).toBe(false);
   });
 
-  it("draws one group-coloured profile per top-level block, with repeats unrolled", () => {
+  it("draws one group-coloured profile per top-level block, with repeats unrolled", async () => {
     const wrapper = factory(repeatWithSiblingDraft());
+    await openLayout(wrapper);
 
     const profiles = wrapper.findAll(".power-profile");
     expect(profiles).toHaveLength(2);
@@ -438,7 +490,7 @@ describe("PlannedWorkoutEditor", () => {
     expect(barShades(wrapper).at(-1)).toBeCloseTo(0.603, 2);
   });
 
-  it("stripes the bar for a block with no power target", () => {
+  it("removes a legacy free block in favor of default power", () => {
     const value = draft();
     value.block_layout!.nodes = [
       {
@@ -451,8 +503,7 @@ describe("PlannedWorkoutEditor", () => {
     ];
     const wrapper = factory(value);
 
-    const bar = wrapper.get(".power-bar");
-    expect(bar.classes()).toContain("free");
-    expect((bar.element as HTMLElement).style.opacity).toBe("");
+    expect(wrapper.find(".power-bar").exists()).toBe(false);
+    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("57.5% MAP");
   });
 });

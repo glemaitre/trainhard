@@ -31,7 +31,7 @@ function template(
         },
       ],
       duration_behavior: "fill",
-      remaining_target: { basis: "free", value: null },
+      default_power: { basis: "map", value: 0.575 },
     },
     archived_at: null,
     created_at: "2026-01-01T00:00:00Z",
@@ -76,14 +76,11 @@ describe("WorkoutSessionsCard", () => {
 
     expect(wrapper.find("table").exists()).toBe(true);
     expect(wrapper.findAll("tbody tr")).toHaveLength(2);
-    expect(wrapper.findAll("thead th").map((header) => header.text())).toEqual([
-      "Session",
-      "Duration",
-      "Distance",
-      "TSS",
-      "IF",
-      "Block layout",
-    ]);
+    expect(
+      wrapper
+        .findAll("thead th")
+        .map((header) => (header.find("span").exists() ? header.get("span").text() : header.text()))
+    ).toEqual(["Session", "Duration", "Distance", "TSS", "IF", "Block layout"]);
     expect(wrapper.text()).toContain("1h00");
     expect(wrapper.text()).toContain("42");
     expect(wrapper.text()).toContain("0.65");

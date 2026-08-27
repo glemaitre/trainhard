@@ -6,6 +6,7 @@ import type { AthletePmc, PmcPoint, WorkoutSummary } from "../lib/api";
 import { workoutTss } from "../lib/activity";
 import { sportIcon, fmtDuration, fmtKm } from "../lib/format";
 import ExpandableCard from "./ExpandableCard.vue";
+import MetricHint from "./MetricHint.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -446,7 +447,10 @@ const cardIcon = computed(() =>
               <th class="num">Time</th>
               <th class="num">Distance</th>
               <th class="num">Elevation</th>
-              <th class="num">TSS</th>
+              <th class="num">
+                <span>TSS</span>
+                <MetricHint metric="tss" />
+              </th>
               <th class="num pmc-col">Fitness</th>
               <th class="num pmc-col">Fatigue</th>
               <th class="num pmc-col">Form</th>
@@ -650,6 +654,11 @@ const cardIcon = computed(() =>
 
 .weeks-table thead th.num {
   text-align: right;
+  white-space: nowrap;
+}
+
+.weeks-table thead th.num span {
+  margin-right: var(--numbers-4);
 }
 
 .weeks-table tbody td {

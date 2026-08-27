@@ -3,8 +3,10 @@ from __future__ import annotations
 import uuid
 from datetime import date
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
+from trainhard.domain.workouts.templates import FTP_OVER_MAP
 from trainhard.infrastructure.database.models import Workout
 
 
@@ -146,6 +148,14 @@ def test_planned_workout_without_template(
     assert body["template_group"] == "power_interval"
     assert body["estimated_duration_h"] == 1.0
     assert body["estimated_tss"] > 0
+    source = body["snapshot_source_block_layout"]
+    assert source["nodes"][0]["power"]["basis"] == "ftp"
+    assert source["nodes"][0]["power"]["value"] == pytest.approx(0.655)
+    assert "min" not in source["nodes"][0]["power"]
+    assert "max" not in source["nodes"][0]["power"]
+    assert source["default_power"]["basis"] == "map"
+    assert source["default_power"]["value"] == 0.575
+    assert "remaining_target" not in source
 
     patched = client.patch(
         f"/api/athletes/{athlete_id}/planned-workouts/{body['id']}",
@@ -264,7 +274,7 @@ def test_template_catalog_is_readable_by_athletes_and_writable_by_coaches(
                 }
             ],
             "duration_behavior": "repeat",
-            "remaining_target": {"basis": "ftp", "value": 0.6},
+            "default_power": {"basis": "ftp", "value": 0.6},
         },
     }
     forbidden = client.post("/api/workout-templates", headers=athlete_headers, json=payload)
@@ -272,6 +282,51 @@ def test_template_catalog_is_readable_by_athletes_and_writable_by_coaches(
     created = client.post("/api/workout-templates", headers=coach_headers, json=payload)
     assert created.status_code == 200, created.text
     assert created.json()["id"] == template_id
+    assert created.json()["block_layout"]["duration_behavior"] == "fill"
+
+
+def test_template_estimate_covers_default_power_for_leftover_duration(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    template_id = f"test-leftover-{uuid.uuid4().hex[:8]}"
+    created = client.post(
+        "/api/workout-templates",
+        headers=headers,
+        json={
+            "id": template_id,
+            "name": "Leftover fill",
+            "group": "endurance",
+            "description": "Half the ride is default power",
+            "default_duration_s": 1200,
+            "block_layout": {
+                "nodes": [
+                    {
+                        "type": "step",
+                        "duration_s": 600,
+                        "label": "Threshold",
+                        "power": {"basis": "ftp", "value": 1.0},
+                    }
+                ],
+                "duration_behavior": "fill",
+                "default_power": {"basis": "map", "value": 0.575},
+            },
+        },
+    )
+    assert created.status_code == 200, created.text
+
+    listed = client.get("/api/workout-templates", headers=headers)
+    template = next(row for row in listed.json() if row["id"] == template_id)
+
+    default_pct_ftp = 0.575 / FTP_OVER_MAP
+    intensity = ((600 * 1.0**4 + 600 * default_pct_ftp**4) / 1200) ** 0.25
+    assert template["duration_h"] == pytest.approx(1200 / 3600)
+    assert template["intensity_factor"] == pytest.approx(intensity)
+    assert template["tss"] == pytest.approx(1200 / 3600 * intensity**2 * 100)
+    assert [(seg["label"], seg["duration_s"]) for seg in template["segments"]] == [
+        ("Threshold", 600),
+        ("Default power", 600),
+    ]
 
 
 def test_native_threshold_snapshot_is_immutable_and_linked_plan_rejects_patch(
@@ -313,7 +368,7 @@ def test_native_threshold_snapshot_is_immutable_and_linked_plan_rejects_patch(
                 }
             ],
             "duration_behavior": "fill",
-            "remaining_target": {"basis": "map", "value": 0.5},
+            "default_power": {"basis": "map", "value": 0.5},
         },
     }
     created_template = client.post(

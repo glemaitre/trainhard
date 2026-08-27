@@ -10,7 +10,7 @@ import type {
 } from "../lib/api";
 import { fmtActivityWhen } from "../lib/format";
 import { TEMPLATE_GROUPS, templateGroupColor } from "../lib/templateGroups";
-import { nodeDurationS, powerTargetLabel, timeStep } from "../lib/blockLayout";
+import { fallbackBlockLayout, nodeDurationS, powerTargetLabel } from "../lib/blockLayout";
 import { addDaysIso } from "../lib/timeWindow";
 import DropdownMenu from "./DropdownMenu.vue";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
@@ -38,11 +38,8 @@ const sessionGroup = ref<TemplateGroup>("endurance");
 function blankDraft(): PlannedWorkoutPatch {
   return {
     name: "",
-    block_layout: {
-      nodes: [timeStep("Free", 3600, "free", null)],
-      duration_behavior: "fill",
-      remaining_target: { basis: "free", value: null },
-    },
+    total_duration_s: 3600,
+    block_layout: fallbackBlockLayout(),
     notes: null,
   };
 }
@@ -90,6 +87,13 @@ function close() {
   if (!saving.value) emit("cancel");
 }
 
+function resetDraft() {
+  selectedId.value = null;
+  sessionGroup.value = "endurance";
+  overrides.value = blankDraft();
+  saveError.value = null;
+}
+
 function shiftDay(days: number) {
   selectedDay.value = addDaysIso(selectedDay.value, days);
 }
@@ -130,10 +134,7 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return;
-    selectedId.value = null;
-    sessionGroup.value = "endurance";
-    overrides.value = blankDraft();
-    saveError.value = null;
+    resetDraft();
     void load();
   },
   { immediate: true }
@@ -262,11 +263,21 @@ watch(selected, (template) => {
                   <strong>{{ template.name }}</strong>
                   <span>
                     {{ Math.round((template.default_duration_s ?? 0) / 60) }} min ·
-                    {{ Math.round(template.tss) }} TSS
+                    {{ Math.round(template.tss) }} TSS ·
+                    {{ template.intensity_factor.toFixed(2) }} IF
                   </span>
                 </button>
               </template>
             </DropdownMenu>
+            <button
+              type="button"
+              class="clear"
+              data-testid="clear-template"
+              :disabled="selectedId == null && (overrides.block_layout?.nodes.length ?? 0) === 0"
+              @click="resetDraft"
+            >
+              Clear
+            </button>
           </div>
         </section>
         <PlannedWorkoutEditor
@@ -275,6 +286,7 @@ watch(selected, (template) => {
           :group-editable="selected === null"
           :ftp-watts="ftpWatts"
           :map-watts="mapWatts"
+          :reveal-block-layout="selected !== null"
           data-testid="planned-workout-editor"
         />
       </template>
@@ -297,6 +309,7 @@ watch(selected, (template) => {
 .picker-list {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--numbers-8);
 }
 
@@ -337,6 +350,29 @@ watch(selected, (template) => {
 
 .group-trigger.open i {
   transform: rotate(180deg);
+}
+
+.clear {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--numbers-8) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--background-card);
+  color: var(--content-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-control);
+}
+
+.clear:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.clear:hover:not(:disabled) {
+  border-color: var(--border-brand);
+  color: var(--content-primary);
 }
 
 .template {

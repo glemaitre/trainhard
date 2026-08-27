@@ -3,7 +3,6 @@ import { computed, ref } from "vue";
 import type {
   CadenceTarget,
   HeartRateTarget,
-  PowerBasis,
   PowerTarget,
   BlockLayoutNode,
   BlockLayoutStep,
@@ -22,7 +21,9 @@ import {
 import { TEMPLATE_GROUPS } from "../lib/templateGroups";
 import DurationInput from "./DurationInput.vue";
 import MarkdownNote from "./MarkdownNote.vue";
+import MetricHint from "./MetricHint.vue";
 import NumericInput from "./NumericInput.vue";
+import PowerTargetFields from "./PowerTargetFields.vue";
 import WorkoutBlockLayoutProfile from "./WorkoutBlockLayoutProfile.vue";
 
 const props = withDefaults(
@@ -38,10 +39,10 @@ const emit = defineEmits<{ "update:modelValue": [value: WorkoutTemplateCreate] }
 
 const selected = ref<{ node: number; child?: number }>({ node: 0 });
 
-const PRESETS: Record<TemplateGroup, { nodes: BlockLayoutNode[]; remainingTarget: PowerTarget }> = {
+const PRESETS: Record<TemplateGroup, { nodes: BlockLayoutNode[]; defaultPower: PowerTarget }> = {
   endurance: {
     nodes: [timeStep("One-hour endurance block", 3600, "ftp", 0.65)],
-    remainingTarget: { basis: "ftp", value: 0.65 },
+    defaultPower: { basis: "map", value: 0.575 },
   },
   sprint: {
     nodes: [
@@ -49,11 +50,11 @@ const PRESETS: Record<TemplateGroup, { nodes: BlockLayoutNode[]; remainingTarget
       {
         type: "repeat",
         count: 8,
-        nodes: [timeStep("Maximal burst", 10, "free", null), timeStep("Recovery", 180, "ftp", 0.5)],
+        nodes: [timeStep("Maximal burst", 10, "map", 2.0), timeStep("Recovery", 180, "ftp", 0.5)],
       },
       timeStep("Cooldown", 600, "ftp", 0.5),
     ],
-    remainingTarget: { basis: "ftp", value: 0.55 },
+    defaultPower: { basis: "map", value: 0.575 },
   },
   power_interval: {
     nodes: [
@@ -65,7 +66,7 @@ const PRESETS: Record<TemplateGroup, { nodes: BlockLayoutNode[]; remainingTarget
       },
       timeStep("Cooldown", 600, "ftp", 0.5),
     ],
-    remainingTarget: { basis: "ftp", value: 0.55 },
+    defaultPower: { basis: "map", value: 0.575 },
   },
   cadence_force: {
     nodes: [
@@ -84,7 +85,7 @@ const PRESETS: Record<TemplateGroup, { nodes: BlockLayoutNode[]; remainingTarget
       },
       timeStep("Cooldown", 600, "ftp", 0.5),
     ],
-    remainingTarget: { basis: "ftp", value: 0.55 },
+    defaultPower: { basis: "map", value: 0.575 },
   },
 };
 
@@ -133,7 +134,7 @@ function applyPreset(group: TemplateGroup) {
   draft.group = group;
   draft.block_layout.nodes = structuredClone(preset.nodes);
   draft.block_layout.duration_behavior = "fill";
-  draft.block_layout.remaining_target = structuredClone(preset.remainingTarget);
+  draft.block_layout.default_power = structuredClone(preset.defaultPower);
   selected.value = { node: 0 };
   commit(draft);
 }
@@ -150,30 +151,6 @@ function patchSelected(patch: Partial<BlockLayoutStep>) {
     draft.block_layout.nodes[selected.value.node] = { ...node, ...patch };
   }
   commit(draft);
-}
-
-function updatePowerBasis(basis: PowerBasis) {
-  const step = selectedStep.value;
-  if (!step) return;
-  patchSelected({
-    power: {
-      basis,
-      value: basis === "free" ? null : (step.power.value ?? step.power.min ?? 0.75),
-      min: null,
-      max: null,
-    },
-  });
-}
-
-function updatePowerMode(band: boolean) {
-  const step = selectedStep.value;
-  if (!step || step.power.basis === "free") return;
-  const mid = step.power.value ?? ((step.power.min ?? 0.8) + (step.power.max ?? 0.9)) / 2;
-  patchSelected({
-    power: band
-      ? { basis: step.power.basis, value: null, min: mid * 0.95, max: mid * 1.05 }
-      : { basis: step.power.basis, value: mid, min: null, max: null },
-  });
 }
 
 function updateCadence(enabled: boolean) {
@@ -214,7 +191,7 @@ function updateEndKind(kind: "time" | "distance" | "open") {
 
 function addStep() {
   const draft = cloneDraft();
-  draft.block_layout.nodes.push(timeStep("New step", 300, "free", null));
+  draft.block_layout.nodes.push(timeStep("Z2 · Endurance", 300, "ftp", 0.65));
   selected.value = { node: draft.block_layout.nodes.length - 1 };
   commit(draft);
 }
@@ -232,7 +209,6 @@ function addRepeat() {
 
 function removeNode(index: number) {
   const draft = cloneDraft();
-  if (draft.block_layout.nodes.length === 1) return;
   draft.block_layout.nodes.splice(index, 1);
   selected.value = { node: Math.max(0, index - 1) };
   commit(draft);
@@ -250,16 +226,6 @@ function nodeWidth(node: BlockLayoutNode): number {
   if (node.type === "step")
     return Math.max(stepDurationS(node), node.end.kind === "open" ? 240 : 60);
   return Math.max(1, nodeDurationS(node));
-}
-
-function powerInputValue(target: PowerTarget): number | null {
-  if (target.basis === "free") return null;
-  const raw = target.value ?? target.min ?? 0;
-  return target.basis === "watts" ? raw : Math.round(raw * 1000) / 10;
-}
-
-function parsePowerInput(basis: PowerBasis, value: number): number {
-  return basis === "watts" ? value : value / 100;
 }
 </script>
 
@@ -351,8 +317,14 @@ function parsePowerInput(basis: PowerBasis, value: number): number {
 
     <div class="stats">
       <span>{{ Math.round(estimate.duration_s / 60) }} min</span>
-      <span>IF {{ estimate.intensity_factor.toFixed(2) }}</span>
-      <span>TSS {{ Math.round(estimate.tss) }}</span>
+      <span>
+        IF {{ estimate.intensity_factor.toFixed(2) }}
+        <MetricHint metric="if" />
+      </span>
+      <span>
+        TSS {{ Math.round(estimate.tss) }}
+        <MetricHint metric="tss" />
+      </span>
     </div>
     <WorkoutBlockLayoutProfile
       :block-layout="modelValue.block_layout"
@@ -385,14 +357,7 @@ function parsePowerInput(basis: PowerBasis, value: number): number {
               />
               times
             </label>
-            <button
-              type="button"
-              class="remove"
-              :disabled="modelValue.block_layout.nodes.length === 1"
-              @click="removeNode(nodeIndex)"
-            >
-              Remove
-            </button>
+            <button type="button" class="remove" @click="removeNode(nodeIndex)">Remove</button>
           </div>
           <div class="repeat-track">
             <button
@@ -483,90 +448,11 @@ function parsePowerInput(basis: PowerBasis, value: number): number {
           />
         </label>
       </template>
-      <label>
-        Power
-        <select
-          aria-label="Power basis"
-          :value="selectedStep.power.basis"
-          @change="updatePowerBasis(($event.target as HTMLSelectElement).value as PowerBasis)"
-        >
-          <option value="ftp">FTP</option>
-          <option value="map">MAP</option>
-          <option value="watts">Watts</option>
-          <option value="free">Free</option>
-        </select>
-      </label>
-      <label v-if="selectedStep.power.basis !== 'free'" class="band-toggle">
-        <input
-          type="checkbox"
-          :checked="selectedStep.power.min != null"
-          @change="updatePowerMode(($event.target as HTMLInputElement).checked)"
-        />
-        Band
-      </label>
-      <label v-if="selectedStep.power.basis !== 'free' && selectedStep.power.min == null">
-        Target
-        <NumericInput
-          aria-label="Power value"
-          :integer="selectedStep.power.basis === 'watts'"
-          :min="0"
-          :model-value="powerInputValue(selectedStep.power)"
-          @update:model-value="
-            (value) => {
-              const step = selectedStep;
-              if (value == null || step == null) return;
-              patchSelected({
-                power: {
-                  ...step.power,
-                  value: parsePowerInput(step.power.basis, value),
-                },
-              });
-            }
-          "
-        />
-      </label>
-      <template v-else-if="selectedStep.power.min != null && selectedStep.power.max != null">
-        <label>
-          Min
-          <NumericInput
-            :integer="selectedStep.power.basis === 'watts'"
-            :min="0"
-            :model-value="powerInputValue({ ...selectedStep.power, value: selectedStep.power.min })"
-            @update:model-value="
-              (value) => {
-                const step = selectedStep;
-                if (value == null || step == null) return;
-                patchSelected({
-                  power: {
-                    ...step.power,
-                    min: parsePowerInput(step.power.basis, value),
-                  },
-                });
-              }
-            "
-          />
-        </label>
-        <label>
-          Max
-          <NumericInput
-            :integer="selectedStep.power.basis === 'watts'"
-            :min="0"
-            :model-value="powerInputValue({ ...selectedStep.power, value: selectedStep.power.max })"
-            @update:model-value="
-              (value) => {
-                const step = selectedStep;
-                if (value == null || step == null) return;
-                patchSelected({
-                  power: {
-                    ...step.power,
-                    max: parsePowerInput(step.power.basis, value),
-                  },
-                });
-              }
-            "
-          />
-        </label>
-      </template>
+      <PowerTargetFields
+        label="Power"
+        :model-value="selectedStep.power"
+        @update:model-value="(power) => patchSelected({ power })"
+      />
       <label class="cadence-toggle">
         <input
           type="checkbox"
@@ -627,63 +513,40 @@ function parsePowerInput(basis: PowerBasis, value: number): number {
           @update:model-value="(value) => updateHrValue('max', value)"
         />
       </template>
+      <button
+        v-if="selected.child == null"
+        type="button"
+        class="remove"
+        aria-label="Remove selected block"
+        @click="removeNode(selected.node)"
+      >
+        Remove
+      </button>
     </div>
 
     <fieldset class="behavior">
-      <legend>If the session is longer than the recipe</legend>
-      <label>
-        <input
-          type="radio"
-          :checked="modelValue.block_layout.duration_behavior === 'fill'"
-          @change="
+      <legend>Default power</legend>
+      <PowerTargetFields
+        :model-value="
+          modelValue.block_layout.default_power ?? {
+            basis: 'map',
+            value: 0.575,
+          }
+        "
+        basis-aria-label="Default power basis"
+        value-aria-label="Default power value"
+        @update:model-value="
+          (power) =>
             commit({
               ...modelValue,
               block_layout: {
                 ...modelValue.block_layout,
                 duration_behavior: 'fill',
-                remaining_target: modelValue.block_layout.remaining_target ?? {
-                  basis: 'ftp',
-                  value: 0.65,
-                },
+                default_power: power,
               },
             })
-          "
-        />
-        Fill remaining at
-      </label>
-      <select
-        v-if="modelValue.block_layout.duration_behavior === 'fill'"
-        :value="modelValue.block_layout.remaining_target?.basis ?? 'ftp'"
-        @change="
-          commit({
-            ...modelValue,
-            block_layout: {
-              ...modelValue.block_layout,
-              remaining_target: {
-                basis: ($event.target as HTMLSelectElement).value as PowerBasis,
-                value: ($event.target as HTMLSelectElement).value === 'free' ? null : 0.65,
-              },
-            },
-          })
         "
-      >
-        <option value="ftp">endurance FTP</option>
-        <option value="map">endurance MAP</option>
-        <option value="free">free ride</option>
-      </select>
-      <label>
-        <input
-          type="radio"
-          :checked="modelValue.block_layout.duration_behavior === 'repeat'"
-          @change="
-            commit({
-              ...modelValue,
-              block_layout: { ...modelValue.block_layout, duration_behavior: 'repeat' },
-            })
-          "
-        />
-        Repeat the last block
-      </label>
+      />
     </fieldset>
   </div>
 </template>
@@ -730,6 +593,12 @@ function parsePowerInput(basis: PowerBasis, value: number): number {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--numbers-8);
+}
+
+.stats span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--numbers-4);
 }
 
 .preset-row span,
@@ -811,15 +680,13 @@ function parsePowerInput(basis: PowerBasis, value: number): number {
   border-radius: var(--radius-sm);
 }
 
-.cadence-toggle,
-.band-toggle {
+.cadence-toggle {
   display: flex !important;
   flex-direction: row;
   align-items: center;
 }
 
 .cadence-toggle input,
-.band-toggle input,
 .behavior input {
   width: auto;
 }

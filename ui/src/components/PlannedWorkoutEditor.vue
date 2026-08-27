@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type {
   PlannedWorkoutPatch,
   BlockLayoutNode,
   BlockLayoutStep,
+  PowerTarget,
   TemplateGroup,
   BlockLayout,
 } from "../lib/api";
@@ -12,7 +13,10 @@ import {
   MAX_DISTANCE_KM,
   estimateBlockLayout,
   expandBlockLayout,
+  fallbackBlockLayout,
   flattenBlockLayout,
+  formatPowerTarget,
+  normalizeBlockLayout,
   powerTargetLabel,
   stepDurationS,
   stepPctFtp,
@@ -27,6 +31,8 @@ import MenuSelect, { type MenuSelectOption } from "./MenuSelect.vue";
 import NumericInput from "./NumericInput.vue";
 import BlockLayoutStepCard from "./BlockLayoutStepCard.vue";
 import MarkdownNote from "./MarkdownNote.vue";
+import MetricHint from "./MetricHint.vue";
+import PowerTargetFields from "./PowerTargetFields.vue";
 
 /** Intensity that reaches the bar's darkest shade, so shades compare across sessions. */
 const POWER_CEILING_PCT_FTP = 1.5;
@@ -38,8 +44,9 @@ const props = withDefaults(
     groupEditable?: boolean;
     ftpWatts?: number | null;
     mapWatts?: number | null;
+    revealBlockLayout?: boolean;
   }>(),
-  { groupEditable: true }
+  { groupEditable: true, revealBlockLayout: false }
 );
 const emit = defineEmits<{
   "update:modelValue": [value: PlannedWorkoutPatch];
@@ -50,6 +57,7 @@ const editingTitle = ref(false);
 const editingMetrics = ref(false);
 const editingRepeat = ref<number | null>(null);
 const pendingRepeatRemove = ref<number | null>(null);
+const summaryCard = ref<{ expand: () => void; collapse: () => void } | null>(null);
 
 const groupOptions = computed<MenuSelectOption[]>(() =>
   TEMPLATE_GROUPS.map((item) => ({ value: item.value, label: item.label }))
@@ -57,13 +65,8 @@ const groupOptions = computed<MenuSelectOption[]>(() =>
 const groupLabel = computed(() => templateGroupLabel(props.group) ?? props.group);
 const groupColor = computed(() => templateGroupColor(props.group) ?? "var(--color-brand)");
 
-const blockLayout = computed<BlockLayout>(
-  () =>
-    props.modelValue.block_layout ?? {
-      nodes: [timeStep("Free", props.modelValue.total_duration_s ?? 3600, "free", null)],
-      duration_behavior: "fill",
-      remaining_target: { basis: "free", value: null },
-    }
+const blockLayout = computed<BlockLayout>(() =>
+  normalizeBlockLayout(props.modelValue.block_layout ?? fallbackBlockLayout())
 );
 
 const estimate = computed(() => {
@@ -85,6 +88,13 @@ const summaryDuration = computed(() => {
   const seconds = props.modelValue.total_duration_s ?? estimate.value.duration_s;
   return seconds > 0 ? seconds / 3600 : null;
 });
+const defaultPowerLabel = computed(() =>
+  formatPowerTarget(
+    blockLayout.value.default_power ?? { basis: "map", value: 0.575 },
+    props.ftpWatts,
+    props.mapWatts
+  )
+);
 
 /**
  * Vertical profile of one top-level block, the horizontal session sparkline
@@ -117,6 +127,13 @@ function commitBlockLayout(next: BlockLayout) {
   update({ block_layout: next });
 }
 
+function patchDefaultPower(power: PowerTarget) {
+  const next = cloneBlockLayout();
+  next.duration_behavior = "fill";
+  next.default_power = power;
+  commitBlockLayout(next);
+}
+
 function cloneBlockLayout(): BlockLayout {
   return JSON.parse(JSON.stringify(blockLayout.value)) as BlockLayout;
 }
@@ -143,7 +160,6 @@ function updateRepeatCount(nodeIndex: number, count: number) {
 }
 
 function removeNode(nodeIndex: number) {
-  if (blockLayout.value.nodes.length === 1) return;
   const next = cloneBlockLayout();
   next.nodes.splice(nodeIndex, 1);
   editingRepeat.value = null;
@@ -159,11 +175,7 @@ function confirmRemoveRepeat() {
 
 function addStep() {
   const next = cloneBlockLayout();
-  next.nodes.push(
-    timeStep("Z2 · Endurance", 300, "ftp", null, {
-      power: { basis: "ftp", value: null, min: 0.56, max: 0.75 },
-    })
-  );
+  next.nodes.push(timeStep("Z2 · Endurance", 300, "ftp", 0.65));
   commitBlockLayout(next);
 }
 
@@ -173,12 +185,8 @@ function addRepeat() {
     type: "repeat",
     count: 4,
     nodes: [
-      timeStep("Z4 · Threshold", 300, "ftp", null, {
-        power: { basis: "ftp", value: null, min: 0.91, max: 1.05 },
-      }),
-      timeStep("Z2 · Endurance", 180, "ftp", null, {
-        power: { basis: "ftp", value: null, min: 0.56, max: 0.75 },
-      }),
+      timeStep("Z4 · Threshold", 300, "ftp", 0.98),
+      timeStep("Z2 · Endurance", 180, "ftp", 0.65),
     ],
   });
   commitBlockLayout(next);
@@ -191,12 +199,7 @@ function convertToRepeat(nodeIndex: number) {
   next.nodes[nodeIndex] = {
     type: "repeat",
     count: 4,
-    nodes: [
-      node,
-      timeStep("Z2 · Endurance", 180, "ftp", null, {
-        power: { basis: "ftp", value: null, min: 0.56, max: 0.75 },
-      }),
-    ],
+    nodes: [node, timeStep("Z2 · Endurance", 180, "ftp", 0.65)],
   };
   commitBlockLayout(next);
 }
@@ -211,6 +214,16 @@ function convertToStep(nodeIndex: number) {
   editingRepeat.value = null;
   commitBlockLayout(next);
 }
+
+watch(
+  () => props.revealBlockLayout,
+  async (open, wasOpen) => {
+    await nextTick();
+    if (open) summaryCard.value?.expand();
+    else if (wasOpen) summaryCard.value?.collapse();
+  },
+  { immediate: true }
+);
 </script>
 
 <template>
@@ -256,9 +269,9 @@ function convertToStep(nodeIndex: number) {
     </ExpandableCard>
 
     <ExpandableCard
+      ref="summaryCard"
       title="Summary"
       icon="fa-solid fa-clock"
-      initially-expanded
       aria-label="Workout summary"
     >
       <template #actions>
@@ -292,8 +305,17 @@ function convertToStep(nodeIndex: number) {
           <span class="caption">
             <i class="fa-solid fa-bolt" aria-hidden="true" />
             TSS
+            <MetricHint metric="tss" />
           </span>
           <strong>{{ fmtNumber(estimate.tss) }}</strong>
+        </div>
+        <div>
+          <span class="caption">
+            <i class="fa-solid fa-gauge-high" aria-hidden="true" />
+            IF
+            <MetricHint metric="if" />
+          </span>
+          <strong>{{ fmtNumber(estimate.intensity_factor, 2) }}</strong>
         </div>
         <div>
           <span class="caption">
@@ -301,6 +323,13 @@ function convertToStep(nodeIndex: number) {
             Group
           </span>
           <strong>{{ groupLabel }}</strong>
+        </div>
+        <div>
+          <span class="caption">
+            <i class="fa-solid fa-bolt" aria-hidden="true" />
+            Default power
+          </span>
+          <strong>{{ defaultPowerLabel }}</strong>
         </div>
       </div>
 
@@ -342,8 +371,17 @@ function convertToStep(nodeIndex: number) {
           <span class="caption">
             <i class="fa-solid fa-bolt" aria-hidden="true" />
             TSS
+            <MetricHint metric="tss" />
           </span>
           <strong>{{ fmtNumber(estimate.tss) }}</strong>
+        </div>
+        <div class="metric">
+          <span class="caption">
+            <i class="fa-solid fa-gauge-high" aria-hidden="true" />
+            IF
+            <MetricHint metric="if" />
+          </span>
+          <strong>{{ fmtNumber(estimate.intensity_factor, 2) }}</strong>
         </div>
         <div v-if="groupEditable" class="field">
           <span class="caption">
@@ -365,6 +403,18 @@ function convertToStep(nodeIndex: number) {
           </span>
           <strong>{{ groupLabel }}</strong>
         </div>
+        <fieldset class="duration-policy">
+          <legend class="caption">
+            <i class="fa-solid fa-bolt" aria-hidden="true" />
+            Default power
+          </legend>
+          <PowerTargetFields
+            :model-value="blockLayout.default_power ?? { basis: 'map', value: 0.575 }"
+            basis-aria-label="Default power basis"
+            value-aria-label="Default power value"
+            @update:model-value="patchDefaultPower"
+          />
+        </fieldset>
       </div>
 
       <template #expandableContent>
@@ -487,10 +537,8 @@ function convertToStep(nodeIndex: number) {
                     class="icon-action danger"
                     aria-label="Remove repeated block"
                     title="Remove"
-                    :disabled="blockLayout.nodes.length === 1"
                     @click="
                       () => {
-                        if (blockLayout.nodes.length === 1) return;
                         pendingRepeatRemove = nodeIndex;
                       }
                     "
@@ -520,7 +568,6 @@ function convertToStep(nodeIndex: number) {
                 :ftp-watts="ftpWatts"
                 :map-watts="mapWatts"
                 :editing="editingMetrics || null"
-                :removable="blockLayout.nodes.length > 1"
                 convertible
                 @patch="patchStep(nodeIndex, null, $event)"
                 @remove="removeNode(nodeIndex)"
@@ -583,7 +630,7 @@ function convertToStep(nodeIndex: number) {
 .summary-stats {
   display: grid;
   gap: var(--numbers-12);
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .summary-stats div {
@@ -642,7 +689,7 @@ label,
   min-width: 0;
 }
 
-.summary-fields :deep(.trigger) {
+.field :deep(.trigger) {
   width: 100%;
   max-width: none;
   font-size: inherit;
@@ -803,6 +850,21 @@ h3 {
 .add-option:hover {
   background: var(--background-hover);
   color: var(--color-brand);
+}
+
+.duration-policy {
+  display: grid;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  gap: var(--numbers-4);
+  grid-column: 1 / -1;
+  justify-items: start;
+}
+
+.duration-policy legend {
+  padding: 0;
 }
 
 @media (width <= 760px) {

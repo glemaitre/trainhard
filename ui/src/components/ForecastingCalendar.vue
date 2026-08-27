@@ -8,6 +8,7 @@ import type {
 } from "../lib/api";
 import { workoutTss, type ActivityDescriptor } from "../lib/activity";
 import CalendarEntry from "./CalendarEntry.vue";
+import MetricHint from "./MetricHint.vue";
 import ResizablePlot from "./ResizablePlot.vue";
 import TemplatePickerModal from "./TemplatePickerModal.vue";
 
@@ -451,7 +452,9 @@ defineExpose({ reload: reloadSpan });
             <div class="cell-head">
               <span class="cell-day">{{ c.label }}</span>
               <span v-if="dayLoadLabel(c.iso, c.isPast)" class="cell-load">
+                <i class="fa-solid fa-bolt" aria-hidden="true" />
                 {{ dayLoadLabel(c.iso, c.isPast) }}
+                <MetricHint metric="tss" />
               </span>
             </div>
             <div class="chips">
@@ -596,9 +599,12 @@ defineExpose({ reload: reloadSpan });
 }
 
 .cell-load {
+  display: inline-flex;
+  align-items: center;
   color: var(--content-tertiary);
   font-size: var(--text-size-caption);
   font-variant-numeric: tabular-nums;
+  gap: var(--numbers-4);
 }
 
 /* An empty slot that only shows up when the day is hovered or focused, so the

@@ -1,6 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
+import FloatingTooltip from "./FloatingTooltip.vue";
 
 describe("ChartLegendSelect", () => {
   it("puts a single range on the title row", () => {
@@ -42,14 +43,18 @@ describe("ChartLegendSelect", () => {
       props: { title: "Fitness–Fatigue", range: { start: "May 24, 2026", end: "Aug 22, 2026" } },
       slots: {
         info: `
-          <button type="button" class="legend-info-btn" aria-label="Model details">
-            <i class="fa-solid fa-circle-info"></i>
-          </button>
+          <FloatingTooltip text="Model details">
+            <button type="button" class="model-info-button" aria-label="Model details">
+              <i class="fa-solid fa-circle-info"></i>
+            </button>
+          </FloatingTooltip>
         `,
       },
+      global: { components: { FloatingTooltip } },
     });
 
-    expect(wrapper.get(".info .legend-info-btn").attributes("aria-label")).toBe("Model details");
-    expect(wrapper.get("[data-dropdown-trigger]").find(".legend-info-btn").exists()).toBe(false);
+    expect(wrapper.get(".info .model-info-button").attributes("aria-label")).toBe("Model details");
+    expect(wrapper.get(".info").findComponent(FloatingTooltip).props("text")).toBe("Model details");
+    expect(wrapper.get("[data-dropdown-trigger]").find(".model-info-button").exists()).toBe(false);
   });
 });

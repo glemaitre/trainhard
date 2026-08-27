@@ -287,36 +287,37 @@ class PowerTarget(BaseModel):
 
     basis: PowerBasis
     value: float | None = Field(default=None, gt=0)
-    min: float | None = Field(default=None, gt=0)
-    max: float | None = Field(default=None, gt=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def collapse_legacy_band(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        migrated = {key: value for key, value in data.items() if key not in {"min", "max"}}
+        if migrated.get("value") is None:
+            lo, hi = data.get("min"), data.get("max")
+            if lo is not None and hi is not None:
+                migrated["value"] = (lo + hi) / 2
+            elif lo is not None:
+                migrated["value"] = lo
+            elif hi is not None:
+                migrated["value"] = hi
+        return migrated
 
     @model_validator(mode="after")
     def validate_value(self) -> PowerTarget:
-        has_point = self.value is not None
-        has_band = self.min is not None or self.max is not None
         if self.basis == "free":
-            if has_point or has_band:
-                raise ValueError("free power targets cannot have a value or band")
+            if self.value is not None:
+                raise ValueError("free power targets cannot have a value")
             return self
-        if has_point and has_band:
-            raise ValueError("power targets cannot mix a point value with a band")
-        if has_band:
-            if self.min is None or self.max is None:
-                raise ValueError("power bands require both min and max")
-            if self.min > self.max:
-                raise ValueError("power min cannot exceed max")
-            return self
-        if not has_point:
-            raise ValueError(f"{self.basis} power targets require a value or a min/max band")
+        if self.value is None:
+            raise ValueError(f"{self.basis} power targets require a value")
         return self
 
     def midpoint(self) -> float | None:
         if self.basis == "free":
             return None
-        if self.value is not None:
-            return self.value
-        assert self.min is not None and self.max is not None
-        return (self.min + self.max) / 2
+        return self.value
 
 
 class CadenceTarget(BaseModel):
@@ -414,19 +415,53 @@ BlockLayoutNode = Annotated[
 BlockLayoutRepeat.model_rebuild()
 
 
+def _remove_free_power_nodes(nodes: Any) -> list[Any]:
+    if not isinstance(nodes, list):
+        return nodes
+    measurable: list[Any] = []
+    for node in nodes:
+        if not isinstance(node, dict):
+            measurable.append(node)
+        elif node.get("type") == "repeat":
+            children = _remove_free_power_nodes(node.get("nodes", []))
+            if children:
+                measurable.append({**node, "nodes": children})
+        elif not isinstance(node.get("power"), dict) or node["power"].get("basis") != "free":
+            measurable.append(node)
+    return measurable
+
+
 class BlockLayout(BaseModel):
     """Ordered workout nodes plus optional duration-extension behavior."""
 
     model_config = ConfigDict(extra="forbid")
 
-    nodes: list[BlockLayoutNode] = Field(min_length=1)
-    duration_behavior: Literal["repeat", "fill"] = "fill"
-    remaining_target: PowerTarget | None = None
+    nodes: list[BlockLayoutNode]
+    duration_behavior: Literal["fill"] = "fill"
+    default_power: PowerTarget | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def migrate_remaining_target(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        remaining = data.get("remaining_target")
+        migrated = {key: value for key, value in data.items() if key != "remaining_target"}
+        if "default_power" not in migrated and remaining is not None:
+            migrated["default_power"] = remaining
+        migrated["duration_behavior"] = "fill"
+        default_power = migrated.get("default_power")
+        if default_power is None or (
+            isinstance(default_power, dict) and default_power.get("basis") == "free"
+        ):
+            migrated["default_power"] = {"basis": "map", "value": 0.575}
+        migrated["nodes"] = _remove_free_power_nodes(migrated.get("nodes", []))
+        return migrated
 
     @model_validator(mode="after")
     def validate_fill_target(self) -> BlockLayout:
-        if self.duration_behavior == "fill" and self.remaining_target is None:
-            raise ValueError("fill block layouts require remaining_target")
+        if self.default_power is None or self.default_power.basis == "free":
+            raise ValueError("block layouts require a measurable default_power")
         return self
 
 
@@ -487,7 +522,7 @@ def _resolve_power(
     ftp_watts: float | None,
     map_watts: float | None,
 ) -> tuple[float | None, float, float | None, float | None]:
-    """Return midpoint watts, midpoint %FTP, and optional watt band bounds."""
+    """Return watts, %FTP, and the same watt bounds used by compliance."""
 
     if target.basis == "free":
         return None, 0.0, None, None
@@ -508,10 +543,6 @@ def _resolve_power(
         return raw, raw / ftp_watts if ftp_watts is not None else 0.0
 
     resolved, pct_ftp = as_watts_and_pct(midpoint)
-    if target.min is not None and target.max is not None:
-        lo, _ = as_watts_and_pct(target.min)
-        hi, _ = as_watts_and_pct(target.max)
-        return resolved, pct_ftp, lo, hi
     return resolved, pct_ftp, resolved, resolved
 
 
@@ -570,25 +601,25 @@ def expand_block_layout(
     flattened = _flatten_nodes(block_layout.nodes)
     source, target_duration = _prepare_source(flattened, total_duration_s)
     if target_duration <= 0:
+        if not source:
+            return []
         raise ValueError("total duration must be positive")
 
     selected: list[BlockLayoutStep] = []
     remaining = target_duration
     index = 0
-    while remaining > 0 and source:
+    while remaining > 0:
         if index >= len(source):
-            if block_layout.duration_behavior == "fill":
-                assert block_layout.remaining_target is not None
-                selected.append(
-                    BlockLayoutStep(
-                        label="Remaining time",
-                        end=TimeEnd(duration_s=remaining),
-                        power=block_layout.remaining_target,
-                    )
+            assert block_layout.default_power is not None
+            selected.append(
+                BlockLayoutStep(
+                    label="Default power",
+                    end=TimeEnd(duration_s=remaining),
+                    power=block_layout.default_power,
                 )
-                remaining = 0
-                break
-            index = 0
+            )
+            remaining = 0
+            break
         step = source[index]
         duration_s = min(nominal_duration_s(step), remaining)
         selected.append(_timed_copy(step, duration_s))
