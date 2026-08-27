@@ -7,13 +7,14 @@ const props = withDefaults(
   defineProps<{
     open: boolean;
     mode: "new" | "edit" | "duplicate";
+    layoutMode?: "template" | "planned";
     modelValue: WorkoutTemplateCreate | null;
     ftpWatts?: number | null;
     mapWatts?: number | null;
     saving?: boolean;
     error?: string | null;
   }>(),
-  { saving: false, error: null, ftpWatts: null, mapWatts: null }
+  { layoutMode: "template", saving: false, error: null, ftpWatts: null, mapWatts: null }
 );
 
 const emit = defineEmits<{
@@ -80,6 +81,7 @@ function close() {
     >
       <WorkoutBlockLayoutEditor
         :model-value="modelValue"
+        :mode="layoutMode"
         :ftp-watts="ftpWatts"
         :map-watts="mapWatts"
         @update:model-value="emit('update:modelValue', $event)"

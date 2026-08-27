@@ -500,6 +500,7 @@ def create_planned_workout(
     ath = require_athlete_access(session, athlete_id, current_user)
     session_type: SessionType | None = None
     template_id = body.template_id
+    tpl: WorkoutSessionTemplate | None = None
     duration_h: float
     tss: float
     intensity: float
@@ -577,7 +578,7 @@ def create_planned_workout(
         estimated_if=intensity,
         ftp_used=ftp_used,
         map_used=map_used,
-        notes=body.notes,
+        notes=body.notes if body.notes is not None else (tpl.description or None if tpl else None),
     )
     session.add(row)
     session.flush()

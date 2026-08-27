@@ -38,6 +38,7 @@ import MetricDistribution from "../components/MetricDistribution.vue";
 import CombinedChart from "../components/CombinedChart.vue";
 import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
+import MarkdownNote from "../components/MarkdownNote.vue";
 import RangeSelectionBadge from "../components/RangeSelectionBadge.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
@@ -50,6 +51,8 @@ const props = defineProps<{
   /** Rendered inside another page (drawer, planned session): no breadcrumb of
    * our own, no workspace shell, and the host owns the scroll. */
   embedded?: boolean;
+  /** Skip the TrainingPeaks description (a planned session already shows notes). */
+  hideDescription?: boolean;
   blockLayoutOverlay?: { xs: number[]; ys: (number | null)[] } | null;
 }>();
 
@@ -591,15 +594,18 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
         >
           <div class="overview-main">
             <div class="notes">
-              <div v-if="workout.description" class="prose">
+              <div v-if="workout.description && !hideDescription" class="prose">
                 <h3>Description</h3>
-                <p>{{ workout.description }}</p>
+                <MarkdownNote :model-value="workout.description" />
               </div>
               <div v-if="workout.coach_comments" class="prose">
                 <h3>Coach comments</h3>
-                <p>{{ workout.coach_comments }}</p>
+                <MarkdownNote :model-value="workout.coach_comments" />
               </div>
-              <p v-if="!workout.description && !workout.coach_comments" class="notes-empty">
+              <p
+                v-if="!hideDescription && !workout.description && !workout.coach_comments"
+                class="notes-empty"
+              >
                 No description or coach comments for this workout.
               </p>
             </div>

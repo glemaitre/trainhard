@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/api", () => ({
   api: {
@@ -26,7 +26,7 @@ const planned: PlannedWorkout = {
   estimated_if: 0.8,
   ftp_used: null,
   map_used: null,
-  notes: "Keep it steady.",
+  notes: "Keep **it** steady.",
   created_at: "2026-08-01T00:00:00Z",
   template_name: null,
   template_category: null,
@@ -38,11 +38,17 @@ const planned: PlannedWorkout = {
   session_type_name: "Sweet spot",
 };
 
+const wrappers: ReturnType<typeof mount>[] = [];
+
 beforeEach(() => {
   vi.mocked(api.plannedWorkout).mockResolvedValue(planned);
   vi.mocked(api.patchPlannedWorkout).mockResolvedValue(planned);
   vi.mocked(api.workout).mockResolvedValue({} as never);
   vi.mocked(api.track).mockResolvedValue({ points: [], laps: [], bounds: null } as never);
+});
+
+afterEach(() => {
+  wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
 });
 
 describe("PlannedSessionDetail", () => {
@@ -51,6 +57,7 @@ describe("PlannedSessionDetail", () => {
       props: { athleteId: "a1", plannedId: 9 },
       global: { stubs: { WorkoutView: true } },
     });
+    wrappers.push(wrapper);
     await flushPromises();
 
     expect(wrapper.text()).toContain("Sweet spot");
@@ -58,6 +65,7 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.text()).toContain("1h30");
     expect(wrapper.text()).toContain("80");
     expect(wrapper.text()).toContain("Keep it steady.");
+    expect(wrapper.get(".notes .prose").html()).toContain("<strong>it</strong>");
     expect(wrapper.findComponent({ name: "WorkoutView" }).exists()).toBe(false);
   });
 
@@ -65,12 +73,22 @@ describe("PlannedSessionDetail", () => {
     vi.mocked(api.plannedWorkout).mockResolvedValue({ ...planned, completed_workout_id: 44 });
     const wrapper = mount(PlannedSessionDetail, {
       props: { athleteId: "a1", plannedId: 9 },
-      global: { stubs: { WorkoutView: { template: '<div class="workout-stub" />' } } },
+      global: {
+        stubs: {
+          WorkoutView: {
+            name: "WorkoutView",
+            props: { hideDescription: { type: Boolean, default: false } },
+            template: '<div class="workout-stub" />',
+          },
+        },
+      },
     });
+    wrappers.push(wrapper);
     await flushPromises();
 
     expect(wrapper.text()).toContain("Completed activity");
     expect(wrapper.find(".workout-stub").exists()).toBe(true);
+    expect(wrapper.findComponent({ name: "WorkoutView" }).props("hideDescription")).toBe(true);
     expect(wrapper.text()).not.toContain("Edit");
   });
 
@@ -108,6 +126,7 @@ describe("PlannedSessionDetail", () => {
       props: { athleteId: "a1", plannedId: 9 },
       global: { stubs: { WorkoutView: true } },
     });
+    wrappers.push(wrapper);
     await flushPromises();
 
     expect(wrapper.text()).toContain("Power interval");
@@ -144,20 +163,25 @@ describe("PlannedSessionDetail", () => {
     vi.mocked(api.patchPlannedWorkout).mockResolvedValue({ ...snapshot, snapshot_name: "Easy" });
     const wrapper = mount(PlannedSessionDetail, {
       props: { athleteId: "a1", plannedId: 9 },
-      global: { stubs: { WorkoutView: true } },
+      attachTo: document.body,
+      global: {
+        stubs: { WorkoutView: true, teleport: true, transition: false },
+      },
     });
+    wrappers.push(wrapper);
     await flushPromises();
 
     await wrapper.get(".edit").trigger("click");
-    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
-    await wrapper.get("input[required]").setValue("Easy");
-    await wrapper.get('form[aria-label="Edit workout session"]').trigger("submit");
+    await flushPromises();
+
+    await wrapper.get("#workout-session-editor-form .details-grid input").setValue("Easy");
+    await wrapper.get("#workout-session-editor-form").trigger("submit");
     await flushPromises();
 
     expect(api.patchPlannedWorkout).toHaveBeenCalledWith(
       "a1",
       9,
-      expect.objectContaining({ name: "Easy", notes: "Keep it steady." })
+      expect.objectContaining({ name: "Easy", notes: "Keep **it** steady." })
     );
     expect(wrapper.emitted("changed")).toHaveLength(1);
   });

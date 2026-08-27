@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import ExpandableCard from "../../components/ExpandableCard.vue";
-import PlannedWorkoutEditor from "../../components/PlannedWorkoutEditor.vue";
+import MarkdownNote from "../../components/MarkdownNote.vue";
+import WorkoutSessionEditorDrawer from "../../components/WorkoutSessionEditorDrawer.vue";
 import {
   api,
   type ExpandedBlockLayoutStep,
@@ -10,14 +11,16 @@ import {
   type TemplateGroup,
   type Track,
   type WorkoutDetail,
+  type WorkoutTemplateCreate,
   type BlockLayout,
 } from "../../lib/api";
-import { fmtDuration, fmtKm, fmtNumber } from "../../lib/format";
 import {
-  formatPowerTarget,
   blockLayoutCompliance,
   blockLayoutOverlay,
+  formatPowerTarget,
+  timeStep,
 } from "../../lib/blockLayout";
+import { fmtDuration, fmtKm, fmtNumber } from "../../lib/format";
 import { templateGroupLabel } from "../../lib/templateGroups";
 import WorkoutView from "../WorkoutView.vue";
 
@@ -88,6 +91,24 @@ const environment = computed(() => {
   return typeof value === "string" ? value : null;
 });
 
+const editorDraft = computed<WorkoutTemplateCreate | null>(() => {
+  if (!editing.value || !planned.value) return null;
+  return {
+    id: "",
+    name: draft.value.name ?? "",
+    group: (planned.value.template_group ?? "endurance") as TemplateGroup,
+    description: draft.value.notes ?? "",
+    environment: "unspecified",
+    default_duration_s: draft.value.total_duration_s ?? null,
+    default_distance_m: draft.value.distance_m ?? null,
+    block_layout: draft.value.block_layout ?? {
+      nodes: [timeStep("Free", draft.value.total_duration_s ?? 3600, "free", null)],
+      duration_behavior: "fill",
+      remaining_target: { basis: "free", value: null },
+    },
+  };
+});
+
 function startEditing() {
   if (!planned.value || planned.value.completed_workout_id != null) return;
   const row = planned.value;
@@ -100,6 +121,21 @@ function startEditing() {
   };
   saveError.value = null;
   editing.value = true;
+}
+
+function updateEditorDraft(value: WorkoutTemplateCreate) {
+  draft.value = {
+    ...draft.value,
+    name: value.name,
+    total_duration_s: value.default_duration_s ?? undefined,
+    distance_m: value.default_distance_m ?? undefined,
+    block_layout: value.block_layout,
+    notes: value.description?.trim() ? value.description : null,
+  };
+}
+
+function closeEditor() {
+  if (!saving.value) editing.value = false;
 }
 
 async function load() {
@@ -265,7 +301,7 @@ watch(() => [props.athleteId, props.plannedId], load);
         </ol>
       </section>
 
-      <p v-if="planned.notes" class="notes">{{ planned.notes }}</p>
+      <MarkdownNote v-if="planned.notes" class="notes" :model-value="planned.notes" />
     </ExpandableCard>
 
     <section v-if="planned.completed_workout_id" class="completed">
@@ -273,33 +309,24 @@ watch(() => [props.athleteId, props.plannedId], load);
       <WorkoutView
         :workout-id="String(planned.completed_workout_id)"
         embedded
+        hide-description
         :block-layout-overlay="overlay"
       />
     </section>
 
-    <div v-if="editing" class="modal-backdrop" @click.self="editing = false">
-      <form class="modal" aria-label="Edit workout session" @submit.prevent="save">
-        <header>
-          <h2>Edit workout session</h2>
-          <button type="button" aria-label="Close" @click="editing = false">×</button>
-        </header>
-        <div class="modal-body">
-          <PlannedWorkoutEditor
-            v-model="draft"
-            :group="(planned.template_group ?? 'endurance') as TemplateGroup"
-            :ftp-watts="planned.ftp_used"
-            :map-watts="planned.map_used"
-          />
-          <p v-if="saveError" class="error">{{ saveError }}</p>
-        </div>
-        <footer>
-          <button type="button" @click="editing = false">Cancel</button>
-          <button type="submit" class="primary" :disabled="saving || !draft.name">
-            {{ saving ? "Saving…" : "Save changes" }}
-          </button>
-        </footer>
-      </form>
-    </div>
+    <WorkoutSessionEditorDrawer
+      :open="editing"
+      mode="edit"
+      layout-mode="planned"
+      :model-value="editorDraft"
+      :ftp-watts="planned.ftp_used"
+      :map-watts="planned.map_used"
+      :saving="saving"
+      :error="saveError"
+      @update:model-value="updateEditorDraft"
+      @close="closeEditor"
+      @save="save"
+    />
   </div>
 </template>
 
@@ -321,9 +348,7 @@ watch(() => [props.athleteId, props.plannedId], load);
 }
 
 .session-heading,
-.actions,
-.modal header,
-.modal footer {
+.actions {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -333,8 +358,7 @@ watch(() => [props.athleteId, props.plannedId], load);
 .session-heading h1,
 .session-heading p,
 .completed h2,
-.block-layout h2,
-.modal h2 {
+.block-layout h2 {
   margin: 0;
 }
 
@@ -364,8 +388,7 @@ watch(() => [props.athleteId, props.plannedId], load);
   color: var(--content-positive);
 }
 
-.edit,
-.modal button {
+.edit {
   padding: var(--numbers-6) var(--numbers-10);
   border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
@@ -421,8 +444,6 @@ watch(() => [props.athleteId, props.plannedId], load);
 
 .notes {
   margin: var(--numbers-16) 0 0;
-  color: var(--content-secondary);
-  white-space: pre-wrap;
 }
 
 .completed {
@@ -431,54 +452,5 @@ watch(() => [props.athleteId, props.plannedId], load);
 
 .completed h2 {
   margin-bottom: var(--numbers-12);
-}
-
-.modal-backdrop {
-  position: fixed;
-  z-index: 110;
-  display: grid;
-  padding: var(--numbers-24);
-  background: var(--background-overlay);
-  inset: 0;
-  place-items: center;
-}
-
-.modal {
-  display: flex;
-  width: min(900px, 100%);
-  max-height: 94vh;
-  flex-direction: column;
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-md);
-  background: var(--background-primary);
-  box-shadow: var(--shadow-modal);
-}
-
-.modal header,
-.modal footer {
-  padding: var(--numbers-12) var(--numbers-16);
-  border-width: 0;
-  border-style: solid;
-  border-color: var(--border-primary);
-}
-
-.modal header {
-  border-bottom-width: var(--stroke-width-md);
-}
-
-.modal footer {
-  justify-content: flex-end;
-  border-top-width: var(--stroke-width-md);
-}
-
-.modal-body {
-  padding: var(--numbers-16);
-  overflow-y: auto;
-}
-
-.modal .primary {
-  border-color: var(--background-brand);
-  background: var(--background-brand);
-  color: var(--content-inverse);
 }
 </style>

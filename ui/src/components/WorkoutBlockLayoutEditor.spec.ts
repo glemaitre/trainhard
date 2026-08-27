@@ -124,4 +124,19 @@ describe("WorkoutBlockLayoutEditor", () => {
       cadence: { target: 55 },
     });
   });
+
+  it("hides catalog-only fields in planned mode", () => {
+    const wrapper = mount(WorkoutBlockLayoutEditor, {
+      props: { modelValue: draft(), mode: "planned" },
+    });
+
+    expect(wrapper.find(".preset-row").exists()).toBe(false);
+    expect(wrapper.text()).toContain("Total duration");
+    expect(wrapper.text()).toContain("Distance (km)");
+    expect(wrapper.text()).not.toContain("Quick preset");
+    expect(wrapper.text()).not.toContain("Default duration");
+    expect(wrapper.text()).not.toContain("Group");
+    expect(wrapper.text()).not.toContain("Environment");
+    expect(wrapper.text()).toContain("Description");
+  });
 });

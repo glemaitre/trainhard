@@ -25,6 +25,7 @@ import ExpandableCard from "./ExpandableCard.vue";
 import MenuSelect, { type MenuSelectOption } from "./MenuSelect.vue";
 import NumericInput from "./NumericInput.vue";
 import BlockLayoutStepCard from "./BlockLayoutStepCard.vue";
+import MarkdownNote from "./MarkdownNote.vue";
 
 /** Intensity that reaches the bar's darkest shade, so shades compare across sessions. */
 const POWER_CEILING_PCT_FTP = 1.5;
@@ -316,6 +317,22 @@ function convertToRepeat(nodeIndex: number) {
         </div>
       </div>
 
+      <div class="summary-description">
+        <span class="caption">
+          <i class="fa-solid fa-align-left" aria-hidden="true" />
+          Description
+        </span>
+        <MarkdownNote
+          v-if="editingSummary || modelValue.notes"
+          :model-value="modelValue.notes ?? ''"
+          :editing="editingSummary"
+          placeholder="What should the athlete know about this session?"
+          aria-label="Description"
+          @update:model-value="update({ notes: $event.trim() ? $event : null })"
+        />
+        <p v-else class="description-empty">No description</p>
+      </div>
+
       <template #expandableContent>
         <section class="block-layout">
           <div class="section-heading">
@@ -572,6 +589,17 @@ function convertToRepeat(nodeIndex: number) {
  * out of line with the rest of the row. */
 .summary-fields > * {
   align-content: start;
+}
+
+.summary-description {
+  display: grid;
+  margin-top: var(--numbers-12);
+  gap: var(--numbers-4);
+}
+
+.description-empty {
+  margin: 0;
+  color: var(--content-muted);
 }
 
 label,

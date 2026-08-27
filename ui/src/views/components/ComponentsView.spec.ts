@@ -35,6 +35,7 @@ describe("ComponentsView", () => {
       "Workspace",
       "Card",
       "Inputs",
+      "Markdown",
       "Calendar entry",
       "Block layout",
       "Typography",
@@ -80,6 +81,13 @@ describe("ComponentsView", () => {
     ).toBe("");
     expect(wrapper.text()).toContain("Time of interest");
     expect(wrapper.find('input[type="date"]').exists()).toBe(true);
+  });
+
+  it("shows the markdown playground", async () => {
+    const { wrapper } = await mountCatalog("#markdown");
+
+    expect(wrapper.get('[aria-label="Playground description"]').element).toBeTruthy();
+    expect(wrapper.get(".prose").html()).toContain("<strong>Z2</strong>");
   });
 
   it("shows the Block layout playground", async () => {

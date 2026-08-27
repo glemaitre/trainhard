@@ -211,7 +211,9 @@ const athletePowerCurve: AthletePowerCurve = {
   ],
 };
 
-async function mountWorkout(options: { embedded?: boolean; workoutId?: string } = {}) {
+async function mountWorkout(
+  options: { embedded?: boolean; hideDescription?: boolean; workoutId?: string } = {}
+) {
   const workoutId = options.workoutId ?? "7";
   const router = createRouter({
     history: createMemoryHistory(),
@@ -229,7 +231,11 @@ async function mountWorkout(options: { embedded?: boolean; workoutId?: string } 
   await router.push(`/workouts/${workoutId}`);
   await router.isReady();
   const wrapper = mount(WorkoutView, {
-    props: { workoutId, embedded: options.embedded },
+    props: {
+      workoutId,
+      embedded: options.embedded,
+      hideDescription: options.hideDescription,
+    },
     global: { plugins: [router] },
   });
   await flushPromises();
@@ -395,6 +401,16 @@ describe("WorkoutView", () => {
       "Three by twelve at threshold."
     );
     expect(overview.find(".overview-main .overview-stats .stats-inline").exists()).toBe(true);
+  });
+
+  it("omits the TrainingPeaks description when a planned session already shows notes", async () => {
+    const { wrapper } = await mountWorkout({ hideDescription: true });
+    const overview = card(wrapper, "Overview");
+
+    expect(overview.find(".overview-main .notes").text()).not.toContain(
+      "Three by twelve at threshold."
+    );
+    expect(overview.find(".overview-main .notes-empty").exists()).toBe(false);
   });
 
   it("uses the canonical actual TSS instead of the FIT session estimate", async () => {

@@ -338,6 +338,7 @@ def test_native_threshold_snapshot_is_immutable_and_linked_plan_rejects_patch(
     assert plan["snapshot_source_block_layout"]["nodes"][0]["type"] == "step"
     assert plan["snapshot_block_layout"][0]["power"] == {"basis": "map", "value": 0.8}
     assert plan["snapshot_block_layout"][0]["resolved_watts"] == 320
+    assert plan["notes"] == "Native MAP snapshot"
 
     changed_payload = template_payload["block_layout"] | {
         "nodes": [

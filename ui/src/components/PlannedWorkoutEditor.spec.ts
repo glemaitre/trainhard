@@ -102,6 +102,7 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.get(".step-card .title-text").text()).toContain("Z2 · Endurance");
     expect(wrapper.text()).not.toContain("Old manual label");
     expect(wrapper.find('[aria-label="Step label"]').exists()).toBe(false);
+    expect(wrapper.get(".description-empty").text()).toBe("No description");
   });
 
   it("opens the block layout without waiting for See more", () => {
@@ -133,6 +134,17 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("Tuesday endurance");
     expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("1h15");
     expect(wrapper.find('[aria-label="Total time"]').exists()).toBe(false);
+  });
+
+  it("edits the markdown description with the summary", async () => {
+    const wrapper = factory();
+
+    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
+    await wrapper.get('[aria-label="Description"]').setValue("Hold **Z2** on the climbs.");
+    await wrapper.get('[aria-label="Done editing summary"]').trigger("click");
+
+    expect(wrapper.props("modelValue").notes).toBe("Hold **Z2** on the climbs.");
+    expect(wrapper.get(".summary-description .prose").html()).toContain("<strong>Z2</strong>");
   });
 
   it("shows Untitled in the title field when the name is empty", async () => {

@@ -222,7 +222,7 @@ onMounted(load);
                 <th class="number">TSS</th>
                 <th class="number">IF</th>
                 <th>Block layout</th>
-                <th v-if="isCoach"><span class="sr-only">Actions</span></th>
+                <th v-if="isCoach" class="actions">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -231,18 +231,20 @@ onMounted(load);
                   class="session"
                   :style="{ borderLeftColor: templateGroupColor(template.group) ?? undefined }"
                 >
-                  <strong>{{ template.name }}</strong>
-                  <WorkoutBlockLayoutProfile
-                    class="sparkline"
-                    :block-layout="template.block_layout"
-                    :group="template.group"
-                    :ftp-watts="ftpWatts"
-                    :map-watts="mapWatts"
-                    :total-duration-s="template.default_duration_s"
-                  />
-                  <small v-if="template.description" :title="template.description">
-                    {{ template.description }}
-                  </small>
+                  <div class="session-body">
+                    <strong>{{ template.name }}</strong>
+                    <WorkoutBlockLayoutProfile
+                      class="sparkline"
+                      :block-layout="template.block_layout"
+                      :group="template.group"
+                      :ftp-watts="ftpWatts"
+                      :map-watts="mapWatts"
+                      :total-duration-s="template.default_duration_s"
+                    />
+                    <small v-if="template.description" :title="template.description">
+                      {{ template.description }}
+                    </small>
+                  </div>
                 </td>
                 <td>
                   <span class="group-label">
@@ -262,34 +264,36 @@ onMounted(load);
                 <td class="number">{{ Math.round(template.tss) }}</td>
                 <td class="number">{{ template.intensity_factor.toFixed(2) }}</td>
                 <td class="block-layout" :title="blockLayoutSummary(template)">
-                  {{ blockLayoutSummary(template) }}
+                  <span class="block-layout-text">{{ blockLayoutSummary(template) }}</span>
                 </td>
                 <td v-if="isCoach" class="actions">
-                  <button
-                    type="button"
-                    :aria-label="`Edit ${template.name}`"
-                    title="Edit"
-                    @click="openEdit(template)"
-                  >
-                    <i class="fa-solid fa-pen" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    :aria-label="`Duplicate ${template.name}`"
-                    title="Duplicate"
-                    @click="openDuplicate(template)"
-                  >
-                    <i class="fa-solid fa-copy" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    :aria-label="`Archive ${template.name}`"
-                    title="Archive"
-                    :disabled="saving"
-                    @click="archive(template)"
-                  >
-                    <i class="fa-solid fa-box-archive" aria-hidden="true" />
-                  </button>
+                  <div class="actions-row">
+                    <button
+                      type="button"
+                      :aria-label="`Edit ${template.name}`"
+                      title="Edit"
+                      @click="openEdit(template)"
+                    >
+                      <i class="fa-solid fa-pen" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      :aria-label="`Duplicate ${template.name}`"
+                      title="Duplicate"
+                      @click="openDuplicate(template)"
+                    >
+                      <i class="fa-solid fa-copy" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      :aria-label="`Archive ${template.name}`"
+                      title="Archive"
+                      :disabled="saving"
+                      @click="archive(template)"
+                    >
+                      <i class="fa-solid fa-box-archive" aria-hidden="true" />
+                    </button>
+                  </div>
                 </td>
               </tr>
             </tbody>
@@ -329,11 +333,16 @@ onMounted(load);
 }
 
 .actions {
+  width: var(--numbers-128);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.actions-row {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--numbers-8);
-  white-space: nowrap;
 }
 
 .table-scroll {
@@ -371,12 +380,15 @@ tbody tr:hover {
 }
 
 .session {
-  display: grid;
-  width: 18rem;
-  max-width: 18rem;
   padding-left: var(--numbers-9);
   border-left: 3px solid transparent;
+}
+
+.session-body {
+  display: grid;
+  width: 18rem;
   gap: var(--numbers-4);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .sparkline {
@@ -398,6 +410,7 @@ tbody tr:hover {
 
 .session small {
   color: var(--content-tertiary);
+  cursor: help;
   font-size: var(--text-size-caption);
 }
 
@@ -422,10 +435,15 @@ tbody tr:hover {
 }
 
 .block-layout {
-  overflow: hidden;
   width: 24rem;
-  max-width: 24rem;
   color: var(--content-tertiary);
+  cursor: help;
+}
+
+.block-layout-text {
+  display: block;
+  overflow: hidden;
+  max-width: 24rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

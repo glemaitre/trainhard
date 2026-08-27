@@ -41,8 +41,8 @@ function factory(props: Partial<InstanceType<typeof WorkoutSessionEditorDrawer>[
     global: {
       stubs: {
         WorkoutBlockLayoutEditor: {
-          props: ["modelValue"],
-          template: "<div class='block_layout-editor-stub'>Block layout</div>",
+          props: ["modelValue", "mode"],
+          template: "<div class='block_layout-editor-stub'>{{ mode }}</div>",
         },
       },
     },
@@ -72,6 +72,13 @@ describe("WorkoutSessionEditorDrawer", () => {
 
     await wrapper.setProps({ mode: "duplicate" });
     expect(document.body.textContent).toContain("Duplicate workout session");
+  });
+
+  it("forwards planned layout mode to the block editor", async () => {
+    factory({ mode: "edit", layoutMode: "planned" });
+    await flushPromises();
+
+    expect(document.body.querySelector(".block_layout-editor-stub")?.textContent).toBe("planned");
   });
 
   it("saves from the toolbar and closes from cancel, backdrop, or Escape", async () => {

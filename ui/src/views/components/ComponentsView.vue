@@ -7,6 +7,7 @@ import ComponentsViewCalendarEntry from "./ComponentsViewCalendarEntry.vue";
 import ComponentsViewDropdown from "./ComponentsViewDropdown.vue";
 import ComponentsViewExpandableCard from "./ComponentsViewExpandableCard.vue";
 import ComponentsViewInputs from "./ComponentsViewInputs.vue";
+import ComponentsViewMarkdown from "./ComponentsViewMarkdown.vue";
 import ComponentsViewBlockLayout from "./ComponentsViewBlockLayout.vue";
 import ComponentsViewTypography from "./ComponentsViewTypography.vue";
 import ComponentsViewUserMenu from "./ComponentsViewUserMenu.vue";
@@ -19,6 +20,7 @@ const catalogItems: WorkspaceNavItem[] = [
   { key: "workspace", label: "Workspace", icon: "fa-solid fa-table-columns" },
   { key: "card", label: "Card", icon: "fa-solid fa-address-card" },
   { key: "inputs", label: "Inputs", icon: "fa-solid fa-keyboard" },
+  { key: "markdown", label: "Markdown", icon: "fa-solid fa-heading" },
   { key: "calendar-entry", label: "Calendar entry", icon: "fa-solid fa-calendar-day" },
   { key: "block-layout", label: "Block layout", icon: "fa-solid fa-chart-simple" },
   { key: "typography", label: "Typography", icon: "fa-solid fa-font" },
@@ -55,6 +57,7 @@ function onSelect(key: string) {
       <ComponentsViewWorkspace v-else-if="activeTab === 'workspace'" />
       <ComponentsViewExpandableCard v-else-if="activeTab === 'card'" />
       <ComponentsViewInputs v-else-if="activeTab === 'inputs'" />
+      <ComponentsViewMarkdown v-else-if="activeTab === 'markdown'" />
       <ComponentsViewCalendarEntry v-else-if="activeTab === 'calendar-entry'" />
       <ComponentsViewBlockLayout v-else-if="activeTab === 'block-layout'" />
       <ComponentsViewTypography v-else-if="activeTab === 'typography'" />

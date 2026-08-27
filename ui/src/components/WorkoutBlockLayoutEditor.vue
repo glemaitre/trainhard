@@ -21,6 +21,7 @@ import {
 } from "../lib/blockLayout";
 import { TEMPLATE_GROUPS } from "../lib/templateGroups";
 import DurationInput from "./DurationInput.vue";
+import MarkdownNote from "./MarkdownNote.vue";
 import NumericInput from "./NumericInput.vue";
 import WorkoutBlockLayoutProfile from "./WorkoutBlockLayoutProfile.vue";
 
@@ -337,12 +338,13 @@ function parsePowerInput(basis: PowerBasis, value: number): number {
           <option value="outdoor">Outdoor</option>
         </select>
       </label>
-      <label v-if="mode === 'template'" class="description">
+      <label class="description">
         Description
-        <textarea
-          :value="modelValue.description"
-          rows="2"
-          @input="updateField('description', ($event.target as HTMLTextAreaElement).value)"
+        <MarkdownNote
+          :model-value="modelValue.description"
+          editing
+          aria-label="Description"
+          @update:model-value="updateField('description', $event)"
         />
       </label>
     </div>
