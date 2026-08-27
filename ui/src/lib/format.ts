@@ -35,6 +35,11 @@ export function fmtWatts(value: number | null | undefined): string {
   return `${Math.round(value)} W`;
 }
 
+export function fmtMeters(metres: number | null | undefined): string {
+  if (metres == null) return "—";
+  return `${Math.round(metres)} m`;
+}
+
 export function fmtBpm(value: number | null | undefined): string {
   if (value == null) return "—";
   return `${Math.round(value)} bpm`;

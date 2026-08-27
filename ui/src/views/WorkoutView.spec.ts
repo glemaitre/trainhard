@@ -448,6 +448,10 @@ describe("WorkoutView", () => {
       "Three by twelve at threshold."
     );
     expect(overview.find(".overview-main .overview-stats .stats-inline").exists()).toBe(true);
+    const values = overview.findAll(".stat-big .value").map((el) => el.text());
+    expect(values).toContain("30.00 km");
+    expect(values).toContain("300 m");
+    expect(overview.find(".stat-big .unit").exists()).toBe(false);
   });
 
   it("omits the TrainingPeaks description when a planned session already shows notes", async () => {

@@ -5,7 +5,6 @@ import type {
   BlockLayoutNode,
   BlockLayoutStep,
   PowerTarget,
-  SessionEnvironment,
   TemplateGroup,
   BlockLayout,
 } from "../lib/api";
@@ -44,14 +43,12 @@ const props = withDefaults(
     ftpWatts?: number | null;
     mapWatts?: number | null;
     revealBlockLayout?: boolean;
-    environment?: SessionEnvironment;
   }>(),
   { groupEditable: true, revealBlockLayout: false }
 );
 const emit = defineEmits<{
   "update:modelValue": [value: PlannedWorkoutPatch];
   "update:group": [value: TemplateGroup];
-  "update:environment": [value: SessionEnvironment];
 }>();
 
 const editingTitle = ref(false);
@@ -63,17 +60,7 @@ const summaryCard = ref<{ expand: () => void; collapse: () => void } | null>(nul
 const groupOptions = computed<MenuSelectOption[]>(() =>
   TEMPLATE_GROUPS.map((item) => ({ value: item.value, label: item.label }))
 );
-const environmentOptions: MenuSelectOption[] = [
-  { value: "unspecified", label: "Unspecified" },
-  { value: "indoor", label: "Indoor" },
-  { value: "outdoor", label: "Outdoor" },
-];
 const groupLabel = computed(() => templateGroupLabel(props.group) ?? props.group);
-const environmentLabel = computed(
-  () =>
-    environmentOptions.find((option) => option.value === props.environment)?.label ??
-    props.environment
-);
 const groupColor = computed(() => templateGroupColor(props.group) ?? "var(--color-brand)");
 
 const blockLayout = computed<BlockLayout>(() =>
@@ -268,15 +255,18 @@ watch(
         </button>
       </template>
 
-      <MarkdownNote
-        v-if="editingTitle || modelValue.notes"
-        :model-value="modelValue.notes ?? ''"
-        :editing="editingTitle"
-        placeholder="What should the athlete know about this session?"
-        aria-label="Description"
-        @update:model-value="update({ notes: $event.trim() ? $event : null })"
-      />
-      <p v-else class="description-empty">No description</p>
+      <div class="description">
+        <h3 class="description-title">Description</h3>
+        <MarkdownNote
+          v-if="editingTitle || modelValue.notes"
+          :model-value="modelValue.notes ?? ''"
+          :editing="editingTitle"
+          placeholder="What should the athlete know about this session?"
+          aria-label="Description"
+          @update:model-value="update({ notes: $event.trim() ? $event : null })"
+        />
+        <p v-else class="description-empty">No description</p>
+      </div>
     </ExpandableCard>
 
     <ExpandableCard
@@ -341,13 +331,6 @@ watch(
             Default power
           </span>
           <strong>{{ defaultPowerLabel }}</strong>
-        </div>
-        <div v-if="environment !== undefined">
-          <span class="caption">
-            <i class="fa-solid fa-location-dot" aria-hidden="true" />
-            Setting
-          </span>
-          <strong>{{ environmentLabel }}</strong>
         </div>
       </div>
 
@@ -431,19 +414,6 @@ watch(
             basis-aria-label="Default power basis"
             value-aria-label="Default power value"
             @update:model-value="patchDefaultPower"
-          />
-        </div>
-        <div v-if="environment !== undefined" class="field">
-          <span class="caption">
-            <i class="fa-solid fa-location-dot" aria-hidden="true" />
-            Setting
-          </span>
-          <MenuSelect
-            :model-value="environment"
-            :options="environmentOptions"
-            :aria-label="`Setting: ${environmentLabel}`"
-            align="left"
-            @update:model-value="emit('update:environment', $event as SessionEnvironment)"
           />
         </div>
       </div>
@@ -700,6 +670,19 @@ watch(
  * out of line with the rest of the row. */
 .summary-fields > * {
   align-content: start;
+}
+
+.description {
+  display: grid;
+  gap: var(--numbers-8);
+}
+
+.description-title {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-tiny-lg);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-badge);
+  text-transform: uppercase;
 }
 
 .description-empty {

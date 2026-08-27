@@ -27,8 +27,10 @@ describe("BlockLayoutStepCard", () => {
 
     expect(wrapper.get(".title-text").text()).toContain("Z2 · Endurance");
     expect(wrapper.text()).not.toContain("Old manual label");
+    expect(wrapper.get(".recap").text()).toContain("Duration");
     expect(wrapper.get(".recap").text()).toContain("10:00");
     expect(wrapper.get(".recap").text()).toContain("65% FTP");
+    expect(wrapper.get(".recap").text()).not.toContain("End");
     expect(wrapper.find(".block-fields").exists()).toBe(false);
     expect(wrapper.find(".more").exists()).toBe(false);
   });
@@ -39,6 +41,11 @@ describe("BlockLayoutStepCard", () => {
     await chooseAction(wrapper, "Edit");
     expect(wrapper.find(".recap").exists()).toBe(false);
     expect(wrapper.get(".block-fields").text()).toContain("Power");
+    expect(wrapper.get(".block-fields").text()).toContain("Duration");
+    expect(wrapper.get(".title-text").text()).toContain("Z2 · Endurance");
+    expect(wrapper.findAll(".block-fields option").map((option) => option.text())).not.toContain(
+      "Distance"
+    );
     expect(wrapper.find('[aria-label="Edit Z2 · Endurance"]').exists()).toBe(false);
     expect(wrapper.get('[aria-label="Remove Z2 · Endurance"]').element).toBeTruthy();
 
@@ -59,11 +66,34 @@ describe("BlockLayoutStepCard", () => {
     ]);
   });
 
-  it("shows the secondary target once one is set", () => {
-    const wrapper = factory({ ...step(), cadence: { target: null, min: 80, max: 95 } });
+  it("shows an exact cadence target once one is set", () => {
+    const wrapper = factory({ ...step(), cadence: { target: 90, min: null, max: null } });
 
     expect(wrapper.get(".recap").text()).toContain("Cadence");
-    expect(wrapper.get(".recap").text()).toContain("80–95 rpm");
+    expect(wrapper.get(".recap").text()).toContain("90 rpm");
+  });
+
+  it("edits cadence as one optional three-digit value", async () => {
+    const wrapper = factory();
+
+    await chooseAction(wrapper, "Edit");
+    const cadence = wrapper.get('[aria-label="Cadence"]');
+    expect(cadence.attributes("maxlength")).toBe("3");
+    expect(cadence.attributes("size")).toBe("3");
+    expect(wrapper.get(".input-unit").text()).toContain("rpm");
+    await cadence.setValue("95");
+
+    expect(wrapper.emitted("patch")?.at(-1)).toEqual([
+      { cadence: { target: 95, min: null, max: null }, hr: null },
+    ]);
+
+    await wrapper.setProps({
+      step: { ...step(), cadence: { target: 95, min: null, max: null } },
+    });
+    const updatedCadence = wrapper.get('[aria-label="Cadence"]');
+    await updatedCadence.setValue("");
+    await updatedCadence.trigger("blur");
+    expect(wrapper.emitted("patch")?.at(-1)).toEqual([{ cadence: null, hr: null }]);
   });
 
   it("emits remove after the confirm dialog", async () => {

@@ -72,7 +72,6 @@ function patchBlock(patch: Partial<BlockLayoutStep>) {
     <PlannedWorkoutEditor
       v-model="planned"
       group="power_interval"
-      environment="indoor"
       :ftp-watts="280"
       :map-watts="360"
       reveal-block-layout

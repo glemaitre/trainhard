@@ -99,6 +99,7 @@ describe("PlannedWorkoutEditor", () => {
 
     const workout = wrapper.get('[aria-label="Workout"]');
     expect(workout.text()).toContain("Endurance");
+    expect(workout.get(".description-title").text()).toBe("Description");
     expect(workout.get(".description-empty").text()).toBe("No description");
 
     const summary = wrapper.get('[aria-label="Workout summary"]');
@@ -192,6 +193,7 @@ describe("PlannedWorkoutEditor", () => {
     await wrapper.get('[aria-label="Description"]').setValue("Hold **Z2** on the climbs.");
     await wrapper.get('[aria-label="Done editing title"]').trigger("click");
 
+    expect(wrapper.get('[aria-label="Workout"] .description-title').text()).toBe("Description");
     expect(wrapper.props("modelValue").notes).toBe("Hold **Z2** on the climbs.");
     expect(wrapper.get('[aria-label="Workout"] .prose').html()).toContain("<strong>Z2</strong>");
   });
@@ -239,22 +241,6 @@ describe("PlannedWorkoutEditor", () => {
       .trigger("click");
 
     expect(wrapper.emitted("update:group")?.at(-1)).toEqual(["sprint"]);
-  });
-
-  it("shows and edits the optional template setting", async () => {
-    const wrapper = factory();
-    await wrapper.setProps({ environment: "indoor" });
-
-    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("Setting");
-    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("Indoor");
-    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
-    await wrapper.get('[aria-label="Setting: Indoor"]').trigger("click");
-    await wrapper
-      .findAll(".option")
-      .find((option) => option.text() === "Outdoor")!
-      .trigger("click");
-
-    expect(wrapper.emitted("update:environment")?.at(-1)).toEqual(["outdoor"]);
   });
 
   it("edits the measurable default power from the summary", async () => {
@@ -314,21 +300,22 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.get(".step-card .title-text").text()).toContain("I4 · Threshold (SV2)");
   });
 
-  it("adds one optional cadence range as a secondary target", async () => {
+  it("adds one optional exact cadence target", async () => {
     const wrapper = factory();
 
     await editBlock(wrapper);
-    const selects = wrapper.findAll(".block-fields select");
-
-    await selects[1].setValue("cadence");
-    await wrapper.get('[aria-label="Minimum secondary target"]').setValue("85");
-    await wrapper.get('[aria-label="Maximum secondary target"]').setValue("95");
+    expect(wrapper.find(".block-fields select").exists()).toBe(false);
+    const cadence = wrapper.get('[aria-label="Cadence"]');
+    expect(cadence.attributes("maxlength")).toBe("3");
+    expect(cadence.attributes("size")).toBe("3");
+    expect(wrapper.get(".step-card .input-unit").text()).toContain("rpm");
+    await cadence.setValue("95");
 
     const step = wrapper.props("modelValue").block_layout!.nodes[0];
     expect(step.type === "step" && step.cadence).toEqual({
-      target: null,
-      min: 85,
-      max: 95,
+      target: 95,
+      min: null,
+      max: null,
     });
     expect(step.type === "step" && step.hr).toBeNull();
   });

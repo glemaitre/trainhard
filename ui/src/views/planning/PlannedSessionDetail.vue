@@ -88,11 +88,6 @@ const compliance = computed(() => {
   return blockLayoutCompliance(steps, track.value.points);
 });
 
-const environment = computed(() => {
-  const value = planned.value?.snapshot_metadata?.environment;
-  return typeof value === "string" ? value : null;
-});
-
 const editorDraft = computed<WorkoutTemplateCreate | null>(() => {
   if (!editing.value || !planned.value) return null;
   return {
@@ -221,10 +216,6 @@ watch(() => [props.athleteId, props.plannedId], load);
         <div v-if="templateGroupLabel(planned.template_group)">
           <dt>Group</dt>
           <dd>{{ templateGroupLabel(planned.template_group) }}</dd>
-        </div>
-        <div v-if="environment">
-          <dt>Setting</dt>
-          <dd>{{ environment }}</dd>
         </div>
         <div v-if="planned.ftp_used != null">
           <dt>Threshold FTP</dt>

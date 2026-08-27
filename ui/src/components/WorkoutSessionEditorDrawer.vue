@@ -1,11 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type {
-  PlannedWorkoutPatch,
-  SessionEnvironment,
-  TemplateGroup,
-  WorkoutTemplateCreate,
-} from "../lib/api";
+import type { PlannedWorkoutPatch, TemplateGroup, WorkoutTemplateCreate } from "../lib/api";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
 import SideDrawer from "./SideDrawer.vue";
 
@@ -76,20 +71,10 @@ function updateEditor(value: PlannedWorkoutPatch) {
 function updateGroup(group: TemplateGroup) {
   if (props.modelValue) emit("update:modelValue", { ...props.modelValue, group });
 }
-
-function updateEnvironment(environment: SessionEnvironment) {
-  if (props.modelValue) emit("update:modelValue", { ...props.modelValue, environment });
-}
 </script>
 
 <template>
-  <SideDrawer
-    :open="open"
-    :aria-label="drawerTitle"
-    width="92dvw"
-    max-width="56rem"
-    @close="close"
-  >
+  <SideDrawer :open="open" :aria-label="drawerTitle" width="92dvw" max-width="56rem" @close="close">
     <template #toolbar>
       <div class="drawer-toolbar">
         <div class="navigation">
@@ -159,10 +144,8 @@ function updateEnvironment(environment: SessionEnvironment) {
         :ftp-watts="ftpWatts"
         :map-watts="mapWatts"
         :reveal-block-layout="true"
-        :environment="layoutMode === 'template' ? (modelValue.environment ?? 'unspecified') : undefined"
         @update:model-value="updateEditor"
         @update:group="updateGroup"
-        @update:environment="updateEnvironment"
       />
       <p v-if="error" class="error" role="alert">{{ error }}</p>
     </form>

@@ -217,9 +217,11 @@ describe("WorkoutSessionsCard", () => {
     const { wrapper, props } = factory(true, [first, second, template("sprint")]);
     await flushPromises();
 
-    wrapper.getComponent(WorkoutSessionFilterBar).vm.$emit("update:modelValue", [
-      { id: "group", selected: ["endurance"] },
-    ] satisfies WorkoutSessionFilter[]);
+    wrapper
+      .getComponent(WorkoutSessionFilterBar)
+      .vm.$emit("update:modelValue", [
+        { id: "group", selected: ["endurance"] },
+      ] satisfies WorkoutSessionFilter[]);
     await nextTick();
     await wrapper.get('[aria-label="Edit Easy B"]').trigger("click");
 

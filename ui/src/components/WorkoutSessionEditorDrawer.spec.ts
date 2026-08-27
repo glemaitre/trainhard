@@ -82,7 +82,6 @@ describe("WorkoutSessionEditorDrawer", () => {
       block_layout: draft().block_layout,
     });
     expect(editor.props("groupEditable")).toBe(false);
-    expect(editor.props("environment")).toBeUndefined();
   });
 
   it("uses an icon save and closes from the toolbar, backdrop, or Escape", async () => {
@@ -142,7 +141,6 @@ describe("WorkoutSessionEditorDrawer", () => {
       block_layout: draft().block_layout,
     });
     editor.vm.$emit("update:group", "power_interval");
-    editor.vm.$emit("update:environment", "outdoor");
     await flushPromises();
 
     expect(wrapper.emitted("update:modelValue")?.[0][0]).toMatchObject({
@@ -154,9 +152,6 @@ describe("WorkoutSessionEditorDrawer", () => {
     });
     expect(wrapper.emitted("update:modelValue")?.[1][0]).toMatchObject({
       group: "power_interval",
-    });
-    expect(wrapper.emitted("update:modelValue")?.[2][0]).toMatchObject({
-      environment: "outdoor",
     });
   });
 

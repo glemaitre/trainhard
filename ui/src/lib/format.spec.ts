@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fmtActivityWhen, fmtDuration, fmtKm, fmtWatts, sportIcon } from "./format";
+import { fmtActivityWhen, fmtDuration, fmtKm, fmtMeters, fmtWatts, sportIcon } from "./format";
 
 describe("fmtDuration", () => {
   it("returns an em dash for missing values", () => {
@@ -13,10 +13,12 @@ describe("fmtDuration", () => {
   });
 });
 
-describe("fmtKm / fmtWatts", () => {
+describe("fmtKm / fmtWatts / fmtMeters", () => {
   it("formats metric units", () => {
     expect(fmtKm(12500)).toBe("12.5 km");
     expect(fmtWatts(251.4)).toBe("251 W");
+    expect(fmtMeters(300.4)).toBe("300 m");
+    expect(fmtMeters(null)).toBe("—");
   });
 });
 

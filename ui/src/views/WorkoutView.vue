@@ -29,6 +29,7 @@ import {
   fmtActivityWhen,
   fmtBpm,
   fmtKm,
+  fmtMeters,
   fmtNumber,
   fmtSecondsAsHMS,
   fmtWatts,
@@ -721,9 +722,7 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
               <div class="stats-inline">
                 <div class="stats-big">
                   <div class="stat-big">
-                    <div class="value">
-                      {{ fmtKm(m.distance_m, 2).replace(" km", "") }}<span class="unit"> km</span>
-                    </div>
+                    <div class="value">{{ fmtKm(m.distance_m, 2) }}</div>
                     <div class="label">Distance</div>
                   </div>
                   <div class="stat-big">
@@ -731,9 +730,7 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
                     <div class="label">Moving Time</div>
                   </div>
                   <div class="stat-big">
-                    <div class="value">
-                      {{ fmtNumber(m.elevation_m, 0) }}<span class="unit"> m</span>
-                    </div>
+                    <div class="value">{{ fmtMeters(m.elevation_m) }}</div>
                     <div class="label">Elevation</div>
                   </div>
                   <div class="stat-big">
@@ -1284,12 +1281,6 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 
 .stat-big .value.accent {
   color: var(--color-brand);
-}
-
-.stat-big .unit {
-  margin-left: 0.05em;
-  color: var(--content-tertiary);
-  font-size: var(--text-size-control);
 }
 
 .stat-big .label {

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { CadenceTarget, HeartRateTarget, PowerTarget, BlockLayoutStep } from "../lib/api";
-import { fmtKm, fmtNumber, fmtSecondsAsHMS } from "../lib/format";
-import { MAX_DISTANCE_KM, formatPowerTarget, powerTargetLabel } from "../lib/blockLayout";
+import type { PowerTarget, BlockLayoutStep } from "../lib/api";
+import { fmtNumber, fmtSecondsAsHMS } from "../lib/format";
+import { formatPowerTarget, powerTargetLabel, stepDurationS } from "../lib/blockLayout";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import DurationInput from "./DurationInput.vue";
 import ExpandableCard from "./ExpandableCard.vue";
@@ -41,67 +41,25 @@ const label = computed(() => powerTargetLabel(props.step.power));
 const isEditing = computed(() => props.editing ?? localEditing.value);
 const removeMessage = computed(() => `Are you sure you want to remove "${label.value}"?`);
 
-const endLabel = computed(() => {
-  const end = props.step.end;
-  if (end.kind === "time") return fmtSecondsAsHMS(end.duration_s);
-  if (end.kind === "distance") return fmtKm(end.distance_m);
-  return "Open";
-});
+const durationLabel = computed(() => fmtSecondsAsHMS(stepDurationS(props.step)));
 
 const powerLabel = computed(() =>
   formatPowerTarget(props.step.power, props.ftpWatts, props.mapWatts)
 );
 
-const secondary = computed(() => {
-  const target = props.step.cadence ?? props.step.hr;
-  if (!target) return null;
-  const isCadence = props.step.cadence != null;
-  const min = secondaryValue(target, "min");
-  const max = secondaryValue(target, "max");
-  const unit = isCadence ? "rpm" : "bpm";
-  return {
-    label: isCadence ? "Cadence" : "Heart rate",
-    icon: isCadence ? "fa-solid fa-rotate" : "fa-solid fa-heart-pulse",
-    value:
-      min != null && max != null && min !== max
-        ? `${fmtNumber(min)}–${fmtNumber(max)} ${unit}`
-        : `${fmtNumber(min ?? max)} ${unit}`,
-  };
-});
+const cadenceValue = computed(
+  () => props.step.cadence?.target ?? props.step.cadence?.min ?? props.step.cadence?.max ?? null
+);
 
 function normalized(power: PowerTarget): Partial<BlockLayoutStep> {
   return { label: powerTargetLabel(power), power };
 }
 
-function changeEndKind(kind: "time" | "distance" | "open") {
-  if (kind === "time") emit("patch", { end: { kind: "time", duration_s: 300 } });
-  else if (kind === "distance") emit("patch", { end: { kind: "distance", distance_m: 5000 } });
-  else emit("patch", { end: { kind: "open" } });
-}
-
-function secondaryKind(): "none" | "cadence" | "hr" {
-  return props.step.cadence ? "cadence" : props.step.hr ? "hr" : "none";
-}
-
-function changeSecondary(kind: "none" | "cadence" | "hr") {
+function changeCadence(value: number | null) {
   emit("patch", {
-    cadence: kind === "cadence" ? { target: null, min: 80, max: 95 } : null,
-    hr: kind === "hr" ? { target: null, min: 130, max: 150 } : null,
+    cadence: value == null ? null : { target: value, min: null, max: null },
+    hr: null,
   });
-}
-
-function secondaryValue(
-  target: CadenceTarget | HeartRateTarget | null | undefined,
-  edge: "min" | "max"
-): number | null {
-  return target?.[edge] ?? target?.target ?? null;
-}
-
-function changeSecondaryRange(edge: "min" | "max", value: number | null) {
-  const key = props.step.cadence ? "cadence" : "hr";
-  const target = props.step[key];
-  if (!target) return;
-  emit("patch", { [key]: { ...target, target: null, [edge]: value } });
 }
 </script>
 
@@ -174,9 +132,9 @@ function changeSecondaryRange(edge: "min" | "max", value: number | null) {
       <div>
         <span class="caption">
           <i class="fa-solid fa-clock" aria-hidden="true" />
-          End
+          Duration
         </span>
-        <strong>{{ endLabel }}</strong>
+        <strong>{{ durationLabel }}</strong>
       </div>
       <div>
         <span class="caption">
@@ -185,94 +143,60 @@ function changeSecondaryRange(edge: "min" | "max", value: number | null) {
         </span>
         <strong>{{ powerLabel }}</strong>
       </div>
-      <div v-if="secondary">
+      <div v-if="cadenceValue != null">
         <span class="caption">
-          <i :class="secondary.icon" aria-hidden="true" />
-          {{ secondary.label }}
+          <i class="fa-solid fa-rotate" aria-hidden="true" />
+          Cadence
         </span>
-        <strong>{{ secondary.value }}</strong>
+        <strong>{{ fmtNumber(cadenceValue) }} rpm</strong>
       </div>
     </div>
 
     <div v-else class="block-fields">
       <label>
-        End
-        <select
-          :value="step.end.kind"
-          @change="
-            changeEndKind(
-              ($event.target as HTMLSelectElement).value as 'time' | 'distance' | 'open'
-            )
-          "
-        >
-          <option value="time">Time</option>
-          <option value="distance">Distance</option>
-          <option value="open">Open</option>
-        </select>
-      </label>
-      <label v-if="step.end.kind === 'time'">
-        Duration
+        <span class="caption">
+          <i class="fa-solid fa-clock" aria-hidden="true" />
+          Duration
+        </span>
         <DurationInput
           aria-label="Step duration"
           :min="60"
-          :model-value="step.end.duration_s"
+          :model-value="stepDurationS(step)"
           @update:model-value="
             (value) => value != null && emit('patch', { end: { kind: 'time', duration_s: value } })
           "
         />
       </label>
-      <label v-else-if="step.end.kind === 'distance'">
-        Kilometres
-        <NumericInput
-          :min="0.1"
-          :max="MAX_DISTANCE_KM"
-          size="7"
-          :model-value="step.end.distance_m / 1000"
-          @update:model-value="
-            (value) =>
-              value != null &&
-              emit('patch', { end: { kind: 'distance', distance_m: value * 1000 } })
-          "
+      <div class="field">
+        <span class="caption">
+          <i class="fa-solid fa-bolt" aria-hidden="true" />
+          Power
+        </span>
+        <PowerTargetFields
+          :model-value="step.power"
+          @update:model-value="(power) => emit('patch', normalized(power))"
         />
-      </label>
-      <PowerTargetFields
-        label="Power"
-        :model-value="step.power"
-        @update:model-value="(power) => emit('patch', normalized(power))"
-      />
+      </div>
       <label>
-        Secondary target
-        <select
-          :value="secondaryKind()"
-          @change="
-            changeSecondary(($event.target as HTMLSelectElement).value as 'none' | 'cadence' | 'hr')
-          "
-        >
-          <option value="none">None</option>
-          <option value="cadence">Cadence</option>
-          <option value="hr">Heart rate</option>
-        </select>
+        <span class="caption">
+          <i class="fa-solid fa-rotate" aria-hidden="true" />
+          Cadence
+        </span>
+        <span class="input-unit">
+          <NumericInput
+            class="cadence-value"
+            aria-label="Cadence"
+            integer
+            :min="0"
+            :max="999"
+            size="3"
+            maxlength="3"
+            :model-value="cadenceValue"
+            @update:model-value="changeCadence"
+          />
+          rpm
+        </span>
       </label>
-      <template v-if="step.cadence || step.hr">
-        <label>
-          Minimum
-          <NumericInput
-            aria-label="Minimum secondary target"
-            integer
-            :model-value="secondaryValue(step.cadence ?? step.hr, 'min')"
-            @update:model-value="(value) => changeSecondaryRange('min', value)"
-          />
-        </label>
-        <label>
-          Maximum
-          <NumericInput
-            aria-label="Maximum secondary target"
-            integer
-            :model-value="secondaryValue(step.cadence ?? step.hr, 'max')"
-            @update:model-value="(value) => changeSecondaryRange('max', value)"
-          />
-        </label>
-      </template>
     </div>
   </ExpandableCard>
 </template>
@@ -345,11 +269,10 @@ function changeSecondaryRange(edge: "min" | "max", value: number | null) {
     justify-self: start;
   }
 
-  label {
+  label,
+  .field {
     display: grid;
     min-width: 0;
-    color: var(--content-secondary);
-    font-size: var(--text-size-caption);
     gap: var(--numbers-4);
   }
 
@@ -362,6 +285,22 @@ function changeSecondaryRange(edge: "min" | "max", value: number | null) {
     background: var(--background-primary);
     color: var(--content-primary);
     font: inherit;
+  }
+
+  .input-unit {
+    display: inline-flex;
+    align-items: center;
+    color: var(--content-tertiary);
+    gap: var(--numbers-6);
+    justify-self: start;
+  }
+
+  /* NumericInput is a fragment, so the class lands on the input via $attrs. */
+  .input-unit :deep(.cadence-value) {
+    width: 3ch;
+    min-width: 3ch;
+    max-width: 3ch;
+    box-sizing: content-box;
   }
 }
 </style>
