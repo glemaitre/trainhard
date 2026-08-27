@@ -1,6 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import type { WorkoutTemplateCreate } from "../lib/api";
+import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
 import WorkoutSessionEditorDrawer from "./WorkoutSessionEditorDrawer.vue";
 
 const wrappers: ReturnType<typeof mount>[] = [];
@@ -38,14 +39,6 @@ function factory(props: Partial<InstanceType<typeof WorkoutSessionEditorDrawer>[
       modelValue: draft(),
       ...props,
     },
-    global: {
-      stubs: {
-        WorkoutBlockLayoutEditor: {
-          props: ["modelValue", "mode"],
-          template: "<div class='block_layout-editor-stub'>{{ mode }}</div>",
-        },
-      },
-    },
     attachTo: document.body,
   });
   wrappers.push(wrapper);
@@ -66,6 +59,9 @@ describe("WorkoutSessionEditorDrawer", () => {
     );
     expect(document.body.textContent).toContain("New workout session");
     expect(document.body.textContent).toContain("Endurance ride");
+    expect(document.body.querySelector(".drawer-title .session-name")?.textContent).toBe(
+      "Endurance ride"
+    );
 
     await wrapper.setProps({ mode: "edit" });
     expect(document.body.textContent).toContain("Edit workout session");
@@ -74,14 +70,22 @@ describe("WorkoutSessionEditorDrawer", () => {
     expect(document.body.textContent).toContain("Duplicate workout session");
   });
 
-  it("forwards planned layout mode to the block editor", async () => {
-    factory({ mode: "edit", layoutMode: "planned" });
+  it("adapts planned mode to the shared workout editor", async () => {
+    const wrapper = factory({ mode: "edit", layoutMode: "planned" });
     await flushPromises();
 
-    expect(document.body.querySelector(".block_layout-editor-stub")?.textContent).toBe("planned");
+    const editor = wrapper.getComponent(PlannedWorkoutEditor);
+    expect(editor.props("modelValue")).toMatchObject({
+      name: "Endurance ride",
+      notes: "",
+      total_duration_s: 3600,
+      block_layout: draft().block_layout,
+    });
+    expect(editor.props("groupEditable")).toBe(false);
+    expect(editor.props("environment")).toBeUndefined();
   });
 
-  it("saves from the toolbar and closes from cancel, backdrop, or Escape", async () => {
+  it("uses an icon save and closes from the toolbar, backdrop, or Escape", async () => {
     const wrapper = factory();
     await flushPromises();
 
@@ -90,15 +94,70 @@ describe("WorkoutSessionEditorDrawer", () => {
       ?.click();
     await flushPromises();
     expect(wrapper.emitted("save")).toHaveLength(1);
+    expect(
+      document.body.querySelector('[aria-label="Save workout session"] .fa-check')
+    ).not.toBeNull();
 
-    const buttons = [...document.body.querySelectorAll<HTMLButtonElement>("button")];
-    buttons.find((button) => button.textContent === "Cancel")?.click();
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click();
     document.body.querySelector<HTMLButtonElement>(".backdrop")?.click();
     document.body
       .querySelector<HTMLElement>(".surface")
       ?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     await flushPromises();
     expect(wrapper.emitted("close")).toHaveLength(3);
+  });
+
+  it("exposes enabled adjacent-session navigation in edit mode", async () => {
+    const wrapper = factory({
+      mode: "edit",
+      canPrevious: true,
+      canNext: false,
+    });
+    await flushPromises();
+
+    const previous = document.body.querySelector<HTMLButtonElement>(
+      '[aria-label="Previous workout session"]'
+    )!;
+    const next = document.body.querySelector<HTMLButtonElement>(
+      '[aria-label="Next workout session"]'
+    )!;
+    expect(previous.disabled).toBe(false);
+    expect(next.disabled).toBe(true);
+    previous.click();
+    next.click();
+    await flushPromises();
+    expect(wrapper.emitted("previous")).toHaveLength(1);
+    expect(wrapper.emitted("next")).toBeUndefined();
+  });
+
+  it("maps shared editor updates back to the template draft", async () => {
+    const wrapper = factory({ mode: "edit" });
+    const editor = wrapper.getComponent(PlannedWorkoutEditor);
+
+    editor.vm.$emit("update:modelValue", {
+      name: "Tempo",
+      notes: "Stay smooth",
+      total_duration_s: 4200,
+      distance_m: 35000,
+      block_layout: draft().block_layout,
+    });
+    editor.vm.$emit("update:group", "power_interval");
+    editor.vm.$emit("update:environment", "outdoor");
+    await flushPromises();
+
+    expect(wrapper.emitted("update:modelValue")?.[0][0]).toMatchObject({
+      id: "endurance",
+      name: "Tempo",
+      description: "Stay smooth",
+      default_duration_s: 4200,
+      default_distance_m: 35000,
+    });
+    expect(wrapper.emitted("update:modelValue")?.[1][0]).toMatchObject({
+      group: "power_interval",
+    });
+    expect(wrapper.emitted("update:modelValue")?.[2][0]).toMatchObject({
+      environment: "outdoor",
+    });
   });
 
   it("keeps the drawer open while saving and displays save errors", async () => {

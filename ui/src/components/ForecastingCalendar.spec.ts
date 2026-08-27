@@ -179,9 +179,9 @@ describe("ForecastingCalendar", () => {
 
     await clickWeeks(wrapper, "Next week", 1);
 
-    // Row five of the seeded list: its 1px gap only, so the 26px weekday row
-    // stays above the day numbers instead of over them.
-    expect(offsets.at(-1)).toBe(1 + 5 * 251);
+    // Row six of the seeded list, so the 26px weekday row stays above the day
+    // numbers: 1px gap, four empty weeks, then the week holding both sessions.
+    expect(offsets.at(-1)).toBe(1 + 4 * 64 + 104);
   });
 
   it("pulls in earlier weeks when stepping past the top of the list", async () => {
@@ -312,6 +312,48 @@ describe("ForecastingCalendar", () => {
     expect(store.get("trainhard-plot-height:planning-calendar")).toBe("272");
     expect(wrapper.get(".plot").attributes("style")).toContain("--chart-height: 272px");
     // A taller viewport shows more weeks; the weeks themselves keep their size.
-    expect(wrapper.get(".grid").attributes("style")).toContain("grid-auto-rows: 250px");
+    expect(wrapper.get(".grid").attributes("style")).toContain(
+      `grid-template-rows: 26px ${Array(13).fill("63px").join(" ")}`
+    );
+  });
+
+  it("sizes each week by its busiest day", async () => {
+    freezeToday();
+    const { wrapper } = await mountCalendar();
+
+    // Weeks with nothing on them hold a day number and the add slot; the week
+    // of Aug 17 carries one session on Saturday and another on Sunday.
+    expect(wrapper.get(".grid").attributes("style")).toContain(
+      `grid-template-rows: 26px ${Array(4).fill("63px").join(" ")} 103px ${Array(8)
+        .fill("63px")
+        .join(" ")}`
+    );
+  });
+
+  it("caps a crowded day at three entries and scrolls the rest", async () => {
+    freezeToday();
+    const { wrapper } = await mountCalendar({
+      loadPlanned: vi
+        .fn()
+        .mockResolvedValue(
+          Array.from({ length: 5 }, (_, i) => ({ ...planned, id: 100 + i, snapshot_name: `S${i}` }))
+        ),
+    });
+
+    // Three entries plus the slot, no matter how many sessions the day holds.
+    expect(wrapper.get(".grid").attributes("style")).toContain(
+      `grid-template-rows: 26px ${Array(4).fill("63px").join(" ")} 187px`
+    );
+
+    const slot = wrapper.get('[aria-label="Add workout session on 2026-08-23"]');
+    const cell = wrapper
+      .findAll(".cell")
+      .find((candidate) => candidate.element.contains(slot.element))!;
+    const chips = cell.get(".chips");
+
+    expect(chips.findAll(".entry")).toHaveLength(5);
+    // The slot sits outside the scroller, so a crowded day can still be added to.
+    expect(chips.element.contains(slot.element)).toBe(false);
+    expect(slot.element.parentElement).toBe(cell.element);
   });
 });

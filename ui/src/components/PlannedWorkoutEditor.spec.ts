@@ -241,6 +241,22 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.emitted("update:group")?.at(-1)).toEqual(["sprint"]);
   });
 
+  it("shows and edits the optional template setting", async () => {
+    const wrapper = factory();
+    await wrapper.setProps({ environment: "indoor" });
+
+    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("Setting");
+    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("Indoor");
+    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
+    await wrapper.get('[aria-label="Setting: Indoor"]').trigger("click");
+    await wrapper
+      .findAll(".option")
+      .find((option) => option.text() === "Outdoor")!
+      .trigger("click");
+
+    expect(wrapper.emitted("update:environment")?.at(-1)).toEqual(["outdoor"]);
+  });
+
   it("edits the measurable default power from the summary", async () => {
     const wrapper = factory();
 

@@ -176,7 +176,8 @@ describe("PlannedSessionDetail", () => {
     await wrapper.get(".edit").trigger("click");
     await flushPromises();
 
-    await wrapper.get("#workout-session-editor-form .details-grid input").setValue("Easy");
+    await wrapper.get('#workout-session-editor-form [aria-label="Edit title"]').trigger("click");
+    await wrapper.get('#workout-session-editor-form [aria-label="Title"]').setValue("Easy");
     await wrapper.get("#workout-session-editor-form").trigger("submit");
     await flushPromises();
 

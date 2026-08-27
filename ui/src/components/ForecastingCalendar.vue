@@ -29,10 +29,18 @@ const emit = defineEmits<{
 }>();
 
 /** Row geometry, applied to the grid inline so the scroll maths stay exact. */
-const WEEK_ROW_HEIGHT = 250;
 const WEEK_HEAD_HEIGHT = 26;
 const GRID_GAP = 1;
-const ROW_STRIDE = WEEK_ROW_HEIGHT + GRID_GAP;
+/** Day chrome, in pixels, mirroring the cell tokens below. */
+const CELL_PADDING_Y = 6; // --numbers-6, top and bottom
+const CELL_GAP = 4; // --numbers-4, between head, entry list and add slot
+const DAY_HEAD_HEIGHT = 21; // --text-size-control line box
+const CHIP_GAP = 2; // --numbers-1, between entries
+const ADD_SLOT_HEIGHT = 22; // --numbers-22
+/** One CalendarEntry; remeasured from the DOM once entries are on screen. */
+const ENTRY_HEIGHT = 40;
+/** Beyond this many sessions a day scrolls instead of growing its week. */
+const MAX_VISIBLE_ENTRIES = 3;
 const SEED_WEEKS_BACK = 4;
 const SEED_WEEKS_AHEAD = 8;
 const GROW_WEEKS = 8;
@@ -46,6 +54,7 @@ const anchorIndex = ref(0);
 const initialLoading = ref(true);
 const error = ref<string | null>(null);
 const pickerDay = ref<string | null>(null);
+const entryHeight = ref(ENTRY_HEIGHT);
 const scroller = ref<HTMLElement | null>(null);
 let growing = false;
 let scrollFrame = 0;
@@ -93,10 +102,41 @@ function mondayOf(date: Date): string {
 
 const isoToday = computed(() => isoOf(new Date()));
 
+/** Sessions shown on a day; a plan and the ride that matched it count once. */
+function dayEntryCount(day: string): number {
+  return (plannedByDay.value.get(day)?.length ?? 0) + unmatchedWorkouts(day).length;
+}
+
+/** Every week is as tall as its busiest day, up to the in-cell scroll cap. */
+const rowHeights = computed<number[]>(() =>
+  weekStarts.value.map((week) => {
+    let busiest = 0;
+    for (let i = 0; i < 7; i++) {
+      busiest = Math.max(busiest, dayEntryCount(addDaysIso(week, i)));
+    }
+    const shown = Math.min(busiest, MAX_VISIBLE_ENTRIES);
+    const entries = shown * entryHeight.value + Math.max(shown - 1, 0) * CHIP_GAP;
+    return 2 * CELL_PADDING_Y + DAY_HEAD_HEIGHT + 2 * CELL_GAP + ADD_SLOT_HEIGHT + entries;
+  })
+);
+
+/** Scroll offset of each week, since the rows no longer share a stride. */
+const rowOffsets = computed<number[]>(() => {
+  const out: number[] = [];
+  let acc = GRID_GAP;
+  for (const height of rowHeights.value) {
+    out.push(acc);
+    acc += height + GRID_GAP;
+  }
+  return out;
+});
+
 const gridStyle = computed(() => ({
   gap: `${GRID_GAP}px`,
-  gridTemplateRows: `${WEEK_HEAD_HEIGHT}px`,
-  gridAutoRows: `${WEEK_ROW_HEIGHT}px`,
+  gridTemplateRows: [
+    `${WEEK_HEAD_HEIGHT}px`,
+    ...rowHeights.value.map((height) => `${height}px`),
+  ].join(" "),
 }));
 
 const monthLabel = computed(() => {
@@ -151,6 +191,15 @@ async function loadSpan(start: string, end: string, replace = false) {
   } catch (e) {
     error.value = (e as Error).message;
   }
+  await nextTick();
+  measureEntryHeight();
+}
+
+/** Fonts and wrapping decide the real entry height, so trust the painted DOM. */
+function measureEntryHeight() {
+  const entry = scroller.value?.querySelector(".entry");
+  const height = entry?.getBoundingClientRect().height ?? 0;
+  if (height > 0) entryHeight.value = Math.ceil(height);
 }
 
 function spanBounds(): { start: string; end: string } {
@@ -165,7 +214,7 @@ function spanBounds(): { start: string; end: string } {
  * the row covers the day numbers.
  */
 function weekOffset(index: number): number {
-  return GRID_GAP + index * ROW_STRIDE;
+  return rowOffsets.value[index] ?? GRID_GAP;
 }
 
 function scrollToIndex(index: number, instant = false) {
@@ -187,13 +236,10 @@ async function growEarlier() {
   anchorIndex.value += GROW_WEEKS;
   // The new rows sit above the viewport, so keep the same week under the header.
   await nextTick();
-  const el = scroller.value;
-  if (el) {
-    el.style.scrollBehavior = "auto";
-    el.scrollTop += GROW_WEEKS * ROW_STRIDE;
-    el.style.scrollBehavior = "";
-  }
+  scrollToIndex(anchorIndex.value, true);
   await loadSpan(added[0], addDaysIso(first, -1));
+  // Their sessions only land now, and that is what settles their heights.
+  scrollToIndex(anchorIndex.value, true);
 }
 
 async function growLater() {
@@ -205,7 +251,13 @@ async function growLater() {
 
 function visibleRows(): number {
   const height = scroller.value?.clientHeight ?? 0;
-  return Math.max(1, Math.ceil(height / ROW_STRIDE));
+  let filled = 0;
+  let rows = 0;
+  for (let i = anchorIndex.value; i < rowHeights.value.length && filled < height; i++) {
+    filled += rowHeights.value[i] + GRID_GAP;
+    rows++;
+  }
+  return Math.max(1, rows);
 }
 
 async function ensureBuffer() {
@@ -222,12 +274,22 @@ async function ensureBuffer() {
   }
 }
 
+/** The week whose top edge sits closest to the top of the viewport. */
+function nearestWeek(top: number): number {
+  const offsets = rowOffsets.value;
+  let best = 0;
+  for (let i = 1; i < offsets.length; i++) {
+    if (Math.abs(offsets[i] - top) > Math.abs(offsets[best] - top)) break;
+    best = i;
+  }
+  return best;
+}
+
 function onScroll() {
   if (scrollFrame) return;
   scrollFrame = requestAnimationFrame(() => {
     scrollFrame = 0;
-    const top = scroller.value?.scrollTop ?? 0;
-    const index = Math.round((top - GRID_GAP) / ROW_STRIDE);
+    const index = nearestWeek(scroller.value?.scrollTop ?? 0);
     anchorIndex.value = Math.min(Math.max(index, 0), weekStarts.value.length - 1);
     void ensureBuffer();
   });
@@ -381,6 +443,8 @@ function onCellClick(c: Cell) {
 async function reloadSpan() {
   const { start, end } = spanBounds();
   await loadSpan(start, end, true);
+  // A week that gained or lost a session changed height, so re-pin the anchor.
+  scrollToIndex(anchorIndex.value, true);
 }
 async function onCreated() {
   pickerDay.value = null;
@@ -466,16 +530,16 @@ defineExpose({ reload: reloadSpan });
                 :tss="rideTss(w)"
                 @open="openActivity(workoutActivity(w))"
               />
-              <button
-                type="button"
-                class="add-slot"
-                :aria-label="`Add workout session on ${c.iso}`"
-                title="Add workout session"
-                @click.stop="onCellClick(c)"
-              >
-                <i class="fa-solid fa-plus" aria-hidden="true" />
-              </button>
             </div>
+            <button
+              type="button"
+              class="add-slot"
+              :aria-label="`Add workout session on ${c.iso}`"
+              title="Add workout session"
+              @click.stop="onCellClick(c)"
+            >
+              <i class="fa-solid fa-plus" aria-hidden="true" />
+            </button>
           </div>
         </div>
       </div>
@@ -620,10 +684,12 @@ defineExpose({ reload: reloadSpan });
   outline-offset: calc(var(--numbers-1) * -1);
 }
 
-/* A busy day scrolls inside its cell rather than stretching the whole grid. */
+/* A busy day scrolls inside its cell rather than stretching the whole grid;
+ * the add slot sits outside this box so it stays reachable while scrolling. */
 .chips {
   display: flex;
   min-height: 0;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--numbers-1);
   overflow-y: auto;

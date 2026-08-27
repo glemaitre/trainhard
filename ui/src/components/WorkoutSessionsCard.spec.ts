@@ -65,10 +65,11 @@ function factory(isCoach = true, templates = [template("endurance"), template("s
       stubs: {
         ExpandableCard: { template: "<section><slot name='actions' /><slot /></section>" },
         WorkoutSessionEditorDrawer: {
-          props: ["open", "mode", "modelValue"],
-          emits: ["save", "close", "update:modelValue"],
+          name: "WorkoutSessionEditorDrawer",
+          props: ["open", "mode", "modelValue", "canPrevious", "canNext"],
+          emits: ["save", "close", "previous", "next", "update:modelValue"],
           template:
-            "<form v-if='open' class='drawer-stub' @submit.prevent=\"$emit('save')\"><span class='mode'>{{ mode }}</span><button type='button' class='cancel' @click=\"$emit('close')\">Cancel</button><button type='submit'>Save</button></form>",
+            "<form v-if='open' class='drawer-stub' @submit.prevent=\"$emit('save')\"><span class='mode'>{{ mode }}</span><span class='draft-name'>{{ modelValue.name }}</span><button type='button' class='previous' :disabled='!canPrevious' @click=\"$emit('previous')\">Previous</button><button type='button' class='next' :disabled='!canNext' @click=\"$emit('next')\">Next</button><button type='button' class='cancel' @click=\"$emit('close')\">Cancel</button><button type='submit'>Save</button></form>",
         },
       },
     },
@@ -176,7 +177,7 @@ describe("WorkoutSessionsCard", () => {
     await flushPromises();
     expect(props.patchTemplate).toHaveBeenCalledWith(
       "endurance-session",
-      expect.objectContaining({ name: "endurance session" })
+      expect.objectContaining({ name: "endurance session", environment: "unspecified" })
     );
 
     await wrapper.get('[aria-label="Duplicate endurance session"]').trigger("click");
@@ -199,5 +200,62 @@ describe("WorkoutSessionsCard", () => {
     await flushPromises();
     expect(props.archiveTemplate).toHaveBeenCalledWith("endurance-session");
     expect(props.loadTemplates).toHaveBeenCalledTimes(5);
+  });
+
+  it("saves before navigating through the visible filtered rows", async () => {
+    const first = template("endurance", {
+      id: "easy-a",
+      template_id: "easy-a",
+      name: "Easy A",
+    });
+    const second = template("endurance", {
+      id: "easy-b",
+      template_id: "easy-b",
+      name: "Easy B",
+      environment: "outdoor",
+    });
+    const { wrapper, props } = factory(true, [first, second, template("sprint")]);
+    await flushPromises();
+
+    wrapper.getComponent(WorkoutSessionFilterBar).vm.$emit("update:modelValue", [
+      { id: "group", selected: ["endurance"] },
+    ] satisfies WorkoutSessionFilter[]);
+    await nextTick();
+    await wrapper.get('[aria-label="Edit Easy B"]').trigger("click");
+
+    expect(wrapper.get(".next").attributes("disabled")).toBeDefined();
+    expect(wrapper.get(".previous").attributes("disabled")).toBeUndefined();
+    await wrapper.get(".previous").trigger("click");
+    await flushPromises();
+
+    expect(props.patchTemplate).toHaveBeenCalledWith(
+      "easy-b",
+      expect.objectContaining({ name: "Easy B", environment: "outdoor" })
+    );
+    expect(wrapper.get(".draft-name").text()).toBe("Easy A");
+    expect(wrapper.get(".previous").attributes("disabled")).toBeDefined();
+    expect(wrapper.get(".next").attributes("disabled")).toBeUndefined();
+  });
+
+  it("stays on the current row when save-before-navigation fails", async () => {
+    const first = template("endurance", {
+      id: "easy-a",
+      template_id: "easy-a",
+      name: "Easy A",
+    });
+    const second = template("endurance", {
+      id: "easy-b",
+      template_id: "easy-b",
+      name: "Easy B",
+    });
+    const { wrapper, props } = factory(true, [first, second]);
+    props.patchTemplate.mockRejectedValueOnce(new Error("Save failed"));
+    await flushPromises();
+    await wrapper.get('[aria-label="Edit Easy B"]').trigger("click");
+    await wrapper.get(".previous").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get(".draft-name").text()).toBe("Easy B");
+    expect(props.loadTemplates).toHaveBeenCalledTimes(1);
   });
 });

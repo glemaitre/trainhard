@@ -2,7 +2,6 @@
 import { ref, toRaw } from "vue";
 import PlannedWorkoutEditor from "../../components/PlannedWorkoutEditor.vue";
 import BlockLayoutStepCard from "../../components/BlockLayoutStepCard.vue";
-import WorkoutBlockLayoutEditor from "../../components/WorkoutBlockLayoutEditor.vue";
 import WorkoutBlockLayoutProfile from "../../components/WorkoutBlockLayoutProfile.vue";
 import type { PlannedWorkoutPatch, BlockLayoutStep, WorkoutTemplateCreate } from "../../lib/api";
 import { timeStep } from "../../lib/blockLayout";
@@ -69,15 +68,15 @@ function patchBlock(patch: Partial<BlockLayoutStep>) {
       @patch="patchBlock"
       @remove="() => {}"
     />
-    <h3>Planned-session editor</h3>
+    <h3>Shared workout editor</h3>
     <PlannedWorkoutEditor
       v-model="planned"
       group="power_interval"
+      environment="indoor"
       :ftp-watts="280"
       :map-watts="360"
+      reveal-block-layout
     />
-    <h3>Catalog template editor</h3>
-    <WorkoutBlockLayoutEditor v-model="draft" :ftp-watts="280" :map-watts="360" />
   </section>
 </template>
 

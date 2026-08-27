@@ -61,6 +61,18 @@ const filteredTemplates = computed(() =>
     filters.value.every((filter) => matchesWorkoutSessionFilter(template, filter))
   )
 );
+const editingIndex = computed(() =>
+  editingId.value == null
+    ? -1
+    : filteredTemplates.value.findIndex((template) => template.id === editingId.value)
+);
+const canPrevious = computed(() => editorMode.value === "edit" && editingIndex.value > 0);
+const canNext = computed(
+  () =>
+    editorMode.value === "edit" &&
+    editingIndex.value >= 0 &&
+    editingIndex.value < filteredTemplates.value.length - 1
+);
 
 function defaultDraft(group: TemplateGroup = "endurance"): WorkoutTemplateCreate {
   return {
@@ -145,8 +157,8 @@ function closeEditor() {
   if (!saving.value) resetEditor();
 }
 
-async function saveDraft() {
-  if (!draft.value) return;
+async function persistDraft(closeAfterSave: boolean): Promise<boolean> {
+  if (!draft.value) return false;
   saving.value = true;
   editorError.value = null;
   try {
@@ -155,6 +167,7 @@ async function saveDraft() {
         name: draft.value.name,
         group: draft.value.group,
         description: draft.value.description,
+        environment: draft.value.environment,
         default_duration_s: draft.value.default_duration_s,
         default_distance_m: draft.value.default_distance_m,
         block_layout: draft.value.block_layout,
@@ -164,13 +177,26 @@ async function saveDraft() {
       const body = { ...draft.value, id: draft.value.id || slug(draft.value.name) };
       await props.createTemplate(body);
     }
-    resetEditor();
+    if (closeAfterSave) resetEditor();
     await load();
+    return true;
   } catch (e) {
     editorError.value = (e as Error).message;
+    return false;
   } finally {
     saving.value = false;
   }
+}
+
+async function saveDraft() {
+  await persistDraft(true);
+}
+
+async function saveAndNavigate(offset: -1 | 1) {
+  const target = filteredTemplates.value[editingIndex.value + offset];
+  if (!target || !(await persistDraft(false))) return;
+  const refreshed = templates.value.find((template) => template.id === target.id);
+  if (refreshed) openEdit(refreshed);
 }
 
 async function archive(template: WorkoutTemplate) {
@@ -380,9 +406,13 @@ onMounted(load);
     :error="editorError"
     :ftp-watts="ftpWatts"
     :map-watts="mapWatts"
+    :can-previous="canPrevious"
+    :can-next="canNext"
     @update:model-value="draft = $event"
     @close="closeEditor"
     @save="saveDraft"
+    @previous="saveAndNavigate(-1)"
+    @next="saveAndNavigate(1)"
   />
   <ConfirmDialog
     :open="pendingDelete != null"
