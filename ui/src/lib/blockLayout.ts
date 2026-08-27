@@ -115,6 +115,24 @@ export function stepPctFtp(
   return pctFtp > 0 ? pctFtp : null;
 }
 
+/** Intensity window the profile shades span, in % FTP. */
+const SHADE_FLOOR_PCT_FTP = 0.4;
+const SHADE_CEILING_PCT_FTP = 1.2;
+/** Lightest shade, so a recovery step stays visible against the track. */
+const SHADE_FLOOR_OPACITY = 0.25;
+
+/**
+ * Shade of one profile block. The window is deliberately narrow: steps of a
+ * session often sit within a few percent of FTP of each other, and a scale
+ * running from zero to sprint power renders those near-identical. Clamping at
+ * both ends keeps shades absolute, so they still compare across sessions.
+ */
+export function blockLayoutShade(pctFtp: number): number {
+  const span = (pctFtp - SHADE_FLOOR_PCT_FTP) / (SHADE_CEILING_PCT_FTP - SHADE_FLOOR_PCT_FTP);
+  const clamped = Math.min(1, Math.max(0, span));
+  return SHADE_FLOOR_OPACITY + (1 - SHADE_FLOOR_OPACITY) * clamped;
+}
+
 export function powerTargetLabel(target: PowerTarget): string {
   if (target.basis === "free") return "Free";
   const midpoint = powerMidpoint(target);

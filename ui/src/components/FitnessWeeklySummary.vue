@@ -484,9 +484,18 @@ watch(window, load, { deep: true, immediate: true });
               <span>TSS</span>
               <MetricHint metric="tss" />
             </th>
-            <th class="num pmc">Fitness</th>
-            <th class="num pmc">Fatigue</th>
-            <th class="num pmc">Form</th>
+            <th class="num pmc">
+              <span>Fitness</span>
+              <MetricHint metric="fitness" />
+            </th>
+            <th class="num pmc">
+              <span>Fatigue</span>
+              <MetricHint metric="fatigue" />
+            </th>
+            <th class="num pmc">
+              <span>Form</span>
+              <MetricHint metric="form" />
+            </th>
           </tr>
         </thead>
         <tbody>

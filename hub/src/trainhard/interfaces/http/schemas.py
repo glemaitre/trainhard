@@ -219,6 +219,9 @@ class WorkoutDetailOut(BaseModel):
     completed: bool | None
     coach_comments: str | None
     athlete_comments: str | None
+    template_id: str | None = None
+    template_name: str | None = None
+    template_group: TemplateGroup | None = None
 
     # planned
     total_time_planned_h: float | None
@@ -241,6 +244,13 @@ class WorkoutDetailOut(BaseModel):
     energy_kj: float | None
 
     ride: RideOut | None
+
+
+class WorkoutPatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    description: str | None = None
+    template_id: str | None = None
 
 
 class TrackPoint(BaseModel):

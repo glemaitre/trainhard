@@ -13,7 +13,9 @@ from trainhard.infrastructure.database.models import (
     Ride,
     RideLap,
     User,
+    Workout,
     WorkoutFile,
+    WorkoutSessionTemplate,
 )
 from trainhard.interfaces.http.deps import get_current_active_user, get_session
 from trainhard.interfaces.http.schemas import (
@@ -24,11 +26,104 @@ from trainhard.interfaces.http.schemas import (
     TrackOut,
     TrackPoint,
     WorkoutDetailOut,
+    WorkoutPatchIn,
     _athlete_display_name,
     _require_workout_access,
 )
 
 router = APIRouter()
+
+
+def _ride_out(session: Session, workout_id: int) -> RideOut | None:
+    ride_row = session.scalar(select(Ride).where(Ride.workout_id == workout_id))
+    if ride_row is None:
+        return None
+    laps = session.scalars(
+        select(RideLap).where(RideLap.ride_id == ride_row.id).order_by(RideLap.lap_index)
+    ).all()
+    return RideOut(
+        sport=ride_row.sport,
+        sub_sport=ride_row.sub_sport,
+        start_time=ride_row.start_time,
+        total_elapsed_time_s=ride_row.total_elapsed_time_s,
+        total_distance_m=ride_row.total_distance_m,
+        avg_speed_mps=ride_row.avg_speed_mps,
+        max_speed_mps=ride_row.max_speed_mps,
+        avg_heart_rate=ride_row.avg_heart_rate,
+        max_heart_rate=ride_row.max_heart_rate,
+        avg_power=ride_row.avg_power,
+        max_power=ride_row.max_power,
+        normalized_power=ride_row.normalized_power,
+        avg_cadence=ride_row.avg_cadence,
+        total_ascent_m=ride_row.total_ascent_m,
+        total_descent_m=ride_row.total_descent_m,
+        total_calories_kcal=ride_row.total_calories_kcal,
+        training_stress_score=ride_row.training_stress_score,
+        intensity_factor=ride_row.intensity_factor,
+        laps=[
+            LapOut(
+                lap_index=lp.lap_index,
+                total_elapsed_time_s=lp.total_elapsed_time_s,
+                total_distance_m=lp.total_distance_m,
+                avg_heart_rate=lp.avg_heart_rate,
+                max_heart_rate=lp.max_heart_rate,
+                avg_power=lp.avg_power,
+                max_power=lp.max_power,
+                normalized_power=lp.normalized_power,
+                avg_cadence=lp.avg_cadence,
+                avg_speed_mps=lp.avg_speed_mps,
+                total_ascent_m=lp.total_ascent_m,
+            )
+            for lp in laps
+        ],
+    )
+
+
+def _resolved_template_id(workout: Workout) -> str | None:
+    if workout.template_id:
+        return workout.template_id
+    plan = workout.fulfilling_plan
+    if plan is not None and plan.template_id:
+        return plan.template_id
+    return None
+
+
+def _workout_detail_out(session: Session, workout: Workout) -> WorkoutDetailOut:
+    ath = session.get(Athlete, workout.athlete_id)
+    template_id = _resolved_template_id(workout)
+    catalog = session.get(WorkoutSessionTemplate, template_id) if template_id else None
+    return WorkoutDetailOut(
+        workout_id=workout.workout_id,
+        athlete_id=workout.athlete_id,
+        athlete_name=_athlete_display_name(ath),
+        workout_day=workout.workout_day,
+        title=workout.title,
+        description=workout.description,
+        sport=workout.sport,
+        completed=workout.completed,
+        coach_comments=workout.coach_comments,
+        athlete_comments=workout.athlete_comments,
+        template_id=template_id,
+        template_name=catalog.name if catalog is not None else None,
+        template_group=catalog.group if catalog is not None else None,
+        total_time_planned_h=workout.total_time_planned_h,
+        distance_planned_m=workout.distance_planned_m,
+        tss_planned=workout.tss_planned,
+        if_planned=workout.if_planned,
+        total_time_actual_h=workout.total_time_actual_h,
+        distance_actual_m=workout.distance_actual_m,
+        tss_actual=workout.tss_actual,
+        if_actual=workout.if_actual,
+        avg_hr=workout.avg_hr,
+        max_hr=workout.max_hr,
+        avg_power=workout.avg_power,
+        max_power=workout.max_power,
+        normalized_power=workout.normalized_power,
+        avg_cadence=workout.avg_cadence,
+        elevation_gain_m=workout.elevation_gain_m,
+        energy_kj=workout.energy_kj,
+        ride=_ride_out(session, workout.workout_id),
+    )
 
 
 @router.get("/api/workouts/{workout_id}", response_model=WorkoutDetailOut)
@@ -38,78 +133,29 @@ def workout_detail(
     session: Annotated[Session, Depends(get_session)],
 ) -> WorkoutDetailOut:
     w = _require_workout_access(session, workout_id, current_user)
-    ath = session.get(Athlete, w.athlete_id)
-    ride_row = session.scalar(select(Ride).where(Ride.workout_id == workout_id))
-    ride_out: RideOut | None = None
-    if ride_row is not None:
-        laps = session.scalars(
-            select(RideLap).where(RideLap.ride_id == ride_row.id).order_by(RideLap.lap_index)
-        ).all()
-        ride_out = RideOut(
-            sport=ride_row.sport,
-            sub_sport=ride_row.sub_sport,
-            start_time=ride_row.start_time,
-            total_elapsed_time_s=ride_row.total_elapsed_time_s,
-            total_distance_m=ride_row.total_distance_m,
-            avg_speed_mps=ride_row.avg_speed_mps,
-            max_speed_mps=ride_row.max_speed_mps,
-            avg_heart_rate=ride_row.avg_heart_rate,
-            max_heart_rate=ride_row.max_heart_rate,
-            avg_power=ride_row.avg_power,
-            max_power=ride_row.max_power,
-            normalized_power=ride_row.normalized_power,
-            avg_cadence=ride_row.avg_cadence,
-            total_ascent_m=ride_row.total_ascent_m,
-            total_descent_m=ride_row.total_descent_m,
-            total_calories_kcal=ride_row.total_calories_kcal,
-            training_stress_score=ride_row.training_stress_score,
-            intensity_factor=ride_row.intensity_factor,
-            laps=[
-                LapOut(
-                    lap_index=lp.lap_index,
-                    total_elapsed_time_s=lp.total_elapsed_time_s,
-                    total_distance_m=lp.total_distance_m,
-                    avg_heart_rate=lp.avg_heart_rate,
-                    max_heart_rate=lp.max_heart_rate,
-                    avg_power=lp.avg_power,
-                    max_power=lp.max_power,
-                    normalized_power=lp.normalized_power,
-                    avg_cadence=lp.avg_cadence,
-                    avg_speed_mps=lp.avg_speed_mps,
-                    total_ascent_m=lp.total_ascent_m,
-                )
-                for lp in laps
-            ],
-        )
-    return WorkoutDetailOut(
-        workout_id=w.workout_id,
-        athlete_id=w.athlete_id,
-        athlete_name=_athlete_display_name(ath),
-        workout_day=w.workout_day,
-        title=w.title,
-        description=w.description,
-        sport=w.sport,
-        completed=w.completed,
-        coach_comments=w.coach_comments,
-        athlete_comments=w.athlete_comments,
-        total_time_planned_h=w.total_time_planned_h,
-        distance_planned_m=w.distance_planned_m,
-        tss_planned=w.tss_planned,
-        if_planned=w.if_planned,
-        total_time_actual_h=w.total_time_actual_h,
-        distance_actual_m=w.distance_actual_m,
-        tss_actual=w.tss_actual,
-        if_actual=w.if_actual,
-        avg_hr=w.avg_hr,
-        max_hr=w.max_hr,
-        avg_power=w.avg_power,
-        max_power=w.max_power,
-        normalized_power=w.normalized_power,
-        avg_cadence=w.avg_cadence,
-        elevation_gain_m=w.elevation_gain_m,
-        energy_kj=w.energy_kj,
-        ride=ride_out,
-    )
+    return _workout_detail_out(session, w)
+
+
+@router.patch("/api/workouts/{workout_id}", response_model=WorkoutDetailOut)
+def patch_workout(
+    workout_id: int,
+    body: WorkoutPatchIn,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> WorkoutDetailOut:
+    w = _require_workout_access(session, workout_id, current_user)
+    if "description" in body.model_fields_set:
+        text = body.description.strip() if body.description else None
+        w.description = text or None
+    if "template_id" in body.model_fields_set:
+        template_id = body.template_id
+        if template_id is not None:
+            template = session.get(WorkoutSessionTemplate, template_id)
+            if template is None or template.archived_at is not None:
+                raise HTTPException(status_code=400, detail=f"Unknown template_id {template_id!r}")
+        w.template_id = template_id
+    session.flush()
+    return _workout_detail_out(session, w)
 
 
 @router.get("/api/workouts/{workout_id}/track", response_model=TrackOut)

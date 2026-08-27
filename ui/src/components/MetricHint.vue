@@ -1,12 +1,38 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { IF_DEFINITION, TSS_DEFINITION } from "../lib/trainingLoad";
+import {
+  CP_DEFINITION,
+  FTP_DEFINITION,
+  K_DEFINITION,
+  MAP_DEFINITION,
+  W_PRIME_DEFINITION,
+} from "../lib/powerMetrics";
+import {
+  FATIGUE_DEFINITION,
+  FITNESS_DEFINITION,
+  FORM_DEFINITION,
+  IF_DEFINITION,
+  TSS_DEFINITION,
+} from "../lib/trainingLoad";
 import FloatingTooltip from "./FloatingTooltip.vue";
 
-const { metric } = defineProps<{ metric: "tss" | "if" }>();
+const HINTS = {
+  tss: { label: "TSS", hint: TSS_DEFINITION },
+  if: { label: "IF", hint: IF_DEFINITION },
+  fitness: { label: "Fitness", hint: FITNESS_DEFINITION },
+  fatigue: { label: "Fatigue", hint: FATIGUE_DEFINITION },
+  form: { label: "Form", hint: FORM_DEFINITION },
+  ftp: { label: "FTP", hint: FTP_DEFINITION },
+  map: { label: "MAP", hint: MAP_DEFINITION },
+  cp: { label: "CP", hint: CP_DEFINITION },
+  wprime: { label: "W′", hint: W_PRIME_DEFINITION },
+  k: { label: "k", hint: K_DEFINITION },
+} as const;
 
-const label = computed(() => (metric === "tss" ? "TSS" : "IF"));
-const hint = computed(() => (metric === "tss" ? TSS_DEFINITION : IF_DEFINITION));
+const { metric } = defineProps<{ metric: keyof typeof HINTS }>();
+
+const label = computed(() => HINTS[metric].label);
+const hint = computed(() => HINTS[metric].hint);
 </script>
 
 <template>

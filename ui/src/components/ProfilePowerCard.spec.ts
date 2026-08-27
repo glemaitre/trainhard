@@ -251,6 +251,8 @@ describe("ProfilePowerCard", () => {
 
     const [ftpCard, mapCard] = wrapper.findAll(".threshold");
     expect(ftpCard.get(".threshold-label").text()).toBe("FTP");
+    expect(ftpCard.find('[aria-label="FTP definition"]').exists()).toBe(true);
+    expect(mapCard.find('[aria-label="MAP definition"]').exists()).toBe(true);
     expect(ftpCard.get(".threshold-value").text()).toContain("250");
     expect(ftpCard.get(".threshold-unit").text()).toBe("W");
     expect(ftpCard.get(".threshold-date").text()).toMatch(/2026/);
@@ -260,6 +262,9 @@ describe("ProfilePowerCard", () => {
     expect(ftpCard.get(".threshold-method .period").text()).toBeTruthy();
     expect(mapCard.get(".threshold-value").text()).toContain("320");
     expect(wrapper.findComponent(FtpChart).exists()).toBe(true);
+    expect(wrapper.find('[aria-label="CP definition"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="W′ definition"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="k definition"]').exists()).toBe(true);
     expect(wrapper.findComponent(MapChart).exists()).toBe(false);
     expect(wrapper.findAll(".estimates .resize-handle")).toHaveLength(1);
 
@@ -267,6 +272,7 @@ describe("ProfilePowerCard", () => {
 
     expect(wrapper.findComponent(FtpChart).exists()).toBe(false);
     expect(wrapper.findComponent(MapChart).exists()).toBe(true);
+    expect(wrapper.find('[aria-label="MAP definition"]').exists()).toBe(true);
     expect(wrapper.get("#estimate-panel-map .methods").text()).toContain("Pinot & Grappe");
     expect(wrapper.findAll(".estimates .resize-handle")).toHaveLength(1);
   });

@@ -9,12 +9,11 @@ import type {
   BlockLayout,
 } from "../lib/api";
 import { fmtActivityWhen } from "../lib/format";
-import { TEMPLATE_GROUPS, templateGroupColor } from "../lib/templateGroups";
 import { fallbackBlockLayout, nodeDurationS, powerTargetLabel } from "../lib/blockLayout";
 import { addDaysIso } from "../lib/timeWindow";
-import DropdownMenu from "./DropdownMenu.vue";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
 import SideDrawer from "./SideDrawer.vue";
+import TemplateSessionSelect from "./TemplateSessionSelect.vue";
 
 const props = defineProps<{
   open: boolean;
@@ -50,18 +49,10 @@ const formattedDay = computed(() => fmtActivityWhen(null, selectedDay.value));
 const selected = computed(
   () => templates.value.find((template) => template.template_id === selectedId.value) ?? null
 );
-const grouped = computed(() =>
-  TEMPLATE_GROUPS.map((group) => ({
-    ...group,
-    templates: templates.value
-      .filter((template) => template.group === group.value)
-      .sort((a, b) => a.name.localeCompare(b.name)),
-  })).filter((group) => group.templates.length > 0)
-);
 
-function groupSelection(group: WorkoutTemplate["group"]): string | null {
-  return selected.value?.group === group ? selected.value.name : null;
-}
+const clearDisabled = computed(
+  () => selectedId.value == null && (overrides.value.block_layout?.nodes.length ?? 0) === 0
+);
 
 function blockLayoutDuration(template: WorkoutTemplate): number {
   function nodeDuration(node: WorkoutTemplate["block_layout"]["nodes"][number]): number {
@@ -164,7 +155,7 @@ watch(selected, (template) => {
 <template>
   <SideDrawer
     :open="open"
-    :aria-label="formattedDay"
+    :aria-label="`Add workout, ${formattedDay}`"
     width="92dvw"
     max-width="56rem"
     @close="close"
@@ -217,7 +208,8 @@ watch(selected, (template) => {
     <template #title>
       <div class="drawer-title">
         <i class="fa-solid fa-calendar-plus" aria-hidden="true" />
-        <h2>{{ formattedDay }}</h2>
+        <h2>Add workout</h2>
+        <span class="when">{{ formattedDay }}</span>
       </div>
     </template>
 
@@ -229,56 +221,15 @@ watch(selected, (template) => {
           No workout sessions are available yet.
         </p>
         <section class="template-section">
-          <div class="picker-list">
-            <DropdownMenu v-for="group in grouped" :key="group.value">
-              <template #trigger="{ open, toggle, triggerAttrs }">
-                <button
-                  v-bind="triggerAttrs"
-                  type="button"
-                  class="group-trigger"
-                  :class="{ open, active: groupSelection(group.value) !== null }"
-                  :style="{ borderLeftColor: templateGroupColor(group.value) ?? undefined }"
-                  :aria-label="group.label"
-                  @click="toggle"
-                >
-                  <span>{{ groupSelection(group.value) ?? group.label }}</span>
-                  <i class="fa-solid fa-chevron-down" aria-hidden="true" />
-                </button>
-              </template>
-              <template #default="{ close: closeMenu }">
-                <button
-                  v-for="template in group.templates"
-                  :key="template.template_id"
-                  type="button"
-                  class="template"
-                  role="menuitem"
-                  :class="{ active: selectedId === template.template_id }"
-                  @click="
-                    () => {
-                      closeMenu();
-                      selectedId = template.template_id;
-                    }
-                  "
-                >
-                  <strong>{{ template.name }}</strong>
-                  <span>
-                    {{ Math.round((template.default_duration_s ?? 0) / 60) }} min ·
-                    {{ Math.round(template.tss) }} TSS ·
-                    {{ template.intensity_factor.toFixed(2) }} IF
-                  </span>
-                </button>
-              </template>
-            </DropdownMenu>
-            <button
-              type="button"
-              class="clear"
-              data-testid="clear-template"
-              :disabled="selectedId == null && (overrides.block_layout?.nodes.length ?? 0) === 0"
-              @click="resetDraft"
-            >
-              Clear
-            </button>
-          </div>
+          <p v-if="templates.length > 0" class="hint">
+            Choose a template to prefill this workout, or skip and build one from scratch.
+          </p>
+          <TemplateSessionSelect
+            v-model:selected-id="selectedId"
+            :templates="templates"
+            :clear-disabled="clearDisabled"
+            @clear="resetDraft"
+          />
         </section>
         <PlannedWorkoutEditor
           v-model="overrides"
@@ -304,106 +255,19 @@ watch(selected, (template) => {
 .template-section {
   display: grid;
   align-content: start;
-}
-
-.picker-list {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   gap: var(--numbers-8);
 }
 
-.group-trigger {
-  display: inline-flex;
-  max-width: 16rem;
-  align-items: center;
-  padding: var(--numbers-8) var(--numbers-10);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  border-left-width: 3px;
-  background: var(--background-card);
-  color: var(--content-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-size-control);
-  gap: var(--numbers-8);
-}
-
-.group-trigger.active {
-  border-color: var(--border-brand);
-  background: var(--background-brand-muted);
-  color: var(--content-primary);
-}
-
-.group-trigger span {
-  overflow: hidden;
-  min-width: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.group-trigger i {
-  flex-shrink: 0;
-  font-size: var(--text-size-tiny);
-  transition: transform 0.15s ease;
-}
-
-.group-trigger.open i {
-  transform: rotate(180deg);
-}
-
-.clear {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--numbers-8) var(--numbers-10);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  background: var(--background-card);
-  color: var(--content-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-size-control);
-}
-
-.clear:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
-
-.clear:hover:not(:disabled) {
-  border-color: var(--border-brand);
-  color: var(--content-primary);
-}
-
-.template {
-  display: grid;
-  width: 100%;
-  padding: var(--numbers-8) var(--numbers-11);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--content-primary);
-  cursor: pointer;
-  font: inherit;
-  gap: var(--numbers-1);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.template span,
-.state-line {
-  color: var(--content-secondary);
+.hint {
+  margin: 0;
+  color: var(--content-tertiary);
   font-size: var(--text-size-caption);
-}
-
-.template:hover,
-.template.active {
-  background: var(--background-hover);
-  color: var(--color-brand);
 }
 
 .state-line {
   margin: 0;
+  color: var(--content-secondary);
+  font-size: var(--text-size-caption);
 }
 
 .error {
@@ -497,12 +361,23 @@ watch(selected, (template) => {
 
 .drawer-title {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: var(--numbers-10);
 
   h2 {
+    overflow: hidden;
     margin: 0;
     font-size: var(--text-size-section-title);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .when {
+    flex-shrink: 0;
+    margin-left: auto;
+    color: var(--content-tertiary);
+    font-size: var(--text-size-caption);
   }
 }
 </style>

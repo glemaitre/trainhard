@@ -17,6 +17,7 @@ import { MAP_FROM_FTP_RATIO } from "../lib/zones";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import ExpandableCard from "./ExpandableCard.vue";
 import FtpChart from "./FtpChart.vue";
+import MetricHint from "./MetricHint.vue";
 import MapChart from "./MapChart.vue";
 import MenuSelect, { type MenuSelectOption } from "./MenuSelect.vue";
 import NumericInput from "./NumericInput.vue";
@@ -402,6 +403,7 @@ function save() {
               <div class="threshold-main">
                 <div class="threshold-head">
                   <span class="threshold-label">FTP</span>
+                  <MetricHint metric="ftp" />
                   <span v-if="ftpChanged" class="threshold-flag">New</span>
                 </div>
                 <div class="threshold-value" :class="{ muted: draftFtp == null }">
@@ -448,6 +450,7 @@ function save() {
               <div class="threshold-main">
                 <div class="threshold-head">
                   <span class="threshold-label">MAP</span>
+                  <MetricHint metric="map" />
                   <span v-if="mapChanged" class="threshold-flag">New</span>
                 </div>
                 <div class="threshold-value" :class="{ muted: draftMap == null }">

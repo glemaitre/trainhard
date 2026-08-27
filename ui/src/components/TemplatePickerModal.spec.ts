@@ -75,6 +75,10 @@ describe("TemplatePickerModal", () => {
     await mountPicker();
 
     expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
+      "Add workout, Mon, Aug 24, 2026"
+    );
+    expect(document.body.querySelector(".drawer-title h2")?.textContent).toBe("Add workout");
+    expect(document.body.querySelector(".drawer-title .when")?.textContent).toBe(
       "Mon, Aug 24, 2026"
     );
     const triggers = [
@@ -86,6 +90,9 @@ describe("TemplatePickerModal", () => {
       "Power interval",
       "Cadence / Force",
     ]);
+    expect(document.body.querySelector(".template-section .hint")?.textContent).toContain(
+      "Choose a template to prefill this workout"
+    );
     expect(document.body.textContent).not.toContain("Long ride");
 
     await openGroup("Endurance");
@@ -124,7 +131,9 @@ describe("TemplatePickerModal", () => {
     await wrapper.setProps({ open: true, day: "2026-08-25" });
     await flushPromises();
 
-    expect(document.body.querySelector(".drawer-title h2")?.textContent).toBe("Tue, Aug 25, 2026");
+    expect(document.body.querySelector(".drawer-title .when")?.textContent).toBe(
+      "Tue, Aug 25, 2026"
+    );
     expect(document.body.querySelector(".group-trigger.active")).toBeNull();
     expect(loadTemplates).toHaveBeenCalledTimes(2);
   });
@@ -135,14 +144,18 @@ describe("TemplatePickerModal", () => {
     await new DOMWrapper(
       document.body.querySelector<HTMLButtonElement>('[aria-label="Previous day"]')!
     ).trigger("click");
-    expect(document.body.querySelector(".drawer-title h2")?.textContent).toBe("Sun, Aug 23, 2026");
+    expect(document.body.querySelector(".drawer-title .when")?.textContent).toBe(
+      "Sun, Aug 23, 2026"
+    );
 
     const next = new DOMWrapper(
       document.body.querySelector<HTMLButtonElement>('[aria-label="Next day"]')!
     );
     await next.trigger("click");
     await next.trigger("click");
-    expect(document.body.querySelector(".drawer-title h2")?.textContent).toBe("Tue, Aug 25, 2026");
+    expect(document.body.querySelector(".drawer-title .when")?.textContent).toBe(
+      "Tue, Aug 25, 2026"
+    );
 
     await openGroup("Endurance");
     document.body.querySelector<HTMLButtonElement>(".template")?.click();

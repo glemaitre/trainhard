@@ -1,6 +1,19 @@
 import { mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
-import { IF_DEFINITION, TSS_DEFINITION } from "../lib/trainingLoad";
+import {
+  CP_DEFINITION,
+  FTP_DEFINITION,
+  K_DEFINITION,
+  MAP_DEFINITION,
+  W_PRIME_DEFINITION,
+} from "../lib/powerMetrics";
+import {
+  FATIGUE_DEFINITION,
+  FITNESS_DEFINITION,
+  FORM_DEFINITION,
+  IF_DEFINITION,
+  TSS_DEFINITION,
+} from "../lib/trainingLoad";
 import MetricHint from "./MetricHint.vue";
 
 afterEach(() => {
@@ -10,20 +23,26 @@ afterEach(() => {
 });
 
 describe("MetricHint", () => {
-  it("explains TSS and IF on the info control", async () => {
-    const tss = mount(MetricHint, { props: { metric: "tss" } });
-    const intensity = mount(MetricHint, { props: { metric: "if" } });
+  it("explains training-load and power metrics on the info control", async () => {
+    const cases = [
+      { metric: "tss" as const, label: "TSS definition", hint: TSS_DEFINITION },
+      { metric: "if" as const, label: "IF definition", hint: IF_DEFINITION },
+      { metric: "fitness" as const, label: "Fitness definition", hint: FITNESS_DEFINITION },
+      { metric: "fatigue" as const, label: "Fatigue definition", hint: FATIGUE_DEFINITION },
+      { metric: "form" as const, label: "Form definition", hint: FORM_DEFINITION },
+      { metric: "ftp" as const, label: "FTP definition", hint: FTP_DEFINITION },
+      { metric: "map" as const, label: "MAP definition", hint: MAP_DEFINITION },
+      { metric: "cp" as const, label: "CP definition", hint: CP_DEFINITION },
+      { metric: "wprime" as const, label: "W′ definition", hint: W_PRIME_DEFINITION },
+      { metric: "k" as const, label: "k definition", hint: K_DEFINITION },
+    ];
 
-    const tssButton = tss.get('[aria-label="TSS definition"]');
-    await tss.get(".floating-tooltip").trigger("mouseenter");
-    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe(TSS_DEFINITION);
-    expect(tssButton.attributes("aria-describedby")).toBe(
-      document.body.querySelector('[role="tooltip"]')?.id
-    );
-
-    await tss.get(".floating-tooltip").trigger("mouseleave");
-    await intensity.get(".floating-tooltip").trigger("mouseenter");
-    expect(intensity.find('[aria-label="IF definition"]').exists()).toBe(true);
-    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe(IF_DEFINITION);
+    for (const { metric, label, hint } of cases) {
+      const wrapper = mount(MetricHint, { props: { metric } });
+      expect(wrapper.find(`[aria-label="${label}"]`).exists()).toBe(true);
+      await wrapper.get(".floating-tooltip").trigger("mouseenter");
+      expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe(hint);
+      wrapper.unmount();
+    }
   });
 });

@@ -36,6 +36,7 @@ describe("ComponentsView", () => {
       "Card",
       "Inputs",
       "Markdown",
+      "Workout notes",
       "Calendar entry",
       "Block layout",
       "Typography",
@@ -88,6 +89,13 @@ describe("ComponentsView", () => {
 
     expect(wrapper.get('[aria-label="Playground description"]').element).toBeTruthy();
     expect(wrapper.get(".prose").html()).toContain("<strong>Z2</strong>");
+  });
+
+  it("shows the workout notes playground", async () => {
+    const { wrapper } = await mountCatalog("#workout-notes");
+
+    expect(wrapper.text()).toContain("Ride type");
+    expect(wrapper.text()).toContain("Long ride");
   });
 
   it("shows the Block layout playground", async () => {

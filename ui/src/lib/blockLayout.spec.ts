@@ -3,6 +3,7 @@ import {
   estimateBlockLayout,
   expandBlockLayout,
   blockLayoutCompliance,
+  blockLayoutShade,
   normalizePowerTarget,
   timeStep,
 } from "./blockLayout";
@@ -164,6 +165,19 @@ describe("expandBlockLayout", () => {
       { totalDurationS: 900 }
     );
     expect(steps[1].power).toMatchObject({ basis: "map", value: 0.575 });
+  });
+});
+
+describe("blockLayoutShade", () => {
+  it("separates the endurance intensities an old wide scale flattened", () => {
+    // 10% of FTP apart, the spacing typical of endurance steps.
+    expect(blockLayoutShade(0.65) - blockLayoutShade(0.55)).toBeGreaterThan(0.09);
+  });
+
+  it("clamps outside the window so shades stay comparable across sessions", () => {
+    expect(blockLayoutShade(0.2)).toBe(blockLayoutShade(0.4));
+    expect(blockLayoutShade(1.2)).toBe(1);
+    expect(blockLayoutShade(1.6)).toBe(1);
   });
 });
 

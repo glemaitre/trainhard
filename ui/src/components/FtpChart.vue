@@ -19,6 +19,7 @@ import { useTheme } from "../composables/useTheme";
 import type { AthleteFtp } from "../lib/api";
 import { readThemeToken } from "../lib/theme";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
+import MetricHint from "./MetricHint.vue";
 import ChartSelectorBar, {
   CHART_SELECTOR_BAR_GAP,
   CHART_SELECTOR_BAR_PADDING,
@@ -223,10 +224,22 @@ const conversionPct = computed(() => Math.round(props.data.cp_to_ftp_ratio * 100
         <thead>
           <tr>
             <th>Method</th>
-            <th class="num">FTP</th>
-            <th class="num">CP</th>
-            <th class="num">W'</th>
-            <th class="num">k</th>
+            <th class="num">
+              <span>FTP</span>
+              <MetricHint metric="ftp" />
+            </th>
+            <th class="num">
+              <span>CP</span>
+              <MetricHint metric="cp" />
+            </th>
+            <th class="num">
+              <span>W′</span>
+              <MetricHint metric="wprime" />
+            </th>
+            <th class="num">
+              <span>k</span>
+              <MetricHint metric="k" />
+            </th>
             <th class="num">R²</th>
           </tr>
         </thead>
@@ -341,6 +354,11 @@ const conversionPct = computed(() => Math.round(props.data.cp_to_ftp_ratio * 100
 .methods th.num {
   font-variant-numeric: tabular-nums;
   text-align: right;
+  white-space: nowrap;
+}
+
+.methods th.num span {
+  margin-right: var(--numbers-4);
 }
 
 .muted {

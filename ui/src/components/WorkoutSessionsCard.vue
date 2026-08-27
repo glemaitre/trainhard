@@ -17,6 +17,7 @@ import {
 } from "../lib/workoutSessionFilters";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import ExpandableCard from "./ExpandableCard.vue";
+import FloatingTooltip from "./FloatingTooltip.vue";
 import MetricHint from "./MetricHint.vue";
 import WorkoutBlockLayoutProfile from "./WorkoutBlockLayoutProfile.vue";
 import WorkoutSessionEditorDrawer from "./WorkoutSessionEditorDrawer.vue";
@@ -283,7 +284,26 @@ onMounted(load);
                   :style="{ borderLeftColor: templateGroupColor(template.group) ?? undefined }"
                 >
                   <div class="session-body">
-                    <strong>{{ template.name }}</strong>
+                    <div class="session-title">
+                      <strong>{{ template.name }}</strong>
+                      <FloatingTooltip
+                        v-if="template.description"
+                        :text="template.description"
+                        placement="bottom"
+                        class="description-tooltip"
+                      >
+                        <template #default="{ tooltipId }">
+                          <button
+                            type="button"
+                            class="info"
+                            :aria-label="`${template.name} description`"
+                            :aria-describedby="tooltipId"
+                          >
+                            <i class="fa-solid fa-circle-info" aria-hidden="true" />
+                          </button>
+                        </template>
+                      </FloatingTooltip>
+                    </div>
                     <WorkoutBlockLayoutProfile
                       class="sparkline"
                       :block-layout="template.block_layout"
@@ -292,9 +312,6 @@ onMounted(load);
                       :map-watts="mapWatts"
                       :total-duration-s="template.default_duration_s"
                     />
-                    <small v-if="template.description" :title="template.description">
-                      {{ template.description }}
-                    </small>
                   </div>
                 </td>
                 <td class="number">{{ fmtDuration(template.duration_h) }}</td>
@@ -305,8 +322,18 @@ onMounted(load);
                 </td>
                 <td class="number">{{ Math.round(template.tss) }}</td>
                 <td class="number">{{ template.intensity_factor.toFixed(2) }}</td>
-                <td class="block-layout" :title="blockLayoutSummary(template)">
-                  <span class="block-layout-text">{{ blockLayoutSummary(template) }}</span>
+                <td class="block-layout">
+                  <FloatingTooltip
+                    :text="blockLayoutSummary(template)"
+                    placement="top"
+                    class="block-layout-tooltip"
+                  >
+                    <template #default="{ tooltipId }">
+                      <span class="block-layout-text" tabindex="0" :aria-describedby="tooltipId">
+                        {{ blockLayoutSummary(template) }}
+                      </span>
+                    </template>
+                  </FloatingTooltip>
                 </td>
                 <td v-if="isCoach" class="actions">
                   <div class="actions-row">
@@ -475,23 +502,54 @@ tbody tr:hover {
   height: var(--numbers-18);
 }
 
-.session strong,
-.session small {
-  display: block;
+.session-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--numbers-6);
+}
+
+.session strong {
   overflow: hidden;
+  min-width: 0;
+  color: var(--content-primary);
+  font-weight: var(--font-weight-semibold);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.session strong {
-  color: var(--content-primary);
-  font-weight: var(--font-weight-semibold);
+.description-tooltip {
+  flex-shrink: 0;
+  align-items: center;
 }
 
-.session small {
+.block-layout-tooltip {
+  width: 100%;
+  min-width: 0;
+}
+
+.info {
+  display: grid;
+  padding: 0;
+  border: none;
+  margin: 0;
+  background: transparent;
   color: var(--content-tertiary);
   cursor: help;
-  font-size: var(--text-size-caption);
+  font-size: inherit;
+  line-height: var(--line-height-none);
+  place-items: center;
+}
+
+.info i {
+  display: block;
+  line-height: var(--line-height-none);
+}
+
+.info:hover,
+.info:focus-visible {
+  color: var(--color-brand);
+  outline: none;
 }
 
 .number {

@@ -251,6 +251,17 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.find('[aria-label="IF definition"]').exists()).toBe(true);
 
     await wrapper.get('[aria-label="Edit summary"]').trigger("click");
+    const cells = wrapper.findAll(".summary-fields > *");
+    expect(cells.map((cell) => cell.get(".caption").text())).toEqual([
+      "Time",
+      "Distance",
+      "TSS",
+      "IF",
+      "Group",
+      "Default power",
+    ]);
+    expect(cells.at(-1)!.classes()).toContain("field");
+
     const basis = wrapper.get('[aria-label="Default power basis"]');
     expect(basis.text()).toContain("MAP");
     await basis.trigger("click");
@@ -483,11 +494,11 @@ describe("PlannedWorkoutEditor", () => {
     ]);
 
     // Work at 105% FTP, recovery at 55%, the sibling step at 65%, all shaded
-    // against the 150% ceiling.
+    // against the 40–120% window.
     const [work, recover] = barShades(wrapper);
-    expect(work).toBeCloseTo(0.79, 2);
-    expect(recover).toBeCloseTo(0.557, 2);
-    expect(barShades(wrapper).at(-1)).toBeCloseTo(0.603, 2);
+    expect(work).toBeCloseTo(0.859, 2);
+    expect(recover).toBeCloseTo(0.391, 2);
+    expect(barShades(wrapper).at(-1)).toBeCloseTo(0.484, 2);
   });
 
   it("removes a legacy free block in favor of default power", () => {

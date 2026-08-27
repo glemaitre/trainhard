@@ -11,6 +11,7 @@ import type {
 import { fmtDuration, fmtKm, fmtNumber } from "../lib/format";
 import {
   MAX_DISTANCE_KM,
+  blockLayoutShade,
   estimateBlockLayout,
   expandBlockLayout,
   fallbackBlockLayout,
@@ -33,9 +34,6 @@ import BlockLayoutStepCard from "./BlockLayoutStepCard.vue";
 import MarkdownNote from "./MarkdownNote.vue";
 import MetricHint from "./MetricHint.vue";
 import PowerTargetFields from "./PowerTargetFields.vue";
-
-/** Intensity that reaches the bar's darkest shade, so shades compare across sessions. */
-const POWER_CEILING_PCT_FTP = 1.5;
 
 const props = withDefaults(
   defineProps<{
@@ -113,7 +111,7 @@ function powerSegments(node: BlockLayoutNode) {
       style: {
         flexGrow: grow,
         background: groupColor.value,
-        opacity: 0.3 + Math.min(1, pct / POWER_CEILING_PCT_FTP) * 0.7,
+        opacity: blockLayoutShade(pct),
       },
     };
   });
@@ -403,18 +401,18 @@ watch(
           </span>
           <strong>{{ groupLabel }}</strong>
         </div>
-        <fieldset class="duration-policy">
-          <legend class="caption">
+        <div class="field">
+          <span class="caption">
             <i class="fa-solid fa-bolt" aria-hidden="true" />
             Default power
-          </legend>
+          </span>
           <PowerTargetFields
             :model-value="blockLayout.default_power ?? { basis: 'map', value: 0.575 }"
             basis-aria-label="Default power basis"
             value-aria-label="Default power value"
             @update:model-value="patchDefaultPower"
           />
-        </fieldset>
+        </div>
       </div>
 
       <template #expandableContent>
@@ -689,7 +687,9 @@ label,
   min-width: 0;
 }
 
-.field :deep(.trigger) {
+/* Only a select that owns the whole cell stretches. The power target keeps its
+ * value input and basis select side by side at their natural widths. */
+.field > :deep(.menu-select .trigger) {
   width: 100%;
   max-width: none;
   font-size: inherit;
@@ -850,21 +850,6 @@ h3 {
 .add-option:hover {
   background: var(--background-hover);
   color: var(--color-brand);
-}
-
-.duration-policy {
-  display: grid;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  margin: 0;
-  gap: var(--numbers-4);
-  grid-column: 1 / -1;
-  justify-items: start;
-}
-
-.duration-policy legend {
-  padding: 0;
 }
 
 @media (width <= 760px) {

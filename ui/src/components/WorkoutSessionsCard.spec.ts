@@ -1,10 +1,17 @@
 import { flushPromises, mount, DOMWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TemplateGroup, WorkoutTemplate } from "../lib/api";
 import type { WorkoutSessionFilter } from "../lib/workoutSessionFilters";
+import FloatingTooltip from "./FloatingTooltip.vue";
 import WorkoutSessionFilterBar from "./WorkoutSessionFilterBar.vue";
 import WorkoutSessionsCard from "./WorkoutSessionsCard.vue";
+
+afterEach(() => {
+  document.body
+    .querySelectorAll(".floating-tooltip-content")
+    .forEach((element) => element.remove());
+});
 
 function template(
   group: TemplateGroup = "endurance",
@@ -88,6 +95,26 @@ describe("WorkoutSessionsCard", () => {
     expect(wrapper.text()).not.toContain("Coggan");
     expect(wrapper.get(".session").attributes("style")).toContain(
       "border-left-color: var(--workout-group-endurance)"
+    );
+    expect(wrapper.text()).not.toContain("A useful workout.");
+  });
+
+  it("shows truncated table details in floating tooltips", async () => {
+    const { wrapper } = factory(false);
+    await flushPromises();
+
+    const tooltips = wrapper.findAllComponents(FloatingTooltip);
+    expect(tooltips.some((tooltip) => tooltip.props("text") === "A useful workout.")).toBe(true);
+    expect(tooltips.some((tooltip) => tooltip.props("text") === "60m Steady · 65% FTP")).toBe(true);
+    expect(wrapper.find('[aria-label="endurance session description"]').exists()).toBe(true);
+
+    await wrapper.get(".description-tooltip").trigger("mouseenter");
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe("A useful workout.");
+
+    await wrapper.get(".description-tooltip").trigger("mouseleave");
+    await wrapper.get(".block-layout-tooltip").trigger("mouseenter");
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe(
+      "60m Steady · 65% FTP"
     );
   });
 

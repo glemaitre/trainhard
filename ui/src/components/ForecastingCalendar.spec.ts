@@ -131,8 +131,7 @@ describe("ForecastingCalendar", () => {
 
     expect(wrapper.text()).toContain("Sweet spot");
     expect(wrapper.text()).toContain("Endurance");
-    expect(wrapper.find(".cell-load .fa-bolt").exists()).toBe(true);
-    expect(wrapper.find('.cell-load [aria-label="TSS definition"]').exists()).toBe(true);
+    expect(wrapper.find(".cell-load").exists()).toBe(false);
     // Four weeks back through eight ahead of the current week.
     expect(loadPlanned).toHaveBeenCalledWith("2026-07-20", "2026-10-18");
     expect(wrapper.get(".cal-title").text()).toBe("August 2026");
@@ -237,7 +236,7 @@ describe("ForecastingCalendar", () => {
     await wrapper.get('[aria-label="Add workout session on 2026-08-24"]').trigger("click");
     await flushPromises();
     expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
-      "Mon, Aug 24, 2026"
+      "Add workout, Mon, Aug 24, 2026"
     );
     document.body.querySelector<HTMLButtonElement>(".picker-list .group-trigger")?.click();
     await flushPromises();
@@ -273,7 +272,7 @@ describe("ForecastingCalendar", () => {
     await slot.trigger("click");
     await flushPromises();
     expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
-      "Mon, Aug 24, 2026"
+      "Add workout, Mon, Aug 24, 2026"
     );
   });
 

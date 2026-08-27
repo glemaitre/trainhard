@@ -8,7 +8,6 @@ import type {
 } from "../lib/api";
 import { workoutTss, type ActivityDescriptor } from "../lib/activity";
 import CalendarEntry from "./CalendarEntry.vue";
-import MetricHint from "./MetricHint.vue";
 import ResizablePlot from "./ResizablePlot.vue";
 import TemplatePickerModal from "./TemplatePickerModal.vue";
 
@@ -351,26 +350,6 @@ function matchedMetrics(p: PlannedWorkout) {
   };
 }
 
-function dayLoad(iso: string): { planned: number; actual: number } {
-  let plannedTss = 0;
-  let actualTss = 0;
-  for (const p of matchedPlans(iso)) {
-    plannedTss += p.estimated_tss;
-    actualTss += matchedMetrics(p).tss ?? 0;
-  }
-  for (const p of unmatchedPlans(iso)) plannedTss += p.estimated_tss;
-  for (const w of unmatchedWorkouts(iso)) actualTss += rideTss(w) ?? 0;
-  return { planned: plannedTss, actual: actualTss };
-}
-
-function dayLoadLabel(iso: string, past: boolean): string | null {
-  const load = dayLoad(iso);
-  if (!load.planned && !load.actual) return null;
-  if (past && load.planned && load.actual && Math.round(load.planned) !== Math.round(load.actual)) {
-    return `${Math.round(load.planned)}→${Math.round(load.actual)}`;
-  }
-  return String(Math.round(past && load.actual ? load.actual : load.planned || load.actual));
-}
 function unmatchedWorkouts(day: string): WorkoutSummary[] {
   const linked = new Set(
     (plannedByDay.value.get(day) ?? [])
@@ -451,11 +430,6 @@ defineExpose({ reload: reloadSpan });
           >
             <div class="cell-head">
               <span class="cell-day">{{ c.label }}</span>
-              <span v-if="dayLoadLabel(c.iso, c.isPast)" class="cell-load">
-                <i class="fa-solid fa-bolt" aria-hidden="true" />
-                {{ dayLoadLabel(c.iso, c.isPast) }}
-                <MetricHint metric="tss" />
-              </span>
             </div>
             <div class="chips">
               <CalendarEntry
@@ -594,16 +568,6 @@ defineExpose({ reload: reloadSpan });
 .cell-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--numbers-4);
-}
-
-.cell-load {
-  display: inline-flex;
-  align-items: center;
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
-  font-variant-numeric: tabular-nums;
   gap: var(--numbers-4);
 }
 

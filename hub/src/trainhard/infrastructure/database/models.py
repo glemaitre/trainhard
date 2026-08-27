@@ -224,6 +224,7 @@ class Workout(Base):
     workout_day: Mapped[date | None] = mapped_column(index=True)
     title: Mapped[str | None] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
+    template_id: Mapped[str | None] = mapped_column(String(80))
     sport: Mapped[str | None] = mapped_column(String(40), index=True)
     workout_type_family_id: Mapped[int | None] = mapped_column(Integer)
     workout_type_value_id: Mapped[int | None] = mapped_column(Integer)

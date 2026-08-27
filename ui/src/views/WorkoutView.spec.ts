@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("../lib/api", () => ({
   api: {
     workout: vi.fn(),
+    patchWorkout: vi.fn(),
+    workoutTemplates: vi.fn(),
     athlete: vi.fn(),
     effectiveThresholds: vi.fn(),
     track: vi.fn(),
@@ -70,6 +72,9 @@ function workoutDetail(workoutId: number): WorkoutDetail {
     completed: true,
     coach_comments: null,
     athlete_comments: null,
+    template_id: null,
+    template_name: null,
+    template_group: null,
     total_time_planned_h: null,
     distance_planned_m: null,
     tss_planned: null,
@@ -273,6 +278,48 @@ beforeEach(() => {
   vi.mocked(api.workout).mockImplementation((workoutId: number) =>
     Promise.resolve(workoutDetail(workoutId))
   );
+  vi.mocked(api.patchWorkout).mockImplementation((_id, body) =>
+    Promise.resolve({
+      ...workoutDetail(7),
+      description: body.description ?? null,
+      template_id: body.template_id ?? null,
+      template_name: body.template_id ? "Long ride" : null,
+      template_group: body.template_id ? "endurance" : null,
+    })
+  );
+  vi.mocked(api.workoutTemplates).mockResolvedValue([
+    {
+      id: "endurance-id",
+      template_id: "endurance-id",
+      name: "Long ride",
+      group: "endurance",
+      category: "Endurance",
+      environment: "unspecified",
+      description: "Aerobic",
+      default_duration_s: 3600,
+      default_distance_m: 30000,
+      block_layout: {
+        nodes: [
+          {
+            type: "step",
+            label: "Steady",
+            end: { kind: "time", duration_s: 3600 },
+            power: { basis: "ftp", value: 0.9 },
+            cadence: null,
+          },
+        ],
+        duration_behavior: "fill",
+        default_power: { basis: "map", value: 0.575 },
+      },
+      archived_at: null,
+      created_at: "2026-08-01T00:00:00Z",
+      updated_at: "2026-08-01T00:00:00Z",
+      segments: [],
+      duration_h: 1,
+      intensity_factor: 0.7,
+      tss: 49,
+    },
+  ]);
   vi.mocked(api.athlete).mockRejectedValue(new Error("no athlete"));
   vi.mocked(api.effectiveThresholds).mockResolvedValue({
     ftp: null,
@@ -407,10 +454,53 @@ describe("WorkoutView", () => {
     const { wrapper } = await mountWorkout({ hideDescription: true });
     const overview = card(wrapper, "Overview");
 
-    expect(overview.find(".overview-main .notes").text()).not.toContain(
-      "Three by twelve at threshold."
-    );
-    expect(overview.find(".overview-main .notes-empty").exists()).toBe(false);
+    expect(overview.find(".overview-main .notes").exists()).toBe(false);
+    expect(overview.text()).not.toContain("Three by twelve at threshold.");
+    expect(overview.find('[aria-label="Edit notes"]').exists()).toBe(false);
+  });
+
+  it("edits the ride type and description from the overview pen", async () => {
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      template_id: "endurance-id",
+      template_name: "Long ride",
+      template_group: "endurance",
+    });
+    const { wrapper } = await mountWorkout();
+    const overview = card(wrapper, "Overview");
+
+    expect(overview.find(".ride-type").text()).toContain("Long ride");
+    await overview.get('[aria-label="Edit notes"]').trigger("click");
+    await flushPromises();
+
+    await overview.get('[aria-label="Description"]').setValue("Held **Z2**.");
+    await overview.get('[aria-label="Done editing notes"]').trigger("click");
+    await flushPromises();
+
+    expect(api.patchWorkout).toHaveBeenCalledWith(7, {
+      description: "Held **Z2**.",
+      template_id: "endurance-id",
+    });
+  });
+
+  it("traces the tagged session targets over the ride and scores time in band", async () => {
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      template_id: "endurance-id",
+      template_name: "Long ride",
+      template_group: "endurance",
+    });
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: { value: 200, source: "manual", effective_on: "2026-03-01" },
+      map: null,
+      hr_max: null,
+    });
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+
+    // The 1h template is stretched over the ride, so 0.9 FTP lands at 180 W.
+    expect(power.findComponent(MetricChart).props("overlayYs")).toEqual([180, 180]);
+    expect(power.get(".overlay-note").text()).toBe("Long ride targets · 50% in band");
   });
 
   it("uses the canonical actual TSS instead of the FIT session estimate", async () => {

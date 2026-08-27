@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { TemplateGroup, BlockLayout } from "../lib/api";
-import { expandBlockLayout } from "../lib/blockLayout";
+import { blockLayoutShade, expandBlockLayout } from "../lib/blockLayout";
 import { templateGroupColor } from "../lib/templateGroups";
 
 const props = defineProps<{
@@ -37,7 +37,7 @@ const color = computed(() => templateGroupColor(props.group) ?? "var(--color-bra
         flexGrow: step.duration_s,
         flexBasis: 0,
         background: color,
-        opacity: Math.min(1, 0.35 + step.pct_ftp * 0.55),
+        opacity: blockLayoutShade(step.pct_ftp),
       }"
       :title="step.label"
     />

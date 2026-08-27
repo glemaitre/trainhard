@@ -557,6 +557,9 @@ export interface WorkoutDetail {
   completed: boolean | null;
   coach_comments: string | null;
   athlete_comments: string | null;
+  template_id: string | null;
+  template_name: string | null;
+  template_group: TemplateGroup | null;
   total_time_planned_h: number | null;
   distance_planned_m: number | null;
   tss_planned: number | null;
@@ -770,6 +773,10 @@ export const api = {
     return get<WorkoutSummary[]>(`/api/athletes/${athleteId}/workouts${qs ? `?${qs}` : ""}`);
   },
   workout: (workoutId: number) => get<WorkoutDetail>(`/api/workouts/${workoutId}`),
+  patchWorkout: (
+    workoutId: number,
+    body: { description?: string | null; template_id?: string | null }
+  ) => patchJsonBody<WorkoutDetail>(`/api/workouts/${workoutId}`, body),
   track: (workoutId: number, maxPoints = 2000) =>
     get<Track>(`/api/workouts/${workoutId}/track?max_points=${maxPoints}`),
   ridePowerCurve: (workoutId: number) =>

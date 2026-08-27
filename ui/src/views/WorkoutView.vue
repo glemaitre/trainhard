@@ -10,8 +10,14 @@ import {
   type AthletePowerCurve,
   type EffectiveThresholds,
   type TrackPoint,
+  type WorkoutTemplate,
 } from "../lib/api";
 import { meanMaxCurve } from "../lib/meanMax";
+import {
+  blockLayoutCompliance,
+  blockLayoutOverlay as buildBlockLayoutOverlay,
+  expandBlockLayout,
+} from "../lib/blockLayout";
 import {
   POWER_CURVE_WINDOW_COLORS,
   defaultPowerCurveWindows,
@@ -38,11 +44,11 @@ import MetricDistribution from "../components/MetricDistribution.vue";
 import CombinedChart from "../components/CombinedChart.vue";
 import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
-import MarkdownNote from "../components/MarkdownNote.vue";
 import MetricHint from "../components/MetricHint.vue";
 import RangeSelectionBadge from "../components/RangeSelectionBadge.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
+import WorkoutOverviewNotes from "../components/WorkoutOverviewNotes.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
 import { clearCrumb, setCrumb } from "../composables/useBreadcrumb";
 import { currentUser, resolveViewMode, viewMode } from "../lib/auth";
@@ -86,6 +92,12 @@ let pcToken = 0;
 
 const cards = ref<HTMLElement | null>(null);
 const overviewCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
+const templates = ref<WorkoutTemplate[]>([]);
+const editingNotes = ref(false);
+const savingNotes = ref(false);
+const notesError = ref<string | null>(null);
+const draftDescription = ref<string | null>(null);
+const draftTemplateId = ref<string | null>(null);
 
 /** Shared plot height (px) for each card's primary raw trace. */
 const METRIC_CHART_HEIGHT = 240;
@@ -269,6 +281,38 @@ const hrComparisonWindows = comparisonWindowsModel(hrComparisonSeries, (id) => {
 });
 const powerChartComparisonSeries = chartComparisonSeries(powerComparisonSeries);
 const hrChartComparisonSeries = chartComparisonSeries(hrComparisonSeries);
+
+/** The session this ride was tagged with, stretched over the ride's own
+ * duration: its estimated time and TSS belong to the plan, not to what was
+ * actually done, so only the shape of the targets is carried over. */
+const taggedSteps = computed(() => {
+  const template = templates.value.find(
+    (candidate) => candidate.template_id === workout.value?.template_id
+  );
+  if (!template) return [];
+  try {
+    return expandBlockLayout(template.block_layout, {
+      ftpWatts: effectiveThresholds.value?.ftp?.value ?? null,
+      mapWatts: effectiveThresholds.value?.map?.value ?? null,
+      totalDurationS: tt.totalDuration.value || null,
+    });
+  } catch {
+    return [];
+  }
+});
+
+/** A planned-session host owns the overlay (and reports compliance itself). */
+const powerOverlay = computed(() => {
+  if (props.blockLayoutOverlay) return props.blockLayoutOverlay;
+  return taggedSteps.value.length ? buildBlockLayoutOverlay(taggedSteps.value) : null;
+});
+
+const taggedCompliance = computed(() => {
+  if (props.blockLayoutOverlay || !taggedSteps.value.length) return null;
+  const points = tt.track.value?.points;
+  if (!points?.length) return null;
+  return blockLayoutCompliance(taggedSteps.value, points);
+});
 
 const powerZonesRows = computed(() =>
   powerZoneRowsFromMap(effectiveThresholds.value?.map?.value ?? null)
@@ -514,6 +558,48 @@ function updateCrumb() {
   });
 }
 
+async function loadTemplates() {
+  if (props.hideDescription || templates.value.length > 0) return;
+  try {
+    templates.value = await api.workoutTemplates();
+  } catch {
+    templates.value = [];
+  }
+}
+
+function startEditingNotes() {
+  const w = workout.value;
+  if (!w) return;
+  draftDescription.value = w.description;
+  draftTemplateId.value = w.template_id;
+  notesError.value = null;
+  editingNotes.value = true;
+  void loadTemplates();
+}
+
+async function saveNotes() {
+  const w = workout.value;
+  if (!w || savingNotes.value) return;
+  savingNotes.value = true;
+  notesError.value = null;
+  try {
+    workout.value = await api.patchWorkout(w.workout_id, {
+      description: draftDescription.value,
+      template_id: draftTemplateId.value,
+    });
+    editingNotes.value = false;
+  } catch (e) {
+    notesError.value = (e as Error).message;
+  } finally {
+    savingNotes.value = false;
+  }
+}
+
+function onNotesToggle() {
+  if (editingNotes.value) void saveNotes();
+  else startEditingNotes();
+}
+
 async function load() {
   const token = ++loadToken;
   pcToken += 1;
@@ -523,6 +609,8 @@ async function load() {
   athleteDetail.value = null;
   effectiveThresholds.value = null;
   ridePc.value = null;
+  editingNotes.value = false;
+  notesError.value = null;
   powerComparisonSeries.value = defaultComparisonSeries();
   hrComparisonSeries.value = defaultComparisonSeries();
   pcError.value = null;
@@ -538,6 +626,7 @@ async function load() {
     if (token !== loadToken) return;
     workout.value = nextWorkout;
     if (nextWorkout) {
+      void loadTemplates();
       if (nextWorkout.ride) void loadPowerCurves();
       try {
         const [athleteResult, thresholdResult] = await Promise.allSettled([
@@ -593,22 +682,39 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
           title="Overview"
           icon="fa-solid fa-circle-info"
         >
+          <template v-if="!hideDescription" #actions>
+            <button
+              type="button"
+              class="summary-toggle"
+              :aria-label="editingNotes ? 'Done editing notes' : 'Edit notes'"
+              :title="editingNotes ? 'Done' : 'Edit'"
+              :disabled="savingNotes"
+              @click="onNotesToggle"
+            >
+              <i
+                :class="editingNotes ? 'fa-solid fa-check' : 'fa-solid fa-pen'"
+                aria-hidden="true"
+              />
+            </button>
+          </template>
           <div class="overview-main">
-            <div class="notes">
-              <div v-if="workout.description && !hideDescription" class="prose">
-                <h3>Description</h3>
-                <MarkdownNote :model-value="workout.description" />
-              </div>
-              <div v-if="workout.coach_comments" class="prose">
-                <h3>Coach comments</h3>
-                <MarkdownNote :model-value="workout.coach_comments" />
-              </div>
-              <p
-                v-if="!hideDescription && !workout.description && !workout.coach_comments"
-                class="notes-empty"
-              >
-                No description or coach comments for this workout.
-              </p>
+            <div>
+              <WorkoutOverviewNotes
+                v-if="!hideDescription || workout.coach_comments"
+                :description="
+                  hideDescription ? null : editingNotes ? draftDescription : workout.description
+                "
+                :coach-comments="workout.coach_comments"
+                :template-id="editingNotes ? draftTemplateId : workout.template_id"
+                :template-name="workout.template_name"
+                :template-group="workout.template_group"
+                :templates="templates"
+                :editing="editingNotes"
+                :show-type="!hideDescription"
+                @update:description="draftDescription = $event"
+                @update:template-id="draftTemplateId = $event"
+              />
+              <p v-if="notesError" class="notes-error" role="alert">{{ notesError }}</p>
             </div>
 
             <div class="overview-stats">
@@ -798,28 +904,30 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
             aria-labelledby="power-view-ride"
           >
             <p v-if="!hasPower" class="empty text-muted">No power samples for this activity.</p>
-            <ResizablePlot
-              v-else
-              storage-key="workout-power-ride"
-              label="Resize power curve height"
-            >
-              <MetricChart
-                :title="powerSpec.label"
-                :color-token="powerSpec.colorToken"
-                :fill-color-token="powerSpec.fillToken"
-                :unit="powerSpec.unit"
-                :xs="fullTrackPoints.map((point) => point.t ?? 0)"
-                :ys="fullTrackPoints.map(powerSpec.accessor)"
-                :overlay-xs="blockLayoutOverlay?.xs"
-                :overlay-ys="blockLayoutOverlay?.ys"
-                overlay-label="Block layout"
-                :total-duration="tt.totalDuration.value"
-                :range="powerRange"
-                :height="METRIC_CHART_HEIGHT"
-                @hover="onChartHover"
-                @update:range="powerRange = $event"
-              />
-            </ResizablePlot>
+            <template v-else>
+              <p v-if="taggedCompliance != null" class="overlay-note">
+                {{ workout.template_name }} targets ·
+                <strong>{{ Math.round(taggedCompliance * 100) }}% in band</strong>
+              </p>
+              <ResizablePlot storage-key="workout-power-ride" label="Resize power curve height">
+                <MetricChart
+                  :title="powerSpec.label"
+                  :color-token="powerSpec.colorToken"
+                  :fill-color-token="powerSpec.fillToken"
+                  :unit="powerSpec.unit"
+                  :xs="fullTrackPoints.map((point) => point.t ?? 0)"
+                  :ys="fullTrackPoints.map(powerSpec.accessor)"
+                  :overlay-xs="powerOverlay?.xs"
+                  :overlay-ys="powerOverlay?.ys"
+                  overlay-label="Block layout"
+                  :total-duration="tt.totalDuration.value"
+                  :range="powerRange"
+                  :height="METRIC_CHART_HEIGHT"
+                  @hover="onChartHover"
+                  @update:range="powerRange = $event"
+                />
+              </ResizablePlot>
+            </template>
           </div>
           <div
             v-else-if="powerView === 'distribution'"
@@ -1095,11 +1203,43 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
   gap: var(--numbers-10);
 }
 
-.notes-empty {
-  margin: 0;
-  color: var(--content-tertiary);
+.notes-error {
+  margin: var(--numbers-8) 0 0;
+  color: var(--content-negative);
   font-size: var(--text-size-body-compact);
-  line-height: var(--line-height-copy);
+}
+
+.overlay-note {
+  margin: 0 0 var(--numbers-8);
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+}
+
+.overlay-note strong {
+  color: var(--content-secondary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.summary-toggle {
+  display: inline-flex;
+  width: var(--numbers-32);
+  height: var(--numbers-32);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--content-tertiary);
+}
+
+.summary-toggle:disabled {
+  color: var(--content-muted);
+  cursor: not-allowed;
+}
+
+.summary-toggle:hover:not(:disabled) {
+  color: var(--color-brand);
 }
 
 /* ---- Big / sub stats: first row = big block, second row = sub block ---- */
@@ -1224,41 +1364,6 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
   color: var(--content-primary);
   font-size: var(--text-size-section-title);
   font-weight: var(--font-weight-semibold);
-}
-
-.notes {
-  display: flex;
-  min-height: 100%;
-  flex-direction: column;
-  gap: var(--numbers-11);
-}
-
-.prose {
-  display: flex;
-  min-height: 0;
-  flex: 1 1 auto;
-  flex-direction: column;
-  padding: var(--numbers-12) var(--numbers-16);
-  border: var(--stroke-width-md) solid var(--border-muted);
-  border-radius: var(--radius-md);
-  background: var(--background-secondary);
-}
-
-.prose h3 {
-  margin: 0 0 var(--numbers-4);
-  color: var(--content-tertiary);
-  font-size: var(--text-size-tiny-lg);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-badge);
-  text-transform: uppercase;
-}
-
-.prose p {
-  margin: 0;
-  color: var(--content-secondary);
-  font-size: var(--text-size-body-compact);
-  line-height: var(--line-height-copy);
-  white-space: pre-wrap;
 }
 
 .map-block {

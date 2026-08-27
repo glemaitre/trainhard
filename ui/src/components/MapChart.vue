@@ -19,6 +19,7 @@ import { useTheme } from "../composables/useTheme";
 import type { AthleteMap } from "../lib/api";
 import { readThemeToken } from "../lib/theme";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
+import MetricHint from "./MetricHint.vue";
 import ChartSelectorBar, {
   CHART_SELECTOR_BAR_GAP,
   CHART_SELECTOR_BAR_PADDING,
@@ -267,7 +268,10 @@ const equation = computed(() => {
         <thead>
           <tr>
             <th>Method</th>
-            <th class="num">MAP</th>
+            <th class="num">
+              <span>MAP</span>
+              <MetricHint metric="map" />
+            </th>
             <th class="num">T<sub>MAP</sub></th>
             <th class="num">R²</th>
             <th class="num">Residual SD</th>
@@ -358,6 +362,11 @@ const equation = computed(() => {
 .methods th.num {
   font-variant-numeric: tabular-nums;
   text-align: right;
+  white-space: nowrap;
+}
+
+.methods th.num span {
+  margin-right: var(--numbers-4);
 }
 
 .muted {

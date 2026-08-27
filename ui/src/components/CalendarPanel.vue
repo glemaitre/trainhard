@@ -451,9 +451,18 @@ const cardIcon = computed(() =>
                 <span>TSS</span>
                 <MetricHint metric="tss" />
               </th>
-              <th class="num pmc-col">Fitness</th>
-              <th class="num pmc-col">Fatigue</th>
-              <th class="num pmc-col">Form</th>
+              <th class="num pmc-col">
+                <span>Fitness</span>
+                <MetricHint metric="fitness" />
+              </th>
+              <th class="num pmc-col">
+                <span>Fatigue</span>
+                <MetricHint metric="fatigue" />
+              </th>
+              <th class="num pmc-col">
+                <span>Form</span>
+                <MetricHint metric="form" />
+              </th>
             </tr>
           </thead>
           <tbody>

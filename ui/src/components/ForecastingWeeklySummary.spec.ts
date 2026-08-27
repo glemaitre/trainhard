@@ -84,6 +84,9 @@ describe("ForecastingWeeklySummary", () => {
     expect(table.text()).toContain("Expected time");
     // The planned session lands on a future week, so the table reaches past today.
     expect(table.text()).toContain("1h30");
+    expect(table.find('[aria-label="Fitness definition"]').exists()).toBe(true);
+    expect(table.find('[aria-label="Fatigue definition"]').exists()).toBe(true);
+    expect(table.find('[aria-label="Form definition"]').exists()).toBe(true);
   });
 
   it("defaults to three months back through the last planned session", async () => {

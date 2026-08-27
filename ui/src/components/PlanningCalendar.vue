@@ -117,9 +117,6 @@ const plannedByDay = computed(() => {
 function dayChips(isoStr: string): PlannedWorkout[] {
   return plannedByDay.value.get(isoStr) ?? [];
 }
-function dayTss(isoStr: string): number {
-  return dayChips(isoStr).reduce((s, p) => s + p.estimated_tss, 0);
-}
 
 function shiftMonth(delta: number) {
   let y = cursorYear.value;
@@ -212,9 +209,6 @@ function chipColor(category: string | null): string {
       >
         <div class="cell-head">
           <span class="cell-day">{{ c.day }}</span>
-          <span v-if="dayChips(c.iso).length" class="cell-tss">
-            {{ Math.round(dayTss(c.iso)) }} TSS
-          </span>
         </div>
         <div class="chips">
           <div
@@ -375,7 +369,6 @@ function chipColor(category: string | null): string {
 .cell-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--numbers-4);
 }
 
@@ -413,12 +406,6 @@ function chipColor(category: string | null): string {
 .cell-day {
   font-size: var(--text-size-control);
   font-weight: var(--font-weight-semibold);
-}
-
-.cell-tss {
-  color: var(--content-secondary);
-  font-size: var(--text-size-overline-sm);
-  font-variant-numeric: tabular-nums;
 }
 
 .chips {

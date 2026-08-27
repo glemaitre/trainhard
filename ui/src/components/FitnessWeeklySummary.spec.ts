@@ -146,6 +146,9 @@ describe("FitnessWeeklySummary", () => {
     expect(table.text()).toContain("50.2");
     expect(table.text()).toContain("54.3");
     expect(table.text()).toContain("-4.1");
+    expect(table.find('[aria-label="Fitness definition"]').exists()).toBe(true);
+    expect(table.find('[aria-label="Fatigue definition"]').exists()).toBe(true);
+    expect(table.find('[aria-label="Form definition"]').exists()).toBe(true);
   });
 
   it("paginates the weekly table newest-first at ten weeks per page", async () => {
