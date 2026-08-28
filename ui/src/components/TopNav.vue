@@ -17,6 +17,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   logout: [];
+  "sign-in": [];
   "view-mode": [ViewMode];
   "open-athletes": [];
 }>();
@@ -82,6 +83,7 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
           :user="user"
           :view-mode="viewMode"
           @logout="emit('logout')"
+          @sign-in="emit('sign-in')"
           @view-mode="emit('view-mode', $event)"
         />
       </nav>

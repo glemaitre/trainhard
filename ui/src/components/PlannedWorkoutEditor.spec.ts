@@ -12,7 +12,6 @@ function draft(): PlannedWorkoutPatch {
       nodes: [
         {
           type: "step",
-          label: "Old manual label",
           end: { kind: "time", duration_s: 3600 },
           power: { basis: "ftp", value: 0.65 },
           cadence: null,
@@ -35,14 +34,12 @@ function repeatDraft(): PlannedWorkoutPatch {
           nodes: [
             {
               type: "step",
-              label: "Work",
               end: { kind: "time", duration_s: 300 },
               power: { basis: "ftp", value: 1.05 },
               cadence: null,
             },
             {
               type: "step",
-              label: "Recover",
               end: { kind: "time", duration_s: 180 },
               power: { basis: "ftp", value: 0.55 },
               cadence: null,
@@ -280,7 +277,7 @@ describe("PlannedWorkoutEditor", () => {
     });
   });
 
-  it("edits a MAP power target inline and persists its generated zone label", async () => {
+  it("edits a MAP power target inline and retitles the block from its zone", async () => {
     const wrapper = factory();
 
     await editBlock(wrapper);
@@ -296,7 +293,6 @@ describe("PlannedWorkoutEditor", () => {
       basis: "map",
       value: 0.8,
     });
-    expect(step.type === "step" && step.label).toBe("I4 · Threshold (SV2)");
     expect(wrapper.get(".step-card .title-text").text()).toContain("I4 · Threshold (SV2)");
   });
 
@@ -509,7 +505,6 @@ describe("PlannedWorkoutEditor", () => {
     value.block_layout!.nodes = [
       {
         type: "step",
-        label: "Free",
         end: { kind: "time", duration_s: 3600 },
         power: { basis: "free", value: null },
         cadence: null,

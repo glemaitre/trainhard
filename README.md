@@ -5,8 +5,9 @@ PostgreSQL database for offline analysis. Built as a coach-side tool: it walks
 the athletes you coach, downloads workout metadata + raw recorded files, parses
 the FIT files with `fitparse`, and stores everything locally.
 
-The Postgres cluster runs **locally inside the project** (under `.pgdata/`,
-managed by pixi), so there is no system install to worry about.
+Local development runs **supporting services in Docker Compose** (app Postgres,
+Mailpit, Ory Kratos, Ory Hydra, and the Kratos self-service UI). The API and
+Vue app run on the host with pixi.
 
 ## Setup
 
@@ -14,37 +15,45 @@ managed by pixi), so there is no system install to worry about.
 # 1. Install env (one-time)
 pixi install
 
-# 2. Initialise the local Postgres cluster + database + schema (one-time)
-pixi run db-setup
+# 2. Optional Kratos dev user (copied automatically by `pixi run up` if missing)
+pixi run ory-prepare
+# Edit docker/ory/dev-user.json if you want a different email/password.
 
-# 3. Configure auth
-cp .env.example .env
-# Generate TRAINHARD_JWT_SECRET and TRAINHARD_SECRET_KEY (see comments in the file)
+# 3. Optional secrets: copy hub/config.sample.toml to hub/config.toml
+#    (git-ignored). Local defaults live in hub/config.local.toml.
 
 # 4. Optional: install git hooks (ruff, prettier, eslint, stylelint, vue-tsc)
 pixi run pre-commit install
 ```
 
-Lint the whole tree with `pixi run lint` (same checks as CI). First-time UI lint needs `pixi run ui-install`.
+Lint the whole tree with `pixi run lint` (same checks as CI). First-time UI
+lint needs `pixi run ui-install`.
 
 ## Daily usage
 
 ```bash
-# Start postgres (idempotent; cluster lives in ./.pgdata)
-pixi run pg-start
+# Start supporting containers (Postgres :5435, Hydra :4444, Kratos UI :4455, Mailpit :8025)
+pixi run up
 
-# List the athletes you coach (cookie read from TP_AUTH_COOKIE in .env)
-pixi run trainhard athletes list
+# Start the API and UI on the host
+pixi run api            # FastAPI on http://127.0.0.1:8000
+pixi run ui             # Vite on  http://127.0.0.1:5173
+
+# List the athletes you coach (uses the TrainingPeaks cookie stored for --email)
+pixi run trainhard athletes list --email you@example.com
 
 # Sync a date range for one athlete (downloads workouts + FIT files + parses)
-pixi run trainhard sync --athlete "Jane Doe" --start 2026-04-01 --end 2026-05-01
+pixi run trainhard sync --email you@example.com --athlete "Jane Doe" --start 2026-04-01 --end 2026-05-01
 
 # Add -v before the subcommand for DEBUG logging (TP requests, responses, retries)
-pixi run trainhard -v sync --athlete "Jane Doe" --start 2026-04-01 --end 2026-05-01
+pixi run trainhard -v sync --email you@example.com --athlete "Jane Doe" --start 2026-04-01 --end 2026-05-01
 
-# Stop postgres when you're done
-pixi run pg-stop
+# Stop the stack
+pixi run down
 ```
+
+Host-side CLI and pytest talk to app Postgres on `localhost:5435`
+(password `postgres`). Compose-only port overrides use `TH_*` variables.
 
 ## Web UI
 
@@ -57,8 +66,9 @@ Theme is taken from [glemaitre/gravly](https://github.com/glemaitre/gravly)
 # One-time: install JS deps (uses the nodejs that pixi pinned)
 pixi run ui-install
 
-# Run the backend API and the Vue dev server in two separate terminals
-pixi run api            # FastAPI on http://127.0.0.1:8000 (applies Alembic migrations on start/reload)
+# Supporting containers, then API / UI on the host
+pixi run up
+pixi run api            # FastAPI on http://127.0.0.1:8000
 pixi run ui             # Vite on  http://127.0.0.1:5173
 ```
 
@@ -73,9 +83,11 @@ Routes:
   FIT-derived ride summary, lap table, and a bar chart comparing per-lap
   power and heart rate.
 
-The Vite dev server proxies `/api/*` to the FastAPI backend (no CORS dance).
-For a production build run `pixi run ui-build` and serve `ui/dist/`
-with any static host.
+The Vite dev server proxies `/api/*` to the FastAPI backend. Browser login uses
+OAuth cookies on the API origin (`VITE_API_BASE_URL`, default
+`http://localhost:8000`). For a production build run
+`pixi run ui-build` and serve `ui/dist/` with any static host (nginx in
+`docker/ui` proxies `/api` to the API).
 
 ## Python SDK (`trainhard.sdk`)
 
@@ -86,7 +98,7 @@ boilerplate. Start the API first (`pixi run api`), then:
 ```python
 from trainhard.sdk import Client
 
-with Client() as c:
+with Client(api_key="...") as c:
     athletes = c.athletes()                                 # DataFrame
     workouts = c.workouts(athlete_id=12345,
                           start="2026-04-01",
@@ -156,6 +168,16 @@ pixi run trainhard files migrate-to-db --delete-source   # remove disk copies af
 
 ## Auth notes
 
+App login is OAuth2/OIDC via Ory Hydra (Kratos owns passwords). The API sets
+`HttpOnly` cookies after `/api/auth/callback`. Create API keys at
+`/coach/profile` for the Python SDK (`Client(api_key=...)` or
+`TRAINHARD_API_KEY`).
+
+Configuration is layered TOML under `hub/`:
+`config.local.toml` (tracked defaults) then `config.toml` (git-ignored
+overrides). Nested keys can also be set with `TRAINHARD__*` environment
+variables.
+
 TrainingPeaks does not expose a public coach API. We reuse the same approach
 as the open-source [trainingpeaks-mcp](https://github.com/JamsusMaximus/trainingpeaks-mcp)
 server: a `Production_tpAuth` browser cookie is exchanged at
@@ -164,21 +186,22 @@ for all subsequent calls. The token is cached in-memory for the lifetime of one
 `trainhard` invocation.
 
 **Web UI:** coaches connect their cookie at `/coach/profile`. It is encrypted
-at rest with `TRAINHARD_SECRET_KEY` and used for sync from the app.
+at rest with `[encryption].key` / `TRAINHARD__ENCRYPTION__KEY` and used for
+sync from the app.
 
-**CLI:** `athletes list` and `sync` read `TP_AUTH_COOKIE`
-from `.env`; `--cookie <value>` overrides it for a single run. The cookie
+**CLI:** `athletes list` and `sync` decrypt that stored cookie for
+`--email <user>`. `--cookie <value>` overrides it for a single run. The cookie
 typically lasts about a week — when it expires, paste a fresh value from your
 browser session (see the help on `/coach/profile` for step-by-step
 instructions).
 
 ## Tests
 
-Backend tests hit local Postgres (database `trainhard_test` on `:5433`), so
-start the cluster first:
+Backend tests hit app Postgres (database `trainhard_test` on `:5435`), so
+start the stack first:
 
 ```bash
-pixi run pg-start
+pixi run up
 pixi run test          # pytest hub/tests
 pixi run ui-test       # vitest in ui/
 ```

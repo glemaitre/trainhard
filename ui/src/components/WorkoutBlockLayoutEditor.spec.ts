@@ -17,7 +17,6 @@ function draft(): WorkoutTemplateCreate {
         {
           type: "step",
           end: { kind: "time", duration_s: 300 },
-          label: "Work",
           power: { basis: "ftp", value: 1.05 },
           cadence: null,
         },

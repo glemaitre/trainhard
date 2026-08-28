@@ -9,7 +9,7 @@ dependencies = [
     "pydantic",
     "sqlalchemy",
     "psycopg",
-    "python-dotenv",
+    "pydantic-settings",
     "typer",
     "fitparse",
     "fastapi",
@@ -42,6 +42,7 @@ packages = ["src/trainhard"]
 [tool.pytest.ini_options]
 testpaths = ["hub/tests"]
 pythonpath = ["hub/src"]
+markers = ["ory: tests that need the local Ory stack"]
 
 [tool.ruff]
 target-version = "py312"

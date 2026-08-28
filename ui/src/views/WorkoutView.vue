@@ -1244,6 +1244,7 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
   display: flex;
   width: 100%;
   flex-direction: column;
+  container: workout-stats / inline-size;
   gap: 0;
 }
 
@@ -1323,12 +1324,17 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
   text-align: center;
 }
 
+.stats-inline .stat-big .value,
+.stats-inline .stat-sub .value {
+  white-space: nowrap;
+}
+
 .stats-inline .stat-big .value {
-  font-size: var(--text-size-workout-responsive);
+  font-size: var(--text-size-workout-stat-fluid);
 }
 
 .stats-inline .stat-sub .value {
-  font-size: var(--text-size-workout-responsive-sm);
+  font-size: var(--text-size-workout-stat-fluid-sm);
 }
 
 .stats-inline .stat-big .label,
@@ -1481,16 +1487,27 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
   }
 }
 
-/* Phones: collapse 4-column stat grids to 2 — four big numbers side-by-side
- * crush at <500px. Map gets a shorter min-height too. */
 @media (width <= 640px) {
-  .stats-inline .stats-big,
-  .stats-inline .stats-sub {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .map-block :deep(.route-map) {
     min-height: 240px;
+  }
+}
+
+/* Below this, four columns squeeze the base size down far enough that the
+ * derived sub value collapses to the size of its own label, so trade columns
+ * for width: doubling the cell width roughly doubles the base coefficient.
+ * The `-sm` derivation is restated because a derived property reads the base as
+ * of its own declaration, so the root one still holds `4.6cqi`.
+ * The container cannot be the subject of its own query, hence the two grids. */
+@container workout-stats (width < 380px) {
+  .stats-inline .stats-big,
+  .stats-inline .stats-sub {
+    --text-size-workout-stat-fluid: clamp(var(--numbers-14), 9cqi, var(--numbers-22));
+    --text-size-workout-stat-fluid-sm: calc(
+      var(--text-size-workout-stat-fluid) * var(--text-scale-workout-stat-sub)
+    );
+
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

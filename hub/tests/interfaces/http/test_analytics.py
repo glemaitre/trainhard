@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
@@ -183,16 +184,13 @@ def test_pmc_hr_max_and_power_curve(client: TestClient, registered_user: dict[st
     assert ride_curve.json()["points"]
 
 
-def test_analytics_requires_access(client: TestClient, registered_user: dict[str, str]) -> None:
-    other = client.post(
-        "/api/auth/register",
-        json={
-            "email": f"other-{uuid.uuid4().hex[:8]}@example.com",
-            "password": "password12",
-            "role": "athlete",
-        },
-    )
-    other_id = other.json()["user"]["owned_athlete_id"]
+def test_analytics_requires_access(
+    client: TestClient,
+    registered_user: dict[str, str],
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    other = make_user(role="athlete")
+    other_id = other["owned_athlete_id"]
     resp = client.get(
         f"/api/athletes/{other_id}/pmc",
         headers=_headers(registered_user),

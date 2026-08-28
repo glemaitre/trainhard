@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import date
 
 from fastapi.testclient import TestClient
@@ -116,7 +117,11 @@ def test_get_workout_falls_back_to_linked_plan_template(
     assert detail.json()["template_group"] == template["group"]
 
 
-def test_patch_workout_access(client: TestClient, registered_user: dict[str, str]) -> None:
+def test_patch_workout_access(
+    client: TestClient,
+    registered_user: dict[str, str],
+    make_user: Callable[..., dict[str, str]],
+) -> None:
     headers = _headers(registered_user)
     athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
     workout_id = uuid.uuid4().int % 10**9
@@ -136,17 +141,10 @@ def test_patch_workout_access(client: TestClient, registered_user: dict[str, str
     )
     assert missing.status_code == 404
 
-    intruder = client.post(
-        "/api/auth/register",
-        json={
-            "email": f"intruder-{uuid.uuid4().hex[:8]}@example.com",
-            "password": "password12",
-            "role": "athlete",
-        },
-    )
+    intruder = make_user(role="athlete")
     forbidden = client.patch(
         f"/api/workouts/{workout_id}",
-        headers={"Authorization": f"Bearer {intruder.json()['access_token']}"},
+        headers={"Authorization": f"Bearer {intruder['token']}"},
         json={"description": "stolen"},
     )
     assert forbidden.status_code == 403

@@ -13,6 +13,8 @@ data/*
 # secrets
 .env
 .env.local
+hub/config.toml
+docker/ory/dev-user.json
 
 # Python
 __pycache__/

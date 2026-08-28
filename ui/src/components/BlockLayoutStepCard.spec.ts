@@ -6,7 +6,6 @@ import BlockLayoutStepCard from "./BlockLayoutStepCard.vue";
 function step(): BlockLayoutStep {
   return {
     type: "step",
-    label: "Old manual label",
     end: { kind: "time", duration_s: 600 },
     power: { basis: "ftp", value: 0.65 },
     cadence: null,
@@ -55,15 +54,13 @@ describe("BlockLayoutStepCard", () => {
     expect(wrapper.get('[aria-label="Edit Z2 · Endurance"]').element).toBeTruthy();
   });
 
-  it("patches the power value with the zone label it generates", async () => {
+  it("patches the power value and retitles the card from its zone", async () => {
     const wrapper = factory();
 
     await chooseAction(wrapper, "Edit");
     await wrapper.get('[aria-label="Power value"]').setValue("83");
 
-    expect(wrapper.emitted("patch")?.at(-1)).toEqual([
-      { label: "Z3 · Tempo", power: { basis: "ftp", value: 0.83 } },
-    ]);
+    expect(wrapper.emitted("patch")?.at(-1)).toEqual([{ power: { basis: "ftp", value: 0.83 } }]);
   });
 
   it("shows an exact cadence target once one is set", () => {

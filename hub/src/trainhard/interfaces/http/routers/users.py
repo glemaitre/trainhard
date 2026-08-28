@@ -81,7 +81,8 @@ def _require_coach(user: User) -> None:
 
 def _load_coach_cookie(session: Session, user: User) -> str:
     try:
-        cfg = Settings.load(require_secret_key=True)
+        cfg = Settings.load()
+        cfg.require_secret_key()
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     db_user = session.get(User, user.id)
@@ -226,7 +227,8 @@ async def put_tp_credentials(
 ) -> TpCredentialsOut:
     _require_coach(current_user)
     try:
-        cfg = Settings.load(require_secret_key=True)
+        cfg = Settings.load()
+        cfg.require_secret_key()
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 

@@ -1,0 +1,34 @@
+name: trainhard-dev
+
+services:
+  db:
+    image: postgres:18-alpine
+    ports:
+      - "${TH_DB_PORT:-5435}:5432"
+    volumes:
+      - trainhard-postgres-data:/var/lib/postgresql
+      - ./init.sql:/docker-entrypoint-initdb.d/init.sql
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: trainhard
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d trainhard"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mail:
+    image: axllent/mailpit:v1.27.10
+    ports:
+      - "${TH_SMTP_PORT:-1025}:1025"
+      - "${TH_MAIL_UI_PORT:-8025}:8025"
+    command: ["--smtp-auth-accept-any", "--smtp-auth-allow-insecure"]
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  trainhard-postgres-data:

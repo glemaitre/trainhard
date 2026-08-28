@@ -2,7 +2,7 @@
 
 Inherits `/AGENTS.md`.
 
-Vue 3 + TypeScript + Vite app in [`ui/`](./). The Vite dev server proxies `/api` to FastAPI on `:8000`.
+Vue 3 + TypeScript + Vite app in [`ui/`](./). The Vite dev server proxies `/api` to FastAPI on `:8000`. Browser auth uses `credentials: "include"` against the API origin.
 
 - Smart/dumb pattern is mandatory: use stores/services only in `src/views/` (or view-private composables under `src/views/` that components never import).
 - Components in `src/components/` must stay dumb and communicate through props, events, and models only. Type-only imports from `lib/api.ts` are allowed; runtime `api.*` / auth mutations are not.

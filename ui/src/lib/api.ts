@@ -257,7 +257,6 @@ export interface AthletePowerCurve {
 export interface TemplateSegment {
   duration_s: number;
   pct_ftp: number;
-  label: string;
 }
 
 export type TemplateGroup = "endurance" | "sprint" | "power_interval" | "cadence_force";
@@ -288,7 +287,6 @@ export type StepEnd =
 
 export interface BlockLayoutStep {
   type: "step";
-  label: string;
   end: StepEnd;
   power: PowerTarget;
   power_end?: PowerTarget | null;
@@ -997,13 +995,8 @@ export const api = {
       expires_at: string;
       accepted_at: string | null;
     }>(`/api/invitations/peek/${encodeURIComponent(token)}`),
-  acceptInvitation: (body: {
-    raw_token: string;
-    register?: { email: string; password: string; role: "athlete" | "coach" | "both" };
-  }) =>
+  acceptInvitation: (body: { raw_token: string }) =>
     postJsonBody<{
-      access_token: string | null;
-      token_type: string;
       user: import("./auth").UserSummary;
     }>("/api/invitations/accept", body),
   listInvitations: () =>
@@ -1029,4 +1022,24 @@ export const api = {
       raw_token: string;
       expires_at: string;
     }>("/api/invitations", body),
+  listApiKeys: () =>
+    get<
+      Array<{
+        id: number;
+        name: string | null;
+        created_at: string;
+        last_used_at: string | null;
+        expires_at: string | null;
+      }>
+    >("/api/users/me/api-keys"),
+  createApiKey: (body: { name?: string | null; expires_at?: string | null }) =>
+    postJsonBody<{
+      id: number;
+      name: string | null;
+      created_at: string;
+      last_used_at: string | null;
+      expires_at: string | null;
+      api_key: string;
+    }>("/api/users/me/api-keys", body),
+  revokeApiKey: (keyId: number) => deleteRequest(`/api/users/me/api-keys/${keyId}`),
 };

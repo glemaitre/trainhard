@@ -1,7 +1,7 @@
 import { flushPromises, mount, DOMWrapper } from "@vue/test-utils";
 import { nextTick } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { TemplateGroup, WorkoutTemplate } from "../lib/api";
+import type { TemplateGroup, WorkoutTemplate, WorkoutTemplateCreate } from "../lib/api";
 import type { WorkoutSessionFilter } from "../lib/workoutSessionFilters";
 import FloatingTooltip from "./FloatingTooltip.vue";
 import WorkoutSessionFilterBar from "./WorkoutSessionFilterBar.vue";
@@ -32,7 +32,6 @@ function template(
         {
           type: "step",
           end: { kind: "time", duration_s: 3600 },
-          label: "Steady",
           power: { basis: "ftp", value: 0.65 },
           cadence: null,
         },
@@ -43,7 +42,7 @@ function template(
     archived_at: null,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
-    segments: [{ duration_s: 3600, pct_ftp: 0.65, label: "Steady" }],
+    segments: [{ duration_s: 3600, pct_ftp: 0.65 }],
     duration_h: 1,
     intensity_factor: 0.65,
     tss: 42,
@@ -88,11 +87,11 @@ describe("WorkoutSessionsCard", () => {
       wrapper
         .findAll("thead th")
         .map((header) => (header.find("span").exists() ? header.get("span").text() : header.text()))
-    ).toEqual(["Session", "Duration", "Distance", "TSS", "IF", "Block layout"]);
+    ).toEqual(["Template", "Duration", "Distance", "TSS", "IF", "Block layout"]);
     expect(wrapper.text()).toContain("1h00");
     expect(wrapper.text()).toContain("42");
     expect(wrapper.text()).toContain("0.65");
-    expect(wrapper.text()).toContain("60m Steady · 65% FTP");
+    expect(wrapper.text()).toContain("60m Z2 · Endurance · 65% FTP");
     expect(wrapper.text()).not.toContain("Coggan");
     expect(wrapper.get(".session").attributes("style")).toContain(
       "border-left-color: var(--workout-group-endurance)"
@@ -106,7 +105,6 @@ describe("WorkoutSessionsCard", () => {
 
     const tooltips = wrapper.findAllComponents(FloatingTooltip);
     expect(tooltips.some((tooltip) => tooltip.props("text") === "A useful workout.")).toBe(true);
-    expect(tooltips.some((tooltip) => tooltip.props("text") === "60m Steady · 65% FTP")).toBe(true);
     expect(wrapper.find('[aria-label="endurance session description"]').exists()).toBe(true);
 
     await wrapper.get(".description-tooltip").trigger("mouseenter");
@@ -114,16 +112,17 @@ describe("WorkoutSessionsCard", () => {
 
     await wrapper.get(".description-tooltip").trigger("mouseleave");
     await wrapper.get(".block-layout-tooltip").trigger("mouseenter");
-    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe(
-      "60m Steady · 65% FTP"
-    );
+    const blockTooltip = document.body.querySelector('[role="tooltip"]')!;
+    expect(blockTooltip.querySelector("strong")?.textContent).toBe("Z2 · Endurance");
+    expect(blockTooltip.textContent).toContain("power 65% FTP");
+    expect(blockTooltip.textContent).not.toContain("60m Z2 · Endurance · 65% FTP");
   });
 
   it("keeps athlete users read-only", async () => {
     const { wrapper } = factory(false);
     await flushPromises();
 
-    expect(wrapper.find('[aria-label="New workout session"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="New workout template"]').exists()).toBe(false);
     expect(wrapper.find('[aria-label^="Edit "]').exists()).toBe(false);
     expect(wrapper.find('[aria-label^="Duplicate "]').exists()).toBe(false);
     expect(wrapper.find('[aria-label^="Delete "]').exists()).toBe(false);
@@ -155,20 +154,35 @@ describe("WorkoutSessionsCard", () => {
     await nextTick();
 
     expect(wrapper.find("table").exists()).toBe(false);
-    expect(wrapper.text()).toContain("No workout sessions match these filters.");
+    expect(wrapper.text()).toContain("No workout templates match these filters.");
   });
 
   it("creates, edits, duplicates, and archives through view-owned callbacks", async () => {
     const { wrapper, props } = factory(true);
     await flushPromises();
 
-    await wrapper.get('[aria-label="New workout session"]').trigger("click");
+    await wrapper.get('[aria-label="New workout template"]').trigger("click");
     expect(wrapper.get(".mode").text()).toBe("new");
+    expect(wrapper.get(".draft-name").text()).toBe("");
     expect(wrapper.find(".editor-panel").exists()).toBe(false);
+    const drawer = wrapper.getComponent({ name: "WorkoutSessionEditorDrawer" });
+    drawer.vm.$emit("update:modelValue", {
+      ...(drawer.props("modelValue") as WorkoutTemplateCreate),
+      name: "Tempo builder",
+    });
+    await nextTick();
     await wrapper.get("form").trigger("submit");
     await flushPromises();
     expect(props.createTemplate).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "New workout session", group: "endurance" })
+      expect.objectContaining({
+        id: "tempo-builder",
+        name: "Tempo builder",
+        group: "endurance",
+        description: "",
+        default_duration_s: null,
+        default_distance_m: null,
+        block_layout: expect.objectContaining({ nodes: [] }),
+      })
     );
 
     await wrapper.get('[aria-label="Edit endurance session"]').trigger("click");

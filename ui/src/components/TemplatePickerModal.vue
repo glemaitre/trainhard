@@ -3,13 +3,12 @@ import { computed, ref, watch } from "vue";
 import type {
   PlannedWorkoutCreate,
   PlannedWorkoutPatch,
-  BlockLayoutNode,
   TemplateGroup,
   WorkoutTemplate,
   BlockLayout,
 } from "../lib/api";
 import { fmtActivityWhen } from "../lib/format";
-import { fallbackBlockLayout, nodeDurationS, powerTargetLabel } from "../lib/blockLayout";
+import { describeBlockLayout, fallbackBlockLayout, nodeDurationS } from "../lib/blockLayout";
 import { addDaysIso } from "../lib/timeWindow";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
 import SideDrawer from "./SideDrawer.vue";
@@ -33,13 +32,15 @@ const saveError = ref<string | null>(null);
 const selectedId = ref<string | null>(null);
 const selectedDay = ref(props.day ?? "");
 const sessionGroup = ref<TemplateGroup>("endurance");
+const notesAreGenerated = ref(true);
 
 function blankDraft(): PlannedWorkoutPatch {
+  const block_layout = fallbackBlockLayout();
   return {
     name: "",
     total_duration_s: 3600,
-    block_layout: fallbackBlockLayout(),
-    notes: null,
+    block_layout,
+    notes: describeBlockLayout(block_layout).markdown,
   };
 }
 
@@ -81,6 +82,7 @@ function close() {
 function resetDraft() {
   selectedId.value = null;
   sessionGroup.value = "endurance";
+  notesAreGenerated.value = true;
   overrides.value = blankDraft();
   saveError.value = null;
 }
@@ -89,16 +91,19 @@ function shiftDay(days: number) {
   selectedDay.value = addDaysIso(selectedDay.value, days);
 }
 
-function namedBlockLayout(source: BlockLayout): BlockLayout {
-  const block_layout = JSON.parse(JSON.stringify(source)) as BlockLayout;
-  const nameNodes = (nodes: BlockLayoutNode[]) => {
-    for (const node of nodes) {
-      if (node.type === "step") node.label = powerTargetLabel(node.power);
-      else nameNodes(node.nodes);
-    }
+function updateOverrides(value: PlannedWorkoutPatch) {
+  const current = overrides.value;
+  const notes = value.notes ?? null;
+  const notesChanged = notes !== (current.notes ?? null);
+  const layoutChanged = value.block_layout !== current.block_layout;
+  if (notesChanged) notesAreGenerated.value = false;
+  overrides.value = {
+    ...value,
+    notes:
+      layoutChanged && notesAreGenerated.value && !notesChanged && value.block_layout
+        ? describeBlockLayout(value.block_layout).markdown
+        : notes,
   };
-  nameNodes(block_layout.nodes);
-  return block_layout;
 }
 
 async function save() {
@@ -138,16 +143,19 @@ watch(
 );
 watch(selected, (template) => {
   if (!template) {
+    notesAreGenerated.value = true;
     overrides.value = blankDraft();
     return;
   }
+  notesAreGenerated.value = true;
   sessionGroup.value = template.group;
+  const block_layout = JSON.parse(JSON.stringify(template.block_layout)) as BlockLayout;
   overrides.value = {
     name: template.name,
     total_duration_s: template.default_duration_s ?? blockLayoutDuration(template),
     ...(template.default_distance_m == null ? {} : { distance_m: template.default_distance_m }),
-    block_layout: namedBlockLayout(template.block_layout),
-    notes: null,
+    block_layout,
+    notes: describeBlockLayout(block_layout).markdown,
   };
 });
 </script>
@@ -214,11 +222,11 @@ watch(selected, (template) => {
     </template>
 
     <form id="add-planned-workout-form" class="template-picker" @submit.prevent="save">
-      <p v-if="loading" class="state-line">Loading workout sessions…</p>
+      <p v-if="loading" class="state-line">Loading workout templates…</p>
       <p v-else-if="error" class="state-line error">{{ error }}</p>
       <template v-else>
         <p v-if="templates.length === 0" class="state-line">
-          No workout sessions are available yet.
+          No workout templates are available yet.
         </p>
         <section class="template-section">
           <p v-if="templates.length > 0" class="hint">
@@ -232,13 +240,14 @@ watch(selected, (template) => {
           />
         </section>
         <PlannedWorkoutEditor
-          v-model="overrides"
+          :model-value="overrides"
           v-model:group="sessionGroup"
           :group-editable="selected === null"
           :ftp-watts="ftpWatts"
           :map-watts="mapWatts"
           :reveal-block-layout="selected !== null"
           data-testid="planned-workout-editor"
+          @update:model-value="updateOverrides"
         />
       </template>
       <p v-if="saveError" class="state-line error" role="alert">{{ saveError }}</p>

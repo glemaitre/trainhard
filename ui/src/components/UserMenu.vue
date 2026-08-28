@@ -12,6 +12,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   logout: [];
+  "sign-in": [];
   "view-mode": [ViewMode];
 }>();
 
@@ -66,6 +67,11 @@ const themeOptions: { value: ThemeMode; label: string; icon: string }[] = [
 function signOut() {
   dropdown.value?.close();
   emit("logout");
+}
+
+function signIn() {
+  dropdown.value?.close();
+  emit("sign-in");
 }
 
 function pickTheme(next: ThemeMode) {
@@ -130,9 +136,7 @@ function closeForNav() {
           </template>
 
           <template v-else>
-            <RouterLink to="/login" class="menu-item sign-in-btn" @click="closeForNav">
-              Sign in
-            </RouterLink>
+            <button type="button" class="menu-item sign-in-btn" @click="signIn">Sign in</button>
             <RouterLink to="/register" class="menu-item sign-up-link" @click="closeForNav">
               Create account
             </RouterLink>

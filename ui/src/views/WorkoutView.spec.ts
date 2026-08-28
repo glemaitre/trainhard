@@ -302,7 +302,6 @@ beforeEach(() => {
         nodes: [
           {
             type: "step",
-            label: "Steady",
             end: { kind: "time", duration_s: 3600 },
             power: { basis: "ftp", value: 0.9 },
             cadence: null,

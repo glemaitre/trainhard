@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { authReady, currentUser } from "./lib/auth";
 import { router } from "./router";
 
 describe("workspace routes", () => {
@@ -11,5 +12,72 @@ describe("workspace routes", () => {
     expect(router.resolve("/components").meta.workspace).toBe(true);
     expect(router.resolve("/athletes").meta.workspace).toBeUndefined();
     expect(router.resolve("/").meta.workspace).toBeUndefined();
+  });
+});
+
+describe("authentication guard", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    authReady.value = true;
+    currentUser.value = null;
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    currentUser.value = null;
+    authReady.value = false;
+  });
+
+  it("redirects an anonymous visitor to the identity provider without a login page", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { origin: "http://localhost:5173", assign });
+
+    await router.push("/athletes");
+
+    expect(assign).toHaveBeenCalledTimes(1);
+    const target = String(assign.mock.calls[0][0]);
+    expect(target).toContain("/api/auth/login?");
+    expect(target).toContain(encodeURIComponent("http://localhost:5173/athletes"));
+    expect(router.hasRoute("login")).toBe(false);
+  });
+
+  it("sends a stale /login bookmark to the landing page", async () => {
+    await router.push("/login");
+
+    expect(router.currentRoute.value.name).toBe("landing");
+  });
+
+  it("falls back to the landing page when the identity provider was just tried", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { origin: "http://localhost:5173", assign });
+    sessionStorage.setItem("trainhard.lastLoginAttempt", String(Date.now()));
+
+    await router.push("/athletes");
+
+    expect(assign).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.name).toBe("landing");
+  });
+});
+
+describe("role onboarding", () => {
+  afterEach(() => {
+    currentUser.value = null;
+    authReady.value = false;
+  });
+
+  it("sends an account without a role to the profile page", async () => {
+    authReady.value = true;
+    currentUser.value = {
+      id: "user-1",
+      email: "dev@trainhard.local",
+      is_coach: false,
+      is_athlete: false,
+      owned_athlete_id: null,
+      coach_athlete_ids: [],
+    };
+
+    await router.push("/athletes");
+
+    expect(router.currentRoute.value.name).toBe("coach-profile");
   });
 });

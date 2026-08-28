@@ -235,8 +235,8 @@ function chipColor(category: string | null): string {
             v-if="c.inMonth"
             type="button"
             class="add-slot"
-            :aria-label="`Add workout session on ${c.iso}`"
-            title="Add workout session"
+            :aria-label="`Add workout on ${c.iso}`"
+            title="Add workout"
             @click.stop="onCellClick(c)"
           >
             <i class="fa-solid fa-plus" aria-hidden="true" />

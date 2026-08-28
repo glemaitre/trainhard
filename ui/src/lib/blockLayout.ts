@@ -82,7 +82,6 @@ export function fallbackBlockLayout(): BlockLayout {
 }
 
 export function timeStep(
-  label: string,
   durationS: number,
   basis: PowerBasis,
   value: number | null,
@@ -90,7 +89,6 @@ export function timeStep(
 ): BlockLayoutStep {
   return {
     type: "step",
-    label,
     end: timeEnd(durationS),
     power: extra.power ? normalizePowerTarget(extra.power) : { basis, value },
     power_end: extra.power_end ?? null,
@@ -261,15 +259,9 @@ export function expandBlockLayout(
     if (index >= source.length) {
       if (layout.default_power) {
         selected.push(
-          timeStep(
-            "Default power",
-            remaining,
-            layout.default_power.basis,
-            layout.default_power.value,
-            {
-              power: layout.default_power,
-            }
-          )
+          timeStep(remaining, layout.default_power.basis, layout.default_power.value, {
+            power: layout.default_power,
+          })
         );
         break;
       }
@@ -391,4 +383,103 @@ export function formatPowerTarget(
   const resolved = resolvePower(target, ftpWatts ?? null, mapWatts ?? null).watts;
   if (resolved != null && target.basis !== "watts") text += ` · ${Math.round(resolved)} W`;
   return text;
+}
+
+export interface BlockLayoutDescription {
+  summary: string;
+  markdown: string;
+}
+
+function formatDuration(durationS: number): string {
+  if (durationS < 60) return `${durationS}s`;
+  const minutes = Math.floor(durationS / 60);
+  const seconds = durationS % 60;
+  return `${minutes}m${seconds ? `${seconds}s` : ""}`;
+}
+
+function formatDistance(distanceM: number): string {
+  const kilometres = Math.round((distanceM / 1000) * 10) / 10;
+  return `${kilometres} km`;
+}
+
+function formatEnd(step: BlockLayoutStep): string {
+  if (step.end.kind === "time") return formatDuration(step.end.duration_s);
+  if (step.end.kind === "distance") return formatDistance(step.end.distance_m);
+  return "Open";
+}
+
+function formatRange(
+  target: { target: number | null; min: number | null; max: number | null },
+  unit: string
+): string | null {
+  if (target.target != null) return `${target.target} ${unit}`;
+  if (target.min != null || target.max != null) {
+    return `${target.min ?? "–"}–${target.max ?? "–"} ${unit}`;
+  }
+  return null;
+}
+
+function formatStepPower(step: BlockLayoutStep): string {
+  const start = formatPowerTarget(step.power);
+  return step.power_end ? `${start} → ${formatPowerTarget(step.power_end)}` : start;
+}
+
+function stepDetails(step: BlockLayoutStep, zone: string): string[] {
+  const power = formatStepPower(step);
+  const details = [formatEnd(step)];
+  // A watts target reads identically as a zone name, so it is not repeated.
+  if (power !== zone) details.push(`power ${power}`);
+  if (step.end.kind === "distance" && step.end.expected_duration_s) {
+    details.push(`expected ${formatDuration(step.end.expected_duration_s)}`);
+  }
+  const cadence = step.cadence ? formatRange(step.cadence, "rpm") : null;
+  if (cadence) details.push(`cadence ${cadence}`);
+  const heartRate = step.hr ? formatRange(step.hr, "bpm") : null;
+  if (heartRate) details.push(`heart rate ${heartRate}`);
+  return details;
+}
+
+function nodeSummary(node: BlockLayoutNode): string {
+  if (node.type === "repeat") {
+    return `${node.count}× (${node.nodes.map(nodeSummary).join(", ")})`;
+  }
+  const zone = powerTargetLabel(node.power);
+  const power = formatStepPower(node);
+  const cadence = node.cadence ? formatRange(node.cadence, "rpm") : null;
+  const heartRate = node.hr ? formatRange(node.hr, "bpm") : null;
+  return [
+    `${formatEnd(node)} ${zone}`,
+    power === zone ? null : power,
+    cadence ? `@ ${cadence}` : null,
+    heartRate ? `HR ${heartRate}` : null,
+  ]
+    .filter((part): part is string => part != null)
+    .join(" · ");
+}
+
+function markdownNodes(nodes: BlockLayoutNode[], depth = 0): string[] {
+  const indent = "  ".repeat(depth);
+  return nodes.flatMap((node) => {
+    if (node.type === "repeat") {
+      return [`${indent}- **Repeat ${node.count}×**`, ...markdownNodes(node.nodes, depth + 1)];
+    }
+    const zone = powerTargetLabel(node.power);
+    return [`${indent}- **${zone}** — ${stepDetails(node, zone).join("; ")}`];
+  });
+}
+
+/**
+ * A compact one-liner for the ellipsized table cell, plus the Markdown bullet
+ * list shown in full. Every name comes from the power zone, since layouts carry
+ * no stored step text.
+ */
+export function describeBlockLayout(blockLayout: BlockLayout): BlockLayoutDescription {
+  const bullets = markdownNodes(blockLayout.nodes);
+  if (blockLayout.default_power) {
+    bullets.push(`- **Default power** — ${formatPowerTarget(blockLayout.default_power)}`);
+  }
+  return {
+    summary: blockLayout.nodes.map(nodeSummary).join(" → ") || "No structured blocks",
+    markdown: bullets.join("\n"),
+  };
 }

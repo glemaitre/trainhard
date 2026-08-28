@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  describeBlockLayout,
   estimateBlockLayout,
   expandBlockLayout,
   blockLayoutCompliance,
@@ -10,7 +11,7 @@ import {
 import type { BlockLayout } from "./api";
 
 const recipe: BlockLayout = {
-  nodes: [timeStep("Work", 600, "ftp", 1.0), timeStep("Rest", 300, "ftp", 0.5)],
+  nodes: [timeStep(600, "ftp", 1.0), timeStep(300, "ftp", 0.5)],
   duration_behavior: "fill",
   default_power: { basis: "ftp", value: 0.6 },
 };
@@ -29,7 +30,6 @@ describe("expandBlockLayout", () => {
         nodes: [
           {
             type: "step",
-            label: "Threshold",
             end: { kind: "time", duration_s: 3600 },
             power: { basis: "ftp", value: 0.9 },
             cadence: null,
@@ -50,7 +50,6 @@ describe("expandBlockLayout", () => {
       nodes: [
         {
           type: "step",
-          label: "Ramp",
           end: { kind: "time", duration_s: 3600 },
           power: { basis: "ftp", value: 0.5 },
           power_end: { basis: "ftp", value: 1.0 },
@@ -68,7 +67,6 @@ describe("expandBlockLayout", () => {
       nodes: [
         {
           type: "step",
-          label: "5 km",
           end: { kind: "distance", distance_m: 7500 },
           power: { basis: "ftp", value: 0.7 },
           cadence: null,
@@ -84,10 +82,9 @@ describe("expandBlockLayout", () => {
     const steps = expandBlockLayout(
       {
         nodes: [
-          timeStep("Work", 600, "ftp", 1.0),
+          timeStep(600, "ftp", 1.0),
           {
             type: "step",
-            label: "Until the roundabout",
             end: { kind: "open" },
             power: { basis: "ftp", value: 0.65 },
             cadence: null,
@@ -103,11 +100,7 @@ describe("expandBlockLayout", () => {
 
   it("fills leftover session time with default power", () => {
     const steps = expandBlockLayout(recipe, { ftpWatts: 200, totalDurationS: 1200 });
-    expect(steps.map((step) => [step.label, step.duration_s])).toEqual([
-      ["Work", 600],
-      ["Rest", 300],
-      ["Default power", 300],
-    ]);
+    expect(steps.map((step) => step.duration_s)).toEqual([600, 300, 300]);
     expect(steps[2].pct_ftp).toBeCloseTo(0.6);
     expect(steps[2].resolved_watts).toBeCloseTo(120);
   });
@@ -123,7 +116,6 @@ describe("expandBlockLayout", () => {
     );
     expect(steps).toHaveLength(1);
     expect(steps[0]).toMatchObject({
-      label: "Default power",
       duration_s: 3600,
     });
     expect(steps[0].resolved_watts).toBeCloseTo(230);
@@ -132,39 +124,120 @@ describe("expandBlockLayout", () => {
   it("removes legacy free-power blocks", () => {
     const steps = expandBlockLayout(
       {
-        nodes: [timeStep("Free", 3600, "free", null)],
+        nodes: [timeStep(3600, "free", null)],
         duration_behavior: "fill",
         default_power: { basis: "map", value: 0.575 },
       },
       { totalDurationS: 3600 }
     );
     expect(steps).toHaveLength(1);
-    expect(steps[0].label).toBe("Default power");
+    expect(steps[0].power).toMatchObject({ basis: "map", value: 0.575 });
   });
 
   it("accepts legacy remaining_target as default_power", () => {
     const steps = expandBlockLayout(
       {
-        nodes: [timeStep("Work", 600, "ftp", 1.0)],
+        nodes: [timeStep(600, "ftp", 1.0)],
         duration_behavior: "fill",
         remaining_target: { basis: "ftp", value: 0.55 },
       },
       { totalDurationS: 900 }
     );
-    expect(steps[1].label).toBe("Default power");
     expect(steps[1].power).toMatchObject({ basis: "ftp", value: 0.55 });
   });
 
   it("replaces legacy repeat and free defaults with 57.5% MAP", () => {
     const steps = expandBlockLayout(
       {
-        nodes: [timeStep("Work", 600, "ftp", 1.0)],
+        nodes: [timeStep(600, "ftp", 1.0)],
         duration_behavior: "repeat",
         default_power: { basis: "free", value: null },
       },
       { totalDurationS: 900 }
     );
     expect(steps[1].power).toMatchObject({ basis: "map", value: 0.575 });
+  });
+});
+
+describe("describeBlockLayout", () => {
+  it("formats complete Markdown for steps and nested repeats", () => {
+    const description = describeBlockLayout({
+      nodes: [
+        {
+          type: "step",
+          end: { kind: "distance", distance_m: 5000, expected_duration_s: 600 },
+          power: { basis: "ftp", value: 0.5 },
+          power_end: { basis: "ftp", value: 0.8 },
+          cadence: { target: null, min: 80, max: 90 },
+          hr: { target: 150, min: null, max: null },
+        },
+        {
+          type: "repeat",
+          count: 2,
+          nodes: [
+            {
+              type: "repeat",
+              count: 3,
+              nodes: [
+                {
+                  type: "step",
+                  end: { kind: "open" },
+                  power: { basis: "watts", value: 400 },
+                  cadence: null,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      duration_behavior: "fill",
+      default_power: { basis: "map", value: 0.575 },
+    });
+
+    expect(description.summary).toBe(
+      "5 km Z1 · Recovery · 50% FTP → 80% FTP · @ 80–90 rpm · HR 150 bpm → " +
+        "2× (3× (Open 400 W))"
+    );
+    expect(description.markdown).toBe(
+      [
+        "- **Z1 · Recovery** — 5 km; power 50% FTP → 80% FTP; expected 10m; " +
+          "cadence 80–90 rpm; heart rate 150 bpm",
+        "- **Repeat 2×**",
+        "  - **Repeat 3×**",
+        "    - **400 W** — Open",
+        "- **Default power** — 57.5% MAP",
+      ].join("\n")
+    );
+  });
+
+  it("names every bullet from its zone without repeating the summary line", () => {
+    const description = describeBlockLayout({
+      nodes: [timeStep(3600, "map", 0.45, { cadence: { target: 90, min: null, max: null } })],
+      duration_behavior: "fill",
+      default_power: { basis: "map", value: 0.575 },
+    });
+
+    expect(description.summary).toBe("60m I1 · Recovery · 45% MAP · @ 90 rpm");
+    expect(description.markdown).toBe(
+      [
+        "- **I1 · Recovery** — 60m; power 45% MAP; cadence 90 rpm",
+        "- **Default power** — 57.5% MAP",
+      ].join("\n")
+    );
+    expect(description.markdown).not.toContain(description.summary);
+  });
+
+  it("describes layouts without structured blocks", () => {
+    expect(
+      describeBlockLayout({
+        nodes: [],
+        duration_behavior: "fill",
+        default_power: { basis: "map", value: 0.575 },
+      })
+    ).toEqual({
+      summary: "No structured blocks",
+      markdown: "- **Default power** — 57.5% MAP",
+    });
   });
 });
 

@@ -18,7 +18,6 @@ function template(group: TemplateGroup, name: string): WorkoutTemplate {
       nodes: [
         {
           type: "step",
-          label: "Work",
           end: { kind: "time", duration_s: 600 },
           power: { basis: "ftp", value: 0.9 },
           cadence: null,

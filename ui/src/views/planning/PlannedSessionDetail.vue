@@ -21,6 +21,7 @@ import {
   fallbackBlockLayout,
   formatPowerTarget,
   normalizeBlockLayout,
+  powerTargetLabel,
 } from "../../lib/blockLayout";
 import { fmtDuration, fmtKm, fmtNumber } from "../../lib/format";
 import { templateGroupLabel } from "../../lib/templateGroups";
@@ -64,7 +65,6 @@ function editableBlockLayout(row: PlannedWorkout): BlockLayout {
   return {
     nodes: (row.snapshot_block_layout ?? []).map((step) => ({
       type: "step" as const,
-      label: step.label,
       end: { kind: "time" as const, duration_s: step.duration_s },
       power: step.power,
       power_end: step.power_end ?? null,
@@ -188,7 +188,7 @@ watch(() => [props.athleteId, props.plannedId], load);
 </script>
 
 <template>
-  <p v-if="loading" class="state">Loading workout session…</p>
+  <p v-if="loading" class="state">Loading workout…</p>
   <p v-else-if="error" class="state error">{{ error }}</p>
   <div v-else-if="planned" class="session-detail">
     <ExpandableCard :title="label(planned)" icon="fa-solid fa-calendar-day">
@@ -281,7 +281,7 @@ watch(() => [props.athleteId, props.plannedId], load);
         <h2>Block layout</h2>
         <ol>
           <li v-for="(step, index) in planned.snapshot_block_layout" :key="index">
-            <strong>{{ step.label }}</strong>
+            <strong>{{ powerTargetLabel(step.power) }}</strong>
             <span>{{ fmtDuration(step.duration_s / 3600) }}</span>
             <span>{{ nativeTarget(step) }}</span>
             <span v-if="step.resolved_watts != null">{{ fmtNumber(step.resolved_watts) }} W</span>

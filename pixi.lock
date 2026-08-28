@@ -1969,7 +1969,7 @@ packages:
   - pydantic
   - sqlalchemy
   - psycopg
-  - python-dotenv
+  - pydantic-settings
   - typer
   - fitparse
   - fastapi

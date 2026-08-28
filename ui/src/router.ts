@@ -3,21 +3,20 @@ import {
   authReady,
   currentUser,
   defaultRouteForUser,
-  getToken,
   loadCurrentUser,
+  requestLogin,
   resolveViewMode,
 } from "./lib/auth";
 import LandingView from "./views/LandingView.vue";
 import AthletesView from "./views/AthletesView.vue";
 import AthleteView from "./views/AthleteView.vue";
 import WorkoutView from "./views/WorkoutView.vue";
-import LoginView from "./views/LoginView.vue";
 import RegisterView from "./views/RegisterView.vue";
 import AcceptInviteView from "./views/AcceptInviteView.vue";
 import CoachProfileView from "./views/CoachProfileView.vue";
 import PlannedSessionView from "./views/PlannedSessionView.vue";
 
-const publicRouteNames = new Set(["landing", "login", "register", "invite", "components"]);
+const publicRouteNames = new Set(["landing", "register", "invite", "components"]);
 
 const devOnlyRoutes: RouteRecordRaw[] = import.meta.env.DEV
   ? [
@@ -35,7 +34,6 @@ export const router = createRouter({
   routes: [
     ...devOnlyRoutes,
     { path: "/", name: "landing", component: LandingView },
-    { path: "/login", name: "login", component: LoginView },
     { path: "/register", name: "register", component: RegisterView },
     { path: "/invite/:token", name: "invite", component: AcceptInviteView, props: true },
     { path: "/coach/profile", name: "coach-profile", component: CoachProfileView },
@@ -61,28 +59,30 @@ export const router = createRouter({
       props: true,
       meta: { workspace: true },
     },
+    { path: "/:pathMatch(.*)*", redirect: "/" },
   ],
 });
 
 router.beforeEach(async (to) => {
-  if (!authReady.value && getToken()) {
+  if (!authReady.value) {
     await loadCurrentUser();
   }
   if (publicRouteNames.has(String(to.name))) {
     return true;
   }
-  if (!getToken()) {
-    return { name: "login", query: { redirect: to.fullPath } };
-  }
-  if (!authReady.value) {
-    await loadCurrentUser();
-  }
-  if (!getToken()) {
-    return { name: "login", query: { redirect: to.fullPath } };
+  if (!currentUser.value) {
+    // No intermediate page: hand the browser straight to the identity provider,
+    // and fall back to the landing page when that redirect cannot be trusted.
+    return requestLogin(`${window.location.origin}${to.fullPath}`) ? false : { name: "landing" };
   }
 
   const user = currentUser.value;
   if (user) {
+    // A freshly provisioned account has no role yet, and the roles card on the
+    // profile page is the only way to pick one.
+    if (!user.is_coach && !user.is_athlete) {
+      return to.name === "coach-profile" ? true : { name: "coach-profile" };
+    }
     if (to.name === "coach-profile" && !user.is_coach) {
       return defaultRouteForUser(user);
     }

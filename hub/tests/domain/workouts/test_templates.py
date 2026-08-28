@@ -12,6 +12,7 @@ from trainhard.domain.workouts.templates import (
     PowerTarget,
     TemplateSegment,
     TimeEnd,
+    catalog_sort_key,
     estimate_block_layout,
     estimate_tss,
     expand_block_layout,
@@ -39,6 +40,37 @@ def test_estimate_tss_empty() -> None:
     assert est.duration_h == 0.0
 
 
+def test_catalog_sort_key_orders_endurance_families() -> None:
+    rows = [
+        ("Rhythm - Long", 7200, 80.0),
+        ("Supra-critical Endurance", 14400, 200.0),
+        ("Base Endurance - Long", 10800, 120.0),
+        ("Recovery", 3600, 20.0),
+        ("Critical Endurance - Short", 7200, 90.0),
+        ("Rhythm Interval - Short", 5400, 50.0),
+        ("Base Endurance - Short", 7200, 80.0),
+        ("Critical Endurance - Long", 10800, 140.0),
+        ("Rhythm - Short", 5400, 60.0),
+    ]
+    ordered = [
+        name
+        for name, _, _ in sorted(
+            rows, key=lambda row: catalog_sort_key(row[0], "endurance", row[1], row[2])
+        )
+    ]
+    assert ordered == [
+        "Recovery",
+        "Base Endurance - Short",
+        "Base Endurance - Long",
+        "Critical Endurance - Short",
+        "Critical Endurance - Long",
+        "Supra-critical Endurance",
+        "Rhythm Interval - Short",
+        "Rhythm - Short",
+        "Rhythm - Long",
+    ]
+
+
 def test_block_layout_expands_repeats_and_duration_override() -> None:
     block_layout = BlockLayout(
         nodes=[
@@ -47,7 +79,6 @@ def test_block_layout_expands_repeats_and_duration_override() -> None:
                 nodes=[
                     BlockLayoutStep(
                         duration_s=60,
-                        label="Work",
                         power=PowerTarget(basis="map", value=0.8),
                     )
                 ],
@@ -77,7 +108,6 @@ def test_power_target_collapses_legacy_band_to_midpoint() -> None:
     block_layout = BlockLayout(
         nodes=[
             BlockLayoutStep(
-                label="Sweet spot",
                 end=TimeEnd(duration_s=3600),
                 power=target,
             )
@@ -96,7 +126,6 @@ def test_ramp_averages_start_and_end_intensity() -> None:
     block_layout = BlockLayout(
         nodes=[
             BlockLayoutStep(
-                label="Warmup",
                 end=TimeEnd(duration_s=3600),
                 power=PowerTarget(basis="ftp", value=0.5),
                 power_end=PowerTarget(basis="ftp", value=0.7),
@@ -114,7 +143,6 @@ def test_distance_end_uses_assumed_speed_unless_expected_duration() -> None:
     assumed = BlockLayout(
         nodes=[
             BlockLayoutStep(
-                label="Endurance",
                 end=DistanceEnd(distance_m=ASSUMED_SPEED_MPS * 120),
                 power=PowerTarget(basis="ftp", value=0.65),
             )
@@ -127,7 +155,6 @@ def test_distance_end_uses_assumed_speed_unless_expected_duration() -> None:
     explicit = BlockLayout(
         nodes=[
             BlockLayoutStep(
-                label="Endurance",
                 end=DistanceEnd(distance_m=10000, expected_duration_s=1800),
                 power=PowerTarget(basis="ftp", value=0.65),
             )
@@ -141,12 +168,10 @@ def test_open_step_consumes_remaining_total_duration() -> None:
     block_layout = BlockLayout(
         nodes=[
             BlockLayoutStep(
-                label="Work",
                 end=TimeEnd(duration_s=600),
                 power=PowerTarget(basis="ftp", value=1.0),
             ),
             BlockLayoutStep(
-                label="Until home",
                 end=OpenEnd(),
                 power=PowerTarget(basis="ftp", value=0.65),
             ),
@@ -155,14 +180,12 @@ def test_open_step_consumes_remaining_total_duration() -> None:
     )
     expanded = expand_block_layout(block_layout, total_duration_s=2400)
     assert [step.duration_s for step in expanded] == [600, 1800]
-    assert expanded[1].label == "Until home"
 
 
 def test_fill_uses_default_power_for_leftover_duration() -> None:
     block_layout = BlockLayout(
         nodes=[
             BlockLayoutStep(
-                label="Work",
                 end=TimeEnd(duration_s=600),
                 power=PowerTarget(basis="ftp", value=1.0),
             )
@@ -171,7 +194,6 @@ def test_fill_uses_default_power_for_leftover_duration() -> None:
         default_power=PowerTarget(basis="ftp", value=0.55),
     )
     expanded = expand_block_layout(block_layout, ftp_watts=200, total_duration_s=900)
-    assert [step.label for step in expanded] == ["Work", "Default power"]
     assert [step.duration_s for step in expanded] == [600, 300]
     assert expanded[1].pct_ftp == pytest.approx(0.55)
     assert expanded[1].resolved_watts == pytest.approx(110)
@@ -188,9 +210,26 @@ def test_empty_layout_uses_default_power_for_full_duration() -> None:
         map_watts=400,
         total_duration_s=3600,
     )
-    assert [(step.label, step.duration_s) for step in expanded] == [("Default power", 3600)]
+    assert [step.duration_s for step in expanded] == [3600]
     assert expanded[0].resolved_watts == pytest.approx(230)
     assert expanded[0].pct_ftp == pytest.approx(230 / 300)
+
+
+def test_parse_block_layout_drops_legacy_step_labels() -> None:
+    parsed = parse_block_layout(
+        {
+            "nodes": [
+                {
+                    "type": "step",
+                    "label": "Easy recovery spin",
+                    "end": {"kind": "time", "duration_s": 3600},
+                    "power": {"basis": "map", "value": 0.45},
+                }
+            ],
+            "default_power": {"basis": "map", "value": 0.575},
+        }
+    )
+    assert "label" not in parsed.model_dump(mode="json")["nodes"][0]
 
 
 def test_parse_block_layout_removes_legacy_free_power_blocks() -> None:

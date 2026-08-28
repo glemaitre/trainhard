@@ -43,16 +43,17 @@ const props = withDefaults(
     ftpWatts?: number | null;
     mapWatts?: number | null;
     revealBlockLayout?: boolean;
+    startEditing?: boolean;
   }>(),
-  { groupEditable: true, revealBlockLayout: false }
+  { groupEditable: true, revealBlockLayout: false, startEditing: false }
 );
 const emit = defineEmits<{
   "update:modelValue": [value: PlannedWorkoutPatch];
   "update:group": [value: TemplateGroup];
 }>();
 
-const editingTitle = ref(false);
-const editingMetrics = ref(false);
+const editingTitle = ref(props.startEditing);
+const editingMetrics = ref(props.startEditing);
 const editingRepeat = ref<number | null>(null);
 const pendingRepeatRemove = ref<number | null>(null);
 const summaryCard = ref<{ expand: () => void; collapse: () => void } | null>(null);
@@ -173,7 +174,7 @@ function confirmRemoveRepeat() {
 
 function addStep() {
   const next = cloneBlockLayout();
-  next.nodes.push(timeStep("Z2 · Endurance", 300, "ftp", 0.65));
+  next.nodes.push(timeStep(300, "ftp", 0.65));
   commitBlockLayout(next);
 }
 
@@ -182,10 +183,7 @@ function addRepeat() {
   next.nodes.push({
     type: "repeat",
     count: 4,
-    nodes: [
-      timeStep("Z4 · Threshold", 300, "ftp", 0.98),
-      timeStep("Z2 · Endurance", 180, "ftp", 0.65),
-    ],
+    nodes: [timeStep(300, "ftp", 0.98), timeStep(180, "ftp", 0.65)],
   });
   commitBlockLayout(next);
 }
@@ -197,7 +195,7 @@ function convertToRepeat(nodeIndex: number) {
   next.nodes[nodeIndex] = {
     type: "repeat",
     count: 4,
-    nodes: [node, timeStep("Z2 · Endurance", 180, "ftp", 0.65)],
+    nodes: [node, timeStep(180, "ftp", 0.65)],
   };
   commitBlockLayout(next);
 }

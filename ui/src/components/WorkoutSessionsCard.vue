@@ -1,16 +1,14 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import type {
-  BlockLayoutNode,
-  BlockLayoutStep,
   TemplateGroup,
   WorkoutTemplate,
   WorkoutTemplateCreate,
   WorkoutTemplatePatch,
 } from "../lib/api";
 import { fmtDuration, fmtKm } from "../lib/format";
-import { nodeDurationS, timeStep } from "../lib/blockLayout";
-import { TEMPLATE_GROUPS, templateGroupColor } from "../lib/templateGroups";
+import { describeBlockLayout, fallbackBlockLayout } from "../lib/blockLayout";
+import { compareCatalogTemplates, templateGroupColor } from "../lib/templateGroups";
 import {
   matchesWorkoutSessionFilter,
   type WorkoutSessionFilter,
@@ -18,6 +16,7 @@ import {
 import ConfirmDialog from "./ConfirmDialog.vue";
 import ExpandableCard from "./ExpandableCard.vue";
 import FloatingTooltip from "./FloatingTooltip.vue";
+import MarkdownNote from "./MarkdownNote.vue";
 import MetricHint from "./MetricHint.vue";
 import WorkoutBlockLayoutProfile from "./WorkoutBlockLayoutProfile.vue";
 import WorkoutSessionEditorDrawer from "./WorkoutSessionEditorDrawer.vue";
@@ -48,14 +47,7 @@ const deleteMessage = computed(() =>
   pendingDelete.value ? `Are you sure you want to delete "${pendingDelete.value.name}"?` : ""
 );
 
-const sortedTemplates = computed(() => {
-  const groupOrder = new Map(TEMPLATE_GROUPS.map((group, index) => [group.value, index]));
-  return [...templates.value].sort(
-    (left, right) =>
-      (groupOrder.get(left.group) ?? 0) - (groupOrder.get(right.group) ?? 0) ||
-      left.name.localeCompare(right.name)
-  );
-});
+const sortedTemplates = computed(() => [...templates.value].sort(compareCatalogTemplates));
 const filteredTemplates = computed(() =>
   sortedTemplates.value.filter((template) =>
     filters.value.every((filter) => matchesWorkoutSessionFilter(template, filter))
@@ -77,17 +69,13 @@ const canNext = computed(
 function defaultDraft(group: TemplateGroup = "endurance"): WorkoutTemplateCreate {
   return {
     id: "",
-    name: "New workout session",
+    name: "",
     group,
     description: "",
     environment: "unspecified",
-    default_duration_s: 3600,
+    default_duration_s: null,
     default_distance_m: null,
-    block_layout: {
-      nodes: [timeStep("Steady endurance", 3600, "ftp", 0.65)],
-      duration_behavior: "fill",
-      default_power: { basis: "map", value: 0.575 },
-    },
+    block_layout: fallbackBlockLayout(),
   };
 }
 
@@ -219,61 +207,31 @@ async function confirmDelete() {
   await archive(template);
 }
 
-function powerSummary(step: BlockLayoutStep): string {
-  if (step.power.basis === "free") return "free";
-  const value =
-    step.power.basis === "watts"
-      ? `${step.power.value} W`
-      : `${Math.round((step.power.value ?? 0) * 100)}% ${step.power.basis.toUpperCase()}`;
-  const cadence = step.cadence?.target
-    ? ` @ ${step.cadence.target} rpm`
-    : step.cadence?.min || step.cadence?.max
-      ? ` @ ${step.cadence.min ?? "–"}–${step.cadence.max ?? "–"} rpm`
-      : "";
-  return `${value}${cadence}`;
-}
-
-function nodeSummary(node: BlockLayoutNode): string {
-  if (node.type === "repeat") {
-    return `${node.count}× (${node.nodes.map(nodeSummary).join(", ")})`;
-  }
-  const durationS = nodeDurationS(node);
-  const duration =
-    durationS < 60
-      ? `${durationS}s`
-      : `${Math.floor(durationS / 60)}m${durationS % 60 ? `${durationS % 60}s` : ""}`;
-  return `${duration} ${node.label} · ${powerSummary(node)}`;
-}
-
-function blockLayoutSummary(template: WorkoutTemplate): string {
-  return template.block_layout.nodes.map(nodeSummary).join(" → ");
-}
-
 onMounted(load);
 </script>
 
 <template>
-  <ExpandableCard title="Workout sessions" icon="fa-solid fa-layer-group" :is-expandable="false">
+  <ExpandableCard title="Workout templates" icon="fa-solid fa-layer-group" :is-expandable="false">
     <template v-if="isCoach" #actions>
       <button
         type="button"
         class="new-session"
-        aria-label="New workout session"
-        title="New workout session"
+        aria-label="New workout template"
+        title="New workout template"
         @click="openNew"
       >
         <i class="fa-solid fa-plus" aria-hidden="true" />
       </button>
     </template>
     <div class="workout-sessions">
-      <p v-if="loading" class="state">Loading workout sessions…</p>
+      <p v-if="loading" class="state">Loading workout templates…</p>
       <p v-else-if="error && templates.length === 0" class="state error">{{ error }}</p>
       <template v-else>
         <p v-if="error" class="state error">{{ error }}</p>
         <WorkoutSessionFilterBar v-if="templates.length > 0" v-model="filters" />
-        <p v-if="templates.length === 0" class="state">No workout sessions yet.</p>
+        <p v-if="templates.length === 0" class="state">No workout templates yet.</p>
         <p v-else-if="filteredTemplates.length === 0" class="state">
-          No workout sessions match these filters.
+          No workout templates match these filters.
         </p>
         <div v-else class="table-scroll">
           <table>
@@ -288,7 +246,7 @@ onMounted(load);
             </colgroup>
             <thead>
               <tr>
-                <th>Session</th>
+                <th>Template</th>
                 <th class="number">Duration</th>
                 <th class="number">Distance</th>
                 <th class="number">
@@ -349,15 +307,16 @@ onMounted(load);
                 <td class="number">{{ Math.round(template.tss) }}</td>
                 <td class="number">{{ template.intensity_factor.toFixed(2) }}</td>
                 <td class="block-layout">
-                  <FloatingTooltip
-                    :text="blockLayoutSummary(template)"
-                    placement="top"
-                    class="block-layout-tooltip"
-                  >
+                  <FloatingTooltip placement="top" class="block-layout-tooltip">
                     <template #default="{ tooltipId }">
                       <span class="block-layout-text" tabindex="0" :aria-describedby="tooltipId">
-                        {{ blockLayoutSummary(template) }}
+                        {{ describeBlockLayout(template.block_layout).summary }}
                       </span>
+                    </template>
+                    <template #tooltipContent>
+                      <MarkdownNote
+                        :model-value="describeBlockLayout(template.block_layout).markdown"
+                      />
                     </template>
                   </FloatingTooltip>
                 </td>
@@ -416,7 +375,7 @@ onMounted(load);
   />
   <ConfirmDialog
     :open="pendingDelete != null"
-    title="Delete workout session"
+    title="Delete workout template"
     :message="deleteMessage"
     confirm-text="Delete"
     @cancel="pendingDelete = null"

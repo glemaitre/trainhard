@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import date
 
 import pytest
@@ -10,7 +11,11 @@ from trainhard.domain.workouts.templates import FTP_OVER_MAP
 from trainhard.infrastructure.database.models import Workout
 
 
-def test_planned_workout_crud(client: TestClient, registered_user: dict[str, str]) -> None:
+def test_planned_workout_crud(
+    client: TestClient,
+    registered_user: dict[str, str],
+    make_user: Callable[..., dict[str, str]],
+) -> None:
     headers = {"Authorization": f"Bearer {registered_user['token']}"}
     me = client.get("/api/users/me", headers=headers)
     athlete_id = me.json()["owned_athlete_id"]
@@ -45,15 +50,8 @@ def test_planned_workout_crud(client: TestClient, registered_user: dict[str, str
     assert detail.status_code == 200
     assert detail.json()["id"] == planned_id
 
-    intruder = client.post(
-        "/api/auth/register",
-        json={
-            "email": f"intruder-{uuid.uuid4().hex[:8]}@example.com",
-            "password": "password12",
-            "role": "athlete",
-        },
-    )
-    intruder_headers = {"Authorization": f"Bearer {intruder.json()['access_token']}"}
+    intruder = make_user(role="athlete")
+    intruder_headers = {"Authorization": f"Bearer {intruder['token']}"}
     forbidden = client.get(
         f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}",
         headers=intruder_headers,
@@ -225,28 +223,27 @@ def test_session_type_from_catalog_and_planned_from_session_type(
 
 
 def test_template_catalog_is_readable_by_athletes_and_writable_by_coaches(
-    client: TestClient, registered_user: dict[str, str]
+    client: TestClient,
+    registered_user: dict[str, str],
+    make_user: Callable[..., dict[str, str]],
 ) -> None:
     coach_headers = {"Authorization": f"Bearer {registered_user['token']}"}
-    athlete = client.post(
-        "/api/auth/register",
-        json={
-            "email": f"catalog-athlete-{uuid.uuid4().hex[:8]}@example.com",
-            "password": "password12",
-            "role": "athlete",
-        },
-    )
-    athlete_headers = {"Authorization": f"Bearer {athlete.json()['access_token']}"}
+    athlete = make_user(role="athlete")
+    athlete_headers = {"Authorization": f"Bearer {athlete['token']}"}
     listed = client.get("/api/workout-templates", headers=athlete_headers)
     assert listed.status_code == 200
     catalog = listed.json()
     seeded_ids = {row["id"] for row in catalog}
-    assert {f"grappe-session-{number:02d}" for number in range(1, 16)} <= seeded_ids
+    assert {
+        f"grappe-session-{number:02d}" for number in range(1, 20) if number not in {2, 14, 15}
+    } <= seeded_ids
+    assert "grappe-session-02" not in seeded_ids
+    assert "grappe-session-14" not in seeded_ids
+    assert "grappe-session-15" not in seeded_ids
     assert {
         "grappe-session-01",
         "grappe-session-08",
         "grappe-session-11",
-        "grappe-session-15",
     } <= seeded_ids
     assert {
         "grappe-i1-recovery-60",
@@ -256,6 +253,39 @@ def test_template_catalog_is_readable_by_athletes_and_writable_by_coaches(
     force = next(row for row in catalog if row["id"] == "grappe-session-11")
     assert force["group"] == "cadence_force"
     assert force["block_layout"]["nodes"][1]["nodes"][0]["cadence"]["target"] == 45
+    endurance_names = [
+        row["name"]
+        for row in catalog
+        if row["group"] == "endurance" and str(row["id"]).startswith("grappe-session-")
+    ]
+    assert endurance_names[:9] == [
+        "Recovery",
+        "Base Endurance - Short",
+        "Base Endurance - Long",
+        "Critical Endurance - Short",
+        "Critical Endurance - Long",
+        "Supra-critical Endurance",
+        "Rhythm Interval - Short",
+        "Rhythm - Short",
+        "Rhythm - Long",
+    ]
+    power_names = [
+        row["name"]
+        for row in catalog
+        if row["group"] == "power_interval" and str(row["id"]).startswith("grappe-session-")
+    ]
+    assert power_names == [
+        "Anaerobic Threshold Power",
+        "Maximal Aerobic Power — Short",
+        "Maximal Aerobic Power — Long",
+        "Lactate Tolerance",
+    ]
+    sprint_names = [
+        row["name"]
+        for row in catalog
+        if row["group"] == "sprint" and str(row["id"]).startswith("grappe-session-")
+    ]
+    assert sprint_names == ["Maximal Strength"]
 
     template_id = f"test-catalog-{uuid.uuid4().hex[:8]}"
     payload = {
@@ -323,10 +353,7 @@ def test_template_estimate_covers_default_power_for_leftover_duration(
     assert template["duration_h"] == pytest.approx(1200 / 3600)
     assert template["intensity_factor"] == pytest.approx(intensity)
     assert template["tss"] == pytest.approx(1200 / 3600 * intensity**2 * 100)
-    assert [(seg["label"], seg["duration_s"]) for seg in template["segments"]] == [
-        ("Threshold", 600),
-        ("Default power", 600),
-    ]
+    assert [seg["duration_s"] for seg in template["segments"]] == [600, 600]
 
 
 def test_native_threshold_snapshot_is_immutable_and_linked_plan_rejects_patch(

@@ -1,40 +1,94 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 
+import pytest
 from fastapi.testclient import TestClient
 
 
-def test_register_and_login(client: TestClient) -> None:
-    email = f"login-{uuid.uuid4().hex[:8]}@example.com"
-    password = "password12"
-    created = client.post(
-        "/api/auth/register",
-        json={"email": email, "password": password, "role": "athlete"},
+def test_login_redirects_to_idp(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    from trainhard.interfaces.http.routers import auth as auth_routes
+
+    monkeypatch.setattr(
+        auth_routes,
+        "get_authorization_url",
+        lambda settings, *, redirect_uri, display_registration=False: (
+            "http://localhost:4444/oauth2/auth?state=abc",
+            "abc",
+        ),
     )
-    assert created.status_code == 200
-    token = created.json()["access_token"]
+    resp = client.get("/api/auth/login", follow_redirects=False)
+    assert resp.status_code == 302
+    assert resp.headers["location"].startswith("http://localhost:4444/")
+
+
+def test_login_json_returns_authorization_url(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard.interfaces.http.routers import auth as auth_routes
+
+    monkeypatch.setattr(
+        auth_routes,
+        "get_authorization_url",
+        lambda settings, *, redirect_uri, display_registration=False: (
+            "http://idp.example/auth",
+            "state-1",
+        ),
+    )
+    resp = client.get("/api/auth/login", headers={"Accept": "application/json"})
+    assert resp.status_code == 200
+    assert resp.json()["authorization_url"] == "http://idp.example/auth"
+
+
+def test_me_requires_auth(client: TestClient) -> None:
+    assert client.get("/api/users/me").status_code == 401
+
+
+def test_api_key_authenticates(client: TestClient, registered_user: dict[str, str]) -> None:
     me = client.get(
         "/api/users/me",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"Authorization": f"Bearer {registered_user['token']}"},
     )
     assert me.status_code == 200
-    assert me.json()["email"] == email
+    assert me.json()["email"] == registered_user["email"]
 
-    login = client.post(
-        "/api/auth/token",
-        data={"username": email, "password": password},
+
+def test_logout_revokes_tokens_and_ends_idp_session(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard.interfaces.http.routers import auth as auth_routes
+
+    user_id = uuid.uuid4()
+    revoked: list[str] = []
+    ended: list[uuid.UUID] = []
+
+    monkeypatch.setattr(
+        auth_routes, "revoke_token", lambda settings, *, token: revoked.append(token)
     )
-    assert login.status_code == 200
-    assert login.json()["access_token"]
+    monkeypatch.setattr(auth_routes, "decode_oidc_token", lambda token, settings, **_: user_id)
+    monkeypatch.setattr(
+        auth_routes,
+        "delete_user_sessions",
+        lambda settings, *, user_id: ended.append(user_id),
+    )
+
+    client.cookies.set("access_token", "access-1")
+    client.cookies.set("refresh_token", "refresh-1")
+    resp = client.post("/api/auth/logout")
+
+    assert resp.status_code == 204
+    assert revoked == ["access-1", "refresh-1"]
+    assert ended == [user_id]
+    cleared = resp.headers.get_list("set-cookie")
+    assert [c for c in cleared if c.startswith("access_token=") and "Max-Age=0" in c]
+    assert [c for c in cleared if c.startswith("refresh_token=") and "Max-Age=0" in c]
 
 
-def test_register_duplicate_email(client: TestClient) -> None:
-    body = {
-        "email": f"dup-{uuid.uuid4().hex[:8]}@example.com",
-        "password": "password12",
-        "role": "athlete",
-    }
-    assert client.post("/api/auth/register", json=body).status_code == 200
-    again = client.post("/api/auth/register", json=body)
-    assert again.status_code == 400
+def test_me_accepts_reserved_email_domain(
+    client: TestClient, make_user: Callable[..., dict[str, str]]
+) -> None:
+    user = make_user(email=f"dev-{uuid.uuid4().hex[:8]}@trainhard.local")
+    me = client.get("/api/users/me", headers={"Authorization": f"Bearer {user['token']}"})
+    assert me.status_code == 200
+    assert me.json()["email"] == user["email"]

@@ -16,13 +16,13 @@ const draft = ref<WorkoutTemplateCreate>({
   default_distance_m: null,
   block_layout: {
     nodes: [
-      timeStep("Warmup", 600, "ftp", 0.55),
+      timeStep(600, "ftp", 0.55),
       {
         type: "repeat",
         count: 3,
-        nodes: [timeStep("Work", 300, "ftp", 1.05), timeStep("Recover", 180, "ftp", 0.5)],
+        nodes: [timeStep(300, "ftp", 1.05), timeStep(180, "ftp", 0.5)],
       },
-      timeStep("Cooldown", 600, "ftp", 0.5),
+      timeStep(600, "ftp", 0.5),
     ],
     duration_behavior: "fill",
     default_power: { basis: "map", value: 0.575 },
@@ -38,7 +38,6 @@ const planned = ref<PlannedWorkoutPatch>({
 
 const block = ref<BlockLayoutStep>({
   type: "step",
-  label: "Z3 · Tempo",
   end: { kind: "time", duration_s: 900 },
   power: { basis: "ftp", value: 0.83 },
   cadence: { target: null, min: 85, max: 95 },

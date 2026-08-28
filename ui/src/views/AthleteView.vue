@@ -1020,7 +1020,7 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
     },
     {
       key: "workout-sessions",
-      label: "Workout sessions",
+      label: "Workout templates",
       parentKey: "planning",
       icon: "fa-solid fa-layer-group",
     },

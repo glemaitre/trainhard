@@ -16,11 +16,9 @@ from trainhard.domain.exceptions import (
 )
 from trainhard.domain.identity.service import (
     InvitationKind,
-    RoleChoice,
     UserSummary,
     athlete_display_name,
     coach_can_manage_workspace,
-    create_user_with_roles,
     create_workspace,
     find_athlete_for_user,
     generate_invite_token,
@@ -143,31 +141,3 @@ def peek_invitation(session: Session, raw_token: str) -> dict:
         "expires_at": invitation.expires_at,
         "accepted_at": invitation.accepted_at,
     }
-
-
-def register_and_accept(
-    session: Session,
-    *,
-    raw_token: str,
-    email: str,
-    password: str,
-    role: RoleChoice,
-) -> tuple[User, str]:
-    token_hash = hash_invite_token(raw_token)
-    invitation = session.scalar(select(Invitation).where(Invitation.token_hash == token_hash))
-    if invitation is None:
-        raise NotFoundError("Invitation not found")
-    try:
-        # coach_invites_athlete attaches the invitee's owned workspace; creating
-        # a second empty one here would then conflict in accept_invitation.
-        user = create_user_with_roles(
-            session,
-            email=email,
-            password=password,
-            role=role,
-            provision_workspace=invitation.kind != "coach_invites_athlete",
-        )
-    except ValueError as exc:
-        raise DomainError(str(exc)) from exc
-    accept_invitation(session, invitation=invitation, user=user)
-    return user, str(user.id)

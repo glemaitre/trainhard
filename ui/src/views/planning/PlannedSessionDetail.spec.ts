@@ -104,7 +104,6 @@ describe("PlannedSessionDetail", () => {
       snapshot_block_layout: [
         {
           type: "step",
-          label: "First",
           end: { kind: "time", duration_s: 300 },
           duration_s: 300,
           power: { basis: "map", value: 0.8 },
@@ -114,7 +113,6 @@ describe("PlannedSessionDetail", () => {
         },
         {
           type: "step",
-          label: "Second",
           end: { kind: "time", duration_s: 120 },
           duration_s: 120,
           power: { basis: "watts", value: 250 },
@@ -139,8 +137,8 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.text()).toContain("320 W");
     expect(wrapper.text()).toContain("100 rpm");
     expect(wrapper.findAll(".block-layout li").map((row) => row.text())).toEqual([
-      expect.stringContaining("First"),
-      expect.stringContaining("Second"),
+      expect.stringContaining("I4 · Threshold (SV2)"),
+      expect.stringContaining("250 W"),
     ]);
   });
 
@@ -151,7 +149,6 @@ describe("PlannedSessionDetail", () => {
       snapshot_block_layout: [
         {
           type: "step" as const,
-          label: "Steady",
           end: { kind: "time" as const, duration_s: 3600 },
           duration_s: 3600,
           power: { basis: "ftp" as const, value: 0.65 },

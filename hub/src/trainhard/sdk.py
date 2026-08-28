@@ -16,6 +16,7 @@ Example:
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Any
@@ -162,31 +163,13 @@ class Client:
         base_url: str = "http://127.0.0.1:8000",
         timeout: float = 30.0,
         token: str | None = None,
+        api_key: str | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
-        self._token = token
-        headers = {"Authorization": f"Bearer {token}"} if token else None
+        key = api_key or token or os.environ.get("TRAINHARD_API_KEY")
+        self._token = key
+        headers = {"X-API-Key": key} if key else None
         self._http = httpx.Client(base_url=self._base_url, timeout=timeout, headers=headers)
-
-    def login(self, email: str, password: str) -> None:
-        """Authenticate and store the Bearer token for subsequent requests."""
-        try:
-            resp = self._http.post(
-                "/api/auth/token",
-                data={"username": email, "password": password},
-            )
-        except httpx.RequestError as exc:
-            raise LocalApiError(f"Cannot reach trainhard API at {self._base_url}: {exc}") from exc
-        if resp.status_code >= 400:
-            raise LocalApiError(
-                f"POST /api/auth/token -> HTTP {resp.status_code}: {resp.text[:200]}"
-            )
-        payload = resp.json()
-        token = payload.get("access_token")
-        if not token:
-            raise LocalApiError("Login response missing access_token")
-        self._token = token
-        self._http.headers["Authorization"] = f"Bearer {token}"
 
     def __enter__(self) -> Client:
         return self
@@ -359,5 +342,12 @@ class Client:
                 f"Cannot reach trainhard API at {self._base_url}: {exc}. Is `pixi run api` running?"
             ) from exc
         if resp.status_code >= 400:
-            raise LocalApiError(f"GET {path} -> HTTP {resp.status_code}: {resp.text[:200]}")
+            raise LocalApiError(
+                f"GET {path} -> HTTP {resp.status_code}: {resp.text[:200]}"
+                + (
+                    ". Create an API key in the UI and pass api_key= or TRAINHARD_API_KEY."
+                    if resp.status_code == 401
+                    else ""
+                )
+            )
         return resp.json()

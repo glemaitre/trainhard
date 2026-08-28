@@ -1,6 +1,8 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TemplateGroup, WorkoutTemplate } from "../lib/api";
+import { timeStep } from "../lib/blockLayout";
+import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
 import TemplatePickerModal from "./TemplatePickerModal.vue";
 
 function template(group: TemplateGroup, name: string): WorkoutTemplate {
@@ -18,7 +20,6 @@ function template(group: TemplateGroup, name: string): WorkoutTemplate {
       nodes: [
         {
           type: "step",
-          label: "Work",
           end: { kind: "time", duration_s: 300 },
           power: { basis: "ftp", value: 0.9 },
           cadence: null,
@@ -71,7 +72,7 @@ afterEach(() => {
 });
 
 describe("TemplatePickerModal", () => {
-  it("offers one dropdown button per group listing its workout sessions", async () => {
+  it("offers one dropdown button per group listing its workout templates", async () => {
     await mountPicker();
 
     expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
@@ -86,9 +87,9 @@ describe("TemplatePickerModal", () => {
     ];
     expect(triggers.map((button) => button.getAttribute("aria-label"))).toEqual([
       "Endurance",
-      "Sprint",
       "Power interval",
       "Cadence / Force",
+      "Sprint",
     ]);
     expect(document.body.querySelector(".template-section .hint")?.textContent).toContain(
       "Choose a template to prefill this workout"
@@ -205,7 +206,7 @@ describe("TemplatePickerModal", () => {
         planned_day: "2026-08-24",
         group: "sprint",
         name: "Solo ride",
-        notes: null,
+        notes: "- **Default power** — 57.5% MAP",
         block_layout: expect.objectContaining({
           nodes: [],
           default_power: { basis: "map", value: 0.575 },
@@ -255,12 +256,43 @@ describe("TemplatePickerModal", () => {
         name: "Tuesday VO2",
         total_duration_s: 4500,
         distance_m: 42000,
-        notes: null,
+        notes: "- **Z3 · Tempo** — 5m; power 90% FTP\n- **Default power** — 57.5% MAP",
         block_layout: expect.objectContaining({
-          nodes: [expect.objectContaining({ label: "Z3 · Tempo" })],
+          nodes: [expect.objectContaining({ power: { basis: "ftp", value: 0.9 } })],
         }),
       })
     );
+  });
+
+  it("regenerates a from-scratch description until it is customized", async () => {
+    const { wrapper } = await mountPicker();
+    const editor = wrapper.getComponent(PlannedWorkoutEditor);
+    expect(editor.props("modelValue").notes).toBe("- **Default power** — 57.5% MAP");
+
+    editor.vm.$emit("update:modelValue", {
+      ...editor.props("modelValue"),
+      block_layout: {
+        ...editor.props("modelValue").block_layout!,
+        nodes: [timeStep(600, "ftp", 0.8)],
+      },
+    });
+    await flushPromises();
+    expect(editor.props("modelValue").notes).toContain("- **Z3 · Tempo** — 10m; power 80% FTP");
+
+    editor.vm.$emit("update:modelValue", {
+      ...editor.props("modelValue"),
+      notes: "Custom instructions",
+    });
+    await flushPromises();
+    editor.vm.$emit("update:modelValue", {
+      ...editor.props("modelValue"),
+      block_layout: {
+        ...editor.props("modelValue").block_layout!,
+        nodes: [timeStep(300, "ftp", 1)],
+      },
+    });
+    await flushPromises();
+    expect(editor.props("modelValue").notes).toBe("Custom instructions");
   });
 
   it("clears the selected template and blocks back to the empty drawer", async () => {

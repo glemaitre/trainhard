@@ -1,10 +1,11 @@
-"""Shared fixtures. Integration tests talk to local Postgres on :5433."""
+"""Shared fixtures. Integration tests talk to Postgres on :5435."""
 
 from __future__ import annotations
 
 import os
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from pathlib import Path
 
 import pytest
 from cryptography.fernet import Fernet
@@ -12,28 +13,40 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-# Isolate tests from the developer's .env secrets.
-os.environ["TRAINHARD_JWT_SECRET"] = "test-jwt-secret-please-do-not-use-in-prod-32"
-os.environ["TRAINHARD_SECRET_KEY"] = Fernet.generate_key().decode()
-os.environ["TRAINHARD_DB_URL"] = os.environ.get(
-    "TRAINHARD_TEST_DB_URL",
-    "postgresql+psycopg://postgres@localhost:5433/trainhard_test",
-)
+os.environ["TRAINHARD__ENV"] = "test"
+os.environ["TRAINHARD_CONFIG_FILE"] = str(Path(__file__).parent / "_missing_config.toml")
+os.environ["TRAINHARD__DB__HOST"] = "localhost"
+os.environ["TRAINHARD__DB__PORT"] = "5435"
+os.environ["TRAINHARD__DB__USER"] = "postgres"
+os.environ["TRAINHARD__DB__PASSWORD"] = os.environ.get("TRAINHARD__DB__PASSWORD", "postgres")
+os.environ["TRAINHARD__DB__NAME"] = "trainhard_test"
+os.environ["TRAINHARD__ENCRYPTION__KEY"] = Fernet.generate_key().decode()
+os.environ["TRAINHARD__IDP__BASE_URL"] = "http://localhost:4444"
+os.environ["TRAINHARD__API_URL"] = "http://localhost:8000"
+os.environ["TRAINHARD__UI_URL"] = "http://localhost:5173"
 
-from trainhard.common.config import Settings  # noqa: E402
+from trainhard.common.config import Settings, reset_settings_cache  # noqa: E402
+from trainhard.domain.identity.api_keys import create_api_key  # noqa: E402
+from trainhard.domain.identity.service import create_user_with_roles, user_summary  # noqa: E402
 from trainhard.infrastructure.database.session import (  # noqa: E402
     init_schema,
     reset_engine,
+    session_scope,
 )
 from trainhard.interfaces.http.app import create_app  # noqa: E402
 
-TEST_DB_URL = os.environ["TRAINHARD_DB_URL"]
-ADMIN_URL = "postgresql+psycopg://postgres@localhost:5433/postgres"
+reset_settings_cache()
+TEST_SETTINGS = Settings.load()
+TEST_DB_URL = TEST_SETTINGS.db_url
+ADMIN_URL = (
+    f"postgresql+psycopg://{TEST_SETTINGS.db.user}:{TEST_SETTINGS.db.password.get_secret_value()}"
+    f"@{TEST_SETTINGS.db.host}:{TEST_SETTINGS.db.port}/postgres"
+)
 
 
 def _ensure_test_database() -> None:
     engine = create_engine(ADMIN_URL, isolation_level="AUTOCOMMIT")
-    db_name = TEST_DB_URL.rsplit("/", 1)[-1]
+    db_name = TEST_SETTINGS.db.name
     with engine.connect() as conn:
         exists = conn.execute(
             text("SELECT 1 FROM pg_database WHERE datname = :n"),
@@ -44,16 +57,16 @@ def _ensure_test_database() -> None:
     engine.dispose()
 
 
+@pytest.fixture(autouse=True)
+def _reset_settings() -> Iterator[None]:
+    reset_settings_cache()
+    yield
+    reset_settings_cache()
+
+
 @pytest.fixture(scope="session")
 def test_config() -> Settings:
-    return Settings(
-        db_url=TEST_DB_URL,
-        data_dir=Settings.load().data_dir,
-        jwt_secret=os.environ["TRAINHARD_JWT_SECRET"],
-        jwt_expire_min=30,
-        jwt_algorithm="HS256",
-        secret_key=os.environ["TRAINHARD_SECRET_KEY"],
-    )
+    return TEST_SETTINGS
 
 
 @pytest.fixture(scope="session")
@@ -62,7 +75,6 @@ def engine(test_config: Settings) -> Iterator[Engine]:
         _ensure_test_database()
     except Exception as exc:
         pytest.skip(f"Postgres not available: {exc}")
-    os.environ["TRAINHARD_DB_URL"] = test_config.db_url
     reset_engine()
     try:
         init_schema()
@@ -77,8 +89,7 @@ def engine(test_config: Settings) -> Iterator[Engine]:
 
 @pytest.fixture()
 def session(engine: Engine) -> Iterator:
-    from trainhard.infrastructure.database.session import session_scope
-
+    _ = engine
     with session_scope() as sess:
         yield sess
 
@@ -91,16 +102,40 @@ def client(engine: Engine) -> Iterator[TestClient]:
 
 
 @pytest.fixture()
-def registered_user(client: TestClient) -> dict[str, str]:
-    email = f"user-{uuid.uuid4().hex[:8]}@example.com"
-    password = "password12"
-    resp = client.post(
-        "/api/auth/register",
-        json={"email": email, "password": password, "role": "both"},
-    )
-    assert resp.status_code == 200, resp.text
-    token = resp.json()["access_token"]
-    return {"email": email, "password": password, "token": token}
+def make_user(engine: Engine) -> Callable[..., dict[str, str]]:
+    _ = engine
+
+    def _make(
+        *,
+        role: str = "both",
+        email: str | None = None,
+        provision_workspace: bool = True,
+    ) -> dict[str, str]:
+        chosen = email or f"user-{uuid.uuid4().hex[:8]}@example.com"
+        with session_scope() as sess:
+            user = create_user_with_roles(
+                sess,
+                email=chosen,
+                role=role,  # type: ignore[arg-type]
+                provision_workspace=provision_workspace,
+            )
+            summary = user_summary(sess, user)
+            _row, cleartext = create_api_key(sess, user, name="test")
+            return {
+                "email": user.email,
+                "token": cleartext,
+                "id": str(user.id),
+                "owned_athlete_id": str(summary.owned_athlete_id)
+                if summary.owned_athlete_id
+                else "",
+            }
+
+    return _make
+
+
+@pytest.fixture()
+def registered_user(make_user: Callable[..., dict[str, str]]) -> dict[str, str]:
+    return make_user(role="both")
 
 
 @pytest.fixture()

@@ -1,11 +1,15 @@
 from __future__ import annotations
 
-import uuid
+from collections.abc import Callable
 
 from fastapi.testclient import TestClient
 
 
-def test_create_and_accept_invitation(client: TestClient, registered_user: dict[str, str]) -> None:
+def test_create_and_accept_invitation(
+    client: TestClient,
+    registered_user: dict[str, str],
+    make_user: Callable[..., dict[str, str]],
+) -> None:
     headers = {"Authorization": f"Bearer {registered_user['token']}"}
     created = client.post(
         "/api/invitations",
@@ -19,25 +23,21 @@ def test_create_and_accept_invitation(client: TestClient, registered_user: dict[
     assert peek.status_code == 200
     assert peek.json()["kind"] == "coach_invites_athlete"
 
+    invitee = make_user(role="athlete", provision_workspace=False)
     accepted = client.post(
         "/api/invitations/accept",
-        json={
-            "raw_token": raw,
-            "register": {
-                "email": f"invitee-{uuid.uuid4().hex[:8]}@example.com",
-                "password": "password12",
-                "role": "athlete",
-            },
-        },
+        headers={"Authorization": f"Bearer {invitee['token']}"},
+        json={"raw_token": raw},
     )
     assert accepted.status_code == 200, accepted.text
     user = accepted.json()["user"]
     assert user["is_athlete"] is True
     assert user["owned_athlete_id"]
-    assert accepted.json()["access_token"]
 
-    invitee_headers = {"Authorization": f"Bearer {accepted.json()['access_token']}"}
-    invitee_athletes = client.get("/api/athletes", headers=invitee_headers)
+    invitee_athletes = client.get(
+        "/api/athletes",
+        headers={"Authorization": f"Bearer {invitee['token']}"},
+    )
     assert invitee_athletes.status_code == 200
     assert any(a["athlete_id"] == user["owned_athlete_id"] for a in invitee_athletes.json())
 

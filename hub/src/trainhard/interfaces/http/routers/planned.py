@@ -15,6 +15,7 @@ from trainhard.domain.identity.service import require_athlete_access
 from trainhard.domain.workouts.templates import (
     BlockLayout,
     TemplateGroup,
+    catalog_sort_key,
     estimate_block_layout,
     expand_block_layout,
     get_template,
@@ -56,10 +57,19 @@ def list_workout_templates(
     session: Annotated[Session, Depends(get_session)],
     include_archived: bool = Query(default=False),
 ) -> list[WorkoutTemplateOut]:
-    stmt = select(WorkoutSessionTemplate).order_by(WorkoutSessionTemplate.name)
+    stmt = select(WorkoutSessionTemplate)
     if not include_archived:
         stmt = stmt.where(WorkoutSessionTemplate.archived_at.is_(None))
-    return [_template_to_out(row) for row in session.scalars(stmt).all()]
+    listed = [_template_to_out(row) for row in session.scalars(stmt).all()]
+    listed.sort(
+        key=lambda row: catalog_sort_key(
+            row.name,
+            row.group,
+            row.default_duration_s or 0,
+            row.tss,
+        )
+    )
+    return listed
 
 
 def _legacy_category(row: WorkoutSessionTemplate) -> str:
@@ -96,7 +106,6 @@ def _template_to_out(row: WorkoutSessionTemplate) -> WorkoutTemplateOut:
             TemplateSegmentOut(
                 duration_s=step.duration_s,
                 pct_ftp=step.pct_ftp,
-                label=step.label,
             )
             for step in steps
         ],

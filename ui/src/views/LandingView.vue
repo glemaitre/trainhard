@@ -90,16 +90,15 @@ const features: Feature[] = [
           <pre
             class="code-block"
           ><code>pixi install                       <span class="comment"># env from pixi.lock</span>
-pixi run db-setup                  <span class="comment"># init local Postgres + schema</span>
-pixi run trainhard sync --cookie "&lt;Production_tpAuth&gt;" --all \
-  --start 2026-01-01 --end 2026-12-31   <span class="comment"># pull every coached athlete</span>
-pixi run api &amp;                    <span class="comment"># FastAPI on :8000</span>
-pixi run frontend                  <span class="comment"># web UI on :5173</span></code></pre>
+pixi run up                        <span class="comment"># Compose: API, UI, Postgres, Ory</span>
+pixi run trainhard sync --email you@example.com --all \
+  --start 2026-01-01 --end 2026-12-31   <span class="comment"># pull every coached athlete</span></code></pre>
         </Simplebar>
         <p class="hint">
           Connect TrainingPeaks at
           <RouterLink to="/coach/profile">/coach/profile</RouterLink>
-          after signing in. See <code>.env.example</code> for JWT and encryption keys.
+          after signing in. Encryption key: <code>hub/config.local.toml</code> /
+          <code>hub/config.toml</code>.
         </p>
       </div>
     </section>

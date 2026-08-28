@@ -35,7 +35,31 @@ const tpDisconnectSaving = ref(false);
 const integrationError = ref<string | null>(null);
 const helpOpen = ref(false);
 
+const apiKeys = ref<
+  Array<{
+    id: number;
+    name: string | null;
+    created_at: string;
+    last_used_at: string | null;
+    expires_at: string | null;
+  }>
+>([]);
+const apiKeysLoading = ref(false);
+const apiKeysError = ref<string | null>(null);
+const apiKeyName = ref("");
+const apiKeyCreating = ref(false);
+const revealedApiKey = ref<string | null>(null);
+
 const tpConnected = computed(() => tpCreds.value?.connected ?? false);
+
+const roleLabel = computed(() => {
+  const user = currentUser.value;
+  if (!user) return "—";
+  if (user.is_coach && user.is_athlete) return "Coach & athlete";
+  if (user.is_coach) return "Coach";
+  if (user.is_athlete) return "Athlete";
+  return "No role selected";
+});
 
 const userInitials = computed(() => {
   const email = currentUser.value?.email ?? "";
@@ -87,6 +111,7 @@ async function loadInvites() {
 
 async function saveRoles(body: { is_coach: boolean; is_athlete: boolean }) {
   await patchRoles(body);
+  await load();
 }
 
 async function loadTpAthletes() {
@@ -111,9 +136,12 @@ async function load() {
   error.value = null;
   try {
     await loadCurrentUser();
-    tpCreds.value = await api.getCoachTpCredentials();
-    await loadTpAthletes();
-    await loadInvites();
+    if (currentUser.value?.is_coach) {
+      tpCreds.value = await api.getCoachTpCredentials();
+      await loadTpAthletes();
+      await loadInvites();
+    }
+    await loadApiKeys();
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -183,6 +211,43 @@ watch(tpConnected, (connected) => {
   }
 });
 
+async function loadApiKeys() {
+  apiKeysLoading.value = true;
+  apiKeysError.value = null;
+  try {
+    apiKeys.value = await api.listApiKeys();
+  } catch (e) {
+    apiKeysError.value = (e as Error).message;
+  } finally {
+    apiKeysLoading.value = false;
+  }
+}
+
+async function createKey() {
+  apiKeyCreating.value = true;
+  apiKeysError.value = null;
+  try {
+    const created = await api.createApiKey({ name: apiKeyName.value.trim() || null });
+    revealedApiKey.value = created.api_key;
+    apiKeyName.value = "";
+    await loadApiKeys();
+  } catch (e) {
+    apiKeysError.value = (e as Error).message;
+  } finally {
+    apiKeyCreating.value = false;
+  }
+}
+
+async function revokeKey(id: number) {
+  apiKeysError.value = null;
+  try {
+    await api.revokeApiKey(id);
+    await loadApiKeys();
+  } catch (e) {
+    apiKeysError.value = (e as Error).message;
+  }
+}
+
 onMounted(load);
 </script>
 
@@ -207,10 +272,36 @@ onMounted(load);
             </div>
             <div class="row">
               <dt>Role</dt>
-              <dd>Coach</dd>
+              <dd>{{ roleLabel }}</dd>
             </div>
           </dl>
         </div>
+      </ExpandableCard>
+
+      <ExpandableCard title="API keys" icon="fa-solid fa-key">
+        <p class="empty">
+          Keys authenticate the Python SDK. The secret is shown once when you create a key.
+        </p>
+        <p v-if="apiKeysError" class="error">{{ apiKeysError }}</p>
+        <p v-if="revealedApiKey" class="help-box">
+          Copy this key now:
+          <code>{{ revealedApiKey }}</code>
+        </p>
+        <form class="api-key-form" @submit.prevent="createKey">
+          <input v-model="apiKeyName" type="text" placeholder="Name (optional)" />
+          <button type="submit" class="action-btn" :disabled="apiKeyCreating">
+            {{ apiKeyCreating ? "Creating…" : "Create key" }}
+          </button>
+        </form>
+        <p v-if="apiKeysLoading" class="text-muted">Loading keys…</p>
+        <ul v-else class="api-key-list">
+          <li v-for="key in apiKeys" :key="key.id">
+            <span>{{ key.name || `Key #${key.id}` }}</span>
+            <button type="button" class="action-btn danger" @click="revokeKey(key.id)">
+              Revoke
+            </button>
+          </li>
+        </ul>
       </ExpandableCard>
 
       <ExpandableCard title="Integrations" icon="fa-solid fa-plug">
@@ -748,5 +839,32 @@ onMounted(load);
 .tp-athlete-actions {
   display: flex;
   flex-shrink: 0;
+}
+
+.api-key-form {
+  display: flex;
+  margin: var(--numbers-12) 0;
+  gap: var(--numbers-8);
+}
+
+.api-key-form input {
+  flex: 1;
+  padding: var(--numbers-8) var(--numbers-9);
+  border: var(--stroke-width-md) solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+}
+
+.api-key-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.api-key-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--numbers-8) 0;
+  gap: var(--numbers-8);
 }
 </style>

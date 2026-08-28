@@ -58,9 +58,10 @@ const emit = defineEmits<{
         @update:model-value="emit('update:description', $event.trim() ? $event : null)"
       />
     </div>
-    <p v-else-if="showType && !coachComments" class="notes-empty">
-      No description for this workout.
-    </p>
+    <div v-else-if="showType && !coachComments" class="prose">
+      <h3>Description</h3>
+      <p class="notes-empty">No description for this workout.</p>
+    </div>
 
     <div v-if="coachComments" class="prose">
       <h3>Coach comments</h3>

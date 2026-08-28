@@ -7,51 +7,24 @@ from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.security import OAuth2PasswordBearer
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from trainhard.domain.exceptions import UnauthorizedError
 from trainhard.domain.identity.service import (
     InvitationKind,
-    RoleChoice,
     UserSummary,
-    create_access_token,
-    decode_access_token,
-    get_user_by_id,
     hash_invite_token,
-    user_summary,
 )
 from trainhard.domain.invitations.service import (
     accept_invitation,
     create_invitation,
     peek_invitation,
-    register_and_accept,
 )
 from trainhard.infrastructure.database.models import Invitation, User
 from trainhard.interfaces.http.deps import get_current_active_user, get_session
 
 router = APIRouter(prefix="/api/invitations", tags=["invitations"])
-optional_oauth2 = OAuth2PasswordBearer(tokenUrl="/api/auth/token", auto_error=False)
-
-
-async def get_optional_user(
-    token: Annotated[str | None, Depends(optional_oauth2)],
-    session: Annotated[Session, Depends(get_session)],
-) -> User | None:
-    if token is None:
-        return None
-    try:
-        token_data = decode_access_token(token)
-        user_id = uuid.UUID(token_data.sub or "")
-    except (UnauthorizedError, ValueError):
-        return None
-    user = get_user_by_id(session, user_id)
-    if user is None or user.disabled:
-        return None
-    session.expunge(user)
-    return user
 
 
 class InvitationCreateIn(BaseModel):
@@ -87,20 +60,11 @@ class InvitationPeekOut(BaseModel):
     accepted_at: datetime | None
 
 
-class RegisterAcceptIn(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=8)
-    role: RoleChoice = "athlete"
-
-
 class AcceptIn(BaseModel):
     raw_token: str
-    register_payload: RegisterAcceptIn | None = Field(default=None, alias="register")
 
 
 class AcceptOut(BaseModel):
-    access_token: str | None = None
-    token_type: str = "bearer"
     user: UserSummary
 
 
@@ -183,29 +147,12 @@ def peek_invite(
 def accept_invite(
     body: AcceptIn,
     session: Annotated[Session, Depends(get_session)],
-    current_user: Annotated[User | None, Depends(get_optional_user)] = None,
+    current_user: Annotated[User, Depends(get_current_active_user)],
 ) -> AcceptOut:
     token_hash = hash_invite_token(body.raw_token)
     invitation = session.scalar(select(Invitation).where(Invitation.token_hash == token_hash))
     if invitation is None:
         raise HTTPException(status_code=404, detail="Invitation not found")
-
-    if body.register_payload is not None:
-        user, _ = register_and_accept(
-            session,
-            raw_token=body.raw_token,
-            email=body.register_payload.email,
-            password=body.register_payload.password,
-            role=body.register_payload.role,
-        )
-        token = create_access_token(
-            user_id=user.id,
-        )
-        return AcceptOut(access_token=token, user=user_summary(session, user))
-
-    if current_user is None:
-        raise HTTPException(status_code=401, detail="Authentication required")
-
     user = session.get(User, current_user.id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")

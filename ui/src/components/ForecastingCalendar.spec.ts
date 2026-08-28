@@ -59,7 +59,6 @@ const template: WorkoutTemplate = {
     nodes: [
       {
         type: "step",
-        label: "Steady",
         end: { kind: "time", duration_s: 3600 },
         power: { basis: "ftp", value: 0.65 },
         cadence: null,
@@ -233,7 +232,7 @@ describe("ForecastingCalendar", () => {
       createPlanned,
     });
     loadPlanned.mockClear();
-    await wrapper.get('[aria-label="Add workout session on 2026-08-24"]').trigger("click");
+    await wrapper.get('[aria-label="Add workout on 2026-08-24"]').trigger("click");
     await flushPromises();
     expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
       "Add workout, Mon, Aug 24, 2026"
@@ -259,7 +258,7 @@ describe("ForecastingCalendar", () => {
   it("adds only from the day's slot, leaving the rest of the day inert", async () => {
     freezeToday();
     const { wrapper } = await mountCalendar();
-    const slot = wrapper.get('[aria-label="Add workout session on 2026-08-24"]');
+    const slot = wrapper.get('[aria-label="Add workout on 2026-08-24"]');
     const cell = wrapper
       .findAll(".cell")
       .find((candidate) => candidate.element.contains(slot.element))!;
@@ -345,7 +344,7 @@ describe("ForecastingCalendar", () => {
       `grid-template-rows: 26px ${Array(4).fill("63px").join(" ")} 187px`
     );
 
-    const slot = wrapper.get('[aria-label="Add workout session on 2026-08-23"]');
+    const slot = wrapper.get('[aria-label="Add workout on 2026-08-23"]');
     const cell = wrapper
       .findAll(".cell")
       .find((candidate) => candidate.element.contains(slot.element))!;

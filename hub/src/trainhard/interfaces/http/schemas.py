@@ -398,7 +398,6 @@ class FtpOut(BaseModel):
 class TemplateSegmentOut(BaseModel):
     duration_s: int
     pct_ftp: float
-    label: str
 
 
 class WorkoutTemplateOut(BaseModel):

@@ -170,8 +170,17 @@
   --text-size-hero-title: clamp(var(--numbers-40), 6vw, var(--numbers-56));
   --text-size-hero-subtitle: clamp(var(--numbers-16), 2.2vw, var(--numbers-22));
   --text-size-responsive-title: clamp(var(--numbers-20), 2.4vw, var(--numbers-24));
-  --text-size-workout-responsive: clamp(var(--numbers-16), 2.4vw, var(--numbers-22));
-  --text-size-workout-responsive-sm: clamp(var(--numbers-12), 2vw, var(--numbers-16));
+
+  /* Sized against the inline size of their container, not the viewport: only
+   * resolves inside an element with `container-type: inline-size`. The sub size
+   * is a fixed fraction of the base so the two can never converge. A derived
+   * property captures the base as it reads *at its own declaration*, so any
+   * rule that re-keys the base must restate the `-sm` derivation alongside it. */
+  --text-scale-workout-stat-sub: 0.72;
+  --text-size-workout-stat-fluid: clamp(var(--numbers-14), 4.6cqi, var(--numbers-22));
+  --text-size-workout-stat-fluid-sm: calc(
+    var(--text-size-workout-stat-fluid) * var(--text-scale-workout-stat-sub)
+  );
   --text-size-icon-relative: 0.8em;
   --text-size-code-relative: 0.85em;
   --text-size-nav-relative: 0.95em;

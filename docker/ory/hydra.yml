@@ -1,0 +1,57 @@
+version: v2.3.0
+
+dsn: postgres://kratos:kratos@ory-db:5432/hydra?sslmode=disable&max_conns=20&max_idle_conns=4
+
+serve:
+  public:
+    cors:
+      enabled: true
+      allowed_origins:
+        - http://localhost:5173
+        - http://localhost:8000
+      allowed_methods:
+        - POST
+        - GET
+        - PUT
+        - PATCH
+        - DELETE
+      allowed_headers:
+        - Authorization
+        - Content-Type
+      allow_credentials: true
+  admin:
+    cors:
+      enabled: false
+
+urls:
+  self:
+    issuer: http://localhost:4444
+  consent: http://localhost:4455/consent
+  login: http://localhost:4455/login
+  logout: http://localhost:4455/logout
+
+secrets:
+  system:
+    - PLEASE-CHANGE-ME-I-AM-VERY-INSECURE-FOR-DEV-ONLY
+
+oidc:
+  subject_identifiers:
+    supported_types:
+      - public
+
+log:
+  level: info
+  format: text
+  leak_sensitive_values: true
+
+ttl:
+  access_token: 1h
+  refresh_token: 720h
+  id_token: 1h
+  auth_code: 10m
+
+strategies:
+  access_token: jwt
+
+oauth2:
+  expose_internal_errors: true

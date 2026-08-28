@@ -1,0 +1,46 @@
+# Sample configuration template.
+#
+# Local development: `config.local.toml` (tracked) is loaded automatically.
+# Personal overrides or secrets: copy this file to `config.toml` (git-ignored):
+#   cp hub/config.sample.toml hub/config.toml
+# Values in `config.toml` take priority over `config.local.toml`.
+#
+# Nested keys can also be set via environment variables with prefix TRAINHARD__
+# and delimiter __ (for example TRAINHARD__DB__HOST=db).
+
+debug = false
+log_level = "INFO"
+ui_url = "http://localhost:5173"
+api_url = "http://localhost:8000"
+
+[encryption]
+# Fernet key for TrainingPeaks cookies at rest.
+# python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+key = ""
+
+[cookie]
+httponly = true
+secure = true
+samesite = "lax"
+
+[db]
+user = "postgres"
+password = "postgres"
+host = "localhost"
+port = 5435
+name = "trainhard"
+
+[idp]
+base_url = "http://localhost:4444"
+# internal_base_url = "http://hydra:4444"
+client_id = "trainhard-local"
+client_secret = "trainhard-local-secret"
+scope = "openid offline_access profile email"
+admin_url = "http://localhost:4445"
+kratos_admin_url = "http://localhost:4434"
+
+[cors]
+allow_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+allow_credentials = true
+allow_methods = ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
+allow_headers = ["*"]

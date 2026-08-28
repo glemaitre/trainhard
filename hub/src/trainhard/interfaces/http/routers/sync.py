@@ -32,7 +32,8 @@ router = APIRouter()
 
 def _resolve_tp_cookie_for_user(session: Session, user: User) -> tuple[str, Settings]:
     try:
-        cfg = Settings.load(require_secret_key=True)
+        cfg = Settings.load()
+        cfg.require_secret_key()
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     db_user = session.get(User, user.id)

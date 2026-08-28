@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { WorkoutTemplate } from "../lib/api";
-import { TEMPLATE_GROUPS, templateGroupColor } from "../lib/templateGroups";
+import { compareCatalogTemplates, TEMPLATE_GROUPS, templateGroupColor } from "../lib/templateGroups";
 import DropdownMenu from "./DropdownMenu.vue";
 import WorkoutBlockLayoutProfile from "./WorkoutBlockLayoutProfile.vue";
 
@@ -24,7 +24,7 @@ const grouped = computed(() =>
     ...group,
     templates: props.templates
       .filter((template) => template.group === group.value)
-      .sort((a, b) => a.name.localeCompare(b.name)),
+      .sort(compareCatalogTemplates),
   })).filter((group) => group.templates.length > 0)
 );
 

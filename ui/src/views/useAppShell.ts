@@ -7,6 +7,7 @@ import {
   logout,
   resolveViewMode,
   setViewMode,
+  startLogin,
   type ViewMode,
 } from "../lib/auth";
 
@@ -35,9 +36,17 @@ export function useAppShell() {
   }
 
   function onLogout() {
-    logout();
-    athletes.value = null;
-    void router.push({ name: "login" });
+    void (async () => {
+      await logout();
+      athletes.value = null;
+      // Not the login route: it bounces straight back to the IDP, which reads as
+      // "nothing happened" right after signing out.
+      await router.push({ name: "landing" });
+    })();
+  }
+
+  function onSignIn() {
+    startLogin(`${window.location.origin}${router.currentRoute.value.fullPath}`);
   }
 
   async function onViewMode(next: ViewMode) {
@@ -62,6 +71,7 @@ export function useAppShell() {
     athletesError,
     ensureRoster,
     onLogout,
+    onSignIn,
     onViewMode,
   };
 }

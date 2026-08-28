@@ -2,7 +2,7 @@ import { ref } from "vue";
 import type { Router } from "vue-router";
 import { router } from "../router";
 
-const TOKEN_KEY = "trainhard.token";
+const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? "";
 
 export interface UserSummary {
   id: string;
@@ -16,20 +16,21 @@ export interface UserSummary {
 export const currentUser = ref<UserSummary | null>(null);
 export const authReady = ref(false);
 
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+function apiUrl(path: string): string {
+  if (path.startsWith("http://") || path.startsWith("https://")) return path;
+  return `${API_BASE}${path}`;
 }
 
-export function setToken(token: string | null): void {
-  if (token) {
-    localStorage.setItem(TOKEN_KEY, token);
-  } else {
-    localStorage.removeItem(TOKEN_KEY);
+export function isAuthenticated(): boolean {
+  return currentUser.value !== null;
+}
+
+export async function logout(): Promise<void> {
+  try {
+    await fetch(apiUrl("/api/auth/logout"), { method: "POST", credentials: "include" });
+  } catch {
+    /* ignore network errors on logout */
   }
-}
-
-export function logout(): void {
-  setToken(null);
   currentUser.value = null;
 }
 
@@ -45,32 +46,19 @@ async function parseError(resp: Response, method: string, path: string): Promise
 }
 
 export async function fetchAuthed(path: string, init: RequestInit = {}): Promise<Response> {
-  const token = getToken();
   const headers = new Headers(init.headers);
-  if (token) {
-    headers.set("Authorization", `Bearer ${token}`);
-  }
-  const resp = await fetch(path, { ...init, headers });
+  const resp = await fetch(apiUrl(path), { ...init, headers, credentials: "include" });
   if (resp.status === 401) {
-    logout();
-    if (router.currentRoute.value.name !== "login") {
-      await router.push({
-        name: "login",
-        query: { redirect: router.currentRoute.value.fullPath },
-      });
+    await logout();
+    if (router.currentRoute.value.name !== "landing") {
+      await router.push({ name: "landing" });
     }
   }
   return resp;
 }
 
 export async function loadCurrentUser(): Promise<UserSummary | null> {
-  const token = getToken();
-  if (!token) {
-    currentUser.value = null;
-    authReady.value = true;
-    return null;
-  }
-  const resp = await fetchAuthed("/api/users/me");
+  const resp = await fetch(apiUrl("/api/users/me"), { credentials: "include" });
   if (!resp.ok) {
     currentUser.value = null;
     authReady.value = true;
@@ -86,43 +74,52 @@ export async function loadCurrentUser(): Promise<UserSummary | null> {
   return user;
 }
 
-export async function login(email: string, password: string): Promise<UserSummary> {
-  const body = new URLSearchParams();
-  body.set("username", email);
-  body.set("password", password);
-  const resp = await fetch("/api/auth/token", {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body,
-  });
-  if (!resp.ok) {
-    throw new Error(await parseError(resp, "POST", "/api/auth/token"));
-  }
-  const payload = (await resp.json()) as { access_token: string };
-  setToken(payload.access_token);
-  const user = await loadCurrentUser();
-  if (!user) throw new Error("Login succeeded but /api/users/me failed");
-  return user;
+export function startLogin(successUri?: string, invitation?: string): void {
+  const params = new URLSearchParams();
+  params.set("success_uri", successUri ?? `${window.location.origin}/`);
+  if (invitation) params.set("invitation", invitation);
+  markLoginAttempt();
+  window.location.assign(apiUrl(`/api/auth/login?${params.toString()}`));
 }
 
-export async function register(
-  email: string,
-  password: string,
-  role: "athlete" | "coach" | "both" = "athlete"
-): Promise<UserSummary> {
-  const resp = await fetch("/api/auth/register", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password, role }),
-  });
-  if (!resp.ok) {
-    throw new Error(await parseError(resp, "POST", "/api/auth/register"));
+const LAST_LOGIN_ATTEMPT_KEY = "trainhard.lastLoginAttempt";
+const LOGIN_RETRY_WINDOW_MS = 10_000;
+
+function markLoginAttempt(): void {
+  try {
+    sessionStorage.setItem(LAST_LOGIN_ATTEMPT_KEY, String(Date.now()));
+  } catch {
+    /* storage may be disabled */
   }
-  const payload = (await resp.json()) as { access_token: string; user: UserSummary };
-  setToken(payload.access_token);
-  currentUser.value = payload.user;
-  authReady.value = true;
-  return payload.user;
+}
+
+function loginJustAttempted(): boolean {
+  try {
+    return (
+      Date.now() - Number(sessionStorage.getItem(LAST_LOGIN_ATTEMPT_KEY) ?? 0) <
+      LOGIN_RETRY_WINDOW_MS
+    );
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Start an automatic sign-in for a guarded route. Returns false when the IDP was
+ * just tried, which means it accepts the session but the API rejects it — without
+ * that check the app and the IDP would bounce the browser forever.
+ */
+export function requestLogin(successUri: string): boolean {
+  if (loginJustAttempted()) return false;
+  startLogin(successUri);
+  return true;
+}
+
+export function startRegistration(successUri?: string): void {
+  const params = new URLSearchParams();
+  params.set("success_uri", successUri ?? `${window.location.origin}/`);
+  params.set("display_registration", "true");
+  window.location.assign(apiUrl(`/api/auth/login?${params.toString()}`));
 }
 
 export async function patchRoles(body: {
@@ -192,11 +189,12 @@ export function resolveViewMode(user: UserSummary | null): ViewMode {
 }
 
 export function defaultRouteForUser(user: UserSummary): string {
+  if (!user.is_coach && !user.is_athlete) return "/coach/profile";
   const mode = resolveViewMode(user);
   if (mode === "athlete") {
     if (user.owned_athlete_id) return `/athletes/${user.owned_athlete_id}`;
     if (user.is_coach) return "/coach/profile";
-    return "/login";
+    return "/coach/profile";
   }
   return "/athletes";
 }
@@ -221,14 +219,14 @@ export async function setViewModeAndRedirect(mode: ViewMode, r: Router): Promise
   if (user) {
     await r.push(defaultRouteForUser(user));
   } else {
-    await r.push({ name: "login" });
+    await r.push({ name: "landing" });
   }
 }
 
 export async function redirectAfterAuth(r: Router, redirect?: string | null): Promise<void> {
   const user = currentUser.value;
   if (!user) {
-    await r.replace({ name: "login" });
+    await r.replace({ name: "landing" });
     return;
   }
   if (redirect && isRouteAllowedForUser(redirect, user)) {

@@ -7,6 +7,7 @@
       :athletes-loading="athletesLoading"
       :athletes-error="athletesError"
       @logout="onLogout"
+      @sign-in="onSignIn"
       @view-mode="onViewMode"
       @open-athletes="ensureRoster"
     />
@@ -33,6 +34,7 @@ const {
   athletesError,
   ensureRoster,
   onLogout,
+  onSignIn,
   onViewMode,
 } = useAppShell();
 </script>

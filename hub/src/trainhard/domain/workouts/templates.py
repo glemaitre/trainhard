@@ -278,6 +278,49 @@ def estimate_tss(segments: tuple[TemplateSegment, ...] | list[TemplateSegment]) 
 PowerBasis = Literal["ftp", "map", "watts", "free"]
 TemplateGroup = Literal["endurance", "sprint", "power_interval", "cadence_force"]
 SessionEnvironment = Literal["indoor", "outdoor", "unspecified"]
+_GROUP_ORDER: dict[str, int] = {
+    "endurance": 0,
+    "power_interval": 1,
+    "cadence_force": 2,
+    "sprint": 3,
+}
+_CATALOG_FAMILY_PREFIXES: tuple[str, ...] = (
+    "recovery",
+    "base",
+    "critical",
+    "supra",
+    "rhythm",
+    "anaerobic",
+    "maximal",
+    "lactate",
+)
+
+
+def catalog_family_rank(name: str) -> int:
+    lowered = name.casefold()
+    for index, prefix in enumerate(_CATALOG_FAMILY_PREFIXES):
+        if lowered.startswith(prefix):
+            return index
+    return len(_CATALOG_FAMILY_PREFIXES)
+
+
+def catalog_sort_key(
+    name: str,
+    group: str,
+    duration_s: int,
+    tss: float,
+) -> tuple[int, int, int, float, str]:
+    """Recovery → base → critical → supra-critical → rhythm, then duration, then TSS."""
+
+    return (
+        _GROUP_ORDER.get(group, len(_GROUP_ORDER)),
+        catalog_family_rank(name),
+        duration_s,
+        tss,
+        name.casefold(),
+    )
+
+
 # Outdoor distance steps without an expected duration use this speed for TSS.
 ASSUMED_SPEED_MPS = 7.5
 
@@ -380,7 +423,6 @@ class BlockLayoutStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     type: Literal["step"] = "step"
-    label: str = Field(min_length=1)
     end: StepEnd
     power: PowerTarget
     power_end: PowerTarget | None = None
@@ -389,14 +431,16 @@ class BlockLayoutStep(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def migrate_legacy_duration(cls, data: Any) -> Any:
-        if not isinstance(data, dict) or "end" in data:
+    def migrate_legacy_fields(cls, data: Any) -> Any:
+        """Stored layouts may still carry a free-text `label` or a bare
+        `duration_s`; step names are now derived from the power zone."""
+
+        if not isinstance(data, dict):
             return data
-        duration_s = data.get("duration_s")
-        if duration_s is None:
-            return data
-        migrated = {key: value for key, value in data.items() if key != "duration_s"}
-        migrated["end"] = {"kind": "time", "duration_s": duration_s}
+        migrated = {key: value for key, value in data.items() if key != "label"}
+        duration_s = migrated.pop("duration_s", None)
+        if "end" not in migrated and duration_s is not None:
+            migrated["end"] = {"kind": "time", "duration_s": duration_s}
         return migrated
 
 
@@ -469,7 +513,6 @@ class ExpandedBlockLayoutStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     duration_s: int
-    label: str
     end: StepEnd
     power: PowerTarget
     power_end: PowerTarget | None = None
@@ -613,7 +656,6 @@ def expand_block_layout(
             assert block_layout.default_power is not None
             selected.append(
                 BlockLayoutStep(
-                    label="Default power",
                     end=TimeEnd(duration_s=remaining),
                     power=block_layout.default_power,
                 )
@@ -654,7 +696,6 @@ def expand_block_layout(
         expanded.append(
             ExpandedBlockLayoutStep(
                 duration_s=nominal_duration_s(step),
-                label=step.label,
                 end=step.end,
                 power=step.power,
                 power_end=step.power_end,

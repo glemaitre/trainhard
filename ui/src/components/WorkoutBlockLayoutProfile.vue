@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { TemplateGroup, BlockLayout } from "../lib/api";
-import { blockLayoutShade, expandBlockLayout } from "../lib/blockLayout";
+import { blockLayoutShade, expandBlockLayout, powerTargetLabel } from "../lib/blockLayout";
 import { templateGroupColor } from "../lib/templateGroups";
 
 const props = defineProps<{
@@ -39,7 +39,7 @@ const color = computed(() => templateGroupColor(props.group) ?? "var(--color-bra
         background: color,
         opacity: blockLayoutShade(step.pct_ftp),
       }"
-      :title="step.label"
+      :title="powerTargetLabel(step.power)"
     />
     <span v-if="!steps.length" class="empty" />
   </div>

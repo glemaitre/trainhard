@@ -1,73 +1,167 @@
-"""Runtime configuration, loaded from environment / .env."""
+"""Runtime configuration: layered TOML plus TRAINHARD__ environment overrides."""
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
-from dotenv import load_dotenv
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic_settings import (
+    BaseSettings,
+    SettingsConfigDict,
+    TomlConfigSettingsSource,
+)
+from pydantic_settings.sources import PydanticBaseSettingsSource
 
-load_dotenv()
-
+_HUB_DIR = Path(__file__).resolve().parents[3]
 _FERNET_KEY_HINT = (
     'python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"'
 )
 
 
-@dataclass(frozen=True)
-class Settings:
-    """All runtime settings."""
+class FrozenBaseModel(BaseModel):
+    model_config = ConfigDict(frozen=True)
 
-    db_url: str
-    data_dir: Path
-    jwt_secret: str
-    jwt_expire_min: int
-    jwt_algorithm: str
-    secret_key: str
-    # Single-user CLI cookie. The HTTP API instead stores one encrypted cookie
-    # per coach on `users.tp_cookie_encrypted`.
-    tp_auth_cookie: str = ""
+
+class DatabaseConfig(FrozenBaseModel):
+    user: str = "postgres"
+    password: SecretStr = SecretStr("")
+    host: str = "localhost"
+    port: int = 5435
+    name: str = "trainhard"
+
+
+class IdentityProviderConfiguration(FrozenBaseModel):
+    """Ory Hydra / Kratos endpoints.
+
+    ``base_url`` is the public issuer the browser sees (and the JWT ``iss`` claim).
+    ``internal_base_url`` is used from inside Docker to fetch discovery, JWKS, and tokens.
+    """
+
+    base_url: str = "http://localhost:4444"
+    internal_base_url: str = ""
+    client_id: SecretStr = SecretStr("trainhard-local")
+    client_secret: SecretStr = SecretStr("trainhard-local-secret")
+    scope: str = "openid offline_access profile email"
+    admin_url: str = "http://localhost:4445"
+    kratos_admin_url: str = "http://localhost:4434"
+    cache_exp: int = 3600
+
+
+class CookiePolicy(FrozenBaseModel):
+    httponly: bool = True
+    secure: bool = False
+    samesite: Literal["none", "lax", "strict"] = "lax"
+
+
+class CorsConfiguration(FrozenBaseModel):
+    allow_origins: tuple[str, ...] = ()
+    allow_credentials: bool = True
+    allow_methods: tuple[str, ...] = ("GET", "POST", "PATCH", "DELETE", "OPTIONS")
+    allow_headers: tuple[str, ...] = ("*",)
+
+
+class EncryptionConfiguration(FrozenBaseModel):
+    key: SecretStr = SecretStr("")
+
+
+class Settings(BaseSettings):
+    """Application settings. Prefer ``Settings.load()`` so TOML layering is applied."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="TRAINHARD__",
+        env_nested_delimiter="__",
+        extra="ignore",
+        frozen=True,
+    )
+
+    env: str = "local"
+    debug: bool = False
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    ui_url: str = "http://localhost:5173"
+    api_url: str = "http://localhost:8000"
+    data_dir: Path = Field(default_factory=lambda: Path("./data").resolve())
+    db: DatabaseConfig = DatabaseConfig()
+    idp: IdentityProviderConfiguration = IdentityProviderConfiguration()
+    cookie: CookiePolicy = CookiePolicy()
+    cors: CorsConfiguration = CorsConfiguration()
+    encryption: EncryptionConfiguration = EncryptionConfiguration()
 
     @classmethod
-    def load(
+    def settings_customise_sources(
         cls,
-        *,
-        require_jwt_secret: bool = False,
-        require_secret_key: bool = False,
-        require_cookie: bool = False,
-    ) -> Settings:
-        tp_auth_cookie = os.environ.get("TP_AUTH_COOKIE", "").strip()
-        if require_cookie and not tp_auth_cookie:
-            raise RuntimeError(
-                "TP_AUTH_COOKIE is not set. Copy .env.example to .env and paste "
-                "the Production_tpAuth value from your browser."
+        settings_cls: type,
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        _ = dotenv_settings
+        try:
+            init_kwargs = getattr(init_settings, "init_kwargs", {})
+        except Exception:
+            init_kwargs = {}
+        configured = init_kwargs.get("_config_file") or os.getenv("TRAINHARD_CONFIG_FILE")
+        config_file = Path(str(configured)) if configured else _HUB_DIR / "config.toml"
+        if not config_file.is_absolute():
+            config_file = _HUB_DIR / config_file
+
+        # Sources are listed from highest to lowest priority: environment overrides
+        # ``config.toml``, which in turn overrides the ``config.local.toml`` defaults.
+        sources: list[PydanticBaseSettingsSource] = [
+            init_settings,
+            env_settings,
+            file_secret_settings,
+        ]
+        if config_file.exists() and config_file.is_file() and config_file.stat().st_size > 0:
+            sources.append(TomlConfigSettingsSource(settings_cls, str(config_file)))
+
+        is_local = os.getenv("TRAINHARD__ENV", "local") == "local"
+        explicit = bool(configured)
+        local_file = _HUB_DIR / "config.local.toml"
+        if is_local and not explicit and local_file.exists():
+            sources.append(TomlConfigSettingsSource(settings_cls, str(local_file)))
+
+        return tuple(sources)
+
+    @property
+    def db_url(self) -> str:
+        password = self.db.password.get_secret_value()
+        if password:
+            return (
+                f"postgresql+psycopg://{self.db.user}:{password}"
+                f"@{self.db.host}:{self.db.port}/{self.db.name}"
             )
-        jwt_secret = os.environ.get("TRAINHARD_JWT_SECRET", "").strip()
-        if require_jwt_secret and not jwt_secret:
+        return f"postgresql+psycopg://{self.db.user}@{self.db.host}:{self.db.port}/{self.db.name}"
+
+    @property
+    def secret_key(self) -> str:
+        return self.encryption.key.get_secret_value()
+
+    @property
+    def idp_internal_base_url(self) -> str:
+        return (self.idp.internal_base_url or self.idp.base_url).rstrip("/")
+
+    def require_secret_key(self) -> str:
+        key = self.secret_key
+        if not key:
             raise RuntimeError(
-                "TRAINHARD_JWT_SECRET is not set. Generate one with "
-                "`openssl rand -hex 32` and add it to .env."
+                "TRAINHARD__ENCRYPTION__KEY is not set. Generate one with "
+                f"`{_FERNET_KEY_HINT}` and add it to hub/config.toml."
             )
-        secret_key = os.environ.get("TRAINHARD_SECRET_KEY", "").strip()
-        if require_secret_key and not secret_key:
-            raise RuntimeError(
-                "TRAINHARD_SECRET_KEY is not set. Generate one with "
-                f"`{_FERNET_KEY_HINT}` and add it to .env."
-            )
-        db_url = os.environ.get(
-            "TRAINHARD_DB_URL",
-            "postgresql+psycopg://postgres@localhost:5433/trainhard",
-        )
-        data_dir = Path(os.environ.get("TRAINHARD_DATA_DIR", "./data")).resolve()
-        jwt_expire_min = int(os.environ.get("TRAINHARD_JWT_EXPIRE_MIN", "30"))
-        jwt_algorithm = os.environ.get("TRAINHARD_JWT_ALGORITHM", "HS256")
-        return cls(
-            db_url=db_url,
-            data_dir=data_dir,
-            jwt_secret=jwt_secret,
-            jwt_expire_min=jwt_expire_min,
-            jwt_algorithm=jwt_algorithm,
-            secret_key=secret_key,
-            tp_auth_cookie=tp_auth_cookie,
-        )
+        return key
+
+    @classmethod
+    def load(cls) -> Settings:
+        return get_settings()
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()
+
+
+def reset_settings_cache() -> None:
+    get_settings.cache_clear()

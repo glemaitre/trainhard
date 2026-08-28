@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api } from "../lib/api";
-import { currentUser, defaultRouteForUser, loadCurrentUser, setToken } from "../lib/auth";
+import { currentUser, defaultRouteForUser, loadCurrentUser, startLogin } from "../lib/auth";
 
 const route = useRoute();
 const router = useRouter();
@@ -20,10 +20,6 @@ const loading = ref(true);
 const error = ref<string | null>(null);
 const submitting = ref(false);
 
-const email = ref("");
-const password = ref("");
-const role = ref<"athlete" | "coach" | "both">("athlete");
-
 const kindLabel = computed(() => {
   if (!peek.value) return "";
   return peek.value.kind === "coach_invites_athlete"
@@ -34,7 +30,6 @@ const kindLabel = computed(() => {
 onMounted(async () => {
   try {
     peek.value = await api.peekInvitation(token.value);
-    if (peek.value.invitee_email) email.value = peek.value.invitee_email;
     await loadCurrentUser();
   } catch (e) {
     error.value = (e as Error).message;
@@ -48,7 +43,6 @@ async function acceptLoggedIn() {
   error.value = null;
   try {
     const resp = await api.acceptInvitation({ raw_token: token.value });
-    if (resp.access_token) setToken(resp.access_token);
     currentUser.value = resp.user;
     await router.replace(defaultRouteForUser(resp.user));
   } catch (e) {
@@ -58,26 +52,9 @@ async function acceptLoggedIn() {
   }
 }
 
-async function acceptWithRegister() {
-  submitting.value = true;
-  error.value = null;
-  try {
-    const resp = await api.acceptInvitation({
-      raw_token: token.value,
-      register: {
-        email: email.value,
-        password: password.value,
-        role: role.value,
-      },
-    });
-    if (resp.access_token) setToken(resp.access_token);
-    currentUser.value = resp.user;
-    await router.replace(defaultRouteForUser(resp.user));
-  } catch (e) {
-    error.value = (e as Error).message;
-  } finally {
-    submitting.value = false;
-  }
+function continueWithIdp() {
+  const success = `${window.location.origin}/invite/${token.value}`;
+  startLogin(success, token.value);
 }
 </script>
 
@@ -113,33 +90,11 @@ async function acceptWithRegister() {
               Accept as {{ currentUser.email }}
             </button>
           </div>
-          <form v-else class="auth-form" @submit.prevent="acceptWithRegister">
-            <label>
-              Email
-              <input v-model="email" type="email" required />
-            </label>
-            <label>
-              Password
-              <input v-model="password" type="password" minlength="8" required />
-            </label>
-            <label>
-              Role
-              <select v-model="role">
-                <option value="athlete">Athlete</option>
-                <option value="coach">Coach</option>
-                <option value="both">Both</option>
-              </select>
-            </label>
-            <button type="submit" class="btn primary" :disabled="submitting">
-              Register & accept
+          <div v-else class="actions">
+            <button type="button" class="btn primary" @click="continueWithIdp">
+              Sign in to accept
             </button>
-            <p class="text-muted footer-link">
-              Have an account?
-              <router-link :to="{ name: 'login', query: { redirect: route.fullPath } }">
-                Sign in first
-              </router-link>
-            </p>
-          </form>
+          </div>
         </template>
       </template>
     </div>
@@ -167,29 +122,9 @@ async function acceptWithRegister() {
   color: var(--content-tertiary);
 }
 
-.auth-form {
+.actions {
   display: flex;
   flex-direction: column;
-  margin-top: var(--numbers-16);
-  gap: var(--numbers-14);
-}
-
-label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--numbers-6);
-}
-
-input,
-select {
-  padding: var(--numbers-9) var(--numbers-10);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  background: var(--background-primary);
-  color: var(--content-primary);
-}
-
-.footer-link {
-  font-size: var(--text-size-body);
+  gap: var(--numbers-12);
 }
 </style>

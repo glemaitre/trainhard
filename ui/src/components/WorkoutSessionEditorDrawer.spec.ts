@@ -1,6 +1,7 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it } from "vitest";
 import type { WorkoutTemplateCreate } from "../lib/api";
+import { describeBlockLayout, timeStep } from "../lib/blockLayout";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
 import WorkoutSessionEditorDrawer from "./WorkoutSessionEditorDrawer.vue";
 
@@ -20,7 +21,6 @@ function draft(): WorkoutTemplateCreate {
         {
           type: "step",
           end: { kind: "time", duration_s: 3600 },
-          label: "Steady",
           power: { basis: "ftp", value: 0.65 },
           cadence: null,
         },
@@ -55,19 +55,31 @@ describe("WorkoutSessionEditorDrawer", () => {
     await flushPromises();
 
     expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
-      "New workout session"
+      "New workout template"
     );
-    expect(document.body.textContent).toContain("New workout session");
+    expect(document.body.textContent).toContain("New workout template");
     expect(document.body.textContent).toContain("Endurance ride");
     expect(document.body.querySelector(".drawer-title .session-name")?.textContent).toBe(
       "Endurance ride"
     );
 
     await wrapper.setProps({ mode: "edit" });
-    expect(document.body.textContent).toContain("Edit workout session");
+    expect(document.body.textContent).toContain("Edit workout template");
 
     await wrapper.setProps({ mode: "duplicate" });
-    expect(document.body.textContent).toContain("Duplicate workout session");
+    expect(document.body.textContent).toContain("Duplicate workout template");
+  });
+
+  it("opens a new session with the title and summary already editable", async () => {
+    const wrapper = factory();
+    await flushPromises();
+    expect(wrapper.getComponent(PlannedWorkoutEditor).props("startEditing")).toBe(true);
+
+    await wrapper.setProps({ mode: "edit" });
+    expect(wrapper.getComponent(PlannedWorkoutEditor).props("startEditing")).toBe(false);
+
+    await wrapper.setProps({ mode: "duplicate" });
+    expect(wrapper.getComponent(PlannedWorkoutEditor).props("startEditing")).toBe(false);
   });
 
   it("adapts planned mode to the shared workout editor", async () => {
@@ -94,7 +106,7 @@ describe("WorkoutSessionEditorDrawer", () => {
     await flushPromises();
     expect(wrapper.emitted("save")).toHaveLength(1);
     expect(
-      document.body.querySelector('[aria-label="Save workout session"] .fa-check')
+      document.body.querySelector('[aria-label="Save workout template"] .fa-check')
     ).not.toBeNull();
 
     document.body.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click();
@@ -115,10 +127,10 @@ describe("WorkoutSessionEditorDrawer", () => {
     await flushPromises();
 
     const previous = document.body.querySelector<HTMLButtonElement>(
-      '[aria-label="Previous workout session"]'
+      '[aria-label="Previous workout template"]'
     )!;
     const next = document.body.querySelector<HTMLButtonElement>(
-      '[aria-label="Next workout session"]'
+      '[aria-label="Next workout template"]'
     )!;
     expect(previous.disabled).toBe(false);
     expect(next.disabled).toBe(true);
@@ -152,6 +164,46 @@ describe("WorkoutSessionEditorDrawer", () => {
     });
     expect(wrapper.emitted("update:modelValue")?.[1][0]).toMatchObject({
       group: "power_interval",
+    });
+  });
+
+  it("regenerates a generated description until the user edits it", async () => {
+    const initial = draft();
+    initial.description = describeBlockLayout(initial.block_layout).markdown;
+    const wrapper = factory({ modelValue: initial });
+    const editor = wrapper.getComponent(PlannedWorkoutEditor);
+    const changedLayout = {
+      ...initial.block_layout,
+      nodes: [timeStep(1200, "ftp", 0.8)],
+    };
+
+    editor.vm.$emit("update:modelValue", {
+      ...editor.props("modelValue"),
+      block_layout: changedLayout,
+    });
+    await flushPromises();
+    const generated = wrapper.emitted("update:modelValue")?.[0][0] as WorkoutTemplateCreate;
+    expect(generated.description).toContain("- **Z3 · Tempo** — 20m; power 80% FTP");
+
+    await wrapper.setProps({ modelValue: generated });
+    editor.vm.$emit("update:modelValue", {
+      ...editor.props("modelValue"),
+      notes: "Keep this custom guidance.",
+    });
+    await flushPromises();
+    const customized = wrapper.emitted("update:modelValue")?.[1][0] as WorkoutTemplateCreate;
+    await wrapper.setProps({ modelValue: customized });
+
+    editor.vm.$emit("update:modelValue", {
+      ...editor.props("modelValue"),
+      block_layout: {
+        ...changedLayout,
+        nodes: [timeStep(600, "ftp", 1)],
+      },
+    });
+    await flushPromises();
+    expect(wrapper.emitted("update:modelValue")?.[2][0]).toMatchObject({
+      description: "Keep this custom guidance.",
     });
   });
 

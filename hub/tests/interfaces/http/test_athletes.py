@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Callable
 from datetime import date
 
 from fastapi.testclient import TestClient
@@ -190,6 +191,7 @@ def test_threshold_events_save_upsert_and_effective_earliest_fallback(
 def test_threshold_history_pagination_and_access_control(
     client: TestClient,
     registered_user: dict[str, str],
+    make_user: Callable[..., dict[str, str]],
 ) -> None:
     headers = {"Authorization": f"Bearer {registered_user['token']}"}
     athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
@@ -223,18 +225,11 @@ def test_threshold_history_pagination_and_access_control(
         "2026-02-01",
     ]
 
-    outsider = client.post(
-        "/api/auth/register",
-        json={
-            "email": f"threshold-outsider-{uuid.uuid4().hex[:8]}@example.com",
-            "password": "password12",
-            "role": "athlete",
-        },
-    )
-    assert outsider.status_code == 200, outsider.text
+    outsider = make_user(role="athlete")
+    assert outsider["token"]
     blocked = client.get(
         f"/api/athletes/{athlete_id}/thresholds/history",
-        headers={"Authorization": f"Bearer {outsider.json()['access_token']}"},
+        headers={"Authorization": f"Bearer {outsider['token']}"},
         params={"metric": "ftp"},
     )
     assert blocked.status_code == 403
@@ -243,6 +238,7 @@ def test_threshold_history_pagination_and_access_control(
 def test_delete_threshold_event_recomputes_fallback_and_clear(
     client: TestClient,
     registered_user: dict[str, str],
+    make_user: Callable[..., dict[str, str]],
 ) -> None:
     headers = {"Authorization": f"Bearer {registered_user['token']}"}
     athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
@@ -278,18 +274,11 @@ def test_delete_threshold_event_recomputes_fallback_and_clear(
     clear_event = next(item for item in history if item["effective_on"] == "2026-02-01")
     fallback_event = next(item for item in history if item["effective_on"] == "2026-01-01")
 
-    outsider = client.post(
-        "/api/auth/register",
-        json={
-            "email": f"threshold-deleter-{uuid.uuid4().hex[:8]}@example.com",
-            "password": "password12",
-            "role": "athlete",
-        },
-    )
-    assert outsider.status_code == 200, outsider.text
+    outsider = make_user(role="athlete")
+    assert outsider["token"]
     blocked = client.delete(
         f"/api/athletes/{athlete_id}/thresholds/{clear_event['id']}",
-        headers={"Authorization": f"Bearer {outsider.json()['access_token']}"},
+        headers={"Authorization": f"Bearer {outsider['token']}"},
     )
     assert blocked.status_code == 403
 

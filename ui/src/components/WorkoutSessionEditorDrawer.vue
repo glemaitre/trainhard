@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import type { PlannedWorkoutPatch, TemplateGroup, WorkoutTemplateCreate } from "../lib/api";
+import { describeBlockLayout } from "../lib/blockLayout";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
 import SideDrawer from "./SideDrawer.vue";
 
@@ -36,6 +37,8 @@ const emit = defineEmits<{
   next: [];
 }>();
 
+const descriptionIsGenerated = ref(false);
+
 const editorValue = computed<PlannedWorkoutPatch>(() => ({
   name: props.modelValue?.name ?? "",
   total_duration_s: props.modelValue?.default_duration_s ?? undefined,
@@ -45,10 +48,10 @@ const editorValue = computed<PlannedWorkoutPatch>(() => ({
 }));
 const drawerTitle = computed(() =>
   props.mode === "edit"
-    ? "Edit workout session"
+    ? "Edit workout template"
     : props.mode === "duplicate"
-      ? "Duplicate workout session"
-      : "New workout session"
+      ? "Duplicate workout template"
+      : "New workout template"
 );
 
 function close() {
@@ -58,10 +61,17 @@ function close() {
 function updateEditor(value: PlannedWorkoutPatch) {
   const current = props.modelValue;
   if (!current) return;
+  const description = value.notes ?? "";
+  const descriptionChanged = description !== (current.description ?? "");
+  const layoutChanged = value.block_layout !== current.block_layout;
+  if (descriptionChanged) descriptionIsGenerated.value = false;
   emit("update:modelValue", {
     ...current,
     name: value.name ?? "",
-    description: value.notes ?? "",
+    description:
+      layoutChanged && descriptionIsGenerated.value && !descriptionChanged && value.block_layout
+        ? describeBlockLayout(value.block_layout).markdown
+        : description,
     default_duration_s: value.total_duration_s ?? null,
     default_distance_m: value.distance_m ?? null,
     block_layout: value.block_layout ?? current.block_layout,
@@ -71,6 +81,21 @@ function updateEditor(value: PlannedWorkoutPatch) {
 function updateGroup(group: TemplateGroup) {
   if (props.modelValue) emit("update:modelValue", { ...props.modelValue, group });
 }
+
+watch(
+  () => [props.open, props.mode, props.modelValue?.id] as const,
+  () => {
+    const value = props.modelValue;
+    if (!props.open || !value) {
+      descriptionIsGenerated.value = false;
+      return;
+    }
+    const generated = describeBlockLayout(value.block_layout).markdown;
+    descriptionIsGenerated.value =
+      value.description === generated || (props.mode === "new" && !value.description);
+  },
+  { immediate: true }
+);
 </script>
 
 <template>
@@ -86,8 +111,8 @@ function updateGroup(group: TemplateGroup) {
             <button
               type="button"
               class="icon-button"
-              aria-label="Previous workout session"
-              title="Previous workout session"
+              aria-label="Previous workout template"
+              title="Previous workout template"
               :disabled="saving || !canPrevious"
               @click="emit('previous')"
             >
@@ -96,8 +121,8 @@ function updateGroup(group: TemplateGroup) {
             <button
               type="button"
               class="icon-button"
-              aria-label="Next workout session"
-              title="Next workout session"
+              aria-label="Next workout template"
+              title="Next workout template"
               :disabled="saving || !canNext"
               @click="emit('next')"
             >
@@ -111,8 +136,8 @@ function updateGroup(group: TemplateGroup) {
             form="workout-session-editor-form"
             class="toolbar-btn primary"
             :disabled="saving || !modelValue?.name.trim()"
-            :aria-label="saving ? 'Saving…' : 'Save workout session'"
-            :title="saving ? 'Saving…' : 'Save workout session'"
+            :aria-label="saving ? 'Saving…' : 'Save workout template'"
+            :title="saving ? 'Saving…' : 'Save workout template'"
           >
             <i
               :class="saving ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-check'"
@@ -144,6 +169,7 @@ function updateGroup(group: TemplateGroup) {
         :ftp-watts="ftpWatts"
         :map-watts="mapWatts"
         :reveal-block-layout="true"
+        :start-editing="mode === 'new'"
         @update:model-value="updateEditor"
         @update:group="updateGroup"
       />

@@ -1,72 +1,199 @@
-"""Authentication routes: register and token."""
+"""OAuth login, callback, refresh, and logout."""
 
 from __future__ import annotations
 
+import logging
+import uuid
+from contextlib import suppress
 from typing import Annotated
+from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.security import OAuth2PasswordRequestForm
-from pydantic import BaseModel, EmailStr, Field
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse, RedirectResponse
+from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from trainhard.common.config import Settings
+from trainhard.domain.exceptions import UnauthorizedError
 from trainhard.domain.identity.service import (
-    RoleChoice,
-    Token,
-    UserSummary,
-    authenticate_user,
-    create_access_token,
-    create_user_with_roles,
-    user_summary,
+    hash_invite_token,
+    provision_user_from_oidc,
 )
-from trainhard.interfaces.http.deps import get_session
+from trainhard.domain.invitations.service import accept_invitation
+from trainhard.infrastructure.auth.oauth_state import pop_oauth_state, save_oauth_state
+from trainhard.infrastructure.auth.token_handlers import decode_oidc_token
+from trainhard.infrastructure.database.models import Invitation
+from trainhard.infrastructure.oidc.idp_service import (
+    TokenExchangeError,
+    delete_user_sessions,
+    exchange_code_for_token,
+    fetch_user_info,
+    get_authorization_url,
+    refresh_access_token,
+    revoke_token,
+)
+from trainhard.interfaces.http.deps import get_session, get_settings
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
-class RegisterIn(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=8)
-    role: RoleChoice = "athlete"
+class LoginRedirectOut(BaseModel):
+    authorization_url: str
 
 
-class AuthResponse(BaseModel):
-    access_token: str
-    token_type: str = "bearer"
-    user: UserSummary
+class RefreshOut(BaseModel):
+    expires_at: str | None = None
 
 
-@router.post("/register", response_model=AuthResponse)
-def register(
-    body: RegisterIn,
-    session: Annotated[Session, Depends(get_session)],
-) -> AuthResponse:
-    try:
-        user = create_user_with_roles(
-            session,
-            email=body.email,
-            password=body.password,
-            role=body.role,
+def set_auth_cookies(
+    settings: Settings, response: Response, access_token: str, refresh_token: str | None
+) -> None:
+    response.set_cookie(
+        key="access_token",
+        value=access_token,
+        httponly=settings.cookie.httponly,
+        secure=settings.cookie.secure,
+        samesite=settings.cookie.samesite,
+        path="/",
+    )
+    if refresh_token:
+        response.set_cookie(
+            key="refresh_token",
+            value=refresh_token,
+            httponly=settings.cookie.httponly,
+            secure=settings.cookie.secure,
+            samesite=settings.cookie.samesite,
+            path="/",
         )
+
+
+def clear_auth_cookies(response: Response) -> None:
+    response.delete_cookie("access_token", path="/")
+    response.delete_cookie("refresh_token", path="/")
+
+
+def _safe_success_uri(settings: Settings, success_uri: str | None) -> str:
+    fallback = settings.ui_url.rstrip("/") + "/"
+    if not success_uri:
+        return fallback
+    parsed = urlparse(success_uri)
+    if parsed.scheme and parsed.netloc:
+        allowed = {urlparse(settings.ui_url).netloc, urlparse(settings.api_url).netloc}
+        if parsed.netloc not in allowed:
+            return fallback
+        return success_uri
+    if success_uri.startswith("/"):
+        return settings.ui_url.rstrip("/") + success_uri
+    return fallback
+
+
+@router.get("/login")
+def oauth_login(
+    request: Request,
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    success_uri: str | None = None,
+    invitation: str | None = None,
+    display_registration: bool = False,
+) -> Response:
+    redirect_uri = f"{settings.api_url.rstrip('/')}/api/auth/callback"
+    try:
+        authorization_url, state = get_authorization_url(
+            settings,
+            redirect_uri=redirect_uri,
+            display_registration=display_registration,
+        )
+    except Exception as exc:
+        log.exception("Failed to start OAuth login")
+        raise HTTPException(status_code=502, detail="Identity provider unavailable") from exc
+    save_oauth_state(
+        session,
+        state=state,
+        success_uri=_safe_success_uri(settings, success_uri),
+        invitation_token_hash=hash_invite_token(invitation) if invitation else None,
+    )
+    accept = request.headers.get("accept", "")
+    if "application/json" in accept:
+        return JSONResponse(LoginRedirectOut(authorization_url=authorization_url).model_dump())
+    return RedirectResponse(authorization_url, status_code=status.HTTP_302_FOUND)
+
+
+@router.get("/callback")
+def oauth_callback(
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    code: str | None = None,
+    state: str | None = None,
+    error: str | None = None,
+) -> Response:
+    if error:
+        raise HTTPException(status_code=400, detail=error)
+    if not code or not state:
+        raise HTTPException(status_code=400, detail="Missing code or state")
+    stored = pop_oauth_state(session, state)
+    if stored is None:
+        raise HTTPException(status_code=400, detail="Invalid or expired OAuth state")
+    redirect_uri = f"{settings.api_url.rstrip('/')}/api/auth/callback"
+    try:
+        token = exchange_code_for_token(settings, code=code, redirect_uri=redirect_uri)
+        info = fetch_user_info(settings, access_token=token.access_token)
+        user = provision_user_from_oidc(session, user_id=uuid.UUID(info.sub), email=info.email)
+        if stored.invitation_token_hash:
+            invitation = session.scalar(
+                select(Invitation).where(Invitation.token_hash == stored.invitation_token_hash)
+            )
+            if invitation is not None:
+                accept_invitation(session, invitation=invitation, user=user)
+    except TokenExchangeError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    summary = user_summary(session, user)
-    token = create_access_token(user_id=user.id)
-    return AuthResponse(access_token=token, user=summary)
+
+    success_uri = stored.success_uri or _safe_success_uri(settings, None)
+    response = RedirectResponse(success_uri, status_code=status.HTTP_302_FOUND)
+    set_auth_cookies(settings, response, token.access_token, token.refresh_token)
+    return response
 
 
-@router.post("/token", response_model=Token)
-def login_for_access_token(
-    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
-    session: Annotated[Session, Depends(get_session)],
-) -> Token:
-    user = authenticate_user(session, form_data.username, form_data.password)
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect email or password",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-    if user.disabled:
-        raise HTTPException(status_code=400, detail="Inactive user")
-    token = create_access_token(user_id=user.id)
-    return Token(access_token=token)
+@router.post("/token/refresh", response_model=RefreshOut)
+def oauth_refresh(
+    request: Request,
+    response: Response,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> RefreshOut:
+    refresh = request.cookies.get("refresh_token")
+    if not refresh:
+        raise HTTPException(status_code=401, detail="Missing refresh token")
+    try:
+        token = refresh_access_token(settings, refresh_token=refresh)
+    except TokenExchangeError as exc:
+        clear_auth_cookies(response)
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    set_auth_cookies(settings, response, token.access_token, token.refresh_token or refresh)
+    expires_at = token.expires_at.isoformat() if token.expires_at else None
+    return RefreshOut(expires_at=expires_at)
+
+
+@router.post("/logout", status_code=204)
+def oauth_logout(
+    request: Request,
+    response: Response,
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    refresh = request.cookies.get("refresh_token")
+    access = request.cookies.get("access_token")
+    for token in (access, refresh):
+        if token:
+            revoke_token(settings, token=token)
+    # Revoking tokens leaves the Kratos session alive, and the next authorization
+    # request would silently mint new ones without asking for credentials.
+    if access:
+        with suppress(UnauthorizedError):
+            delete_user_sessions(
+                settings,
+                user_id=decode_oidc_token(access, settings, check_active=False),
+            )
+    clear_auth_cookies(response)

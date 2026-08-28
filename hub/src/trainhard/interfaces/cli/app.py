@@ -13,10 +13,8 @@ from sqlalchemy import func, select, text
 
 from trainhard.common.config import Settings
 from trainhard.domain.identity.service import (
-    RoleChoice,
-    create_user_with_roles,
-    get_password_hash,
     get_user_by_email,
+    resolve_tp_cookie,
     user_summary,
 )
 from trainhard.domain.ingest.sync import (
@@ -39,23 +37,46 @@ db_app = typer.Typer(no_args_is_help=True, help="Database lifecycle helpers")
 athletes_app = typer.Typer(no_args_is_help=True, help="Coached athletes")
 pc_app = typer.Typer(no_args_is_help=True, help="Power-curve maintenance")
 hr_app = typer.Typer(no_args_is_help=True, help="Heart-rate curve maintenance")
-users_app = typer.Typer(no_args_is_help=True, help="Local user accounts")
+users_app = typer.Typer(no_args_is_help=True, help="User accounts")
 files_app = typer.Typer(no_args_is_help=True, help="FIT file storage maintenance")
 
 
-def _load_settings(*, require_cookie: bool = False) -> Settings:
+def _load_settings() -> Settings:
     try:
-        return Settings.load(require_cookie=require_cookie)
+        return Settings.load()
     except RuntimeError as exc:
         typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2) from None
 
 
-def _resolve_cookie(cookie: str | None) -> str:
-    """Explicit --cookie wins; otherwise fall back to TP_AUTH_COOKIE in .env."""
+def _resolve_cookie(cookie: str | None, *, email: str | None) -> str:
+    """Explicit --cookie wins; otherwise decrypt the stored cookie for --email."""
     if cookie:
         return cookie.strip()
-    return _load_settings(require_cookie=True).tp_auth_cookie
+    if not email:
+        typer.secho(
+            "error: provide --email of a user with stored TrainingPeaks credentials, "
+            "or --cookie for a one-shot override.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    settings = _load_settings()
+    try:
+        secret = settings.require_secret_key()
+    except RuntimeError as exc:
+        typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
+    with session_scope() as session:
+        user = get_user_by_email(session, email)
+        if user is None:
+            typer.secho(f"error: no user with email {email!r}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=2)
+        try:
+            return resolve_tp_cookie(user, secret)
+        except RuntimeError as exc:
+            typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=2) from None
 
 
 app.add_typer(db_app, name="db")
@@ -149,11 +170,16 @@ def athletes_list(
     cookie: str | None = typer.Option(
         None,
         "--cookie",
-        help="Production_tpAuth cookie (defaults to TP_AUTH_COOKIE in .env)",
+        help="Production_tpAuth cookie (one-shot override)",
+    ),
+    email: str | None = typer.Option(
+        None,
+        "--email",
+        help="User whose stored TrainingPeaks cookie should be used",
     ),
 ) -> None:
     """List athletes you coach."""
-    resolved_cookie = _resolve_cookie(cookie)
+    resolved_cookie = _resolve_cookie(cookie, email=email)
 
     async def _run() -> None:
         async with TPClient(resolved_cookie) as client:
@@ -218,7 +244,12 @@ def sync(
     cookie: str | None = typer.Option(
         None,
         "--cookie",
-        help="Production_tpAuth cookie (defaults to TP_AUTH_COOKIE in .env)",
+        help="Production_tpAuth cookie (one-shot override)",
+    ),
+    email: str | None = typer.Option(
+        None,
+        "--email",
+        help="User whose stored TrainingPeaks cookie should be used",
     ),
     start: str = typer.Option(..., "--start", help="Start date YYYY-MM-DD"),
     end: str = typer.Option(..., "--end", help="End date YYYY-MM-DD"),
@@ -238,7 +269,7 @@ def sync(
     if end_d < start_d:
         raise typer.BadParameter("--end must be >= --start")
 
-    cookie = _resolve_cookie(cookie)
+    cookie = _resolve_cookie(cookie, email=email)
     settings = _load_settings()
     # Make sure schema exists (idempotent) so the user can run sync without a
     # separate `db init` call after the first time.
@@ -266,40 +297,6 @@ def sync(
     typer.echo(
         f"Done. athletes={stats['athletes']} workouts={stats['workouts']} files={stats['files']}"
     )
-
-
-@users_app.command("create")
-def users_create(
-    email: str = typer.Option(..., "--email"),
-    role: RoleChoice = typer.Option("both", "--role", help="coach | athlete | both"),
-) -> None:
-    """Create a local trainhard user (bootstrap the first account)."""
-    init_schema()
-    password = typer.prompt("Password", hide_input=True, confirmation_prompt=True)
-    try:
-        with session_scope() as session:
-            user = create_user_with_roles(session, email=email, password=password, role=role)
-            summary = user_summary(session, user)
-    except ValueError as exc:
-        typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
-        raise typer.Exit(code=2) from None
-    typer.echo(f"Created user {summary.email} (id={summary.id})")
-
-
-@users_app.command("set-password")
-def users_set_password(
-    email: str = typer.Option(..., "--email"),
-) -> None:
-    """Reset a user's password (prompts for the new value)."""
-    init_schema()
-    password = typer.prompt("New password", hide_input=True, confirmation_prompt=True)
-    with session_scope() as session:
-        user = get_user_by_email(session, email)
-        if user is None:
-            typer.secho(f"error: no user with email {email!r}", fg=typer.colors.RED, err=True)
-            raise typer.Exit(code=2)
-        user.hashed_password = get_password_hash(password)
-    typer.echo(f"Password updated for {email.lower()}")
 
 
 @users_app.command("list")

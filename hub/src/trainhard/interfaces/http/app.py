@@ -8,9 +8,11 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from trainhard.common.config import Settings
 from trainhard.infrastructure.database.session import get_engine, init_schema
 from trainhard.interfaces.http.errors import register_exception_handlers
 from trainhard.interfaces.http.routers import analytics as analytics_router
+from trainhard.interfaces.http.routers import api_keys as api_keys_router
 from trainhard.interfaces.http.routers import athletes as athletes_router
 from trainhard.interfaces.http.routers import auth as auth_router
 from trainhard.interfaces.http.routers import invitations as invitations_router
@@ -28,16 +30,19 @@ async def _lifespan(_api: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
+    settings = Settings.load()
     api = FastAPI(title="trainhard", version="0.1.0", lifespan=_lifespan)
     api.add_middleware(
         CORSMiddleware,
-        allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
-        allow_headers=["*"],
+        allow_origins=list(settings.cors.allow_origins),
+        allow_credentials=settings.cors.allow_credentials,
+        allow_methods=list(settings.cors.allow_methods),
+        allow_headers=list(settings.cors.allow_headers),
     )
     register_exception_handlers(api)
     api.include_router(auth_router.router)
     api.include_router(users_router.router)
+    api.include_router(api_keys_router.router)
     api.include_router(invitations_router.router)
     api.include_router(athletes_router.router)
     api.include_router(planned_router.router)

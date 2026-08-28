@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { PowerTarget, BlockLayoutStep } from "../lib/api";
+import type { BlockLayoutStep } from "../lib/api";
 import { fmtNumber, fmtSecondsAsHMS } from "../lib/format";
 import { formatPowerTarget, powerTargetLabel, stepDurationS } from "../lib/blockLayout";
 import ConfirmDialog from "./ConfirmDialog.vue";
@@ -50,10 +50,6 @@ const powerLabel = computed(() =>
 const cadenceValue = computed(
   () => props.step.cadence?.target ?? props.step.cadence?.min ?? props.step.cadence?.max ?? null
 );
-
-function normalized(power: PowerTarget): Partial<BlockLayoutStep> {
-  return { label: powerTargetLabel(power), power };
-}
 
 function changeCadence(value: number | null) {
   emit("patch", {
@@ -174,7 +170,7 @@ function changeCadence(value: number | null) {
         </span>
         <PowerTargetFields
           :model-value="step.power"
-          @update:model-value="(power) => emit('patch', normalized(power))"
+          @update:model-value="(power) => emit('patch', { power })"
         />
       </div>
       <label>

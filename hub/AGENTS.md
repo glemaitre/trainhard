@@ -33,15 +33,15 @@ hub/src/trainhard/
 
 Data flow: CLI or HTTP → ingest use case → `TPClient` → upsert ORM rows → FIT parse → `FitFileStorage.put` (BYTEA in `workout_files.content`). Per-second FIT records are not stored as rows; `/track` re-parses the blob.
 
-Auth: local JWT (OAuth2 password). TrainingPeaks is optional, linked via `athletes.tp_athlete_id`. Coaches store an encrypted `Production_tpAuth` cookie. No SMTP — invite links are copied by hand.
+Auth: OIDC (Ory Hydra) with HttpOnly cookies, plus user API keys. TrainingPeaks is optional, linked via `athletes.tp_athlete_id`. Coaches store an encrypted `Production_tpAuth` cookie. No SMTP — invite links are copied by hand.
 
-Schema changes: Alembic revision under `migrations/versions/`. `pixi run api` (and FastAPI startup) runs `alembic upgrade head`, so a new revision is applied when the reloader restarts. Destructive reset: `pixi run db-reset`.
+Schema changes: Alembic revision under `migrations/versions/`. API startup runs `alembic upgrade head`. Destructive reset: `pixi run down` then `pixi run clean` (volumes) and `pixi run up`.
 
 ## Tests
 
-Backend tests in `hub/tests/` are **integration tests** against local Postgres on `:5433`. If the cluster is already up, run `pixi run test` directly; otherwise `pixi run pg-start` first.
+Backend tests in `hub/tests/` are **integration tests** against Postgres on `:5435`. Start the Compose stack (`pixi run up`) first.
 
 - Mirror the source layout under `hub/tests/`.
-- Reuse fixtures in [`tests/conftest.py`](tests/conftest.py) (`client`, `session`, `test_config`).
-- `TestConfig` ignores production `.env` secrets — override via fixtures.
+- Reuse fixtures in [`tests/conftest.py`](tests/conftest.py) (`client`, `session`, `test_config`, `make_user`).
+- Tests set `TRAINHARD__ENV=test` so they do not read `hub/config.toml`.
 - Prefer a subset (`pytest -k …`) while iterating; run the full suite before a PR.

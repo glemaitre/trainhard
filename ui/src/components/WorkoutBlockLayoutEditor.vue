@@ -15,6 +15,7 @@ import {
   expandBlockLayout,
   formatPowerTarget,
   nodeDurationS,
+  powerTargetLabel,
   stepDurationS,
   timeStep,
 } from "../lib/blockLayout";
@@ -41,49 +42,49 @@ const selected = ref<{ node: number; child?: number }>({ node: 0 });
 
 const PRESETS: Record<TemplateGroup, { nodes: BlockLayoutNode[]; defaultPower: PowerTarget }> = {
   endurance: {
-    nodes: [timeStep("One-hour endurance block", 3600, "ftp", 0.65)],
+    nodes: [timeStep(3600, "ftp", 0.65)],
     defaultPower: { basis: "map", value: 0.575 },
   },
   sprint: {
     nodes: [
-      timeStep("Warmup", 900, "ftp", 0.55),
+      timeStep(900, "ftp", 0.55),
       {
         type: "repeat",
         count: 8,
-        nodes: [timeStep("Maximal burst", 10, "map", 2.0), timeStep("Recovery", 180, "ftp", 0.5)],
+        nodes: [timeStep(10, "map", 2.0), timeStep(180, "ftp", 0.5)],
       },
-      timeStep("Cooldown", 600, "ftp", 0.5),
+      timeStep(600, "ftp", 0.5),
     ],
     defaultPower: { basis: "map", value: 0.575 },
   },
   power_interval: {
     nodes: [
-      timeStep("Warmup", 900, "ftp", 0.55),
+      timeStep(900, "ftp", 0.55),
       {
         type: "repeat",
         count: 4,
-        nodes: [timeStep("Work interval", 300, "ftp", 1.1), timeStep("Recovery", 300, "ftp", 0.5)],
+        nodes: [timeStep(300, "ftp", 1.1), timeStep(300, "ftp", 0.5)],
       },
-      timeStep("Cooldown", 600, "ftp", 0.5),
+      timeStep(600, "ftp", 0.5),
     ],
     defaultPower: { basis: "map", value: 0.575 },
   },
   cadence_force: {
     nodes: [
-      timeStep("Warmup", 900, "ftp", 0.55),
+      timeStep(900, "ftp", 0.55),
       {
         type: "repeat",
         count: 4,
         nodes: [
-          timeStep("Force interval", 300, "ftp", 0.75, {
+          timeStep(300, "ftp", 0.75, {
             cadence: { target: 55, min: null, max: null },
           }),
-          timeStep("Easy spin", 180, "ftp", 0.5, {
+          timeStep(180, "ftp", 0.5, {
             cadence: { target: 90, min: null, max: null },
           }),
         ],
       },
-      timeStep("Cooldown", 600, "ftp", 0.5),
+      timeStep(600, "ftp", 0.5),
     ],
     defaultPower: { basis: "map", value: 0.575 },
   },
@@ -191,7 +192,7 @@ function updateEndKind(kind: "time" | "distance" | "open") {
 
 function addStep() {
   const draft = cloneDraft();
-  draft.block_layout.nodes.push(timeStep("Z2 · Endurance", 300, "ftp", 0.65));
+  draft.block_layout.nodes.push(timeStep(300, "ftp", 0.65));
   selected.value = { node: draft.block_layout.nodes.length - 1 };
   commit(draft);
 }
@@ -201,7 +202,7 @@ function addRepeat() {
   draft.block_layout.nodes.push({
     type: "repeat",
     count: 4,
-    nodes: [timeStep("Work", 300, "ftp", 1.05), timeStep("Recovery", 180, "ftp", 0.55)],
+    nodes: [timeStep(300, "ftp", 1.05), timeStep(180, "ftp", 0.55)],
   });
   selected.value = { node: draft.block_layout.nodes.length - 1, child: 0 };
   commit(draft);
@@ -369,7 +370,7 @@ function nodeWidth(node: BlockLayoutNode): number {
               :style="{ flexGrow: nodeWidth(child) }"
               @click="selected = { node: nodeIndex, child: childIndex }"
             >
-              <strong v-if="child.type === 'step'">{{ child.label }}</strong>
+              <strong v-if="child.type === 'step'">{{ powerTargetLabel(child.power) }}</strong>
               <span v-if="child.type === 'step'">{{
                 formatPowerTarget(child.power, ftpWatts, mapWatts)
               }}</span>
@@ -384,7 +385,7 @@ function nodeWidth(node: BlockLayoutNode): number {
           :style="{ minWidth: `${Math.max(6, nodeWidth(node) / 40)}rem` }"
           @click="selected = { node: nodeIndex }"
         >
-          <strong>{{ node.label }}</strong>
+          <strong>{{ powerTargetLabel(node.power) }}</strong>
           <span>{{ formatPowerTarget(node.power, ftpWatts, mapWatts) }}</span>
           <span v-if="node.end.kind === 'open'" class="badge">open</span>
           <span v-else-if="node.end.kind === 'distance'" class="badge">km</span>
@@ -393,14 +394,6 @@ function nodeWidth(node: BlockLayoutNode): number {
     </ol>
 
     <div v-if="selectedStep" class="inspector">
-      <label>
-        Label
-        <input
-          aria-label="Step label"
-          :value="selectedStep.label"
-          @input="patchSelected({ label: ($event.target as HTMLInputElement).value })"
-        />
-      </label>
       <label>
         End
         <select
