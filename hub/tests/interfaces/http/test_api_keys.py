@@ -3,9 +3,7 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 
-def test_create_list_revoke_api_key(
-    client: TestClient, registered_user: dict[str, str]
-) -> None:
+def test_create_list_revoke_api_key(client: TestClient, registered_user: dict[str, str]) -> None:
     headers = {"Authorization": f"Bearer {registered_user['token']}"}
     created = client.post("/api/users/me/api-keys", headers=headers, json={"name": "sdk"})
     assert created.status_code == 200, created.text

@@ -53,7 +53,28 @@ async function mountDrawer(activity = activities[0]) {
     global: {
       plugins: [router],
       stubs: {
-        PlannedSessionDetail: { template: '<div class="planned-detail" />' },
+        PlannedSessionDetail: {
+          name: "PlannedSessionDetail",
+          template: '<div class="planned-detail" />',
+          emits: ["update:editing", "update:title", "update:editable"],
+          setup(
+            _: unknown,
+            {
+              emit,
+              expose,
+            }: {
+              emit: (event: "update:title" | "update:editable", value: string | boolean) => void;
+              expose: (exposed: Record<string, unknown>) => void;
+            }
+          ) {
+            expose({
+              save: () => Promise.resolve(),
+              setTitle: (value: string) => emit("update:title", value),
+            });
+            emit("update:title", "Sweet spot");
+            emit("update:editable", true);
+          },
+        },
         WorkoutView: {
           template: '<div class="workout-detail" />',
           emits: ["when"],
@@ -89,12 +110,38 @@ describe("ActivityDetailDrawer", () => {
     const { wrapper } = await mountDrawer();
 
     expect(document.body.querySelector(".planned-detail")).not.toBeNull();
+    expect(document.body.querySelector('button[aria-label="Save"]')).toBeNull();
     expect(toolbarButton("Previous activity").disabled).toBe(true);
     expect(toolbarButton("Next activity").disabled).toBe(false);
 
     toolbarButton("Next activity").click();
     await flushPromises();
     expect(wrapper.emitted("select")?.[0]).toEqual([activities[1]]);
+  });
+
+  it("edits the planned title in the drawer heading", async () => {
+    const { wrapper } = await mountDrawer();
+    const detail = wrapper.findComponent({ name: "PlannedSessionDetail" });
+
+    expect(document.body.querySelector(".drawer-title strong.editable")!.textContent).toContain(
+      "Sweet spot"
+    );
+
+    detail.vm.$emit("update:editing", true);
+    await flushPromises();
+
+    const input = document.body.querySelector<HTMLInputElement>(
+      '.drawer-title [aria-label="Title"]'
+    )!;
+    expect(input.value).toBe("Sweet spot");
+    input.value = "Easy spin";
+    input.dispatchEvent(new Event("input"));
+    await flushPromises();
+    expect(input.value).toBe("Easy spin");
+
+    detail.vm.$emit("update:editing", false);
+    await flushPromises();
+    expect(document.body.querySelector(".drawer-title strong")!.textContent).toContain("Easy spin");
   });
 
   it("labels the title row with the start time reported by the workout", async () => {

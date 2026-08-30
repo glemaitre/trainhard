@@ -74,6 +74,9 @@ describe("WorkoutSessionEditorDrawer", () => {
     const wrapper = factory();
     await flushPromises();
     expect(wrapper.getComponent(PlannedWorkoutEditor).props("startEditing")).toBe(true);
+    expect(document.body.querySelector(".title-section [aria-label='Title']")).not.toBeNull();
+    expect(document.body.querySelector(".ride-type")?.textContent).toContain("Endurance");
+    expect(document.body.querySelector(".ride-type input")).toBeNull();
 
     await wrapper.setProps({ mode: "edit" });
     expect(wrapper.getComponent(PlannedWorkoutEditor).props("startEditing")).toBe(false);

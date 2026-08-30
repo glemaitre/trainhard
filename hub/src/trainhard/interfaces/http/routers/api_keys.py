@@ -61,9 +61,7 @@ def create_my_api_key(
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     try:
-        row, cleartext = create_api_key(
-            session, user, name=body.name, expires_at=body.expires_at
-        )
+        row, cleartext = create_api_key(session, user, name=body.name, expires_at=body.expires_at)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return ApiKeyCreatedOut(

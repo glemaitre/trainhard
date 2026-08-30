@@ -35,6 +35,16 @@ def test_planned_workout_crud(
     planned_id = created.json()["id"]
     assert created.json()["estimated_tss"] > 0
     assert created.json()["ftp_used"] is None
+    assert created.json()["template_name"] == templates.json()[0]["name"]
+
+    renamed = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}",
+        headers=headers,
+        json={"name": "Custom"},
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["snapshot_name"] == "Custom"
+    assert renamed.json()["template_name"] == templates.json()[0]["name"]
 
     listed = client.get(
         f"/api/athletes/{athlete_id}/planned-workouts",
@@ -143,6 +153,7 @@ def test_planned_workout_without_template(
     body = created.json()
     assert body["template_id"] is None
     assert body["snapshot_name"] == "From scratch"
+    assert body["template_name"] is None
     assert body["template_group"] == "power_interval"
     assert body["estimated_duration_h"] == 1.0
     assert body["estimated_tss"] > 0
@@ -204,6 +215,27 @@ def test_session_type_from_catalog_and_planned_from_session_type(
     assert body["estimated_distance_m"] == 40_000
     assert body["estimated_tss"] == session_type["estimated_tss"]
 
+    renamed = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{body['id']}",
+        headers=headers,
+        json={"name": "Tuesday endurance"},
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["snapshot_name"] == "Tuesday endurance"
+    assert renamed.json()["session_type_name"] == session_type["name"]
+    listed_after_rename = client.get(f"/api/athletes/{athlete_id}/session-types", headers=headers)
+    renamed_type = next(
+        row["name"] for row in listed_after_rename.json() if row["id"] == session_type["id"]
+    )
+    assert renamed_type == session_type["name"]
+
+    blocked = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{body['id']}",
+        headers=headers,
+        json={"total_duration_s": 5400},
+    )
+    assert blocked.status_code == 400
+
     patched = client.patch(
         f"/api/athletes/{athlete_id}/session-types/{session_type['id']}",
         headers=headers,
@@ -220,6 +252,43 @@ def test_session_type_from_catalog_and_planned_from_session_type(
     assert archived.json()["archived_at"] is not None
     hidden = client.get(f"/api/athletes/{athlete_id}/session-types", headers=headers)
     assert all(row["id"] != session_type["id"] for row in hidden.json())
+
+
+def test_patch_template_id_converts_session_type_plan_to_snapshot(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    me = client.get("/api/users/me", headers=headers)
+    athlete_id = me.json()["owned_athlete_id"]
+    catalog = client.get("/api/workout-templates", headers=headers).json()
+    template = catalog[0]
+    other = next(row for row in catalog if row["template_id"] != template["template_id"])
+
+    session_type = client.post(
+        f"/api/athletes/{athlete_id}/session-types",
+        headers=headers,
+        json={"source_template_id": template["template_id"]},
+    ).json()
+    planned = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={
+            "session_type_id": session_type["id"],
+            "planned_day": date.today().isoformat(),
+        },
+    ).json()
+
+    converted = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned['id']}",
+        headers=headers,
+        json={"template_id": other["template_id"], "name": "Custom title"},
+    )
+    assert converted.status_code == 200, converted.text
+    body = converted.json()
+    assert body["session_type_id"] is None
+    assert body["template_id"] == other["template_id"]
+    assert body["snapshot_name"] == "Custom title"
+    assert body["session_type_name"] is None
 
 
 def test_template_catalog_is_readable_by_athletes_and_writable_by_coaches(

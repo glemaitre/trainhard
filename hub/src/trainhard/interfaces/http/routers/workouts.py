@@ -144,6 +144,9 @@ def patch_workout(
     session: Annotated[Session, Depends(get_session)],
 ) -> WorkoutDetailOut:
     w = _require_workout_access(session, workout_id, current_user)
+    if "title" in body.model_fields_set:
+        text = body.title.strip() if body.title else None
+        w.title = text or None
     if "description" in body.model_fields_set:
         text = body.description.strip() if body.description else None
         w.description = text or None
@@ -156,6 +159,16 @@ def patch_workout(
         w.template_id = template_id
     session.flush()
     return _workout_detail_out(session, w)
+
+
+@router.delete("/api/workouts/{workout_id}", status_code=204)
+def delete_workout(
+    workout_id: int,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> None:
+    w = _require_workout_access(session, workout_id, current_user)
+    session.delete(w)
 
 
 @router.get("/api/workouts/{workout_id}/track", response_model=TrackOut)

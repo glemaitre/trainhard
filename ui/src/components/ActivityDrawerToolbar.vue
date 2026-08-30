@@ -4,8 +4,18 @@ withDefaults(
     hasPrevious?: boolean;
     hasNext?: boolean;
     copied?: boolean;
+    showSave?: boolean;
+    canSave?: boolean;
+    saving?: boolean;
   }>(),
-  { hasPrevious: false, hasNext: false, copied: false }
+  {
+    hasPrevious: false,
+    hasNext: false,
+    copied: false,
+    showSave: false,
+    canSave: false,
+    saving: false,
+  }
 );
 
 defineEmits<{
@@ -14,6 +24,7 @@ defineEmits<{
   previous: [];
   next: [];
   copy: [];
+  save: [];
 }>();
 </script>
 
@@ -53,6 +64,19 @@ defineEmits<{
     </div>
     <div class="right">
       <span class="copy-status" aria-live="polite">{{ copied ? "Link copied" : "" }}</span>
+      <button
+        v-if="showSave"
+        type="button"
+        :disabled="!canSave || saving"
+        :aria-label="saving ? 'Saving…' : 'Save'"
+        :title="saving ? 'Saving…' : 'Save'"
+        @click="$emit('save')"
+      >
+        <i
+          :class="saving ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-check'"
+          aria-hidden="true"
+        />
+      </button>
       <button
         type="button"
         aria-label="Copy activity link"

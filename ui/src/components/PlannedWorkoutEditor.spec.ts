@@ -1,6 +1,6 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
-import type { PlannedWorkoutPatch } from "../lib/api";
+import type { PlannedWorkoutPatch, WorkoutTemplate } from "../lib/api";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
 
 function draft(): PlannedWorkoutPatch {
@@ -59,6 +59,60 @@ function repeatWithSiblingDraft(): PlannedWorkoutPatch {
   return value;
 }
 
+function catalogTemplates(): WorkoutTemplate[] {
+  return [
+    {
+      id: "endurance-id",
+      template_id: "endurance-id",
+      name: "Long ride",
+      group: "endurance",
+      category: "Endurance",
+      environment: "unspecified",
+      description: "",
+      default_duration_s: 3600,
+      default_distance_m: 30000,
+      block_layout: draft().block_layout!,
+      archived_at: null,
+      created_at: "2026-08-01T00:00:00Z",
+      updated_at: "2026-08-01T00:00:00Z",
+      segments: [],
+      duration_h: 1,
+      intensity_factor: 0.7,
+      tss: 49,
+    },
+    {
+      id: "vo2-id",
+      template_id: "vo2-id",
+      name: "VO2 set",
+      group: "power_interval",
+      category: "Power interval",
+      environment: "unspecified",
+      description: "",
+      default_duration_s: 2400,
+      default_distance_m: null,
+      block_layout: {
+        nodes: [
+          {
+            type: "step",
+            end: { kind: "time", duration_s: 180 },
+            power: { basis: "ftp", value: 1.15 },
+            cadence: null,
+          },
+        ],
+        duration_behavior: "fill",
+        default_power: { basis: "map", value: 0.575 },
+      },
+      archived_at: null,
+      created_at: "2026-08-01T00:00:00Z",
+      updated_at: "2026-08-01T00:00:00Z",
+      segments: [],
+      duration_h: 0.67,
+      intensity_factor: 1.05,
+      tss: 70,
+    },
+  ];
+}
+
 function factory(value = draft()) {
   const wrapper = mount(PlannedWorkoutEditor, {
     props: {
@@ -81,7 +135,7 @@ function barShades(wrapper: ReturnType<typeof factory>): number[] {
 }
 
 async function openLayout(wrapper: ReturnType<typeof factory>) {
-  const more = wrapper.get('[aria-label="Workout summary"] .more');
+  const more = wrapper.get('[aria-label="Workout"] .more');
   if (more.get(".text").text() === "See more") await more.trigger("click");
 }
 
@@ -96,6 +150,14 @@ describe("PlannedWorkoutEditor", () => {
 
     const workout = wrapper.get('[aria-label="Workout"]');
     expect(workout.text()).toContain("Endurance");
+    expect(workout.get(".title-section h3").text()).toBe("Title");
+    expect(workout.get(".title-value").text()).toBe("Endurance");
+    expect(workout.get(".title-value").classes()).toContain("title-value");
+    expect(getComputedStyle(workout.get(".title-value").element).textDecorationLine).not.toBe(
+      "underline"
+    );
+    expect(workout.get(".ride-type h3").text()).toBe("Ride type");
+    expect(workout.get(".ride-type .type-value").text()).toBe("Endurance");
     expect(workout.get(".description-title").text()).toBe("Description");
     expect(workout.get(".description-empty").text()).toBe("No description");
 
@@ -112,11 +174,11 @@ describe("PlannedWorkoutEditor", () => {
   it("keeps the block layout collapsed until See more", async () => {
     const wrapper = factory();
 
-    expect(wrapper.get('[aria-label="Workout summary"] .more .text').text()).toBe("See more");
+    expect(wrapper.get('[aria-label="Workout"] .more .text').text()).toBe("See more");
     expect(wrapper.find(".block-layout").exists()).toBe(false);
 
     await openLayout(wrapper);
-    expect(wrapper.get('[aria-label="Workout summary"] .more .text').text()).toBe("See less");
+    expect(wrapper.get('[aria-label="Workout"] .more .text').text()).toBe("See less");
     expect(wrapper.get(".block-layout h3").text()).toBe("Block layout");
     expect(wrapper.get(".step-card .title-text").text()).toContain("Z2 · Endurance");
     expect(wrapper.find('[aria-label="Step label"]').exists()).toBe(false);
@@ -130,31 +192,79 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.get(".block-layout h3").text()).toBe("Block layout");
   });
 
-  it("edits the title independently of the summary metrics", async () => {
+  it("opens the title and the summary metrics with one edit button", async () => {
     const wrapper = factory();
 
-    await wrapper.get('[aria-label="Edit title"]').trigger("click");
-    expect(wrapper.find(".title-text .title-input").exists()).toBe(true);
-    expect(wrapper.find(".summary-fields").exists()).toBe(false);
-    await wrapper.get('.title-text [aria-label="Title"]').setValue("Tuesday endurance");
-    await wrapper.get('[aria-label="Done editing title"]').trigger("click");
+    expect(wrapper.findAll('[aria-label="Edit"]')).toHaveLength(1);
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
+    expect(wrapper.find('[aria-label="Title"]').exists()).toBe(true);
+    expect(wrapper.find(".summary-fields").exists()).toBe(true);
+    await wrapper.get('[aria-label="Title"]').setValue("Tuesday endurance");
+    await wrapper.get('[aria-label="Done editing"]').trigger("click");
 
     expect(wrapper.props("modelValue").name).toBe("Tuesday endurance");
     expect(wrapper.get('[aria-label="Workout"]').text()).toContain("Tuesday endurance");
   });
 
+  it("edits the title independently from the read-only ride type", async () => {
+    const wrapper = factory();
+    await wrapper.setProps({ rideType: "Long ride" });
+
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
+    expect(wrapper.get('[aria-label="Title"]').element).toBeTruthy();
+    expect(wrapper.get(".ride-type .type-value").text()).toContain("Long ride");
+    expect(wrapper.get(".ride-type .type-value").text()).toContain("Endurance");
+    await wrapper.get('[aria-label="Title"]').setValue("Sunday endurance");
+
+    expect(wrapper.props("modelValue").name).toBe("Sunday endurance");
+    expect(wrapper.get(".ride-type .type-value").text()).toContain("Long ride");
+    expect(wrapper.find('[aria-label="Description"]').exists()).toBe(true);
+    expect(wrapper.find(".summary-fields").exists()).toBe(true);
+  });
+
+  it("picks a catalog session while editing ride type", async () => {
+    const wrapper = factory({ ...draft(), name: "Sunday title" });
+    await wrapper.setProps({
+      titleInCard: false,
+      templates: catalogTemplates(),
+      templateId: "endurance-id",
+    });
+
+    expect(wrapper.find(".title-section").exists()).toBe(false);
+    expect(wrapper.get(".ride-type .type-value").text()).toContain("Long ride");
+    expect(wrapper.get(".ride-type .type-value").text()).toContain("Endurance");
+    expect(wrapper.get(".ride-type .type-value").text()).not.toContain("Sunday title");
+
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
+    expect(wrapper.find(".picker-list").exists()).toBe(true);
+    await wrapper.get('[aria-label="Power interval"]').trigger("click");
+    await wrapper.get(".template").trigger("click");
+    expect(wrapper.emitted("update:templateId")?.at(-1)).toEqual(["vo2-id"]);
+  });
+
+  it("leaves the title to the host and reports the editing state", async () => {
+    const wrapper = factory();
+    await wrapper.setProps({ titleInCard: false });
+
+    expect(wrapper.find(".title-section").exists()).toBe(false);
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
+    expect(wrapper.find('[aria-label="Title"]').exists()).toBe(false);
+    expect(wrapper.find(".summary-fields").exists()).toBe(true);
+    await wrapper.get('[aria-label="Done editing"]').trigger("click");
+    expect(wrapper.emitted("update:editing")).toEqual([[false], [true], [false]]);
+  });
+
   it("edits time and distance after switching the summary to edit mode", async () => {
     const wrapper = factory();
 
-    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
-    expect(wrapper.find(".title-text .title-input").exists()).toBe(false);
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
     expect(wrapper.find(".summary-fields .caption .fa-clock").exists()).toBe(true);
     expect(wrapper.find(".summary-fields .caption .fa-route").exists()).toBe(true);
     expect(wrapper.find(".summary-fields .caption .fa-bolt").exists()).toBe(true);
     expect(wrapper.find(".summary-fields .caption .fa-layer-group").exists()).toBe(true);
     await wrapper.get('[aria-label="Total time minutes"]').setValue("15");
     await wrapper.get('[aria-label="Distance in kilometres"]').setValue("42");
-    await wrapper.get('[aria-label="Done editing summary"]').trigger("click");
+    await wrapper.get('[aria-label="Done editing"]').trigger("click");
 
     expect(wrapper.props("modelValue")).toMatchObject({
       total_duration_s: 4500,
@@ -171,24 +281,24 @@ describe("PlannedWorkoutEditor", () => {
 
     expect(wrapper.find('[aria-label="Step duration hours"]').exists()).toBe(false);
 
-    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
     expect(wrapper.get('[aria-label="Step duration hours"]').element).toBeTruthy();
     expect(wrapper.get(".block-fields").text()).toContain("Power");
     expect(wrapper.find('[aria-label="Done editing Z2 · Endurance"]').exists()).toBe(false);
     expect(wrapper.find('[aria-label="Edit Z2 · Endurance"]').exists()).toBe(false);
     expect(wrapper.get('[aria-label="Remove Z2 · Endurance"]').element).toBeTruthy();
 
-    await wrapper.get('[aria-label="Done editing summary"]').trigger("click");
+    await wrapper.get('[aria-label="Done editing"]').trigger("click");
     expect(wrapper.find('[aria-label="Step duration hours"]').exists()).toBe(false);
     expect(wrapper.find(".recap").exists()).toBe(true);
   });
 
-  it("edits the markdown description with the title card", async () => {
+  it("edits the markdown description", async () => {
     const wrapper = factory();
 
-    await wrapper.get('[aria-label="Edit title"]').trigger("click");
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
     await wrapper.get('[aria-label="Description"]').setValue("Hold **Z2** on the climbs.");
-    await wrapper.get('[aria-label="Done editing title"]').trigger("click");
+    await wrapper.get('[aria-label="Done editing"]').trigger("click");
 
     expect(wrapper.get('[aria-label="Workout"] .description-title').text()).toBe("Description");
     expect(wrapper.props("modelValue").notes).toBe("Hold **Z2** on the climbs.");
@@ -198,7 +308,7 @@ describe("PlannedWorkoutEditor", () => {
   it("shows Untitled in the title field when the name is empty", async () => {
     const wrapper = factory({ ...draft(), name: "" });
 
-    await wrapper.get('[aria-label="Edit title"]').trigger("click");
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
     expect(wrapper.get('[aria-label="Title"]').attributes("placeholder")).toBe("Untitled");
     expect((wrapper.get('[aria-label="Title"]').element as HTMLInputElement).value).toBe("");
   });
@@ -206,7 +316,7 @@ describe("PlannedWorkoutEditor", () => {
   it("caps the summary distance at 9999.9 km", async () => {
     const wrapper = factory();
 
-    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
     const distance = wrapper.get('[aria-label="Distance in kilometres"]');
     await distance.setValue("12345");
     await distance.trigger("blur");
@@ -230,7 +340,7 @@ describe("PlannedWorkoutEditor", () => {
   it("emits an updated group from the summary editor", async () => {
     const wrapper = factory();
 
-    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
     await wrapper.get('[aria-label="Group: Endurance"]').trigger("click");
     await wrapper
       .findAll(".option")
@@ -249,7 +359,7 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.find('[aria-label="TSS definition"]').exists()).toBe(true);
     expect(wrapper.find('[aria-label="IF definition"]').exists()).toBe(true);
 
-    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
     const cells = wrapper.findAll(".summary-fields > *");
     expect(cells.map((cell) => cell.get(".caption").text())).toEqual([
       "Time",
@@ -345,7 +455,7 @@ describe("PlannedWorkoutEditor", () => {
     const wrapper = factory(repeatDraft());
     await openLayout(wrapper);
 
-    await wrapper.get('[aria-label="Edit summary"]').trigger("click");
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
 
     expect(wrapper.get('[aria-label="Repeat count"]').element).toBeTruthy();
     expect(wrapper.findAll(".repeat-steps .block-fields")).toHaveLength(2);
@@ -353,7 +463,7 @@ describe("PlannedWorkoutEditor", () => {
     expect(wrapper.find('[aria-label="Edit repeated block"]').exists()).toBe(false);
     expect(wrapper.get('[aria-label="Remove repeated block"]').element).toBeTruthy();
 
-    await wrapper.get('[aria-label="Done editing summary"]').trigger("click");
+    await wrapper.get('[aria-label="Done editing"]').trigger("click");
     expect(wrapper.find('[aria-label="Repeat count"]').exists()).toBe(false);
     expect(wrapper.findAll(".repeat-steps .recap")).toHaveLength(2);
   });
@@ -514,5 +624,22 @@ describe("PlannedWorkoutEditor", () => {
 
     expect(wrapper.find(".power-bar").exists()).toBe(false);
     expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("57.5% MAP");
+  });
+
+  it("hides section editors when read-only", () => {
+    const wrapper = mount(PlannedWorkoutEditor, {
+      props: {
+        modelValue: draft(),
+        group: "endurance",
+        ftpWatts: 300,
+        mapWatts: 400,
+        readOnly: true,
+        revealBlockLayout: true,
+      },
+    });
+
+    expect(wrapper.find('[aria-label="Edit"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Add block"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-label="Workout"]').text()).toContain("Endurance");
   });
 });

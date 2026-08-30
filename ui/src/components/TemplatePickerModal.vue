@@ -245,6 +245,7 @@ watch(selected, (template) => {
           :group-editable="selected === null"
           :ftp-watts="ftpWatts"
           :map-watts="mapWatts"
+          :ride-type="selected?.name"
           :reveal-block-layout="selected !== null"
           data-testid="planned-workout-editor"
           @update:model-value="updateOverrides"

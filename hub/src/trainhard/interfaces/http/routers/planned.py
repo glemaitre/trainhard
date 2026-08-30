@@ -9,6 +9,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from trainhard.domain.athletes.service import threshold_event_effective_on
 from trainhard.domain.identity.service import require_athlete_access
@@ -241,8 +242,7 @@ def _planned_to_out(row: PlannedWorkout, session: Session) -> PlannedWorkoutOut:
         map_used=row.map_used,
         notes=row.notes,
         created_at=row.created_at,
-        template_name=snapshot.get("name")
-        or (catalog.name if catalog is not None else legacy.name if legacy else None),
+        template_name=catalog.name if catalog is not None else legacy.name if legacy else None,
         template_category=(
             _legacy_category(catalog)
             if catalog is not None
@@ -614,13 +614,21 @@ def patch_planned_workout(
     if row.completed_workout_id is not None:
         raise HTTPException(status_code=409, detail="Linked planned workouts cannot be edited")
 
-    structural_fields = {"template_id", "name", "total_duration_s", "distance_m", "block_layout"}
-    if row.session_type_id is not None and body.model_fields_set & structural_fields:
+    converting_session_type = (
+        row.session_type_id is not None and "template_id" in body.model_fields_set
+    )
+    if (
+        row.session_type_id is not None
+        and not converting_session_type
+        and body.model_fields_set & {"total_duration_s", "distance_m", "block_layout"}
+    ):
         raise HTTPException(
             status_code=400, detail="Session-type plans do not support snapshot overrides"
         )
 
-    if row.session_type_id is None:
+    if row.session_type_id is None or converting_session_type:
+        if converting_session_type:
+            row.session_type_id = None
         template_id = (
             body.template_id if "template_id" in body.model_fields_set else row.template_id
         )
@@ -681,6 +689,13 @@ def patch_planned_workout(
             distance_m=distance_m,
         )
         row.template_id = template_id
+    elif "name" in body.model_fields_set:
+        params = dict(row.params or {})
+        snapshot = dict(params.get("snapshot") or {})
+        snapshot["name"] = body.name.strip() if body.name else None
+        params["snapshot"] = snapshot
+        row.params = params
+        flag_modified(row, "params")
 
     if body.planned_day is not None:
         row.planned_day = body.planned_day

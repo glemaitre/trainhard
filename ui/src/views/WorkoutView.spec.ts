@@ -372,6 +372,7 @@ describe("WorkoutView", () => {
     expect(wrapper.find(".workspace").exists()).toBe(true);
     expect(wrapper.findAll(".panel-item").map((item) => item.text())).toEqual([
       "Overview",
+      "Block layout",
       "Map",
       "Measurements",
       "Power",
@@ -425,7 +426,7 @@ describe("WorkoutView", () => {
       .findAll(".panel-item")
       .filter((item) => item.attributes("disabled") !== undefined)
       .map((item) => item.text());
-    expect(disabled).toEqual(["Power", "Heart rate", "Cadence", "Laps"]);
+    expect(disabled).toEqual(["Block layout", "Power", "Heart rate", "Cadence", "Laps"]);
   });
 
   it("drops the workspace shell and the title block when embedded", async () => {
@@ -446,6 +447,7 @@ describe("WorkoutView", () => {
     expect(overview.find(".overview-main .notes").text()).toContain(
       "Three by twelve at threshold."
     );
+    expect(overview.find(".block-layout").exists()).toBe(false);
     expect(overview.find(".overview-main .overview-stats .stats-inline").exists()).toBe(true);
     const values = overview.findAll(".stat-big .value").map((el) => el.text());
     expect(values).toContain("30.00 km");
@@ -458,6 +460,7 @@ describe("WorkoutView", () => {
     const overview = card(wrapper, "Overview");
 
     expect(overview.find(".overview-main .notes").exists()).toBe(false);
+    expect(overview.find(".block-layout").exists()).toBe(false);
     expect(overview.text()).not.toContain("Three by twelve at threshold.");
     expect(overview.find('[aria-label="Edit notes"]').exists()).toBe(false);
   });
@@ -484,6 +487,27 @@ describe("WorkoutView", () => {
       description: "Held **Z2**.",
       template_id: "endurance-id",
     });
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+  });
+
+  it("saves the title from the heading pen and refreshes the breadcrumb", async () => {
+    vi.mocked(api.patchWorkout).mockImplementation((_id, body) =>
+      Promise.resolve({
+        ...workoutDetail(7),
+        title: typeof body.title === "string" ? body.title : "Sweet spot 7",
+      })
+    );
+    const { crumb } = useBreadcrumb();
+    const { wrapper } = await mountWorkout();
+
+    await wrapper.get('[aria-label="Edit title"]').trigger("click");
+    await wrapper.get('[aria-label="Title"]').setValue("Tuesday endurance");
+    await wrapper.get('[aria-label="Done editing title"]').trigger("click");
+    await flushPromises();
+
+    expect(api.patchWorkout).toHaveBeenCalledWith(7, { title: "Tuesday endurance" });
+    expect(wrapper.get(".bar-heading .bar-title").text()).toBe("Tuesday endurance");
+    expect(crumb.value?.current).toBe("Tuesday endurance");
   });
 
   it("traces the tagged session targets over the ride and scores time in band", async () => {
@@ -504,6 +528,31 @@ describe("WorkoutView", () => {
     // The 1h template is stretched over the ride, so 0.9 FTP lands at 180 W.
     expect(power.findComponent(MetricChart).props("overlayYs")).toEqual([180, 180]);
     expect(power.get(".overlay-note").text()).toBe("Long ride targets · 50% in band");
+  });
+
+  it("keeps the tagged session block layout behind the overview toggle, above the map", async () => {
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      template_id: "endurance-id",
+      template_name: "Long ride",
+      template_group: "endurance",
+    });
+    const { wrapper } = await mountWorkout();
+    const overview = card(wrapper, "Overview");
+
+    expect(overview.find("#block-overview-layout").exists()).toBe(false);
+
+    await overview.find(".more").trigger("click");
+
+    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual([
+      "Block layout",
+      "Map",
+      "Measurements",
+    ]);
+    expect(overview.get("#block-overview-layout .step-card .title-text").text()).toContain(
+      "Z3 · Tempo"
+    );
+    expect(overview.find('.step-card [aria-label^="Edit "]').exists()).toBe(false);
   });
 
   it("uses the canonical actual TSS instead of the FIT session estimate", async () => {

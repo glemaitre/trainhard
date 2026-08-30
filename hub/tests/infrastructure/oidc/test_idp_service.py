@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import httpx
 import pytest
-
 from trainhard.common.config import Settings
 from trainhard.domain.exceptions import UnauthorizedError
 from trainhard.infrastructure.auth import token_handlers
@@ -98,7 +97,9 @@ def test_decode_oidc_token_rejects_revoked_jwt(
     monkeypatch.setattr(
         token_handlers,
         "_jwks_client",
-        lambda uri: type("C", (), {"get_signing_key_from_jwt": lambda self, t: type("K", (), {"key": "k"})()})(),
+        lambda uri: type(
+            "C", (), {"get_signing_key_from_jwt": lambda self, t: type("K", (), {"key": "k"})()}
+        )(),
     )
     monkeypatch.setattr(
         token_handlers.jwt,
@@ -129,7 +130,9 @@ def test_decode_oidc_token_can_skip_introspection(
     monkeypatch.setattr(
         token_handlers,
         "_jwks_client",
-        lambda uri: type("C", (), {"get_signing_key_from_jwt": lambda self, t: type("K", (), {"key": "k"})()})(),
+        lambda uri: type(
+            "C", (), {"get_signing_key_from_jwt": lambda self, t: type("K", (), {"key": "k"})()}
+        )(),
     )
     monkeypatch.setattr(
         token_handlers.jwt,

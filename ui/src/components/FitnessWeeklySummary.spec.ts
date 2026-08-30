@@ -28,6 +28,7 @@ const workouts: WorkoutSummary[] = [
     tss_actual: 72,
     elevation_gain_m: 650,
     has_file: true,
+    template_group: null,
   },
   {
     workout_id: 2,
@@ -43,6 +44,7 @@ const workouts: WorkoutSummary[] = [
     tss_actual: null,
     elevation_gain_m: 100,
     has_file: false,
+    template_group: null,
   },
 ];
 

@@ -23,6 +23,10 @@ const emit = defineEmits<{
 const router = useRouter();
 
 const copied = ref(false);
+const detail = ref<{ save: () => Promise<void>; setTitle: (value: string) => void } | null>(null);
+const editable = ref(false);
+const editingTitle = ref(false);
+const plannedTitle = ref("");
 /** Start time from the loaded workout; the calendar only knows the day. */
 const loadedWhenLabel = ref("");
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -35,6 +39,7 @@ const whenLabel = computed(
 );
 const hasPrevious = computed(() => index.value > 0);
 const hasNext = computed(() => index.value >= 0 && index.value < props.activities.length - 1);
+const headingTitle = computed(() => plannedTitle.value || props.activity?.title || "");
 
 const canonicalRoute = computed<RouteLocationRaw | null>(() => {
   const activity = props.activity;
@@ -76,6 +81,9 @@ watch(
   () => {
     copied.value = false;
     loadedWhenLabel.value = "";
+    editable.value = false;
+    editingTitle.value = false;
+    plannedTitle.value = "";
   }
 );
 
@@ -112,7 +120,17 @@ onBeforeUnmount(() => {
           ]"
           aria-hidden="true"
         />
-        <strong>{{ activity.title }}</strong>
+        <input
+          v-if="editingTitle"
+          class="title-input"
+          aria-label="Title"
+          placeholder="Untitled"
+          :value="plannedTitle"
+          @input="detail?.setTitle(($event.target as HTMLInputElement).value)"
+        />
+        <strong v-else :class="{ editable: activity.kind === 'planned' && editable }">
+          {{ headingTitle }}
+        </strong>
         <span class="when">{{ whenLabel }}</span>
       </div>
     </template>
@@ -120,9 +138,14 @@ onBeforeUnmount(() => {
     <PlannedSessionDetail
       v-if="activity?.kind === 'planned'"
       :key="activity.key"
+      ref="detail"
+      embedded
       :athlete-id="activity.athleteId"
       :planned-id="activity.plannedId"
       @changed="emit('changed')"
+      @update:editable="editable = $event"
+      @update:editing="editingTitle = $event"
+      @update:title="plannedTitle = $event"
     />
     <WorkoutView
       v-else-if="activity?.kind === 'workout'"
@@ -130,6 +153,7 @@ onBeforeUnmount(() => {
       :workout-id="String(activity.workoutId)"
       embedded
       @when="(label) => (loadedWhenLabel = label)"
+      @changed="emit('changed')"
     />
   </SideDrawer>
 </template>
@@ -146,6 +170,36 @@ onBeforeUnmount(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.drawer-title strong.editable {
+  text-decoration: underline;
+  text-decoration-color: var(--color-brand);
+  text-decoration-thickness: var(--stroke-width-lg);
+  text-underline-offset: var(--numbers-4);
+}
+
+.drawer-title .title-input {
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 0 var(--numbers-6) var(--numbers-4);
+  border: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  border-bottom: var(--stroke-width-lg) solid var(--color-brand);
+  margin: 0 calc(var(--numbers-6) * -1) calc(var(--numbers-4) * -1);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.drawer-title .title-input:hover,
+.drawer-title .title-input:focus {
+  background: var(--background-hover);
+}
+
+.drawer-title .title-input::placeholder {
+  color: var(--content-muted);
+  opacity: 1;
 }
 
 .drawer-title .when {

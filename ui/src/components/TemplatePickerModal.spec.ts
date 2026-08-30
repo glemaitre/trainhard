@@ -174,17 +174,22 @@ describe("TemplatePickerModal", () => {
     const workout = document.body.querySelector('[aria-label="Workout"]')!;
     const summary = document.body.querySelector('[aria-label="Workout summary"]')!;
     expect(workout.textContent).toContain("Untitled");
+    expect(workout.querySelector(".title-section")?.textContent).toContain("Untitled");
+    const idleTitle = workout.querySelector(".title-value") as HTMLElement;
+    expect(getComputedStyle(idleTitle).textDecorationLine).not.toBe("underline");
+    expect(workout.querySelector(".ride-type .picker-list")).toBeNull();
+    expect(workout.querySelector(".ride-type")?.textContent).toContain("Endurance");
     expect(summary.textContent).toContain("Endurance");
     expect(summary.textContent).toContain("1h00");
     expect(summary.querySelector(".block-layout")).toBeNull();
-    expect(
-      document.body.querySelector('[aria-label="Workout summary"] .more .text')?.textContent
-    ).toBe("See more");
+    expect(document.body.querySelector('[aria-label="Workout"] .more .text')?.textContent).toBe(
+      "See more"
+    );
     expect(
       document.body.querySelector<HTMLButtonElement>('[data-testid="clear-template"]')?.disabled
     ).toBe(true);
 
-    document.body.querySelector<HTMLButtonElement>('[aria-label="Edit summary"]')?.click();
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Edit"]')?.click();
     await flushPromises();
 
     await new DOMWrapper(
@@ -194,9 +199,10 @@ describe("TemplatePickerModal", () => {
       .find((button) => button.textContent?.includes("Sprint"))
       ?.click();
     await flushPromises();
-    document.body.querySelector<HTMLButtonElement>('[aria-label="Edit title"]')?.click();
-    await flushPromises();
-    await new DOMWrapper(document.body.querySelector("input[required]")!).setValue("Solo ride");
+    expect(workout.querySelector(".ride-type")?.textContent).toContain("Sprint");
+    await new DOMWrapper(document.body.querySelector('[aria-label="Title"]')!).setValue(
+      "Solo ride"
+    );
 
     document.body.querySelector<HTMLButtonElement>('[data-testid="add-to-calendar"]')?.click();
     await flushPromises();
@@ -229,16 +235,19 @@ describe("TemplatePickerModal", () => {
         (button) => button.getAttribute("aria-label") === "Power interval"
       )?.textContent
     ).toContain("VO2 set");
+    expect(document.body.querySelector(".ride-type")?.textContent).toContain("VO2 set");
+    expect(document.body.querySelector(".ride-type")?.textContent).toContain("Power interval");
     expect(document.body.querySelector(".block-layout h3")?.textContent).toBe("Block layout");
-    expect(
-      document.body.querySelector('[aria-label="Workout summary"] .more .text')?.textContent
-    ).toBe("See less");
+    expect(document.body.querySelector('[aria-label="Workout"] .more .text')?.textContent).toBe(
+      "See less"
+    );
 
-    document.body.querySelector<HTMLButtonElement>('[aria-label="Edit title"]')?.click();
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Edit"]')?.click();
     await flushPromises();
-    await new DOMWrapper(document.body.querySelector("input[required]")!).setValue("Tuesday VO2");
-    document.body.querySelector<HTMLButtonElement>('[aria-label="Edit summary"]')?.click();
-    await flushPromises();
+    await new DOMWrapper(document.body.querySelector('[aria-label="Title"]')!).setValue(
+      "Tuesday VO2"
+    );
+    expect(document.body.querySelector(".ride-type")?.textContent).toContain("VO2 set");
     await new DOMWrapper(
       document.body.querySelector('[aria-label="Total time minutes"]')!
     ).setValue("15");
@@ -319,9 +328,9 @@ describe("TemplatePickerModal", () => {
       "Endurance"
     );
     expect(document.body.querySelector('[aria-label="Workout summary"] .block-layout')).toBeNull();
-    expect(
-      document.body.querySelector('[aria-label="Workout summary"] .more .text')?.textContent
-    ).toBe("See more");
+    expect(document.body.querySelector('[aria-label="Workout"] .more .text')?.textContent).toBe(
+      "See more"
+    );
     expect(clear.disabled).toBe(true);
   });
 });

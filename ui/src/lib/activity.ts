@@ -24,5 +24,5 @@ export type ActivityDescriptor =
       workoutId: number;
       day: string;
       title: string;
-      group: null;
+      group: TemplateGroup | null;
     };

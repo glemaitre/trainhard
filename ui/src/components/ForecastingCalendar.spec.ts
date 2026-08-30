@@ -43,6 +43,7 @@ const workout: WorkoutSummary = {
   tss_actual: 70,
   elevation_gain_m: 400,
   has_file: true,
+  template_group: null,
 };
 
 const template: WorkoutTemplate = {
@@ -85,17 +86,25 @@ function freezeToday() {
 const wrappers: ReturnType<typeof mount>[] = [];
 
 async function mountCalendar(
-  loaders: { loadPlanned?: ReturnType<typeof vi.fn>; loadWorkouts?: ReturnType<typeof vi.fn> } = {}
+  loaders: {
+    loadPlanned?: ReturnType<typeof vi.fn>;
+    loadWorkouts?: ReturnType<typeof vi.fn>;
+    deletePlanned?: ReturnType<typeof vi.fn>;
+    deleteWorkout?: ReturnType<typeof vi.fn>;
+  } = {}
 ) {
   const loadPlanned = loaders.loadPlanned ?? vi.fn().mockResolvedValue([planned]);
   const loadWorkouts = loaders.loadWorkouts ?? vi.fn().mockResolvedValue([workout]);
+  const deletePlanned = loaders.deletePlanned ?? vi.fn();
+  const deleteWorkout = loaders.deleteWorkout ?? vi.fn();
   const wrapper = mount(ForecastingCalendar, {
     props: {
       athleteId: "a1",
       loadPlanned,
       loadWorkouts,
       loadTemplates: vi.fn().mockResolvedValue([]),
-      deletePlanned: vi.fn(),
+      deletePlanned,
+      deleteWorkout,
       createPlanned: vi.fn(),
     },
     global: { stubs: { RouterLink: RouterLinkStub } },
@@ -103,7 +112,7 @@ async function mountCalendar(
   });
   wrappers.push(wrapper);
   await flushPromises();
-  return { wrapper, loadPlanned, loadWorkouts };
+  return { wrapper, loadPlanned, loadWorkouts, deletePlanned, deleteWorkout };
 }
 
 async function clickWeeks(
@@ -120,6 +129,7 @@ async function clickWeeks(
 
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
+  document.body.querySelectorAll(".confirm-dialog").forEach((node) => node.remove());
   vi.useRealTimers();
 });
 
@@ -208,8 +218,7 @@ describe("ForecastingCalendar", () => {
 
   it("reports a removed session so the forecast can catch up", async () => {
     freezeToday();
-    vi.stubGlobal("confirm", () => true);
-    const { wrapper, loadPlanned } = await mountCalendar();
+    const { wrapper, loadPlanned, deletePlanned } = await mountCalendar();
     loadPlanned.mockClear();
 
     const sweetSpot = wrapper
@@ -218,8 +227,83 @@ describe("ForecastingCalendar", () => {
     await sweetSpot.get('[aria-label="Remove planned workout"]').trigger("click");
     await flushPromises();
 
-    expect(wrapper.props("deletePlanned")).toHaveBeenCalledWith(9);
+    expect(document.body.querySelector('[aria-label="Remove workout"]')?.textContent).toContain(
+      'Are you sure you want to remove "Sweet spot"?'
+    );
+    document.body.querySelector<HTMLButtonElement>(".confirm-dialog .confirm")?.click();
+    await flushPromises();
+
+    expect(deletePlanned).toHaveBeenCalledWith(9);
     expect(loadPlanned).toHaveBeenCalledWith("2026-07-20", "2026-10-18");
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+  });
+
+  it("leaves a planned session in place when the remove dialog is cancelled", async () => {
+    freezeToday();
+    const { wrapper, deletePlanned } = await mountCalendar();
+
+    const sweetSpot = wrapper
+      .findAll(".entry")
+      .find((entry) => entry.text().includes("Sweet spot"))!;
+    await sweetSpot.get('[aria-label="Remove planned workout"]').trigger("click");
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>(".confirm-dialog .ghost")?.click();
+    await flushPromises();
+
+    expect(deletePlanned).not.toHaveBeenCalled();
+    expect(wrapper.emitted("changed")).toBeUndefined();
+    expect(document.body.querySelector('[aria-label="Remove workout"]')).toBeNull();
+  });
+
+  it("removes an unplanned ride after confirmation", async () => {
+    freezeToday();
+    const { wrapper, loadWorkouts, deleteWorkout, deletePlanned } = await mountCalendar();
+    loadWorkouts.mockClear();
+
+    const endurance = wrapper
+      .findAll(".entry")
+      .find((entry) => entry.text().includes("Endurance"))!;
+    await endurance.get('[aria-label="Remove completed workout"]').trigger("click");
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>(".confirm-dialog .confirm")?.click();
+    await flushPromises();
+
+    expect(deleteWorkout).toHaveBeenCalledWith(44);
+    expect(deletePlanned).not.toHaveBeenCalled();
+    expect(loadWorkouts).toHaveBeenCalledWith("2026-07-20", "2026-10-18");
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+  });
+
+  it("removes a completed-as-planned chip by deleting the ride then the plan", async () => {
+    freezeToday();
+    const deletePlanned = vi.fn();
+    const deleteWorkout = vi.fn();
+    const { wrapper } = await mountCalendar({
+      loadPlanned: vi.fn().mockResolvedValue([
+        {
+          ...planned,
+          planned_day: "2026-08-22",
+          completed_workout_id: 44,
+        },
+      ]),
+      deletePlanned,
+      deleteWorkout,
+    });
+
+    const sweetSpot = wrapper
+      .findAll(".entry")
+      .find((entry) => entry.text().includes("Sweet spot"))!;
+    expect(sweetSpot.classes()).toContain("matched");
+    await sweetSpot.get('[aria-label="Remove completed workout"]').trigger("click");
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>(".confirm-dialog .confirm")?.click();
+    await flushPromises();
+
+    expect(deleteWorkout.mock.invocationCallOrder[0]).toBeLessThan(
+      deletePlanned.mock.invocationCallOrder[0]
+    );
+    expect(deleteWorkout).toHaveBeenCalledWith(44);
+    expect(deletePlanned).toHaveBeenCalledWith(9);
     expect(wrapper.emitted("changed")).toHaveLength(1);
   });
 
@@ -290,6 +374,26 @@ describe("ForecastingCalendar", () => {
 
     expect(entry.attributes("style")).toContain(
       "border-left-color: var(--workout-group-cadence-force)"
+    );
+  });
+
+  it("colours an unmatched ride from its tagged session group", async () => {
+    freezeToday();
+    const { wrapper } = await mountCalendar({
+      loadPlanned: vi.fn().mockResolvedValue([]),
+      loadWorkouts: vi
+        .fn()
+        .mockResolvedValue([
+          { ...workout, template_group: "power_interval", title: "Maximal Aerobic Power — Short" },
+        ]),
+    });
+    const entry = wrapper
+      .findAll(".entry")
+      .find((candidate) => candidate.text().includes("Maximal Aerobic Power"))!;
+
+    expect(entry.classes()).toContain("actual");
+    expect(entry.attributes("style")).toContain(
+      "border-left-color: var(--workout-group-power-interval)"
     );
   });
 

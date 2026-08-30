@@ -170,6 +170,7 @@ class WorkoutSummaryOut(BaseModel):
     tss_actual: float | None
     elevation_gain_m: float | None
     has_file: bool
+    template_group: TemplateGroup | None = None
 
 
 class LapOut(BaseModel):
@@ -249,6 +250,7 @@ class WorkoutDetailOut(BaseModel):
 class WorkoutPatchIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    title: str | None = None
     description: str | None = None
     template_id: str | None = None
 

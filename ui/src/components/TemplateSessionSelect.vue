@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { WorkoutTemplate } from "../lib/api";
-import { compareCatalogTemplates, TEMPLATE_GROUPS, templateGroupColor } from "../lib/templateGroups";
+import {
+  compareCatalogTemplates,
+  TEMPLATE_GROUPS,
+  templateGroupColor,
+} from "../lib/templateGroups";
 import DropdownMenu from "./DropdownMenu.vue";
 import WorkoutBlockLayoutProfile from "./WorkoutBlockLayoutProfile.vue";
 

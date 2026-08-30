@@ -42,6 +42,17 @@ const entryStyle = computed(() => {
   const color = templateGroupColor(group);
   return color ? { borderLeftColor: color } : undefined;
 });
+
+/** Colour belongs to the group, so the icon alone says planned or done. */
+const status = computed(() =>
+  kind === "planned"
+    ? { icon: "fa-calendar-day", label: "Planned, not ridden yet" }
+    : { icon: "fa-circle-check", label: kind === "matched" ? "Completed as planned" : "Completed" }
+);
+
+const removeLabel = computed(() =>
+  kind === "planned" ? "Remove planned workout" : "Remove completed workout"
+);
 </script>
 
 <template>
@@ -57,25 +68,13 @@ const entryStyle = computed(() => {
   >
     <div class="head">
       <i
-        v-if="kind === 'matched'"
-        class="fa-solid fa-circle-check status-icon done"
-        title="Completed as planned"
-        aria-label="Completed as planned"
-      />
-      <i
-        v-else-if="kind === 'planned'"
-        class="fa-solid fa-calendar-day status-icon upcoming"
-        title="Planned, not ridden yet"
-        aria-label="Planned, not ridden yet"
+        class="fa-solid status-icon"
+        :class="status.icon"
+        :title="status.label"
+        :aria-label="status.label"
       />
       <span class="title">{{ label }}</span>
-      <button
-        v-if="kind === 'planned'"
-        type="button"
-        class="remove"
-        aria-label="Remove planned workout"
-        @click.stop="emit('remove')"
-      >
+      <button type="button" class="remove" :aria-label="removeLabel" @click.stop="emit('remove')">
         ×
       </button>
     </div>
@@ -125,6 +124,7 @@ const entryStyle = computed(() => {
   flex-direction: column;
   padding: var(--numbers-4) var(--numbers-4);
   border-radius: var(--numbers-1);
+  border-left: 3px solid var(--color-brand);
   background: var(--background-tertiary);
   color: var(--content-primary);
   cursor: pointer;
@@ -137,18 +137,6 @@ const entryStyle = computed(() => {
   outline-offset: calc(var(--numbers-1) * -1);
 }
 
-.entry.planned {
-  border-left: 3px solid var(--color-brand);
-}
-
-.entry.actual {
-  border-left: 3px solid var(--content-secondary);
-}
-
-.entry.matched {
-  border-left: 3px solid var(--content-positive);
-}
-
 .head {
   display: flex;
   min-width: 0;
@@ -158,15 +146,8 @@ const entryStyle = computed(() => {
 
 .status-icon {
   flex-shrink: 0;
-  font-size: var(--text-size-caption);
-}
-
-.status-icon.done {
-  color: var(--content-positive);
-}
-
-.status-icon.upcoming {
   color: var(--content-secondary);
+  font-size: var(--text-size-caption);
 }
 
 .title {
@@ -208,9 +189,13 @@ const entryStyle = computed(() => {
 
 .remove {
   flex-shrink: 0;
+  padding: 0;
   border: none;
   background: transparent;
   color: var(--content-tertiary);
   cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-caption);
+  line-height: var(--line-height-chip);
 }
 </style>

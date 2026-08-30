@@ -1,16 +1,18 @@
-import { flushPromises, mount } from "@vue/test-utils";
+import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/api", () => ({
   api: {
     plannedWorkout: vi.fn(),
     patchPlannedWorkout: vi.fn(),
+    workoutTemplates: vi.fn(),
     workout: vi.fn(),
     track: vi.fn(),
   },
 }));
 
-import { api, type PlannedWorkout } from "../../lib/api";
+import { api, type PlannedWorkout, type WorkoutTemplate } from "../../lib/api";
 import PlannedSessionDetail from "./PlannedSessionDetail.vue";
 
 const planned: PlannedWorkout = {
@@ -38,27 +40,116 @@ const planned: PlannedWorkout = {
   session_type_name: "Sweet spot",
 };
 
+const catalog: WorkoutTemplate[] = [
+  {
+    id: "endurance-id",
+    template_id: "endurance-id",
+    name: "Long ride",
+    group: "endurance",
+    category: "Endurance",
+    environment: "unspecified",
+    description: "",
+    default_duration_s: 3600,
+    default_distance_m: 30000,
+    block_layout: {
+      nodes: [
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 3600 },
+          power: { basis: "ftp", value: 0.65 },
+          cadence: null,
+        },
+      ],
+      duration_behavior: "fill",
+      default_power: { basis: "map", value: 0.575 },
+    },
+    archived_at: null,
+    created_at: "2026-08-01T00:00:00Z",
+    updated_at: "2026-08-01T00:00:00Z",
+    segments: [],
+    duration_h: 1,
+    intensity_factor: 0.7,
+    tss: 49,
+  },
+  {
+    id: "vo2-id",
+    template_id: "vo2-id",
+    name: "VO2 set",
+    group: "power_interval",
+    category: "Power interval",
+    environment: "unspecified",
+    description: "",
+    default_duration_s: 1800,
+    default_distance_m: null,
+    block_layout: {
+      nodes: [
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 180 },
+          power: { basis: "ftp", value: 1.15 },
+          cadence: null,
+        },
+      ],
+      duration_behavior: "fill",
+      default_power: { basis: "map", value: 0.575 },
+    },
+    archived_at: null,
+    created_at: "2026-08-01T00:00:00Z",
+    updated_at: "2026-08-01T00:00:00Z",
+    segments: [],
+    duration_h: 0.5,
+    intensity_factor: 1.05,
+    tss: 70,
+  },
+];
+
 const wrappers: ReturnType<typeof mount>[] = [];
 
+async function mountDetail(options: { embedded?: boolean; stubs?: Record<string, unknown> } = {}) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/", component: { template: "<div />" } },
+      { path: "/athletes/:athleteId", name: "athlete", component: { template: "<div />" } },
+      {
+        path: "/athletes/:athleteId/planned-workouts/:plannedId",
+        name: "planned-session",
+        component: { template: "<div />" },
+      },
+    ],
+  });
+  await router.push("/athletes/a1/planned-workouts/9");
+  await router.isReady();
+  const wrapper = mount(PlannedSessionDetail, {
+    props: { athleteId: "a1", plannedId: 9, embedded: options.embedded },
+    global: { plugins: [router], stubs: { WorkoutView: true, ...options.stubs } },
+  });
+  wrappers.push(wrapper);
+  await flushPromises();
+  return { wrapper, router };
+}
+
+function panelItem(wrapper: VueWrapper, label: string) {
+  return wrapper.findAll(".panel-item").find((candidate) => candidate.text() === label)!;
+}
+
 beforeEach(() => {
+  Element.prototype.scrollIntoView = vi.fn();
   vi.mocked(api.plannedWorkout).mockResolvedValue(planned);
   vi.mocked(api.patchPlannedWorkout).mockResolvedValue(planned);
+  vi.mocked(api.workoutTemplates).mockResolvedValue(catalog);
   vi.mocked(api.workout).mockResolvedValue({} as never);
   vi.mocked(api.track).mockResolvedValue({ points: [], laps: [], bounds: null } as never);
 });
 
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
+  vi.clearAllMocks();
 });
 
 describe("PlannedSessionDetail", () => {
   it("shows the plan estimates and notes", async () => {
-    const wrapper = mount(PlannedSessionDetail, {
-      props: { athleteId: "a1", plannedId: 9 },
-      global: { stubs: { WorkoutView: true } },
-    });
-    wrappers.push(wrapper);
-    await flushPromises();
+    const { wrapper } = await mountDetail();
 
     expect(wrapper.text()).toContain("Sweet spot");
     expect(wrapper.text()).toContain("40.0 km");
@@ -67,34 +158,78 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.find('[aria-label="TSS definition"]').exists()).toBe(true);
     expect(wrapper.find('[aria-label="IF definition"]').exists()).toBe(true);
     expect(wrapper.text()).toContain("Keep it steady.");
-    expect(wrapper.get(".notes .prose").html()).toContain("<strong>it</strong>");
+    expect(wrapper.get(".description .prose").html()).toContain("<strong>it</strong>");
     expect(wrapper.findComponent({ name: "WorkoutView" }).exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Workout"] .title-section').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Save"]').exists()).toBe(false);
+  });
+
+  it("wraps the page in the workspace shell", async () => {
+    const { wrapper } = await mountDetail();
+
+    expect(wrapper.get(".bar-title").text()).toContain("Sweet spot");
+    expect(wrapper.find(".heading-title").exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Edit title"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Save"]').exists()).toBe(false);
+    expect(wrapper.get(".bar-detail").text()).toContain("Aug");
+    expect(wrapper.findAll(".panel-item").map((item) => item.text())).toEqual([
+      "Overview",
+      "Block layout",
+    ]);
+    expect(panelItem(wrapper, "Block layout").attributes("disabled")).toBeDefined();
+  });
+
+  it("keeps Save off the workspace bar and the Overview card", async () => {
+    const { wrapper } = await mountDetail();
+
+    expect(wrapper.find(".bar-action").exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Save"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Discard changes"]').exists()).toBe(false);
+  });
+
+  it("goes back to the planning section", async () => {
+    const { wrapper, router } = await mountDetail();
+
+    await wrapper.get(".bar-back").trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.fullPath).toBe("/athletes/a1?section=planning#forecasting");
+  });
+
+  it("renders bare inside the drawer", async () => {
+    const { wrapper } = await mountDetail({ embedded: true });
+
+    expect(wrapper.find(".workspace").exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Edit title"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Save"]').exists()).toBe(false);
+
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
+    expect(wrapper.find('[aria-label="Title"]').exists()).toBe(false);
+    expect(wrapper.emitted("update:editing")?.at(-1)).toEqual([true]);
+    expect(wrapper.emitted("update:title")?.at(-1)).toEqual(["Sweet spot"]);
   });
 
   it("adds the linked workout experience after completion", async () => {
     vi.mocked(api.plannedWorkout).mockResolvedValue({ ...planned, completed_workout_id: 44 });
-    const wrapper = mount(PlannedSessionDetail, {
-      props: { athleteId: "a1", plannedId: 9 },
-      global: {
-        stubs: {
-          WorkoutView: {
-            name: "WorkoutView",
-            props: { hideDescription: { type: Boolean, default: false } },
-            template: '<div class="workout-stub" />',
-          },
+    const { wrapper } = await mountDetail({
+      stubs: {
+        WorkoutView: {
+          name: "WorkoutView",
+          props: { hideDescription: { type: Boolean, default: false } },
+          template: '<div class="workout-stub" />',
         },
       },
     });
-    wrappers.push(wrapper);
-    await flushPromises();
 
     expect(wrapper.text()).toContain("Completed activity");
     expect(wrapper.find(".workout-stub").exists()).toBe(true);
     expect(wrapper.findComponent({ name: "WorkoutView" }).props("hideDescription")).toBe(true);
-    expect(wrapper.text()).not.toContain("Edit");
+    expect(wrapper.find('[aria-label="Edit"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Edit title"]').exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Save"]').exists()).toBe(false);
   });
 
-  it("renders the full ordered block layout snapshot and thresholds", async () => {
+  it("renders the full ordered block layout snapshot", async () => {
     vi.mocked(api.plannedWorkout).mockResolvedValue({
       ...planned,
       template_group: "power_interval",
@@ -122,24 +257,45 @@ describe("PlannedSessionDetail", () => {
         },
       ],
     });
-    const wrapper = mount(PlannedSessionDetail, {
-      props: { athleteId: "a1", plannedId: 9 },
-      global: { stubs: { WorkoutView: true } },
-    });
-    wrappers.push(wrapper);
-    await flushPromises();
+    const { wrapper } = await mountDetail();
 
+    expect(wrapper.text()).toContain("MAP repeats");
     expect(wrapper.text()).toContain("Power interval");
-    expect(wrapper.text()).toContain("Threshold FTP");
-    expect(wrapper.text()).toContain("300 W");
-    expect(wrapper.text()).toContain("Threshold MAP");
+    expect(wrapper.find(".block-layout").exists()).toBe(false);
+
+    await wrapper.get('[aria-label="Workout"] .more').trigger("click");
     expect(wrapper.text()).toContain("80% MAP");
     expect(wrapper.text()).toContain("320 W");
     expect(wrapper.text()).toContain("100 rpm");
-    expect(wrapper.findAll(".block-layout li").map((row) => row.text())).toEqual([
-      expect.stringContaining("I4 · Threshold (SV2)"),
-      expect.stringContaining("250 W"),
-    ]);
+    expect(wrapper.text()).toContain("I4 · Threshold (SV2)");
+    expect(wrapper.text()).toContain("250 W");
+  });
+
+  it("opens the block layout from the side panel", async () => {
+    vi.mocked(api.plannedWorkout).mockResolvedValue({
+      ...planned,
+      snapshot_block_layout: [
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 3600 },
+          duration_s: 3600,
+          power: { basis: "ftp", value: 0.65 },
+          cadence: null,
+          resolved_watts: 195,
+          pct_ftp: 0.65,
+        },
+      ],
+    });
+    const { wrapper } = await mountDetail();
+
+    const layout = panelItem(wrapper, "Block layout");
+    expect(layout.attributes("disabled")).toBeUndefined();
+    expect(wrapper.find(".block-layout").exists()).toBe(false);
+
+    await layout.trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get(".block-layout h3").text()).toBe("Block layout");
   });
 
   it("patches an unlinked plan and emits changed", async () => {
@@ -160,29 +316,105 @@ describe("PlannedSessionDetail", () => {
     };
     vi.mocked(api.plannedWorkout).mockResolvedValue(snapshot);
     vi.mocked(api.patchPlannedWorkout).mockResolvedValue({ ...snapshot, snapshot_name: "Easy" });
-    const wrapper = mount(PlannedSessionDetail, {
-      props: { athleteId: "a1", plannedId: 9 },
-      attachTo: document.body,
-      global: {
-        stubs: { WorkoutView: true, teleport: true, transition: false },
-      },
+    const { wrapper } = await mountDetail();
+
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
+    expect(wrapper.find('[aria-label="Workout"] [aria-label="Title"]').exists()).toBe(false);
+    await wrapper.get('.bar-title [aria-label="Title"]').setValue("Easy");
+    expect(wrapper.find(".ride-type .picker-list").exists()).toBe(true);
+    expect(wrapper.get(".ride-type").text()).not.toContain("Easy");
+    await wrapper.get('[aria-label="Done editing"]').trigger("click");
+    await flushPromises();
+
+    expect(api.patchPlannedWorkout).toHaveBeenCalledWith("a1", 9, {
+      name: "Easy",
+      notes: "Keep **it** steady.",
     });
-    wrappers.push(wrapper);
+    expect(wrapper.emitted("changed")).toHaveLength(1);
+    expect(wrapper.get(".bar-title").text()).toContain("Easy");
+  });
+
+  it("falls back to the group when a plan was built without a template", async () => {
+    vi.mocked(api.plannedWorkout).mockResolvedValue({
+      ...planned,
+      session_type_id: null,
+      session_type_name: null,
+      template_id: null,
+      template_name: null,
+      template_group: "endurance",
+      snapshot_name: "Solo ride",
+    });
+    const { wrapper } = await mountDetail();
+
+    expect(wrapper.get(".bar-title").text()).toContain("Solo ride");
+    expect(wrapper.get(".ride-type .type-value").text()).toBe("Endurance");
+  });
+
+  it("names an uncataloged session from the plan itself", async () => {
+    vi.mocked(api.plannedWorkout).mockResolvedValue({
+      ...planned,
+      session_type_id: null,
+      session_type_name: null,
+      template_id: "archived-id",
+      template_name: "Retired ramp",
+      template_group: "power_interval",
+      snapshot_name: "Solo ride",
+    });
+    const { wrapper } = await mountDetail();
+
+    expect(wrapper.get(".ride-type .type-value").text()).toContain("Retired ramp");
+    expect(wrapper.get(".ride-type .type-value").text()).toContain("Power interval");
+    expect(wrapper.get(".ride-type .type-value").text()).not.toContain("Solo ride");
+  });
+
+  it("applies a catalog session and saves it when editing finishes", async () => {
+    const snapshot: PlannedWorkout = {
+      ...planned,
+      session_type_id: null,
+      template_id: "endurance-id",
+      template_name: "Long ride",
+      template_group: "endurance",
+      snapshot_name: "Easy spin",
+      snapshot_block_layout: [
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 3600 },
+          duration_s: 3600,
+          power: { basis: "ftp", value: 0.65 },
+          cadence: null,
+          resolved_watts: 195,
+          pct_ftp: 0.65,
+        },
+      ],
+    };
+    vi.mocked(api.plannedWorkout).mockResolvedValue(snapshot);
+    vi.mocked(api.patchPlannedWorkout).mockResolvedValue({
+      ...snapshot,
+      template_id: "vo2-id",
+      template_name: "VO2 set",
+      template_group: "power_interval",
+    });
+    const { wrapper } = await mountDetail({ embedded: true });
+
+    expect(wrapper.get(".ride-type .type-value").text()).toContain("Long ride");
+    expect(wrapper.get(".ride-type .type-value").text()).not.toContain("Easy spin");
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
+    await wrapper.get('[aria-label="Power interval"]').trigger("click");
+    await wrapper.get(".template").trigger("click");
     await flushPromises();
 
-    await wrapper.get(".edit").trigger("click");
-    await flushPromises();
-
-    await wrapper.get('#workout-session-editor-form [aria-label="Edit title"]').trigger("click");
-    await wrapper.get('#workout-session-editor-form [aria-label="Title"]').setValue("Easy");
-    await wrapper.get("#workout-session-editor-form").trigger("submit");
+    expect(wrapper.get(".block-layout h3").text()).toBe("Block layout");
+    expect(wrapper.text()).toContain("VO2");
+    await wrapper.get('[aria-label="Done editing"]').trigger("click");
     await flushPromises();
 
     expect(api.patchPlannedWorkout).toHaveBeenCalledWith(
       "a1",
       9,
-      expect.objectContaining({ name: "Easy", notes: "Keep **it** steady." })
+      expect.objectContaining({
+        name: "Easy spin",
+        template_id: "vo2-id",
+      })
     );
-    expect(wrapper.emitted("changed")).toHaveLength(1);
   });
 });

@@ -37,10 +37,15 @@ def test_patch_workout_description_and_template(
     patched = client.patch(
         f"/api/workouts/{workout_id}",
         headers=headers,
-        json={"description": "  Hold Z2.  ", "template_id": template["template_id"]},
+        json={
+            "title": "  Tuesday endurance  ",
+            "description": "  Hold Z2.  ",
+            "template_id": template["template_id"],
+        },
     )
     assert patched.status_code == 200, patched.text
     body = patched.json()
+    assert body["title"] == "Tuesday endurance"
     assert body["description"] == "Hold Z2."
     assert body["template_id"] == template["template_id"]
     assert body["template_name"] == template["name"]
@@ -49,9 +54,10 @@ def test_patch_workout_description_and_template(
     cleared = client.patch(
         f"/api/workouts/{workout_id}",
         headers=headers,
-        json={"description": "   ", "template_id": None},
+        json={"title": "   ", "description": "   ", "template_id": None},
     )
     assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["title"] is None
     assert cleared.json()["description"] is None
     assert cleared.json()["template_id"] is None
     assert cleared.json()["template_name"] is None
@@ -146,5 +152,93 @@ def test_patch_workout_access(
         f"/api/workouts/{workout_id}",
         headers={"Authorization": f"Bearer {intruder['token']}"},
         json={"description": "stolen"},
+    )
+    assert forbidden.status_code == 403
+
+
+def test_delete_workout(client: TestClient, registered_user: dict[str, str]) -> None:
+    headers = _headers(registered_user)
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    workout_id = uuid.uuid4().int % 10**9
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=uuid.UUID(athlete_id),
+                workout_day=date(2026, 8, 27),
+                title="Outdoor ride",
+                completed=True,
+            )
+        )
+
+    deleted = client.delete(f"/api/workouts/{workout_id}", headers=headers)
+    assert deleted.status_code == 204, deleted.text
+    missing = client.get(f"/api/workouts/{workout_id}", headers=headers)
+    assert missing.status_code == 404
+
+
+def test_delete_workout_unlinks_plan(client: TestClient, registered_user: dict[str, str]) -> None:
+    headers = _headers(registered_user)
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    templates = client.get("/api/workout-templates", headers=headers).json()
+    planned = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={"template_id": templates[0]["template_id"], "planned_day": date.today().isoformat()},
+    )
+    assert planned.status_code == 200, planned.text
+    planned_id = planned.json()["id"]
+    workout_id = uuid.uuid4().int % 10**9
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=uuid.UUID(athlete_id),
+                completed=True,
+            )
+        )
+    linked = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}/link",
+        headers=headers,
+        json={"workout_id": workout_id},
+    )
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["completed_workout_id"] == workout_id
+
+    deleted = client.delete(f"/api/workouts/{workout_id}", headers=headers)
+    assert deleted.status_code == 204, deleted.text
+
+    remaining = client.get(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}",
+        headers=headers,
+    )
+    assert remaining.status_code == 200, remaining.text
+    assert remaining.json()["completed_workout_id"] is None
+
+
+def test_delete_workout_access(
+    client: TestClient,
+    registered_user: dict[str, str],
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    headers = _headers(registered_user)
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    workout_id = uuid.uuid4().int % 10**9
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=uuid.UUID(athlete_id),
+                completed=True,
+            )
+        )
+
+    missing = client.delete("/api/workouts/999999999", headers=headers)
+    assert missing.status_code == 404
+
+    intruder = make_user(role="athlete")
+    forbidden = client.delete(
+        f"/api/workouts/{workout_id}",
+        headers={"Authorization": f"Bearer {intruder['token']}"},
     )
     assert forbidden.status_code == 403

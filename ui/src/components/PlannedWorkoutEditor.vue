@@ -7,6 +7,7 @@ import type {
   PowerTarget,
   TemplateGroup,
   BlockLayout,
+  WorkoutTemplate,
 } from "../lib/api";
 import { fmtDuration, fmtKm, fmtNumber } from "../lib/format";
 import {
@@ -34,6 +35,7 @@ import BlockLayoutStepCard from "./BlockLayoutStepCard.vue";
 import MarkdownNote from "./MarkdownNote.vue";
 import MetricHint from "./MetricHint.vue";
 import PowerTargetFields from "./PowerTargetFields.vue";
+import TemplateSessionSelect from "./TemplateSessionSelect.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -42,33 +44,74 @@ const props = withDefaults(
     groupEditable?: boolean;
     ftpWatts?: number | null;
     mapWatts?: number | null;
+    tss?: number | null;
+    intensityFactor?: number | null;
     revealBlockLayout?: boolean;
     startEditing?: boolean;
+    readOnly?: boolean;
+    layoutEditable?: boolean;
+    rideType?: string | null;
+    /** Hosts with a heading of their own edit the title there instead. */
+    titleInCard?: boolean;
+    templates?: WorkoutTemplate[];
+    templateId?: string | null;
   }>(),
-  { groupEditable: true, revealBlockLayout: false, startEditing: false }
+  {
+    groupEditable: true,
+    revealBlockLayout: false,
+    startEditing: false,
+    readOnly: false,
+    layoutEditable: true,
+    rideType: null,
+    titleInCard: true,
+    templates: () => [],
+    templateId: null,
+  }
 );
 const emit = defineEmits<{
   "update:modelValue": [value: PlannedWorkoutPatch];
   "update:group": [value: TemplateGroup];
+  "update:editing": [value: boolean];
+  "update:templateId": [value: string | null];
 }>();
 
-const editingTitle = ref(props.startEditing);
-const editingMetrics = ref(props.startEditing);
+const editing = ref(props.startEditing && !props.readOnly);
 const editingRepeat = ref<number | null>(null);
 const pendingRepeatRemove = ref<number | null>(null);
 const summaryCard = ref<{ expand: () => void; collapse: () => void } | null>(null);
+
+const canEditTitle = computed(() => !props.readOnly);
+const canEditLayout = computed(() => !props.readOnly && props.layoutEditable);
+const editingTitle = computed(() => editing.value && canEditTitle.value);
+const editingMetrics = computed(() => editing.value && canEditLayout.value);
+const hasLayout = computed(() => props.modelValue.block_layout != null);
 
 const groupOptions = computed<MenuSelectOption[]>(() =>
   TEMPLATE_GROUPS.map((item) => ({ value: item.value, label: item.label }))
 );
 const groupLabel = computed(() => templateGroupLabel(props.group) ?? props.group);
 const groupColor = computed(() => templateGroupColor(props.group) ?? "var(--color-brand)");
+const selectedTemplate = computed(
+  () => props.templates.find((template) => template.template_id === props.templateId) ?? null
+);
+const rideTypeTitle = computed(
+  () => selectedTemplate.value?.name.trim() || props.rideType?.trim() || groupLabel.value
+);
+const showRideTypeGroup = computed(() => rideTypeTitle.value !== groupLabel.value);
+const editingRideType = computed(() => editingTitle.value && props.templates.length > 0);
 
 const blockLayout = computed<BlockLayout>(() =>
   normalizeBlockLayout(props.modelValue.block_layout ?? fallbackBlockLayout())
 );
 
 const estimate = computed(() => {
+  if (!hasLayout.value) {
+    return {
+      duration_s: props.modelValue.total_duration_s ?? 0,
+      intensity_factor: props.intensityFactor ?? 0,
+      tss: props.tss ?? 0,
+    };
+  }
   try {
     return estimateBlockLayout(
       expandBlockLayout(JSON.parse(JSON.stringify(blockLayout.value)) as BlockLayout, {
@@ -220,207 +263,228 @@ watch(
   },
   { immediate: true }
 );
+
+watch(editing, (value) => emit("update:editing", value), { immediate: true });
+
+watch(
+  () => [props.readOnly, props.layoutEditable] as const,
+  ([readOnly, layoutEditable]) => {
+    if (readOnly) editing.value = false;
+    if (readOnly || !layoutEditable) editingRepeat.value = null;
+  }
+);
+
+defineExpose({
+  expand: () => summaryCard.value?.expand(),
+  collapse: () => summaryCard.value?.collapse(),
+});
 </script>
 
 <template>
   <div class="planned-workout-editor">
     <ExpandableCard
-      :title="summaryTitle"
-      icon="fa-solid fa-bicycle"
-      :is-expandable="false"
+      ref="summaryCard"
+      title="Overview"
+      icon="fa-solid fa-circle-info"
       aria-label="Workout"
     >
-      <template v-if="editingTitle" #title>
-        <input
-          class="title-input"
-          required
-          aria-label="Title"
-          placeholder="Untitled"
-          :value="modelValue.name ?? ''"
-          @input="update({ name: ($event.target as HTMLInputElement).value })"
-        />
-      </template>
-
       <template #actions>
+        <slot name="actions" />
         <button
+          v-if="canEditTitle"
           type="button"
           class="summary-toggle"
-          :aria-label="editingTitle ? 'Done editing title' : 'Edit title'"
-          :title="editingTitle ? 'Done' : 'Edit'"
-          @click="editingTitle = !editingTitle"
+          :aria-label="editing ? 'Done editing' : 'Edit'"
+          :title="editing ? 'Done' : 'Edit'"
+          @click="editing = !editing"
         >
-          <i :class="editingTitle ? 'fa-solid fa-check' : 'fa-solid fa-pen'" aria-hidden="true" />
+          <i :class="editing ? 'fa-solid fa-check' : 'fa-solid fa-pen'" aria-hidden="true" />
         </button>
       </template>
 
-      <div class="description">
-        <h3 class="description-title">Description</h3>
-        <MarkdownNote
-          v-if="editingTitle || modelValue.notes"
-          :model-value="modelValue.notes ?? ''"
-          :editing="editingTitle"
-          placeholder="What should the athlete know about this session?"
-          aria-label="Description"
-          @update:model-value="update({ notes: $event.trim() ? $event : null })"
-        />
-        <p v-else class="description-empty">No description</p>
-      </div>
-    </ExpandableCard>
-
-    <ExpandableCard
-      ref="summaryCard"
-      title="Summary"
-      icon="fa-solid fa-clock"
-      aria-label="Workout summary"
-    >
-      <template #actions>
-        <button
-          type="button"
-          class="summary-toggle"
-          :aria-label="editingMetrics ? 'Done editing summary' : 'Edit summary'"
-          :title="editingMetrics ? 'Done' : 'Edit'"
-          @click="editingMetrics = !editingMetrics"
-        >
-          <i :class="editingMetrics ? 'fa-solid fa-check' : 'fa-solid fa-pen'" aria-hidden="true" />
-        </button>
-      </template>
-
-      <div v-if="!editingMetrics" class="summary-stats">
-        <div>
-          <span class="caption">
-            <i class="fa-solid fa-clock" aria-hidden="true" />
-            Time
-          </span>
-          <strong>{{ fmtDuration(summaryDuration) }}</strong>
-        </div>
-        <div>
-          <span class="caption">
-            <i class="fa-solid fa-route" aria-hidden="true" />
-            Distance
-          </span>
-          <strong>{{ fmtKm(modelValue.distance_m) }}</strong>
-        </div>
-        <div>
-          <span class="caption">
-            <i class="fa-solid fa-bolt" aria-hidden="true" />
-            TSS
-            <MetricHint metric="tss" />
-          </span>
-          <strong>{{ fmtNumber(estimate.tss) }}</strong>
-        </div>
-        <div>
-          <span class="caption">
-            <i class="fa-solid fa-gauge-high" aria-hidden="true" />
-            IF
-            <MetricHint metric="if" />
-          </span>
-          <strong>{{ fmtNumber(estimate.intensity_factor, 2) }}</strong>
-        </div>
-        <div>
-          <span class="caption">
-            <i class="fa-solid fa-layer-group" aria-hidden="true" />
-            Group
-          </span>
-          <strong>{{ groupLabel }}</strong>
-        </div>
-        <div>
-          <span class="caption">
-            <i class="fa-solid fa-bolt" aria-hidden="true" />
-            Default power
-          </span>
-          <strong>{{ defaultPowerLabel }}</strong>
-        </div>
-      </div>
-
-      <div v-else class="summary-fields">
-        <label>
-          <span class="caption">
-            <i class="fa-solid fa-clock" aria-hidden="true" />
-            Time
-          </span>
-          <DurationInput
-            aria-label="Total time"
-            :min="60"
-            :model-value="modelValue.total_duration_s ?? null"
-            @update:model-value="
-              (value) => update({ total_duration_s: value == null ? undefined : value })
-            "
-          />
-        </label>
-        <label>
-          <span class="caption">
-            <i class="fa-solid fa-route" aria-hidden="true" />
-            Distance
-          </span>
-          <span class="input-unit">
-            <NumericInput
-              aria-label="Distance in kilometres"
-              :min="0"
-              :max="MAX_DISTANCE_KM"
-              size="7"
-              :model-value="modelValue.distance_m != null ? modelValue.distance_m / 1000 : null"
-              @update:model-value="
-                (value) => update({ distance_m: value == null ? undefined : value * 1000 })
-              "
+      <div class="overview-main">
+        <div class="notes">
+          <div v-if="titleInCard" class="title-section">
+            <h3>Title</h3>
+            <input
+              v-if="editingTitle"
+              class="title-input"
+              required
+              aria-label="Title"
+              placeholder="Untitled"
+              :value="modelValue.name ?? ''"
+              @input="update({ name: ($event.target as HTMLInputElement).value })"
             />
-            km
-          </span>
-        </label>
-        <div class="metric">
-          <span class="caption">
-            <i class="fa-solid fa-bolt" aria-hidden="true" />
-            TSS
-            <MetricHint metric="tss" />
-          </span>
-          <strong>{{ fmtNumber(estimate.tss) }}</strong>
+            <p v-else class="title-value">{{ summaryTitle }}</p>
+          </div>
+          <div class="ride-type">
+            <h3>Ride type</h3>
+            <TemplateSessionSelect
+              v-if="editingRideType"
+              :templates="templates"
+              :selected-id="templateId"
+              option-detail="profile"
+              @update:selected-id="emit('update:templateId', $event)"
+            />
+            <p v-else class="type-value">
+              <span class="swatch" :style="{ background: groupColor }" aria-hidden="true" />
+              <span>{{ rideTypeTitle }}</span>
+              <span v-if="showRideTypeGroup" class="group">{{ groupLabel }}</span>
+            </p>
+          </div>
+          <div class="description prose">
+            <h3 class="description-title">Description</h3>
+            <MarkdownNote
+              v-if="editingTitle || modelValue.notes"
+              :model-value="modelValue.notes ?? ''"
+              :editing="editingTitle"
+              placeholder="What should the athlete know about this session?"
+              aria-label="Description"
+              @update:model-value="update({ notes: $event.trim() ? $event : null })"
+            />
+            <p v-else class="description-empty">No description</p>
+          </div>
         </div>
-        <div class="metric">
-          <span class="caption">
-            <i class="fa-solid fa-gauge-high" aria-hidden="true" />
-            IF
-            <MetricHint metric="if" />
-          </span>
-          <strong>{{ fmtNumber(estimate.intensity_factor, 2) }}</strong>
-        </div>
-        <div v-if="groupEditable" class="field">
-          <span class="caption">
-            <i class="fa-solid fa-layer-group" aria-hidden="true" />
-            Group
-          </span>
-          <MenuSelect
-            :model-value="group"
-            :options="groupOptions"
-            :aria-label="`Group: ${groupLabel}`"
-            align="left"
-            @update:model-value="emit('update:group', $event as TemplateGroup)"
-          />
-        </div>
-        <div v-else class="metric">
-          <span class="caption">
-            <i class="fa-solid fa-layer-group" aria-hidden="true" />
-            Group
-          </span>
-          <strong>{{ groupLabel }}</strong>
-        </div>
-        <div class="field">
-          <span class="caption">
-            <i class="fa-solid fa-bolt" aria-hidden="true" />
-            Default power
-          </span>
-          <PowerTargetFields
-            :model-value="blockLayout.default_power ?? { basis: 'map', value: 0.575 }"
-            basis-aria-label="Default power basis"
-            value-aria-label="Default power value"
-            @update:model-value="patchDefaultPower"
-          />
+
+        <div class="overview-stats" aria-label="Workout summary">
+          <div v-if="!editingMetrics" class="summary-stats">
+            <div>
+              <span class="caption">
+                <i class="fa-solid fa-clock" aria-hidden="true" />
+                Time
+              </span>
+              <strong>{{ fmtDuration(summaryDuration) }}</strong>
+            </div>
+            <div>
+              <span class="caption">
+                <i class="fa-solid fa-route" aria-hidden="true" />
+                Distance
+              </span>
+              <strong>{{ fmtKm(modelValue.distance_m) }}</strong>
+            </div>
+            <div>
+              <span class="caption">
+                <i class="fa-solid fa-bolt" aria-hidden="true" />
+                TSS
+                <MetricHint metric="tss" />
+              </span>
+              <strong>{{ fmtNumber(estimate.tss) }}</strong>
+            </div>
+            <div>
+              <span class="caption">
+                <i class="fa-solid fa-gauge-high" aria-hidden="true" />
+                IF
+                <MetricHint metric="if" />
+              </span>
+              <strong>{{ fmtNumber(estimate.intensity_factor, 2) }}</strong>
+            </div>
+            <div>
+              <span class="caption">
+                <i class="fa-solid fa-layer-group" aria-hidden="true" />
+                Group
+              </span>
+              <strong>{{ groupLabel }}</strong>
+            </div>
+            <div>
+              <span class="caption">
+                <i class="fa-solid fa-bolt" aria-hidden="true" />
+                Default power
+              </span>
+              <strong>{{ defaultPowerLabel }}</strong>
+            </div>
+          </div>
+
+          <div v-else class="summary-fields">
+            <label>
+              <span class="caption">
+                <i class="fa-solid fa-clock" aria-hidden="true" />
+                Time
+              </span>
+              <DurationInput
+                aria-label="Total time"
+                :min="60"
+                :model-value="modelValue.total_duration_s ?? null"
+                @update:model-value="
+                  (value) => update({ total_duration_s: value == null ? undefined : value })
+                "
+              />
+            </label>
+            <label>
+              <span class="caption">
+                <i class="fa-solid fa-route" aria-hidden="true" />
+                Distance
+              </span>
+              <span class="input-unit">
+                <NumericInput
+                  aria-label="Distance in kilometres"
+                  :min="0"
+                  :max="MAX_DISTANCE_KM"
+                  size="7"
+                  :model-value="modelValue.distance_m != null ? modelValue.distance_m / 1000 : null"
+                  @update:model-value="
+                    (value) => update({ distance_m: value == null ? undefined : value * 1000 })
+                  "
+                />
+                km
+              </span>
+            </label>
+            <div class="metric">
+              <span class="caption">
+                <i class="fa-solid fa-bolt" aria-hidden="true" />
+                TSS
+                <MetricHint metric="tss" />
+              </span>
+              <strong>{{ fmtNumber(estimate.tss) }}</strong>
+            </div>
+            <div class="metric">
+              <span class="caption">
+                <i class="fa-solid fa-gauge-high" aria-hidden="true" />
+                IF
+                <MetricHint metric="if" />
+              </span>
+              <strong>{{ fmtNumber(estimate.intensity_factor, 2) }}</strong>
+            </div>
+            <div v-if="groupEditable" class="field">
+              <span class="caption">
+                <i class="fa-solid fa-layer-group" aria-hidden="true" />
+                Group
+              </span>
+              <MenuSelect
+                :model-value="group"
+                :options="groupOptions"
+                :aria-label="`Group: ${groupLabel}`"
+                align="left"
+                @update:model-value="emit('update:group', $event as TemplateGroup)"
+              />
+            </div>
+            <div v-else class="metric">
+              <span class="caption">
+                <i class="fa-solid fa-layer-group" aria-hidden="true" />
+                Group
+              </span>
+              <strong>{{ groupLabel }}</strong>
+            </div>
+            <div class="field">
+              <span class="caption">
+                <i class="fa-solid fa-bolt" aria-hidden="true" />
+                Default power
+              </span>
+              <PowerTargetFields
+                :model-value="blockLayout.default_power ?? { basis: 'map', value: 0.575 }"
+                basis-aria-label="Default power basis"
+                value-aria-label="Default power value"
+                @update:model-value="patchDefaultPower"
+              />
+            </div>
+          </div>
         </div>
       </div>
 
-      <template #expandableContent>
+      <template v-if="hasLayout" #expandableContent>
         <section class="block-layout">
           <div class="section-heading">
             <h3>Block layout</h3>
-            <DropdownMenu align="right" :scrollable="false">
+            <DropdownMenu v-if="canEditLayout" align="right" :scrollable="false">
               <template #trigger="{ open, toggle, triggerAttrs }">
                 <button
                   v-bind="triggerAttrs"
@@ -503,7 +567,7 @@ watch(
                   </label>
                   <span v-else class="repeat-count">{{ node.count }} times</span>
                   <button
-                    v-if="editingRepeat === nodeIndex && !editingMetrics"
+                    v-if="canEditLayout && editingRepeat === nodeIndex && !editingMetrics"
                     type="button"
                     class="icon-action"
                     aria-label="Done editing repeated block"
@@ -513,7 +577,7 @@ watch(
                     <i class="fa-solid fa-check" aria-hidden="true" />
                   </button>
                   <button
-                    v-else-if="!editingMetrics"
+                    v-else-if="canEditLayout && !editingMetrics"
                     type="button"
                     class="icon-action"
                     aria-label="Edit repeated block"
@@ -523,6 +587,7 @@ watch(
                     <i class="fa-solid fa-pen" aria-hidden="true" />
                   </button>
                   <button
+                    v-if="canEditLayout"
                     type="button"
                     class="icon-action"
                     aria-label="Convert repeated block to single block"
@@ -532,6 +597,7 @@ watch(
                     <i class="fa-solid fa-repeat" aria-hidden="true" />
                   </button>
                   <button
+                    v-if="canEditLayout"
                     type="button"
                     class="icon-action danger"
                     aria-label="Remove repeated block"
@@ -566,8 +632,9 @@ watch(
                 :step="node"
                 :ftp-watts="ftpWatts"
                 :map-watts="mapWatts"
-                :editing="editingMetrics || null"
-                convertible
+                :editing="canEditLayout && editingMetrics ? true : null"
+                :hide-actions="!canEditLayout"
+                :convertible="canEditLayout"
                 @patch="patchStep(nodeIndex, null, $event)"
                 @remove="removeNode(nodeIndex)"
                 @convert="convertToRepeat(nodeIndex)"
@@ -590,12 +657,93 @@ watch(
 
 <style scoped>
 .planned-workout-editor {
-  display: grid;
-  gap: var(--numbers-20);
+  min-width: 0;
 }
 
 .planned-workout-editor :deep(.title-text) {
   flex: 1;
+}
+
+.overview-main {
+  display: grid;
+  align-items: stretch;
+  gap: var(--numbers-16) var(--numbers-20);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.notes {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  gap: var(--numbers-11);
+}
+
+.title-section,
+.ride-type,
+.prose {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  padding: var(--numbers-12) var(--numbers-16);
+  border: var(--stroke-width-md) solid var(--border-muted);
+  border-radius: var(--radius-md);
+  background: var(--background-secondary);
+  gap: var(--numbers-8);
+}
+
+.prose {
+  flex: 1 1 auto;
+}
+
+.notes h3,
+.description-title {
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-tiny-lg);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-badge);
+  text-transform: uppercase;
+}
+
+.title-value,
+.type-value {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  margin: 0;
+  color: var(--content-primary);
+  font-size: var(--text-size-body-compact);
+  gap: var(--numbers-8);
+}
+
+.swatch {
+  display: inline-block;
+  width: var(--numbers-8);
+  height: var(--numbers-8);
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--content-muted);
+}
+
+.group {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+}
+
+.ride-type :deep(.picker-list) {
+  min-width: 0;
+}
+
+.overview-stats {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--numbers-10);
+}
+
+.overview-stats > * {
+  width: 100%;
 }
 
 .summary-toggle,
@@ -670,19 +818,6 @@ watch(
   align-content: start;
 }
 
-.description {
-  display: grid;
-  gap: var(--numbers-8);
-}
-
-.description-title {
-  color: var(--content-tertiary);
-  font-size: var(--text-size-tiny-lg);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-badge);
-  text-transform: uppercase;
-}
-
 .description-empty {
   margin: 0;
   color: var(--content-muted);
@@ -730,25 +865,10 @@ select,
 input.title-input {
   width: 100%;
   min-width: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: inherit;
-  font-weight: inherit;
-}
-
-input.title-input:focus {
-  border-bottom: var(--stroke-width-md) solid var(--color-brand);
-  box-shadow: none;
-  outline: none;
 }
 
 input.title-input::placeholder {
   color: var(--content-muted);
-  font-weight: var(--font-weight-semibold);
   opacity: 1;
 }
 
@@ -778,7 +898,7 @@ button {
   gap: var(--numbers-8);
 }
 
-h3 {
+.section-heading h3 {
   margin: 0;
   font-size: var(--text-size-section-title);
 }
@@ -867,6 +987,10 @@ h3 {
 }
 
 @media (width <= 760px) {
+  .overview-main {
+    grid-template-columns: 1fr;
+  }
+
   .summary-stats,
   .summary-fields {
     grid-template-columns: 1fr 1fr;

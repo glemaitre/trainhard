@@ -126,6 +126,7 @@ export interface WorkoutSummary {
   tss_actual: number | null;
   elevation_gain_m: number | null;
   has_file: boolean;
+  template_group: TemplateGroup | null;
 }
 
 export interface Lap {
@@ -773,8 +774,9 @@ export const api = {
   workout: (workoutId: number) => get<WorkoutDetail>(`/api/workouts/${workoutId}`),
   patchWorkout: (
     workoutId: number,
-    body: { description?: string | null; template_id?: string | null }
+    body: { title?: string | null; description?: string | null; template_id?: string | null }
   ) => patchJsonBody<WorkoutDetail>(`/api/workouts/${workoutId}`, body),
+  deleteWorkout: (workoutId: number) => deleteRequest(`/api/workouts/${workoutId}`),
   track: (workoutId: number, maxPoints = 2000) =>
     get<Track>(`/api/workouts/${workoutId}/track?max_points=${maxPoints}`),
   ridePowerCurve: (workoutId: number) =>

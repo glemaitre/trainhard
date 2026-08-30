@@ -55,6 +55,7 @@ function moveDrawer(offset: number) {
       <CalendarEntry
         kind="planned"
         label="Endurance 2h"
+        group="endurance"
         :distance-m="60000"
         :duration-h="2"
         :tss="80"
@@ -64,10 +65,12 @@ function moveDrawer(offset: number) {
       <CalendarEntry
         kind="matched"
         label="Sweet spot 2x20"
+        group="endurance"
         :distance-m="52000"
         :duration-h="1.75"
         :tss="92"
         @open="openDrawer(0)"
+        @remove="removed.push('Sweet spot 2x20')"
       />
       <CalendarEntry
         kind="actual"
@@ -76,6 +79,7 @@ function moveDrawer(offset: number) {
         :duration-h="0.6"
         :tss="28"
         @open="openDrawer(3)"
+        @remove="removed.push('Commute')"
       />
     </div>
     <p v-if="removed.length">Removed: {{ removed.join(", ") }}</p>
@@ -114,6 +118,7 @@ function moveDrawer(offset: number) {
           :tss="entry.tss"
           :planned-tss="entry.plannedTss"
           @open="openDrawer(busyDay.indexOf(entry))"
+          @remove="removed.push(entry.label)"
         />
       </div>
     </div>

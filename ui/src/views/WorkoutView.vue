@@ -48,6 +48,7 @@ import ExpandableCard from "../components/ExpandableCard.vue";
 import MetricHint from "../components/MetricHint.vue";
 import RangeSelectionBadge from "../components/RangeSelectionBadge.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
+import WorkoutBlockLayoutReadout from "../components/WorkoutBlockLayoutReadout.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
 import WorkoutOverviewNotes from "../components/WorkoutOverviewNotes.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
@@ -65,7 +66,7 @@ const props = defineProps<{
 }>();
 
 /** Lets an embedded host (the drawer) label the activity with its start time. */
-const emit = defineEmits<{ when: [label: string] }>();
+const emit = defineEmits<{ when: [label: string]; changed: [] }>();
 
 const router = useRouter();
 const tt = useTrack(() => Number(props.workoutId));
@@ -99,6 +100,9 @@ const savingNotes = ref(false);
 const notesError = ref<string | null>(null);
 const draftDescription = ref<string | null>(null);
 const draftTemplateId = ref<string | null>(null);
+const editingTitle = ref(false);
+const savingTitle = ref(false);
+const draftTitle = ref("");
 
 /** Shared plot height (px) for each card's primary raw trace. */
 const METRIC_CHART_HEIGHT = 240;
@@ -286,10 +290,20 @@ const hrChartComparisonSeries = chartComparisonSeries(hrComparisonSeries);
 /** The session this ride was tagged with, stretched over the ride's own
  * duration: its estimated time and TSS belong to the plan, not to what was
  * actually done, so only the shape of the targets is carried over. */
+const taggedTemplate = computed(
+  () =>
+    templates.value.find((candidate) => candidate.template_id === workout.value?.template_id) ??
+    null
+);
+/** A planned-session host already shows the layout in its own summary. */
+const taggedLayout = computed(() =>
+  !props.hideDescription && taggedTemplate.value?.block_layout.nodes.length
+    ? taggedTemplate.value.block_layout
+    : null
+);
+
 const taggedSteps = computed(() => {
-  const template = templates.value.find(
-    (candidate) => candidate.template_id === workout.value?.template_id
-  );
+  const template = taggedTemplate.value;
   if (!template) return [];
   try {
     return expandBlockLayout(template.block_layout, {
@@ -359,6 +373,12 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       icon: "fa-solid fa-circle-info",
       parentKey: WORKSPACE_TAB,
       disabled: !workout.value,
+    },
+    {
+      key: "overview-layout",
+      label: "Block layout",
+      parentKey: "overview",
+      disabled: !taggedLayout.value,
     },
     {
       key: "overview-map",
@@ -578,6 +598,31 @@ function startEditingNotes() {
   void loadTemplates();
 }
 
+function startEditingTitle() {
+  const w = workout.value;
+  if (!w) return;
+  draftTitle.value = w.title ?? "";
+  editingTitle.value = true;
+}
+
+async function saveTitle() {
+  const w = workout.value;
+  if (!w || savingTitle.value) return;
+  savingTitle.value = true;
+  try {
+    const title = draftTitle.value.trim();
+    workout.value = await api.patchWorkout(w.workout_id, { title: title || null });
+    editingTitle.value = false;
+  } finally {
+    savingTitle.value = false;
+  }
+}
+
+function onTitleToggle() {
+  if (editingTitle.value) void saveTitle();
+  else startEditingTitle();
+}
+
 async function saveNotes() {
   const w = workout.value;
   if (!w || savingNotes.value) return;
@@ -589,6 +634,7 @@ async function saveNotes() {
       template_id: draftTemplateId.value,
     });
     editingNotes.value = false;
+    emit("changed");
   } catch (e) {
     notesError.value = (e as Error).message;
   } finally {
@@ -612,6 +658,7 @@ async function load() {
   ridePc.value = null;
   editingNotes.value = false;
   notesError.value = null;
+  editingTitle.value = false;
   powerComparisonSeries.value = defaultComparisonSeries();
   hrComparisonSeries.value = defaultComparisonSeries();
   pcError.value = null;
@@ -672,6 +719,28 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 
 <template>
   <component :is="embedded ? 'div' : WorkspaceLayout" v-bind="shellProps">
+    <template v-if="!embedded" #heading>
+      <input
+        v-if="editingTitle"
+        class="title-input"
+        aria-label="Title"
+        placeholder="Untitled"
+        :value="draftTitle"
+        @input="draftTitle = ($event.target as HTMLInputElement).value"
+      />
+      <span v-else>{{ headline }}</span>
+      <button
+        v-if="workout"
+        type="button"
+        class="heading-toggle"
+        :aria-label="editingTitle ? 'Done editing title' : 'Edit title'"
+        :title="editingTitle ? 'Done' : 'Edit'"
+        :disabled="savingTitle"
+        @click="onTitleToggle"
+      >
+        <i :class="editingTitle ? 'fa-solid fa-check' : 'fa-solid fa-pen'" aria-hidden="true" />
+      </button>
+    </template>
     <div class="workout" :class="{ page: !embedded }">
       <p v-if="loading" class="state">Loading…</p>
       <p v-else-if="error" class="state error">{{ error }}</p>
@@ -807,6 +876,16 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 
           <template #expandableContent>
             <div class="overview-details">
+              <section v-if="taggedLayout" id="block-overview-layout" class="overview-section">
+                <h2>Block layout</h2>
+                <WorkoutBlockLayoutReadout
+                  :block-layout="taggedLayout"
+                  :group="workout.template_group"
+                  :ftp-watts="effectiveThresholds?.ftp?.value"
+                  :map-watts="effectiveThresholds?.map?.value"
+                />
+              </section>
+
               <section id="block-overview-map" class="overview-section">
                 <h2>Map</h2>
                 <div class="map-block">

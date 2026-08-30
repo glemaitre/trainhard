@@ -8,6 +8,7 @@ import type {
 } from "../lib/api";
 import { workoutTss, type ActivityDescriptor } from "../lib/activity";
 import CalendarEntry from "./CalendarEntry.vue";
+import ConfirmDialog from "./ConfirmDialog.vue";
 import ResizablePlot from "./ResizablePlot.vue";
 import TemplatePickerModal from "./TemplatePickerModal.vue";
 
@@ -17,6 +18,7 @@ const props = defineProps<{
   loadWorkouts: (start: string, end: string) => Promise<WorkoutSummary[]>;
   loadTemplates: () => Promise<WorkoutTemplate[]>;
   deletePlanned: (id: number) => Promise<void>;
+  deleteWorkout: (id: number) => Promise<void>;
   createPlanned: (body: PlannedWorkoutCreate) => Promise<void>;
   ftpWatts?: number | null;
   mapWatts?: number | null;
@@ -54,6 +56,7 @@ const anchorIndex = ref(0);
 const initialLoading = ref(true);
 const error = ref<string | null>(null);
 const pickerDay = ref<string | null>(null);
+const pendingDelete = ref<PendingDelete | null>(null);
 const entryHeight = ref(ENTRY_HEIGHT);
 const scroller = ref<HTMLElement | null>(null);
 let growing = false;
@@ -75,6 +78,11 @@ const MONTH_NAMES = [
 ];
 const MONTH_SHORT = MONTH_NAMES.map((name) => name.slice(0, 3));
 const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+type PendingDelete =
+  | { kind: "planned"; plannedId: number; label: string }
+  | { kind: "actual"; workoutId: number; label: string }
+  | { kind: "matched"; plannedId: number; workoutId: number; label: string };
 
 function pad(n: number): string {
   return String(n).padStart(2, "0");
@@ -197,9 +205,13 @@ async function loadSpan(start: string, end: string, replace = false) {
 
 /** Fonts and wrapping decide the real entry height, so trust the painted DOM. */
 function measureEntryHeight() {
-  const entry = scroller.value?.querySelector(".entry");
-  const height = entry?.getBoundingClientRect().height ?? 0;
-  if (height > 0) entryHeight.value = Math.ceil(height);
+  const entries = scroller.value?.querySelectorAll(".entry");
+  if (!entries?.length) return;
+  let max = 0;
+  for (const el of entries) {
+    max = Math.max(max, el.getBoundingClientRect().height);
+  }
+  if (max > 0) entryHeight.value = Math.ceil(max);
 }
 
 function spanBounds(): { start: string; end: string } {
@@ -380,7 +392,7 @@ const activityDescriptors = computed<ActivityDescriptor[]>(() => {
       workoutId: row.workout_id,
       day: row.workout_day,
       title: row.title || row.sport || "Workout",
-      group: null,
+      group: row.template_group,
     });
   }
   return descriptors.sort((a, b) => a.day.localeCompare(b.day) || a.key.localeCompare(b.key));
@@ -389,6 +401,10 @@ const activityDescriptors = computed<ActivityDescriptor[]>(() => {
 function planLabel(p: PlannedWorkout): string {
   return p.snapshot_name ?? p.session_type_name ?? p.template_name ?? "Planned";
 }
+
+const deleteMessage = computed(() =>
+  pendingDelete.value ? `Are you sure you want to remove "${pendingDelete.value.label}"?` : ""
+);
 function workoutById(id: number | null): WorkoutSummary | undefined {
   if (id == null) return undefined;
   return workouts.value.find((w) => w.workout_id === id);
@@ -452,10 +468,35 @@ async function onCreated() {
   emit("changed");
 }
 
-async function onDelete(p: PlannedWorkout) {
-  if (!confirm(`Remove "${planLabel(p)}"?`)) return;
+function requestRemovePlanned(p: PlannedWorkout) {
+  pendingDelete.value = { kind: "planned", plannedId: p.id, label: planLabel(p) };
+}
+function requestRemoveActual(w: WorkoutSummary) {
+  pendingDelete.value = { kind: "actual", workoutId: w.workout_id, label: w.title || "Workout" };
+}
+function requestRemoveMatched(p: PlannedWorkout) {
+  if (p.completed_workout_id == null) return;
+  pendingDelete.value = {
+    kind: "matched",
+    plannedId: p.id,
+    workoutId: p.completed_workout_id,
+    label: planLabel(p),
+  };
+}
+
+async function confirmDelete() {
+  const pending = pendingDelete.value;
+  pendingDelete.value = null;
+  if (!pending) return;
   try {
-    await props.deletePlanned(p.id);
+    if (pending.kind === "planned") {
+      await props.deletePlanned(pending.plannedId);
+    } else if (pending.kind === "actual") {
+      await props.deleteWorkout(pending.workoutId);
+    } else {
+      await props.deleteWorkout(pending.workoutId);
+      await props.deletePlanned(pending.plannedId);
+    }
     await reloadSpan();
     emit("changed");
   } catch (e) {
@@ -507,6 +548,7 @@ defineExpose({ reload: reloadSpan });
                 :planned-tss="p.estimated_tss"
                 :group="p.template_group"
                 @open="openActivity(plannedActivity(p))"
+                @remove="requestRemoveMatched(p)"
               />
               <CalendarEntry
                 v-for="p in unmatchedPlans(c.iso)"
@@ -518,7 +560,7 @@ defineExpose({ reload: reloadSpan });
                 :tss="p.estimated_tss"
                 :group="p.template_group"
                 @open="openActivity(plannedActivity(p))"
-                @remove="onDelete(p)"
+                @remove="requestRemovePlanned(p)"
               />
               <CalendarEntry
                 v-for="w in unmatchedWorkouts(c.iso)"
@@ -528,7 +570,9 @@ defineExpose({ reload: reloadSpan });
                 :distance-m="rideDistance(w)"
                 :duration-h="rideDuration(w)"
                 :tss="rideTss(w)"
+                :group="w.template_group"
                 @open="openActivity(workoutActivity(w))"
+                @remove="requestRemoveActual(w)"
               />
             </div>
             <button
@@ -553,6 +597,14 @@ defineExpose({ reload: reloadSpan });
       :map-watts="mapWatts"
       @cancel="pickerDay = null"
       @created="onCreated"
+    />
+    <ConfirmDialog
+      :open="pendingDelete != null"
+      title="Remove workout"
+      :message="deleteMessage"
+      confirm-text="Remove"
+      @cancel="pendingDelete = null"
+      @confirm="confirmDelete"
     />
   </div>
 </template>

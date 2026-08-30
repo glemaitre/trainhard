@@ -29,6 +29,7 @@ from trainhard.infrastructure.database.models import (
     User,
     Workout,
     WorkoutFile,
+    WorkoutSessionTemplate,
 )
 from trainhard.interfaces.http.deps import get_current_active_user, get_session
 from trainhard.interfaces.http.schemas import (
@@ -383,6 +384,15 @@ def athlete_workouts(
         select(Ride).where(Ride.workout_id.in_(workout_ids)).order_by(Ride.id)
     ).all():
         rides.setdefault(ride.workout_id, ride)
+    template_ids = {w.template_id for w in rows if w.template_id}
+    catalogs: dict[str, WorkoutSessionTemplate] = {}
+    if template_ids:
+        catalogs = {
+            row.id: row
+            for row in session.scalars(
+                select(WorkoutSessionTemplate).where(WorkoutSessionTemplate.id.in_(template_ids))
+            ).all()
+        }
     return [
         WorkoutSummaryOut(
             workout_id=w.workout_id,
@@ -398,6 +408,7 @@ def athlete_workouts(
             tss_actual=w.tss_actual,
             elevation_gain_m=w.elevation_gain_m,
             has_file=w.workout_id in file_workout_ids,
+            template_group=catalogs[w.template_id].group if w.template_id in catalogs else None,
         )
         for w in rows
     ]

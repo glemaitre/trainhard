@@ -70,7 +70,7 @@ describe("CalendarEntry", () => {
     expect(wrapper.emitted("open")).toBeUndefined();
   });
 
-  it("keeps an unplanned ride free of a remove control", () => {
+  it("offers removal on a completed ride without opening it", async () => {
     const wrapper = mountEntry({
       kind: "actual",
       label: "Commute",
@@ -80,9 +80,24 @@ describe("CalendarEntry", () => {
     });
 
     expect(wrapper.get(".entry").classes()).toContain("actual");
-    expect(wrapper.find('[aria-label="Remove planned workout"]').exists()).toBe(false);
+    expect(wrapper.get('[aria-label="Completed"]').classes()).toContain("fa-circle-check");
     expect(wrapper.get(".stats").text()).toContain("12");
     expect(wrapper.get(".stats").text()).toContain("28");
+    await wrapper.get('[aria-label="Remove completed workout"]').trigger("click");
+    expect(wrapper.emitted("remove")).toHaveLength(1);
+    expect(wrapper.emitted("open")).toBeUndefined();
+  });
+
+  it("offers removal on a plan that was completed as planned", async () => {
+    const wrapper = mountEntry({
+      kind: "matched",
+      label: "Sweet spot 2x20",
+      tss: 92,
+    });
+
+    await wrapper.get('[aria-label="Remove completed workout"]').trigger("click");
+    expect(wrapper.emitted("remove")).toHaveLength(1);
+    expect(wrapper.emitted("open")).toBeUndefined();
   });
 
   it("uses the workout group token without replacing matched status", () => {
@@ -95,6 +110,21 @@ describe("CalendarEntry", () => {
     expect(wrapper.get(".entry").classes()).toContain("matched");
     expect(wrapper.get(".entry").attributes("style")).toContain(
       "border-left-color: var(--workout-group-sprint)"
+    );
+  });
+
+  it("colours a plan by its group while the icon still says it is not ridden", () => {
+    const wrapper = mountEntry({
+      kind: "planned",
+      label: "Endurance 2h",
+      group: "endurance",
+    });
+
+    expect(wrapper.get(".entry").attributes("style")).toContain(
+      "border-left-color: var(--workout-group-endurance)"
+    );
+    expect(wrapper.get('[aria-label="Planned, not ridden yet"]').classes()).toContain(
+      "fa-calendar-day"
     );
   });
 

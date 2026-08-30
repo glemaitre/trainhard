@@ -7,6 +7,7 @@ import {
   onMounted,
   ref,
   useId,
+  useSlots,
   watch,
 } from "vue";
 import Simplebar from "simplebar-vue";
@@ -47,6 +48,8 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ select: [key: string]; action: []; back: [] }>();
+const slots = useSlots();
+const hasHeading = computed(() => Boolean(props.heading) || Boolean(slots.heading));
 
 const id = `workspace-${useId()}`;
 const panelId = `${id}-panel`;
@@ -77,7 +80,7 @@ const children = computed(() =>
 const hasChildren = computed(() => children.value.length > 0);
 const panelVisible = computed(() => hasChildren.value && (!isMobile.value || drawerOpen.value));
 // Mirror the body columns so the heading lines up with the content, not the panel.
-const barAligned = computed(() => !!props.heading && hasChildren.value && !isMobile.value);
+const barAligned = computed(() => hasHeading.value && hasChildren.value && !isMobile.value);
 const panelExpanded = computed(() => (isMobile.value ? drawerOpen.value : !desktopCollapsed.value));
 // Folded to the icon rail: labels are dropped but every entry keeps its icon.
 const railCollapsed = computed(() => !isMobile.value && desktopCollapsed.value);
@@ -256,10 +259,12 @@ defineExpose({
         <span>{{ backLabel }}</span>
       </button>
 
-      <div v-if="heading" class="bar-heading">
+      <div v-if="hasHeading" class="bar-heading">
         <h1 class="bar-title">
           <i v-if="headingIcon" :class="['bar-title-icon', headingIcon]" aria-hidden="true" />
-          <span>{{ heading }}</span>
+          <slot name="heading">
+            <span>{{ heading }}</span>
+          </slot>
         </h1>
         <p v-if="detail" class="bar-detail">{{ detail }}</p>
       </div>
@@ -493,11 +498,63 @@ defineExpose({
   line-height: var(--line-height-heading);
 }
 
-.bar-title span {
+.bar-title span,
+.bar-title :slotted(span) {
   overflow: hidden;
   min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Chrome-less so the field reads as the heading, but it keeps the brand
+ * underline the idle title carries, and the negative margins hold the title in
+ * place across the read/edit swap. */
+.bar-title :slotted(.title-input) {
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 0 var(--numbers-6) var(--numbers-4);
+  border: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  border-bottom: var(--stroke-width-lg) solid var(--color-brand);
+  margin: 0 calc(var(--numbers-6) * -1) calc(var(--numbers-4) * -1);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.bar-title :slotted(.title-input:hover),
+.bar-title :slotted(.title-input:focus) {
+  background: var(--background-hover);
+}
+
+.bar-title :slotted(.title-input::placeholder) {
+  color: var(--content-muted);
+  opacity: 1;
+}
+
+.bar-title :slotted(.heading-toggle) {
+  display: inline-flex;
+  width: var(--numbers-28);
+  height: var(--numbers-28);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--content-secondary);
+  cursor: pointer;
+}
+
+.bar-title :slotted(.heading-toggle:hover:not(:disabled)) {
+  background: var(--background-hover);
+  color: var(--content-primary);
+}
+
+.bar-title :slotted(.heading-toggle:disabled) {
+  color: var(--content-muted);
+  cursor: default;
 }
 
 .bar-title-icon {

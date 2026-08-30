@@ -60,9 +60,7 @@ def _jwks_client(jwks_uri: str) -> PyJWKClient:
     return client
 
 
-def decode_oidc_token(
-    token: str, settings: Settings, *, check_active: bool = True
-) -> uuid.UUID:
+def decode_oidc_token(token: str, settings: Settings, *, check_active: bool = True) -> uuid.UUID:
     oidc = fetch_oidc_config(settings)
     try:
         signing_key = _jwks_client(oidc.jwks_uri).get_signing_key_from_jwt(token)
@@ -115,9 +113,7 @@ def verify_api_key(session: Session, token: str) -> uuid.UUID:
         try:
             if _password_hash.verify(secret, row.key_hash):
                 session.execute(
-                    update(UserApiKey)
-                    .where(UserApiKey.id == row.id)
-                    .values(last_used_at=now)
+                    update(UserApiKey).where(UserApiKey.id == row.id).values(last_used_at=now)
                 )
                 return user_id
         except Exception:
