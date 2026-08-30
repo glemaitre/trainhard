@@ -10,7 +10,6 @@ const planned: PlannedWorkout = {
   athlete_id: "a1",
   planned_day: "2026-08-26",
   template_id: null,
-  session_type_id: 1,
   completed_workout_id: null,
   estimated_tss: 80,
   estimated_duration_h: 1.5,
@@ -23,11 +22,10 @@ const planned: PlannedWorkout = {
   template_name: null,
   template_category: null,
   template_group: null,
-  snapshot_name: null,
+  snapshot_name: "Sweet spot",
   snapshot_source_block_layout: null,
   snapshot_block_layout: null,
   snapshot_metadata: null,
-  session_type_name: "Sweet spot",
 };
 
 const pmc: AthletePmc = {
@@ -95,10 +93,11 @@ describe("ForecastingWeeklySummary", () => {
 
     const loadPlanned = wrapper.props("loadPlanned") as ReturnType<typeof vi.fn>;
     const loadPmc = wrapper.props("loadPmc") as ReturnType<typeof vi.fn>;
-    // Looks a year ahead for planned sessions, then keeps the last one as the end.
+    // Looks a year ahead for planned sessions, then keeps the last one as the
+    // end — here the seven-day forecast tail reaches further.
     expect(loadPlanned).toHaveBeenCalledWith("2026-05-23", "2027-08-23");
-    expect(loadPmc).toHaveBeenCalledWith("2026-05-23", "2026-08-26");
-    expect(wrapper.text()).toContain("Aug 26, 2026");
+    expect(loadPmc).toHaveBeenCalledWith("2026-05-23", "2026-08-30");
+    expect(wrapper.text()).toContain("Aug 30, 2026");
   });
 
   it("loads a stored range instead of the default", async () => {
@@ -144,8 +143,35 @@ describe("ForecastingWeeklySummary", () => {
     await wrapper.vm.reload();
     await flushPromises();
 
-    expect(loadPlanned).toHaveBeenCalledWith("2026-05-23", "2026-08-26");
-    expect(loadPmc).toHaveBeenCalledWith("2026-05-23", "2026-08-26");
+    expect(loadPlanned).toHaveBeenCalledWith("2026-05-23", "2027-08-23");
+    expect(loadPmc).toHaveBeenCalledWith("2026-05-23", "2026-08-30");
+  });
+
+  it("widens the default window for a session planned past the end", async () => {
+    const wrapper = mountSummary();
+    await flushPromises();
+    const loadPmc = wrapper.props("loadPmc") as ReturnType<typeof vi.fn>;
+    const loadPlanned = wrapper.props("loadPlanned") as ReturnType<typeof vi.fn>;
+    loadPlanned.mockResolvedValue([planned, { ...planned, id: 10, planned_day: "2026-10-15" }]);
+
+    await wrapper.vm.reload();
+    await flushPromises();
+
+    expect(loadPmc).toHaveBeenLastCalledWith("2026-05-23", "2026-10-15");
+  });
+
+  it("keeps a stored range even when a session is planned past its end", async () => {
+    store.set(STORAGE_KEY, JSON.stringify({ start: "2026-01-01", end: "2026-02-01" }));
+    const wrapper = mountSummary();
+    await flushPromises();
+    const loadPmc = wrapper.props("loadPmc") as ReturnType<typeof vi.fn>;
+    const loadPlanned = wrapper.props("loadPlanned") as ReturnType<typeof vi.fn>;
+    loadPlanned.mockResolvedValue([{ ...planned, id: 10, planned_day: "2026-10-15" }]);
+
+    await wrapper.vm.reload();
+    await flushPromises();
+
+    expect(loadPmc).toHaveBeenLastCalledWith("2026-01-01", "2026-02-01");
   });
 
   it("stores a range the athlete applies", async () => {

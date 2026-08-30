@@ -9,7 +9,6 @@ const planned: PlannedWorkout = {
   athlete_id: "a1",
   planned_day: "2026-08-23",
   template_id: null,
-  session_type_id: 1,
   completed_workout_id: null,
   estimated_tss: 80,
   estimated_duration_h: 1.5,
@@ -22,11 +21,10 @@ const planned: PlannedWorkout = {
   template_name: null,
   template_category: null,
   template_group: null,
-  snapshot_name: null,
+  snapshot_name: "Sweet spot",
   snapshot_source_block_layout: null,
   snapshot_block_layout: null,
   snapshot_metadata: null,
-  session_type_name: "Sweet spot",
 };
 
 const workout: WorkoutSummary = {

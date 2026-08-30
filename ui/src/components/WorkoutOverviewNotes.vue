@@ -14,8 +14,9 @@ withDefaults(
     templates: WorkoutTemplate[];
     editing: boolean;
     showType?: boolean;
+    typeEditable?: boolean;
   }>(),
-  { showType: true }
+  { showType: true, typeEditable: true }
 );
 const emit = defineEmits<{
   "update:description": [value: string | null];
@@ -28,7 +29,7 @@ const emit = defineEmits<{
     <div v-if="showType" class="ride-type">
       <h3>Ride type</h3>
       <TemplateSessionSelect
-        v-if="editing"
+        v-if="editing && typeEditable"
         :templates="templates"
         :selected-id="templateId"
         option-detail="profile"

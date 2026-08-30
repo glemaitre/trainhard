@@ -65,8 +65,15 @@ const props = defineProps<{
   blockLayoutOverlay?: { xs: number[]; ys: (number | null)[] } | null;
 }>();
 
-/** Lets an embedded host (the drawer) label the activity with its start time. */
-const emit = defineEmits<{ when: [label: string]; changed: [] }>();
+/** Lets an embedded host (the drawer) label the activity with its start time,
+ * and follow the overview pen to edit the title in its own heading. */
+const emit = defineEmits<{
+  when: [label: string];
+  changed: [];
+  "update:editing": [value: boolean];
+  "update:editable": [value: boolean];
+  "update:title": [value: string];
+}>();
 
 const router = useRouter();
 const tt = useTrack(() => Number(props.workoutId));
@@ -95,13 +102,11 @@ let pcToken = 0;
 const cards = ref<HTMLElement | null>(null);
 const overviewCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
 const templates = ref<WorkoutTemplate[]>([]);
-const editingNotes = ref(false);
-const savingNotes = ref(false);
+const editing = ref(false);
+const saving = ref(false);
 const notesError = ref<string | null>(null);
 const draftDescription = ref<string | null>(null);
 const draftTemplateId = ref<string | null>(null);
-const editingTitle = ref(false);
-const savingTitle = ref(false);
 const draftTitle = ref("");
 
 /** Shared plot height (px) for each card's primary raw trace. */
@@ -133,6 +138,11 @@ const headline = computed(() => {
   if (!w) return "";
   return w.title || w.sport || `Workout #${w.workout_id}`;
 });
+
+/** A planned-session host owns the heading, so it hides the pen with the notes. */
+const titleEditable = computed(() => workout.value != null && !props.hideDescription);
+/** Hosts render the title, so they need the draft while the pen is open. */
+const displayTitle = computed(() => (editing.value ? draftTitle.value : headline.value));
 
 const activityWhenLabel = computed(() =>
   workout.value ? fmtActivityWhen(workout.value.ride?.start_time, workout.value.workout_day) : ""
@@ -295,6 +305,7 @@ const taggedTemplate = computed(
     templates.value.find((candidate) => candidate.template_id === workout.value?.template_id) ??
     null
 );
+const rideTypeEditable = computed(() => workout.value?.planned_workout_id == null);
 /** A planned-session host already shows the layout in its own summary. */
 const taggedLayout = computed(() =>
   !props.hideDescription && taggedTemplate.value?.block_layout.nodes.length
@@ -588,63 +599,45 @@ async function loadTemplates() {
   }
 }
 
-function startEditingNotes() {
-  const w = workout.value;
-  if (!w) return;
-  draftDescription.value = w.description;
-  draftTemplateId.value = w.template_id;
-  notesError.value = null;
-  editingNotes.value = true;
-  void loadTemplates();
-}
-
-function startEditingTitle() {
+function startEditing() {
   const w = workout.value;
   if (!w) return;
   draftTitle.value = w.title ?? "";
-  editingTitle.value = true;
+  draftDescription.value = w.description;
+  draftTemplateId.value = w.template_id;
+  notesError.value = null;
+  editing.value = true;
+  void loadTemplates();
 }
 
-async function saveTitle() {
+/** The title is edited in the host heading, so hosts follow the card's pen. */
+function setTitle(value: string) {
+  draftTitle.value = value;
+}
+
+async function save() {
   const w = workout.value;
-  if (!w || savingTitle.value) return;
-  savingTitle.value = true;
-  try {
-    const title = draftTitle.value.trim();
-    workout.value = await api.patchWorkout(w.workout_id, { title: title || null });
-    editingTitle.value = false;
-  } finally {
-    savingTitle.value = false;
-  }
-}
-
-function onTitleToggle() {
-  if (editingTitle.value) void saveTitle();
-  else startEditingTitle();
-}
-
-async function saveNotes() {
-  const w = workout.value;
-  if (!w || savingNotes.value) return;
-  savingNotes.value = true;
+  if (!w || saving.value) return;
+  saving.value = true;
   notesError.value = null;
   try {
     workout.value = await api.patchWorkout(w.workout_id, {
+      title: draftTitle.value.trim() || null,
       description: draftDescription.value,
-      template_id: draftTemplateId.value,
+      ...(rideTypeEditable.value ? { template_id: draftTemplateId.value } : {}),
     });
-    editingNotes.value = false;
+    editing.value = false;
     emit("changed");
   } catch (e) {
     notesError.value = (e as Error).message;
   } finally {
-    savingNotes.value = false;
+    saving.value = false;
   }
 }
 
-function onNotesToggle() {
-  if (editingNotes.value) void saveNotes();
-  else startEditingNotes();
+function onEditToggle() {
+  if (editing.value) void save();
+  else startEditing();
 }
 
 async function load() {
@@ -656,9 +649,8 @@ async function load() {
   athleteDetail.value = null;
   effectiveThresholds.value = null;
   ridePc.value = null;
-  editingNotes.value = false;
+  editing.value = false;
   notesError.value = null;
-  editingTitle.value = false;
   powerComparisonSeries.value = defaultComparisonSeries();
   hrComparisonSeries.value = defaultComparisonSeries();
   pcError.value = null;
@@ -715,31 +707,25 @@ onBeforeUnmount(() => {
 watch(() => props.workoutId, load);
 watch([workout, athleteDetail, headline, viewMode], updateCrumb);
 watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
+watch(editing, (value) => emit("update:editing", value));
+watch(titleEditable, (value) => emit("update:editable", value), { immediate: true });
+watch(displayTitle, (value) => emit("update:title", value), { immediate: true });
+
+defineExpose({ save, setTitle });
 </script>
 
 <template>
   <component :is="embedded ? 'div' : WorkspaceLayout" v-bind="shellProps">
     <template v-if="!embedded" #heading>
       <input
-        v-if="editingTitle"
+        v-if="editing"
         class="title-input"
         aria-label="Title"
         placeholder="Untitled"
         :value="draftTitle"
-        @input="draftTitle = ($event.target as HTMLInputElement).value"
+        @input="setTitle(($event.target as HTMLInputElement).value)"
       />
-      <span v-else>{{ headline }}</span>
-      <button
-        v-if="workout"
-        type="button"
-        class="heading-toggle"
-        :aria-label="editingTitle ? 'Done editing title' : 'Edit title'"
-        :title="editingTitle ? 'Done' : 'Edit'"
-        :disabled="savingTitle"
-        @click="onTitleToggle"
-      >
-        <i :class="editingTitle ? 'fa-solid fa-check' : 'fa-solid fa-pen'" aria-hidden="true" />
-      </button>
+      <span v-else :class="{ 'heading-title': titleEditable }">{{ headline }}</span>
     </template>
     <div class="workout" :class="{ page: !embedded }">
       <p v-if="loading" class="state">Loading…</p>
@@ -756,15 +742,12 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
             <button
               type="button"
               class="summary-toggle"
-              :aria-label="editingNotes ? 'Done editing notes' : 'Edit notes'"
-              :title="editingNotes ? 'Done' : 'Edit'"
-              :disabled="savingNotes"
-              @click="onNotesToggle"
+              :aria-label="editing ? 'Done editing' : 'Edit'"
+              :title="editing ? 'Done' : 'Edit'"
+              :disabled="saving"
+              @click="onEditToggle"
             >
-              <i
-                :class="editingNotes ? 'fa-solid fa-check' : 'fa-solid fa-pen'"
-                aria-hidden="true"
-              />
+              <i :class="editing ? 'fa-solid fa-check' : 'fa-solid fa-pen'" aria-hidden="true" />
             </button>
           </template>
           <div class="overview-main">
@@ -772,15 +755,16 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
               <WorkoutOverviewNotes
                 v-if="!hideDescription || workout.coach_comments"
                 :description="
-                  hideDescription ? null : editingNotes ? draftDescription : workout.description
+                  hideDescription ? null : editing ? draftDescription : workout.description
                 "
                 :coach-comments="workout.coach_comments"
-                :template-id="editingNotes ? draftTemplateId : workout.template_id"
+                :template-id="editing ? draftTemplateId : workout.template_id"
                 :template-name="workout.template_name"
                 :template-group="workout.template_group"
                 :templates="templates"
-                :editing="editingNotes"
+                :editing="editing"
                 :show-type="!hideDescription"
+                :type-editable="rideTypeEditable"
                 @update:description="draftDescription = $event"
                 @update:template-id="draftTemplateId = $event"
               />
@@ -1294,6 +1278,13 @@ watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 .overlay-note strong {
   color: var(--content-secondary);
   font-weight: var(--font-weight-semibold);
+}
+
+.heading-title {
+  text-decoration: underline;
+  text-decoration-color: var(--color-brand);
+  text-decoration-thickness: var(--stroke-width-lg);
+  text-underline-offset: var(--numbers-4);
 }
 
 .summary-toggle {

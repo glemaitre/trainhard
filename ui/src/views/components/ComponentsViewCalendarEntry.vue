@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import ActivityDrawerToolbar from "../../components/ActivityDrawerToolbar.vue";
+import DrawerToolbar from "../../components/DrawerToolbar.vue";
 import CalendarEntry from "../../components/CalendarEntry.vue";
 import SideDrawer from "../../components/SideDrawer.vue";
 
@@ -129,10 +129,14 @@ function moveDrawer(offset: number) {
       @close="drawerIndex = null"
     >
       <template #toolbar>
-        <ActivityDrawerToolbar
+        <DrawerToolbar
           :has-previous="drawerIndex != null && drawerIndex > 0"
           :has-next="drawerIndex != null && drawerIndex < busyDay.length - 1"
+          show-expand
+          show-copy
           :copied="copied"
+          previous-label="Previous activity"
+          next-label="Next activity"
           @close="drawerIndex = null"
           @expand="drawerIndex = null"
           @previous="moveDrawer(-1)"

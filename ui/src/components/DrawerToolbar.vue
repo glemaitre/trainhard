@@ -1,24 +1,44 @@
 <script setup lang="ts">
-withDefaults(
+const props = withDefaults(
   defineProps<{
     hasPrevious?: boolean;
     hasNext?: boolean;
+    showNav?: boolean;
+    showExpand?: boolean;
+    showCopy?: boolean;
     copied?: boolean;
     showSave?: boolean;
     canSave?: boolean;
     saving?: boolean;
+    savePrimary?: boolean;
+    saveForm?: string;
+    saveIcon?: "check" | "plus";
+    saveLabel?: string;
+    saveTitle?: string;
+    saveTestId?: string;
+    previousLabel?: string;
+    nextLabel?: string;
   }>(),
   {
     hasPrevious: false,
     hasNext: false,
+    showNav: true,
+    showExpand: false,
+    showCopy: false,
     copied: false,
     showSave: false,
     canSave: false,
     saving: false,
+    savePrimary: false,
+    saveIcon: "check",
+    saveLabel: "Save",
+    saveTitle: "Save",
+    previousLabel: "Previous",
+    nextLabel: "Next",
   }
 );
 
-defineEmits<{
+const emit = defineEmits<{
   close: [];
   expand: [];
   previous: [];
@@ -26,6 +46,10 @@ defineEmits<{
   copy: [];
   save: [];
 }>();
+
+function onSaveClick() {
+  if (!props.saveForm) emit("save");
+}
 </script>
 
 <template>
@@ -35,6 +59,7 @@ defineEmits<{
         <i class="fa-solid fa-angles-right" aria-hidden="true" />
       </button>
       <button
+        v-if="showExpand"
         type="button"
         aria-label="Open in full page"
         title="Open in full page"
@@ -42,42 +67,56 @@ defineEmits<{
       >
         <i class="fa-solid fa-expand" aria-hidden="true" />
       </button>
-      <span class="separator" aria-hidden="true" />
-      <button
-        type="button"
-        aria-label="Previous activity"
-        title="Previous activity"
-        :disabled="!hasPrevious"
-        @click="$emit('previous')"
-      >
-        <i class="fa-solid fa-chevron-up" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        aria-label="Next activity"
-        title="Next activity"
-        :disabled="!hasNext"
-        @click="$emit('next')"
-      >
-        <i class="fa-solid fa-chevron-down" aria-hidden="true" />
-      </button>
+      <template v-if="showNav">
+        <span class="separator" aria-hidden="true" />
+        <button
+          type="button"
+          :aria-label="previousLabel"
+          :title="previousLabel"
+          :disabled="!hasPrevious"
+          @click="$emit('previous')"
+        >
+          <i class="fa-solid fa-chevron-up" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          :aria-label="nextLabel"
+          :title="nextLabel"
+          :disabled="!hasNext"
+          @click="$emit('next')"
+        >
+          <i class="fa-solid fa-chevron-down" aria-hidden="true" />
+        </button>
+      </template>
     </div>
     <div class="right">
-      <span class="copy-status" aria-live="polite">{{ copied ? "Link copied" : "" }}</span>
+      <span v-if="showCopy" class="copy-status" aria-live="polite">{{
+        copied ? "Link copied" : ""
+      }}</span>
       <button
         v-if="showSave"
-        type="button"
+        :type="saveForm ? 'submit' : 'button'"
+        :form="saveForm"
+        :class="{ primary: savePrimary }"
+        :data-testid="saveTestId"
         :disabled="!canSave || saving"
-        :aria-label="saving ? 'Saving…' : 'Save'"
-        :title="saving ? 'Saving…' : 'Save'"
-        @click="$emit('save')"
+        :aria-label="saving ? 'Saving…' : saveLabel"
+        :title="saving ? 'Saving…' : saveTitle"
+        @click="onSaveClick"
       >
         <i
-          :class="saving ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-check'"
+          :class="
+            saving
+              ? 'fa-solid fa-spinner fa-spin'
+              : saveIcon === 'plus'
+                ? 'fa-solid fa-plus'
+                : 'fa-solid fa-check'
+          "
           aria-hidden="true"
         />
       </button>
       <button
+        v-if="showCopy"
         type="button"
         aria-label="Copy activity link"
         title="Copy activity link"
@@ -130,6 +169,22 @@ button:disabled {
 button:hover:not(:disabled) {
   background: var(--background-hover);
   color: var(--content-primary);
+}
+
+button.primary {
+  border: var(--stroke-width-md) solid var(--color-brand);
+  background: var(--background-brand-subtle);
+  color: var(--color-brand);
+}
+
+button.primary:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+button.primary:hover:not(:disabled) {
+  border-color: var(--color-brand);
+  background: var(--background-tertiary);
 }
 
 .separator {

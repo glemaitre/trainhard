@@ -399,7 +399,7 @@ const activityDescriptors = computed<ActivityDescriptor[]>(() => {
 });
 
 function planLabel(p: PlannedWorkout): string {
-  return p.snapshot_name ?? p.session_type_name ?? p.template_name ?? "Planned";
+  return p.snapshot_name ?? p.template_name ?? "Planned";
 }
 
 const deleteMessage = computed(() =>

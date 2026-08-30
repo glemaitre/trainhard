@@ -533,30 +533,6 @@ defineExpose({
   opacity: 1;
 }
 
-.bar-title :slotted(.heading-toggle) {
-  display: inline-flex;
-  width: var(--numbers-28);
-  height: var(--numbers-28);
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--content-secondary);
-  cursor: pointer;
-}
-
-.bar-title :slotted(.heading-toggle:hover:not(:disabled)) {
-  background: var(--background-hover);
-  color: var(--content-primary);
-}
-
-.bar-title :slotted(.heading-toggle:disabled) {
-  color: var(--content-muted);
-  cursor: default;
-}
-
 .bar-title-icon {
   flex-shrink: 0;
   color: inherit;

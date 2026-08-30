@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter, type RouteLocationRaw } from "vue-router";
-import ActivityDrawerToolbar from "../../components/ActivityDrawerToolbar.vue";
+import DrawerToolbar from "../../components/DrawerToolbar.vue";
 import SideDrawer from "../../components/SideDrawer.vue";
 import type { ActivityDescriptor } from "../../lib/activity";
 import { fmtActivityWhen } from "../../lib/format";
@@ -26,7 +26,7 @@ const copied = ref(false);
 const detail = ref<{ save: () => Promise<void>; setTitle: (value: string) => void } | null>(null);
 const editable = ref(false);
 const editingTitle = ref(false);
-const plannedTitle = ref("");
+const detailTitle = ref("");
 /** Start time from the loaded workout; the calendar only knows the day. */
 const loadedWhenLabel = ref("");
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -39,7 +39,7 @@ const whenLabel = computed(
 );
 const hasPrevious = computed(() => index.value > 0);
 const hasNext = computed(() => index.value >= 0 && index.value < props.activities.length - 1);
-const headingTitle = computed(() => plannedTitle.value || props.activity?.title || "");
+const headingTitle = computed(() => detailTitle.value || props.activity?.title || "");
 
 const canonicalRoute = computed<RouteLocationRaw | null>(() => {
   const activity = props.activity;
@@ -83,7 +83,7 @@ watch(
     loadedWhenLabel.value = "";
     editable.value = false;
     editingTitle.value = false;
-    plannedTitle.value = "";
+    detailTitle.value = "";
   }
 );
 
@@ -99,10 +99,14 @@ onBeforeUnmount(() => {
     @close="emit('close')"
   >
     <template #toolbar>
-      <ActivityDrawerToolbar
+      <DrawerToolbar
         :has-previous="hasPrevious"
         :has-next="hasNext"
+        show-expand
+        show-copy
         :copied="copied"
+        previous-label="Previous activity"
+        next-label="Next activity"
         @close="emit('close')"
         @expand="expand"
         @previous="selectOffset(-1)"
@@ -125,10 +129,10 @@ onBeforeUnmount(() => {
           class="title-input"
           aria-label="Title"
           placeholder="Untitled"
-          :value="plannedTitle"
+          :value="detailTitle"
           @input="detail?.setTitle(($event.target as HTMLInputElement).value)"
         />
-        <strong v-else :class="{ editable: activity.kind === 'planned' && editable }">
+        <strong v-else :class="{ editable }">
           {{ headingTitle }}
         </strong>
         <span class="when">{{ whenLabel }}</span>
@@ -145,15 +149,19 @@ onBeforeUnmount(() => {
       @changed="emit('changed')"
       @update:editable="editable = $event"
       @update:editing="editingTitle = $event"
-      @update:title="plannedTitle = $event"
+      @update:title="detailTitle = $event"
     />
     <WorkoutView
       v-else-if="activity?.kind === 'workout'"
       :key="activity.key"
+      ref="detail"
       :workout-id="String(activity.workoutId)"
       embedded
       @when="(label) => (loadedWhenLabel = label)"
       @changed="emit('changed')"
+      @update:editable="editable = $event"
+      @update:editing="editingTitle = $event"
+      @update:title="detailTitle = $event"
     />
   </SideDrawer>
 </template>

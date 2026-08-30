@@ -20,7 +20,6 @@ const planned: PlannedWorkout = {
   athlete_id: "a1",
   planned_day: "2026-08-23",
   template_id: null,
-  session_type_id: 1,
   completed_workout_id: null,
   estimated_tss: 80,
   estimated_duration_h: 1.5,
@@ -33,11 +32,10 @@ const planned: PlannedWorkout = {
   template_name: null,
   template_category: null,
   template_group: null,
-  snapshot_name: null,
+  snapshot_name: "Sweet spot",
   snapshot_source_block_layout: null,
   snapshot_block_layout: null,
   snapshot_metadata: null,
-  session_type_name: "Sweet spot",
 };
 
 const catalog: WorkoutTemplate[] = [
@@ -337,8 +335,6 @@ describe("PlannedSessionDetail", () => {
   it("falls back to the group when a plan was built without a template", async () => {
     vi.mocked(api.plannedWorkout).mockResolvedValue({
       ...planned,
-      session_type_id: null,
-      session_type_name: null,
       template_id: null,
       template_name: null,
       template_group: "endurance",
@@ -353,8 +349,6 @@ describe("PlannedSessionDetail", () => {
   it("names an uncataloged session from the plan itself", async () => {
     vi.mocked(api.plannedWorkout).mockResolvedValue({
       ...planned,
-      session_type_id: null,
-      session_type_name: null,
       template_id: "archived-id",
       template_name: "Retired ramp",
       template_group: "power_interval",
@@ -370,7 +364,6 @@ describe("PlannedSessionDetail", () => {
   it("applies a catalog session and saves it when editing finishes", async () => {
     const snapshot: PlannedWorkout = {
       ...planned,
-      session_type_id: null,
       template_id: "endurance-id",
       template_name: "Long ride",
       template_group: "endurance",

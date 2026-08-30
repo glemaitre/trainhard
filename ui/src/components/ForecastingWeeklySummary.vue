@@ -20,6 +20,8 @@ const TABLE_PAGE_SIZE = 10;
 const STORAGE_KEY = "trainhard.forecast-range";
 /** How far ahead the default end looks for the last planned session. */
 const PROBE_DAYS = 365;
+/** Forecast tail the default range keeps even with nothing planned ahead. */
+const MIN_FORECAST_DAYS = 7;
 
 const props = defineProps<{
   loadWorkouts: (start: string, end: string) => Promise<WorkoutSummary[]>;
@@ -46,6 +48,7 @@ interface WeekRow {
 const view = ref<View>("chart");
 const visibleSeries = ref<string[]>([...PMC_SERIES_ALL]);
 const range = ref<DateRange | null>(null);
+const customRange = ref(false);
 const draftStart = ref("");
 const draftEnd = ref("");
 const loading = ref(false);
@@ -243,6 +246,7 @@ const draftValid = computed(
 function applyDraft() {
   if (!draftValid.value) return;
   range.value = { start: draftStart.value, end: draftEnd.value };
+  customRange.value = true;
   writeStoredRange(range.value);
   void load();
 }
@@ -252,18 +256,19 @@ async function load() {
   loading.value = true;
   error.value = null;
   try {
-    let active = range.value;
+    let active = customRange.value ? range.value : null;
     let plannedRows: PlannedWorkout[];
     if (active) {
       plannedRows = await props.loadPlanned(active.start, active.end);
     } else {
       // The default end is the last session on the calendar, so the window is
-      // only known once the planned rows are in.
+      // only known once the planned rows are in. Re-deriving it on every load
+      // is what makes a session added past the end show up.
       const start = monthsAgoIso(3);
       plannedRows = await props.loadPlanned(start, addDaysIso(todayIso(), PROBE_DAYS));
       const end = plannedRows.reduce(
         (last, row) => (row.planned_day > last ? row.planned_day : last),
-        todayIso()
+        addDaysIso(todayIso(), MIN_FORECAST_DAYS)
       );
       active = { start, end };
     }
@@ -288,7 +293,11 @@ async function load() {
 }
 
 onMounted(() => {
-  range.value = readStoredRange();
+  const stored = readStoredRange();
+  if (stored) {
+    range.value = stored;
+    customRange.value = true;
+  }
   void load();
 });
 

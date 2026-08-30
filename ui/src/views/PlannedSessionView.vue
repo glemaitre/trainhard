@@ -46,8 +46,7 @@ function updateCrumb() {
 }
 
 function onLoaded(row: PlannedWorkout) {
-  current.value =
-    row.snapshot_name ?? row.session_type_name ?? row.template_name ?? "Planned session";
+  current.value = row.snapshot_name ?? row.template_name ?? "Planned session";
 }
 
 async function loadAthlete() {

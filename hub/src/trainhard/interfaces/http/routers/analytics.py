@@ -696,8 +696,8 @@ def athlete_pmc(
     ),
     include_planned: bool = Query(
         default=False,
-        description="Fold trainhard-planned workouts into the forecast "
-        "days so the curve reflects the plan rather than zero TSS.",
+        description="Fold trainhard-planned workouts from today onward into "
+        "the curve so it reflects the plan rather than zero TSS.",
     ),
 ) -> PmcOut:
     resolved_start, resolved_end = _resolve_period(period, start, end)
@@ -729,9 +729,11 @@ def athlete_pmc(
 
     # Completed workouts use only the canonical actual TSS. Incomplete
     # workouts may contribute their planned TSS. Sum same-day workouts
-    # (e.g. AM/PM bricks). Forecast days (today+1 → today+N) are explicitly
-    # set to zero regardless of planned data — they show the recovery baseline.
+    # (e.g. AM/PM bricks). Forecast days (today+1 → today+N) take their TSS
+    # from planned workouts when include_planned is on, and are zero otherwise
+    # so the curve shows the recovery baseline.
     daily_tss: dict[date, float] = {}
+    counted_workout_days: set[date] = set()
     ride_count = 0
     for day, completed, actual, planned in rows:
         if day is None:
@@ -742,18 +744,21 @@ def athlete_pmc(
         if tss is None:
             continue
         daily_tss[day] = daily_tss.get(day, 0.0) + float(tss)
+        counted_workout_days.add(day)
         ride_count += 1
 
-    # When include_planned is on, trainhard PlannedWorkouts that fall on
-    # forecast days replace the implicit zero — past PlannedWorkouts are
-    # ignored since actual TSS already covers those days.
+    # When include_planned is on, trainhard PlannedWorkouts from today onward
+    # replace the implicit zero. Past days are left to the actual TSS that
+    # already covers them, and a day whose workout TSS was counted keeps that
+    # value rather than stacking the plan on top of it.
     planned_count = 0
     for day, tss, completed_id in planned_rows:
         if day is None or tss is None or completed_id is not None:
             continue
-        if forecast_start is not None and day >= forecast_start:
-            daily_tss[day] = daily_tss.get(day, 0.0) + float(tss)
-            planned_count += 1
+        if day < today or day in counted_workout_days:
+            continue
+        daily_tss[day] = daily_tss.get(day, 0.0) + float(tss)
+        planned_count += 1
 
     if not daily_tss:
         return PmcOut(

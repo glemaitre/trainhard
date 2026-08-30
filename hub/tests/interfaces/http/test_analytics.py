@@ -278,3 +278,97 @@ def test_pmc_skips_linked_planned_tss(client: TestClient, registered_user: dict[
     by_day = {p["day"]: p["tss"] for p in pmc.json()["points"]}
     assert by_day.get(tomorrow.isoformat(), 0) != 999.0
     assert by_day.get((tomorrow + timedelta(days=1)).isoformat()) == 55.0
+
+
+def test_pmc_includes_planned_from_today(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    today = date.today()
+    later = today + timedelta(days=3)
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=uuid.uuid4().int % 2_000_000_000 + 1_000_000,
+                athlete_id=athlete_id,
+                workout_day=today - timedelta(days=3),
+                title="Past",
+                tss_actual=40.0,
+            )
+        )
+        session.add_all(
+            [
+                PlannedWorkout(
+                    athlete_id=athlete_id,
+                    planned_day=today,
+                    template_id=None,
+                    estimated_tss=88.0,
+                    estimated_duration_h=1.5,
+                    estimated_if=0.8,
+                ),
+                PlannedWorkout(
+                    athlete_id=athlete_id,
+                    planned_day=later,
+                    template_id=None,
+                    estimated_tss=66.0,
+                    estimated_duration_h=1.0,
+                    estimated_if=0.7,
+                ),
+            ]
+        )
+
+    # forecast_days=0 used to null out forecast_start, which silenced every
+    # planned workout regardless of include_planned.
+    pmc = client.get(
+        f"/api/athletes/{athlete_id}/pmc",
+        headers=headers,
+        params={
+            "start": (today - timedelta(days=30)).isoformat(),
+            "end": later.isoformat(),
+            "forecast_days": 0,
+            "include_planned": "true",
+        },
+    )
+    assert pmc.status_code == 200, pmc.text
+    by_day = {p["day"]: p["tss"] for p in pmc.json()["points"]}
+    assert by_day[today.isoformat()] == 88.0
+    assert by_day[later.isoformat()] == 66.0
+
+
+def test_pmc_planned_today_yields_to_recorded_workout(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    today = date.today()
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=uuid.uuid4().int % 2_000_000_000 + 1_000_000,
+                athlete_id=athlete_id,
+                workout_day=today,
+                title="Ridden",
+                completed=True,
+                tss_actual=60.0,
+            )
+        )
+        session.add(
+            PlannedWorkout(
+                athlete_id=athlete_id,
+                planned_day=today,
+                template_id=None,
+                estimated_tss=88.0,
+                estimated_duration_h=1.5,
+                estimated_if=0.8,
+            )
+        )
+
+    pmc = client.get(
+        f"/api/athletes/{athlete_id}/pmc",
+        headers=headers,
+        params={"period": "3m", "forecast_days": 7, "include_planned": "true"},
+    )
+    assert pmc.status_code == 200, pmc.text
+    by_day = {p["day"]: p["tss"] for p in pmc.json()["points"]}
+    assert by_day[today.isoformat()] == 60.0

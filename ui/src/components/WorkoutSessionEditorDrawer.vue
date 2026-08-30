@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import type { PlannedWorkoutPatch, TemplateGroup, WorkoutTemplateCreate } from "../lib/api";
 import { describeBlockLayout } from "../lib/blockLayout";
+import DrawerToolbar from "./DrawerToolbar.vue";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
 import SideDrawer from "./SideDrawer.vue";
 
@@ -101,51 +102,23 @@ watch(
 <template>
   <SideDrawer :open="open" :aria-label="drawerTitle" width="92dvw" max-width="56rem" @close="close">
     <template #toolbar>
-      <div class="drawer-toolbar">
-        <div class="navigation">
-          <button type="button" class="icon-button" aria-label="Close" title="Close" @click="close">
-            <i class="fa-solid fa-angles-right" aria-hidden="true" />
-          </button>
-          <template v-if="mode === 'edit'">
-            <span class="separator" aria-hidden="true" />
-            <button
-              type="button"
-              class="icon-button"
-              aria-label="Previous workout template"
-              title="Previous workout template"
-              :disabled="saving || !canPrevious"
-              @click="emit('previous')"
-            >
-              <i class="fa-solid fa-chevron-up" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              class="icon-button"
-              aria-label="Next workout template"
-              title="Next workout template"
-              :disabled="saving || !canNext"
-              @click="emit('next')"
-            >
-              <i class="fa-solid fa-chevron-down" aria-hidden="true" />
-            </button>
-          </template>
-        </div>
-        <div class="actions">
-          <button
-            type="submit"
-            form="workout-session-editor-form"
-            class="toolbar-btn primary"
-            :disabled="saving || !modelValue?.name.trim()"
-            :aria-label="saving ? 'Saving…' : 'Save workout template'"
-            :title="saving ? 'Saving…' : 'Save workout template'"
-          >
-            <i
-              :class="saving ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-check'"
-              aria-hidden="true"
-            />
-          </button>
-        </div>
-      </div>
+      <DrawerToolbar
+        :show-nav="mode === 'edit'"
+        :has-previous="canPrevious && !saving"
+        :has-next="canNext && !saving"
+        previous-label="Previous workout template"
+        next-label="Next workout template"
+        show-save
+        save-primary
+        save-form="workout-session-editor-form"
+        save-label="Save workout template"
+        save-title="Save workout template"
+        :can-save="Boolean(modelValue?.name.trim())"
+        :saving="saving"
+        @close="close"
+        @previous="emit('previous')"
+        @next="emit('next')"
+      />
     </template>
 
     <template #title>
@@ -179,92 +152,6 @@ watch(
 </template>
 
 <style scoped>
-.drawer-toolbar {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 var(--numbers-10);
-
-  .icon-button {
-    display: inline-flex;
-    width: var(--numbers-32);
-    height: var(--numbers-32);
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--content-secondary);
-  }
-
-  .icon-button:focus-visible {
-    outline: var(--stroke-width-lg) solid var(--border-focus);
-  }
-
-  .icon-button:disabled {
-    cursor: not-allowed;
-    opacity: 0.45;
-  }
-
-  .icon-button:hover:not(:disabled) {
-    background: var(--background-hover);
-    color: var(--content-primary);
-  }
-
-  .toolbar-btn {
-    display: inline-flex;
-    width: var(--numbers-32);
-    height: var(--numbers-32);
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border: var(--stroke-width-md) solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    background: var(--background-primary);
-    color: var(--content-secondary);
-    cursor: pointer;
-    font: inherit;
-    font-size: var(--text-size-base);
-  }
-
-  .toolbar-btn:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-  }
-
-  .toolbar-btn:hover:not(:disabled) {
-    border-color: var(--color-brand);
-    background: var(--background-tertiary);
-    color: var(--color-brand);
-  }
-
-  .toolbar-btn.primary {
-    border-color: var(--color-brand);
-    background: var(--background-brand-subtle);
-    color: var(--color-brand);
-  }
-}
-
-.navigation {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--numbers-4);
-}
-
-.separator {
-  width: var(--numbers-1);
-  height: var(--numbers-24);
-  margin: 0 var(--numbers-4);
-  background: var(--border-primary);
-}
-
-.actions {
-  display: flex;
-  gap: var(--numbers-8);
-}
-
 .drawer-title {
   display: flex;
   min-width: 0;

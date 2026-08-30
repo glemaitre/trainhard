@@ -2,7 +2,6 @@
 import { computed, nextTick, ref, watch } from "vue";
 import type {
   PlannedWorkoutPatch,
-  BlockLayoutNode,
   BlockLayoutStep,
   PowerTarget,
   TemplateGroup,
@@ -12,16 +11,11 @@ import type {
 import { fmtDuration, fmtKm, fmtNumber } from "../lib/format";
 import {
   MAX_DISTANCE_KM,
-  blockLayoutShade,
   estimateBlockLayout,
   expandBlockLayout,
   fallbackBlockLayout,
-  flattenBlockLayout,
   formatPowerTarget,
   normalizeBlockLayout,
-  powerTargetLabel,
-  stepDurationS,
-  stepPctFtp,
   timeStep,
 } from "../lib/blockLayout";
 import { TEMPLATE_GROUPS, templateGroupColor, templateGroupLabel } from "../lib/templateGroups";
@@ -32,6 +26,7 @@ import ExpandableCard from "./ExpandableCard.vue";
 import MenuSelect, { type MenuSelectOption } from "./MenuSelect.vue";
 import NumericInput from "./NumericInput.vue";
 import BlockLayoutStepCard from "./BlockLayoutStepCard.vue";
+import BlockLayoutTimeline from "./BlockLayoutTimeline.vue";
 import MarkdownNote from "./MarkdownNote.vue";
 import MetricHint from "./MetricHint.vue";
 import PowerTargetFields from "./PowerTargetFields.vue";
@@ -137,29 +132,6 @@ const defaultPowerLabel = computed(() =>
     props.mapWatts
   )
 );
-
-/**
- * Vertical profile of one top-level block, the horizontal session sparkline
- * turned on its side: repeats are unrolled the same way, so a 4× block shows its
- * pattern four times. Segment height tracks duration, shade tracks intensity.
- */
-function powerSegments(node: BlockLayoutNode) {
-  return flattenBlockLayout([node]).map((step) => {
-    const pct = stepPctFtp(step, props.ftpWatts, props.mapWatts);
-    const grow = Math.max(1, stepDurationS(step));
-    const title = powerTargetLabel(step.power);
-    if (pct == null) return { title, class: { free: true }, style: { flexGrow: grow } };
-    return {
-      title,
-      class: { free: false },
-      style: {
-        flexGrow: grow,
-        background: groupColor.value,
-        opacity: blockLayoutShade(pct),
-      },
-    };
-  });
-}
 
 function update(patch: Partial<PlannedWorkoutPatch>) {
   emit("update:modelValue", { ...props.modelValue, ...patch });
@@ -531,19 +503,13 @@ defineExpose({
             </DropdownMenu>
           </div>
 
-          <div class="timeline">
-            <template v-for="(node, nodeIndex) in blockLayout.nodes" :key="nodeIndex">
-              <span class="power-profile" aria-hidden="true">
-                <span
-                  v-for="(segment, segmentIndex) in powerSegments(node)"
-                  :key="segmentIndex"
-                  class="power-bar"
-                  :class="segment.class"
-                  :style="segment.style"
-                  :title="segment.title"
-                />
-              </span>
-
+          <BlockLayoutTimeline
+            :block-layout="blockLayout"
+            :group="group"
+            :ftp-watts="ftpWatts"
+            :map-watts="mapWatts"
+          >
+            <template #node="{ node, index: nodeIndex }">
               <ExpandableCard
                 v-if="node.type === 'repeat'"
                 class="repeat-card"
@@ -640,7 +606,7 @@ defineExpose({
                 @convert="convertToRepeat(nodeIndex)"
               />
             </template>
-          </div>
+          </BlockLayoutTimeline>
         </section>
       </template>
     </ExpandableCard>
@@ -903,54 +869,9 @@ button {
   font-size: var(--text-size-section-title);
 }
 
-/* The profile cell shares a grid row with its card, so the browser stretches it
- * to exactly the card's height without measuring anything. Rows sit flush so the
- * column reads as one unbroken bar, and the cards carry the spacing themselves,
- * half of it each side of a row boundary. */
-.timeline {
-  display: grid;
-  column-gap: var(--numbers-10);
-  grid-template-columns: var(--numbers-10) 1fr;
-}
-
-.timeline > :not(.power-profile) {
-  margin-block: calc(var(--numbers-10) / 2);
-}
-
 .repeat-steps {
   display: grid;
   gap: var(--numbers-10);
-}
-
-.power-profile {
-  display: flex;
-  overflow: hidden;
-  flex-direction: column;
-}
-
-.power-profile:first-child {
-  border-top-left-radius: var(--radius-sm);
-  border-top-right-radius: var(--radius-sm);
-}
-
-.power-profile:nth-last-child(2) {
-  border-bottom-left-radius: var(--radius-sm);
-  border-bottom-right-radius: var(--radius-sm);
-}
-
-.power-bar {
-  min-height: var(--numbers-1);
-  flex-basis: 0;
-}
-
-.power-bar.free {
-  background: repeating-linear-gradient(
-    -45deg,
-    var(--background-tertiary),
-    var(--background-tertiary) var(--numbers-4),
-    var(--border-secondary) var(--numbers-4),
-    var(--border-secondary) var(--numbers-8)
-  );
 }
 
 .repeat-count {

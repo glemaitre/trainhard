@@ -106,7 +106,7 @@ describe("TemplatePickerModal", () => {
   it("leaves closing to the drawer arrows and keeps a plus CTA", async () => {
     await mountPicker();
 
-    const toolbar = document.body.querySelector(".drawer-toolbar")!;
+    const toolbar = document.body.querySelector(".controls")!;
     expect(toolbar.textContent).not.toContain("Cancel");
     expect(toolbar.querySelector('[aria-label="Close"]')).not.toBeNull();
 

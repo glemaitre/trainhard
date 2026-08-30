@@ -76,10 +76,29 @@ async function mountDrawer(activity = activities[0]) {
           },
         },
         WorkoutView: {
+          name: "WorkoutView",
           template: '<div class="workout-detail" />',
-          emits: ["when"],
-          setup(_: unknown, { emit }: { emit: (event: "when", label: string) => void }) {
+          emits: ["when", "update:editing", "update:title", "update:editable"],
+          setup(
+            _: unknown,
+            {
+              emit,
+              expose,
+            }: {
+              emit: (
+                event: "when" | "update:title" | "update:editable",
+                value: string | boolean
+              ) => void;
+              expose: (exposed: Record<string, unknown>) => void;
+            }
+          ) {
+            expose({
+              save: () => Promise.resolve(),
+              setTitle: (value: string) => emit("update:title", value),
+            });
             emit("when", "Mon, Aug 24, 2026, 5:26 AM");
+            emit("update:title", "Endurance");
+            emit("update:editable", true);
           },
         },
       },
@@ -142,6 +161,32 @@ describe("ActivityDetailDrawer", () => {
     detail.vm.$emit("update:editing", false);
     await flushPromises();
     expect(document.body.querySelector(".drawer-title strong")!.textContent).toContain("Easy spin");
+  });
+
+  it("edits the done workout title in the drawer heading", async () => {
+    const { wrapper } = await mountDrawer(activities[1]);
+    const detail = wrapper.findComponent({ name: "WorkoutView" });
+
+    expect(document.body.querySelector(".drawer-title strong.editable")!.textContent).toContain(
+      "Endurance"
+    );
+
+    detail.vm.$emit("update:editing", true);
+    await flushPromises();
+
+    const input = document.body.querySelector<HTMLInputElement>(
+      '.drawer-title [aria-label="Title"]'
+    )!;
+    expect(input.value).toBe("Endurance");
+    input.value = "Coffee ride";
+    input.dispatchEvent(new Event("input"));
+    await flushPromises();
+
+    detail.vm.$emit("update:editing", false);
+    await flushPromises();
+    expect(document.body.querySelector(".drawer-title strong")!.textContent).toContain(
+      "Coffee ride"
+    );
   });
 
   it("labels the title row with the start time reported by the workout", async () => {

@@ -223,6 +223,7 @@ class WorkoutDetailOut(BaseModel):
     template_id: str | None = None
     template_name: str | None = None
     template_group: TemplateGroup | None = None
+    planned_workout_id: int | None = None
 
     # planned
     total_time_planned_h: float | None
@@ -453,7 +454,6 @@ class PlannedWorkoutCreateIn(BaseModel):
 
     planned_day: date
     template_id: str | None = None
-    session_type_id: int | None = None
     group: TemplateGroup | None = None
     name: str | None = None
     total_duration_s: int | None = Field(default=None, gt=0)
@@ -479,7 +479,6 @@ class PlannedWorkoutOut(BaseModel):
     athlete_id: uuid.UUID
     planned_day: date
     template_id: str | None
-    session_type_id: int | None
     completed_workout_id: int | None
     estimated_tss: float
     estimated_duration_h: float
@@ -496,45 +495,10 @@ class PlannedWorkoutOut(BaseModel):
     snapshot_source_block_layout: BlockLayout | None = None
     snapshot_block_layout: list[dict[str, Any]] | None = None
     snapshot_metadata: dict[str, Any] | None = None
-    session_type_name: str | None = None
 
 
 class PlannedWorkoutLinkIn(BaseModel):
     workout_id: int
-
-
-class SessionTypeCreateIn(BaseModel):
-    name: str | None = None
-    source_template_id: str | None = None
-    estimated_duration_h: float | None = None
-    estimated_distance_m: float | None = None
-    estimated_tss: float | None = None
-    estimated_if: float | None = None
-    notes: str | None = None
-
-
-class SessionTypePatchIn(BaseModel):
-    name: str | None = None
-    estimated_duration_h: float | None = None
-    estimated_distance_m: float | None = None
-    estimated_tss: float | None = None
-    estimated_if: float | None = None
-    notes: str | None = None
-    archived: bool | None = None
-
-
-class SessionTypeOut(BaseModel):
-    id: int
-    athlete_id: uuid.UUID
-    name: str
-    source_template_id: str | None
-    estimated_duration_h: float
-    estimated_distance_m: float | None
-    estimated_tss: float
-    estimated_if: float | None
-    notes: str | None
-    archived_at: datetime | None
-    created_at: datetime
 
 
 class MatchCandidateOut(BaseModel):

@@ -121,6 +121,60 @@ def test_get_workout_falls_back_to_linked_plan_template(
     assert detail.json()["template_id"] == template["template_id"]
     assert detail.json()["template_name"] == template["name"]
     assert detail.json()["template_group"] == template["group"]
+    assert detail.json()["planned_workout_id"] == planned.json()["id"]
+
+
+def test_patch_workout_template_rejected_when_linked(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = _headers(registered_user)
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    templates = client.get("/api/workout-templates", headers=headers).json()
+    template = templates[0]
+    other = next(row for row in templates if row["template_id"] != template["template_id"])
+    planned = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={"template_id": template["template_id"], "planned_day": date.today().isoformat()},
+    )
+    assert planned.status_code == 200, planned.text
+    workout_id = uuid.uuid4().int % 10**9
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=uuid.UUID(athlete_id),
+                completed=True,
+                template_id=other["template_id"],
+            )
+        )
+    linked = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned.json()['id']}/link",
+        headers=headers,
+        json={"workout_id": workout_id},
+    )
+    assert linked.status_code == 200, linked.text
+
+    detail = client.get(f"/api/workouts/{workout_id}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["template_id"] == template["template_id"]
+    assert detail.json()["planned_workout_id"] == planned.json()["id"]
+
+    rejected = client.patch(
+        f"/api/workouts/{workout_id}",
+        headers=headers,
+        json={"template_id": other["template_id"]},
+    )
+    assert rejected.status_code == 409
+    notes = client.patch(
+        f"/api/workouts/{workout_id}",
+        headers=headers,
+        json={"title": "Done ride", "description": "Felt good."},
+    )
+    assert notes.status_code == 200, notes.text
+    assert notes.json()["title"] == "Done ride"
+    assert notes.json()["description"] == "Felt good."
+    assert notes.json()["template_id"] == template["template_id"]
 
 
 def test_patch_workout_access(

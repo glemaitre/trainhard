@@ -10,6 +10,7 @@ import type {
 import { fmtActivityWhen } from "../lib/format";
 import { describeBlockLayout, fallbackBlockLayout, nodeDurationS } from "../lib/blockLayout";
 import { addDaysIso } from "../lib/timeWindow";
+import DrawerToolbar from "./DrawerToolbar.vue";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
 import SideDrawer from "./SideDrawer.vue";
 import TemplateSessionSelect from "./TemplateSessionSelect.vue";
@@ -169,48 +170,24 @@ watch(selected, (template) => {
     @close="close"
   >
     <template #toolbar>
-      <div class="drawer-toolbar">
-        <div class="navigation">
-          <button type="button" class="icon-button" aria-label="Close" title="Close" @click="close">
-            <i class="fa-solid fa-angles-right" aria-hidden="true" />
-          </button>
-          <span class="separator" aria-hidden="true" />
-          <button
-            type="button"
-            class="icon-button"
-            aria-label="Previous day"
-            title="Previous day"
-            @click="shiftDay(-1)"
-          >
-            <i class="fa-solid fa-chevron-up" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            class="icon-button"
-            aria-label="Next day"
-            title="Next day"
-            @click="shiftDay(1)"
-          >
-            <i class="fa-solid fa-chevron-down" aria-hidden="true" />
-          </button>
-        </div>
-        <div class="actions">
-          <button
-            type="button"
-            class="toolbar-btn primary"
-            data-testid="add-to-calendar"
-            :disabled="!overrides.name || saving"
-            :aria-label="saving ? 'Saving…' : 'Add to calendar'"
-            :title="saving ? 'Saving…' : 'Add to calendar'"
-            @click="save"
-          >
-            <i
-              :class="saving ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-plus'"
-              aria-hidden="true"
-            />
-          </button>
-        </div>
-      </div>
+      <DrawerToolbar
+        has-previous
+        has-next
+        previous-label="Previous day"
+        next-label="Next day"
+        show-save
+        save-primary
+        save-icon="plus"
+        save-label="Add to calendar"
+        save-title="Add to calendar"
+        save-test-id="add-to-calendar"
+        :can-save="Boolean(overrides.name)"
+        :saving="saving"
+        @close="close"
+        @previous="shiftDay(-1)"
+        @next="shiftDay(1)"
+        @save="save"
+      />
     </template>
 
     <template #title>
@@ -282,91 +259,6 @@ watch(selected, (template) => {
 
 .error {
   color: var(--content-negative);
-}
-
-.drawer-toolbar {
-  display: flex;
-  width: 100%;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 var(--numbers-10);
-
-  .toolbar-btn {
-    display: inline-flex;
-    width: var(--numbers-32);
-    height: var(--numbers-32);
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border: var(--stroke-width-md) solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    background: var(--background-primary);
-    color: var(--content-secondary);
-    cursor: pointer;
-    font: inherit;
-    font-size: var(--text-size-base);
-    transition:
-      color 0.12s ease,
-      border-color 0.12s ease,
-      background 0.12s ease;
-  }
-
-  .toolbar-btn:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-  }
-
-  .toolbar-btn:hover:not(:disabled) {
-    border-color: var(--color-brand);
-    background: var(--background-tertiary);
-    color: var(--color-brand);
-  }
-
-  .icon-button {
-    display: inline-flex;
-    width: var(--numbers-32);
-    height: var(--numbers-32);
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border: 0;
-    border-radius: var(--radius-sm);
-    background: transparent;
-    color: var(--content-secondary);
-  }
-
-  .icon-button:focus-visible {
-    outline: var(--stroke-width-lg) solid var(--border-focus);
-  }
-
-  .icon-button:hover:not(:disabled) {
-    background: var(--background-hover);
-    color: var(--content-primary);
-  }
-
-  .toolbar-btn.primary {
-    border-color: var(--color-brand);
-    background: var(--background-brand-subtle);
-    color: var(--color-brand);
-  }
-}
-
-.navigation {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--numbers-4);
-}
-
-.separator {
-  width: var(--numbers-1);
-  height: var(--numbers-24);
-  margin: 0 var(--numbers-4);
-  background: var(--border-primary);
-}
-
-.actions {
-  display: flex;
-  gap: var(--numbers-8);
 }
 
 .drawer-title {

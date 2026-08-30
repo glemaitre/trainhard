@@ -365,7 +365,6 @@ export interface PlannedWorkout {
   athlete_id: string;
   planned_day: string;
   template_id: string | null;
-  session_type_id: number | null;
   completed_workout_id: number | null;
   estimated_tss: number;
   estimated_duration_h: number;
@@ -382,7 +381,6 @@ export interface PlannedWorkout {
   snapshot_source_block_layout: BlockLayout | null;
   snapshot_block_layout: ExpandedBlockLayoutStep[] | null;
   snapshot_metadata: Record<string, unknown> | null;
-  session_type_name: string | null;
 }
 
 export interface PlannedWorkoutCreate {
@@ -404,20 +402,6 @@ export interface PlannedWorkoutPatch {
   distance_m?: number;
   block_layout?: BlockLayout;
   notes?: string | null;
-}
-
-export interface SessionType {
-  id: number;
-  athlete_id: string;
-  name: string;
-  source_template_id: string | null;
-  estimated_duration_h: number;
-  estimated_distance_m: number | null;
-  estimated_tss: number;
-  estimated_if: number | null;
-  notes: string | null;
-  archived_at: string | null;
-  created_at: string;
 }
 
 export interface MatchCandidate {
@@ -559,6 +543,7 @@ export interface WorkoutDetail {
   template_id: string | null;
   template_name: string | null;
   template_group: TemplateGroup | null;
+  planned_workout_id: number | null;
   total_time_planned_h: number | null;
   distance_planned_m: number | null;
   tss_planned: number | null;
@@ -828,15 +813,8 @@ export const api = {
   },
   plannedWorkout: (athleteId: string, plannedId: number) =>
     get<PlannedWorkout>(`/api/athletes/${athleteId}/planned-workouts/${plannedId}`),
-  createPlannedWorkout: (
-    athleteId: string,
-    body:
-      | PlannedWorkoutCreate
-      | {
-          planned_day: string;
-          session_type_id: number;
-        }
-  ) => postJsonBody<PlannedWorkout>(`/api/athletes/${athleteId}/planned-workouts`, body),
+  createPlannedWorkout: (athleteId: string, body: PlannedWorkoutCreate) =>
+    postJsonBody<PlannedWorkout>(`/api/athletes/${athleteId}/planned-workouts`, body),
   patchPlannedWorkout: (athleteId: string, plannedId: number, body: PlannedWorkoutPatch) =>
     patchJsonBody<PlannedWorkout>(`/api/athletes/${athleteId}/planned-workouts/${plannedId}`, body),
   deletePlannedWorkout: (athleteId: string, plannedId: number) =>
@@ -845,38 +823,6 @@ export const api = {
     postJsonBody<PlannedWorkout>(`/api/athletes/${athleteId}/planned-workouts/${plannedId}/link`, {
       workout_id: workoutId,
     }),
-  sessionTypes: (athleteId: string, includeArchived = false) => {
-    const qs = includeArchived ? "?include_archived=true" : "";
-    return get<SessionType[]>(`/api/athletes/${athleteId}/session-types${qs}`);
-  },
-  createSessionType: (
-    athleteId: string,
-    body: {
-      name?: string;
-      source_template_id?: string;
-      estimated_duration_h?: number;
-      estimated_distance_m?: number | null;
-      estimated_tss?: number;
-      estimated_if?: number | null;
-      notes?: string | null;
-    }
-  ) => postJsonBody<SessionType>(`/api/athletes/${athleteId}/session-types`, body),
-  patchSessionType: (
-    athleteId: string,
-    sessionTypeId: number,
-    body: {
-      name?: string;
-      estimated_duration_h?: number;
-      estimated_distance_m?: number | null;
-      estimated_tss?: number;
-      estimated_if?: number | null;
-      notes?: string | null;
-      archived?: boolean;
-    }
-  ) =>
-    patchJsonBody<SessionType>(`/api/athletes/${athleteId}/session-types/${sessionTypeId}`, body),
-  deleteSessionType: (athleteId: string, sessionTypeId: number) =>
-    deleteRequest(`/api/athletes/${athleteId}/session-types/${sessionTypeId}`),
   athleteActivityYears: (athleteId: string) =>
     get<number[]>(`/api/athletes/${athleteId}/activity-years`),
   athleteHrMax: (

@@ -75,6 +75,7 @@ function workoutDetail(workoutId: number): WorkoutDetail {
     template_id: null,
     template_name: null,
     template_group: null,
+    planned_workout_id: null,
     total_time_planned_h: null,
     distance_planned_m: null,
     tss_planned: null,
@@ -462,7 +463,7 @@ describe("WorkoutView", () => {
     expect(overview.find(".overview-main .notes").exists()).toBe(false);
     expect(overview.find(".block-layout").exists()).toBe(false);
     expect(overview.text()).not.toContain("Three by twelve at threshold.");
-    expect(overview.find('[aria-label="Edit notes"]').exists()).toBe(false);
+    expect(overview.find('[aria-label="Edit"]').exists()).toBe(false);
   });
 
   it("edits the ride type and description from the overview pen", async () => {
@@ -476,21 +477,48 @@ describe("WorkoutView", () => {
     const overview = card(wrapper, "Overview");
 
     expect(overview.find(".ride-type").text()).toContain("Long ride");
-    await overview.get('[aria-label="Edit notes"]').trigger("click");
+    await overview.get('[aria-label="Edit"]').trigger("click");
     await flushPromises();
 
     await overview.get('[aria-label="Description"]').setValue("Held **Z2**.");
-    await overview.get('[aria-label="Done editing notes"]').trigger("click");
+    await overview.get('[aria-label="Done editing"]').trigger("click");
     await flushPromises();
 
     expect(api.patchWorkout).toHaveBeenCalledWith(7, {
+      title: "Sweet spot 7",
       description: "Held **Z2**.",
       template_id: "endurance-id",
     });
     expect(wrapper.emitted("changed")).toHaveLength(1);
   });
 
-  it("saves the title from the heading pen and refreshes the breadcrumb", async () => {
+  it("keeps ride type read-only when the workout fulfills a plan", async () => {
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      planned_workout_id: 9,
+      template_id: "endurance-id",
+      template_name: "Long ride",
+      template_group: "endurance",
+    });
+    const { wrapper } = await mountWorkout();
+    const overview = card(wrapper, "Overview");
+
+    expect(overview.find(".ride-type").text()).toContain("Long ride");
+    await overview.get('[aria-label="Edit"]').trigger("click");
+    await flushPromises();
+
+    expect(overview.find(".ride-type .picker-list").exists()).toBe(false);
+    await overview.get('[aria-label="Description"]').setValue("Held **Z2**.");
+    await overview.get('[aria-label="Done editing"]').trigger("click");
+    await flushPromises();
+
+    expect(api.patchWorkout).toHaveBeenCalledWith(7, {
+      title: "Sweet spot 7",
+      description: "Held **Z2**.",
+    });
+  });
+
+  it("saves the title from the overview pen and refreshes the breadcrumb", async () => {
     vi.mocked(api.patchWorkout).mockImplementation((_id, body) =>
       Promise.resolve({
         ...workoutDetail(7),
@@ -499,13 +527,18 @@ describe("WorkoutView", () => {
     );
     const { crumb } = useBreadcrumb();
     const { wrapper } = await mountWorkout();
+    const overview = card(wrapper, "Overview");
 
-    await wrapper.get('[aria-label="Edit title"]').trigger("click");
+    await overview.get('[aria-label="Edit"]').trigger("click");
     await wrapper.get('[aria-label="Title"]').setValue("Tuesday endurance");
-    await wrapper.get('[aria-label="Done editing title"]').trigger("click");
+    await overview.get('[aria-label="Done editing"]').trigger("click");
     await flushPromises();
 
-    expect(api.patchWorkout).toHaveBeenCalledWith(7, { title: "Tuesday endurance" });
+    expect(api.patchWorkout).toHaveBeenCalledWith(7, {
+      title: "Tuesday endurance",
+      description: "Three by twelve at threshold.",
+      template_id: null,
+    });
     expect(wrapper.get(".bar-heading .bar-title").text()).toBe("Tuesday endurance");
     expect(crumb.value?.current).toBe("Tuesday endurance");
   });

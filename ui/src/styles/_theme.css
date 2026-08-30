@@ -4,7 +4,7 @@
  * semantic color and typography layers below it. Light is the default;
  * `useTheme.ts` applies `[data-theme='dark']` to <html> when needed. */
 :root {
-  /* Relative number primitives shared with the Skore Hub design system. */
+  /* Relative number primitives (pixel-equivalent at a 16px root). */
   --numbers-1: 0.125rem;
   --numbers-4: 0.25rem;
   --numbers-6: 0.375rem;

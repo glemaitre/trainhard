@@ -80,12 +80,15 @@ def _ride_out(session: Session, workout_id: int) -> RideOut | None:
 
 
 def _resolved_template_id(workout: Workout) -> str | None:
-    if workout.template_id:
-        return workout.template_id
     plan = workout.fulfilling_plan
-    if plan is not None and plan.template_id:
+    if plan is not None:
         return plan.template_id
-    return None
+    return workout.template_id
+
+
+def _planned_workout_id(workout: Workout) -> int | None:
+    plan = workout.fulfilling_plan
+    return plan.id if plan is not None else None
 
 
 def _workout_detail_out(session: Session, workout: Workout) -> WorkoutDetailOut:
@@ -106,6 +109,7 @@ def _workout_detail_out(session: Session, workout: Workout) -> WorkoutDetailOut:
         template_id=template_id,
         template_name=catalog.name if catalog is not None else None,
         template_group=catalog.group if catalog is not None else None,
+        planned_workout_id=_planned_workout_id(workout),
         total_time_planned_h=workout.total_time_planned_h,
         distance_planned_m=workout.distance_planned_m,
         tss_planned=workout.tss_planned,
@@ -151,6 +155,11 @@ def patch_workout(
         text = body.description.strip() if body.description else None
         w.description = text or None
     if "template_id" in body.model_fields_set:
+        if w.fulfilling_plan is not None:
+            raise HTTPException(
+                status_code=409,
+                detail="Linked workouts inherit ride type from the planned session",
+            )
         template_id = body.template_id
         if template_id is not None:
             template = session.get(WorkoutSessionTemplate, template_id)

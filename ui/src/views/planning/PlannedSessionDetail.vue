@@ -71,11 +71,7 @@ const group = computed<TemplateGroup>(
     (selectedTemplate.value?.group ?? planned.value?.template_group ?? "endurance") as TemplateGroup
 );
 const rideType = computed(
-  () =>
-    selectedTemplate.value?.name ??
-    planned.value?.template_name ??
-    planned.value?.session_type_name ??
-    null
+  () => selectedTemplate.value?.name ?? planned.value?.template_name ?? null
 );
 const headline = computed(() => {
   const row = planned.value;
@@ -118,7 +114,7 @@ const shellProps = computed<Record<string, unknown>>(() =>
 );
 
 function label(row: PlannedWorkout): string {
-  return row.snapshot_name ?? row.session_type_name ?? row.template_name ?? "Planned session";
+  return row.snapshot_name ?? row.template_name ?? "Planned session";
 }
 
 function goBack() {
@@ -260,7 +256,6 @@ async function save() {
   saveError.value = null;
   try {
     const structuralChanged =
-      planned.value.session_type_id == null ||
       draft.value.template_id !== (planned.value.template_id ?? undefined) ||
       JSON.stringify(draft.value.block_layout) !== JSON.stringify(baseline.value.block_layout) ||
       draft.value.total_duration_s !== baseline.value.total_duration_s ||
