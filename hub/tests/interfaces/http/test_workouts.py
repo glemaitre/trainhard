@@ -5,8 +5,8 @@ from collections.abc import Callable
 from datetime import date
 
 from fastapi.testclient import TestClient
-from trainhard.infrastructure.database.models import Workout
-from trainhard.infrastructure.database.session import session_scope
+from trainhard_hub.infrastructure.database.models import Workout
+from trainhard_hub.infrastructure.database.session import session_scope
 
 
 def _headers(user: dict[str, str]) -> dict[str, str]:

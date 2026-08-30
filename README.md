@@ -1,13 +1,40 @@
 # training-peaks
 
-Pull your TrainingPeaks athletes' workouts and `.fit` files into a local
-PostgreSQL database for offline analysis. Built as a coach-side tool: it walks
-the athletes you coach, downloads workout metadata + raw recorded files, parses
-the FIT files with `fitparse`, and stores everything locally.
+Monorepo for two Python packages and a Vue app:
 
-Local development runs **supporting services in Docker Compose** (app Postgres,
-Mailpit, Ory Kratos, Ory Hydra, and the Kratos self-service UI). The API and
-Vue app run on the host with pixi.
+| Path | Import | Role |
+|------|--------|------|
+| [`trainhard/`](trainhard/) | `trainhard` | Standalone library: parse FIT/GPX, compute power/HR curves, MAP/FTP, PMC |
+| [`hub/`](hub/) | `trainhard_hub` | Coach hub: TrainingPeaks ingest, Postgres, FastAPI, CLI, HTTP SDK |
+| [`ui/`](ui/) | — | Vue 3 + Vite UI for the hub |
+
+The **library** has no FastAPI, database, or TrainingPeaks dependency. Install it on its own (`pip install ./trainhard`) or via this workspace.
+
+The **hub** pulls TrainingPeaks athletes' workouts and recorded files into local PostgreSQL for offline analysis. It uses `trainhard` to parse FIT/GPX and to compute ride statistics. The product CLI is still named `trainhard` (`pixi run trainhard …`); that entry point lives in `trainhard_hub`.
+
+Local development runs **supporting services in Docker Compose** (app Postgres, Mailpit, Ory Kratos, Ory Hydra, and the Kratos self-service UI). The API and Vue app run on the host with pixi.
+
+## Library (`trainhard`)
+
+Parse a file and compute statistics without starting the hub:
+
+```python
+from pathlib import Path
+
+from trainhard import parse_activity, compute_power_curve, compute_pmc
+from trainhard.analytics import build_1hz_power_series
+
+parsed = parse_activity(Path("ride.fit").read_bytes())  # FIT or GPX, optionally gzipped
+power = build_1hz_power_series(parsed.records, parsed.start_time)
+curve = compute_power_curve(power)
+```
+
+```bash
+pixi run test-lib   # pytest in trainhard/tests — no Postgres
+pixi run docs       # Sphinx HTML → trainhard/doc/_build/html
+```
+
+API reference and gallery examples live in the library docs (`pixi run docs`). The library README is [`trainhard/README.rst`](trainhard/README.rst).
 
 ## Setup
 
@@ -29,7 +56,7 @@ pixi run pre-commit install
 Lint the whole tree with `pixi run lint` (same checks as CI). First-time UI
 lint needs `pixi run ui-install`.
 
-## Daily usage
+## Daily usage (hub)
 
 ```bash
 # Start supporting containers (Postgres :5435, Hydra :4444, Kratos UI :4455, Mailpit :8025)
@@ -89,14 +116,14 @@ OAuth cookies on the API origin (`VITE_API_BASE_URL`, default
 `pixi run ui-build` and serve `ui/dist/` with any static host (nginx in
 `docker/ui` proxies `/api` to the API).
 
-## Python SDK (`trainhard.sdk`)
+## Python SDK (`trainhard_hub.sdk`)
 
-For notebooks / scripts, a tiny sync client wraps the FastAPI service and
-returns pandas DataFrames so you can analyse rides without writing HTTP
-boilerplate. Start the API first (`pixi run api`), then:
+For notebooks / scripts that talk to a **running hub API**, a tiny sync client
+returns pandas DataFrames so you can analyse stored rides without writing HTTP
+boilerplate. This is not the `trainhard` library — it requires `pixi run api`.
 
 ```python
-from trainhard.sdk import Client
+from trainhard_hub.sdk import Client
 
 with Client(api_key="...") as c:
     athletes = c.athletes()                                 # DataFrame
@@ -123,11 +150,12 @@ higher = closer to raw FIT, lower = lighter payload.
 ### Power-duration curve
 
 For every ride that has power data, sync (and the `power-curve backfill`
-command) computes the t-second rolling-mean power series and stores both the
-peak value **and** a 10-W-bin histogram of the rolling means for 15 fixed
-durations (1 s → 2 h). Histograms aggregate cleanly across rides by summing
-bin counts, so the API exposes percentile bands (P50/P90/P95/P99) alongside
-the classic peak (= P100) curve over arbitrary date ranges.
+command) uses `trainhard.analytics` to compute the t-second rolling-mean power
+series and stores both the peak value **and** a 10-W-bin histogram of the
+rolling means for fixed durations (1 s → 4 h). Histograms aggregate cleanly
+across rides by summing bin counts, so the API exposes percentile bands
+(P50/P90/P95/P99) alongside the classic peak (= P100) curve over arbitrary
+date ranges.
 
 ```bash
 # Backfill curves for already-synced rides (idempotent unless --force)
@@ -144,18 +172,18 @@ print(df[["duration_s", "max_power", "p50", "p90", "p95", "p99"]])
 
 ## Data layout
 
-New syncs store raw `.fit` / `.fit.gz` bytes in Postgres
-(`workout_files.content`, TOAST-compressed BYTEA). Per-second FIT `record`
-samples are still **not** expanded into their own table — the API re-parses
-the blob on demand for `/api/workouts/{id}/track`.
+New syncs store raw `.fit` / `.fit.gz` (or GPX) bytes in Postgres
+(`workout_files.content`, TOAST-compressed BYTEA). Per-second samples are
+**not** expanded into their own table — the API re-parses the blob on demand
+for `/api/workouts/{id}/track` via `trainhard.io`.
 
 ```
 Postgres schema (db: trainhard):
   athletes        — coached athletes / workspaces
   workouts        — TP API metadata + planned/actual summary (TSS, HR, power…)
-  workout_files   — FIT blob (content BYTEA) + metadata; storage_backend = db|file|s3
-  rides           — parsed FIT `session` summary (1 row per FIT)
-  ride_laps       — parsed FIT `lap` rows (N per ride)
+  workout_files   — FIT/GPX blob (content BYTEA) + metadata; storage_backend = db|file|s3
+  rides           — parsed session summary (1 row per file)
+  ride_laps       — parsed lap rows (N per ride)
 ```
 
 **Legacy on-disk files:** older syncs may still have paths under
@@ -183,7 +211,7 @@ as the open-source [trainingpeaks-mcp](https://github.com/JamsusMaximus/training
 server: a `Production_tpAuth` browser cookie is exchanged at
 `GET /users/v3/token` for a short-lived OAuth Bearer token, which is then used
 for all subsequent calls. The token is cached in-memory for the lifetime of one
-`trainhard` invocation.
+`trainhard` CLI invocation (`python -m trainhard_hub`).
 
 **Web UI:** coaches connect their cookie at `/coach/profile`. It is encrypted
 at rest with `[encryption].key` / `TRAINHARD__ENCRYPTION__KEY` and used for
@@ -197,11 +225,10 @@ instructions).
 
 ## Tests
 
-Backend tests hit app Postgres (database `trainhard_test` on `:5435`), so
-start the stack first:
-
 ```bash
-pixi run up
-pixi run test          # pytest hub/tests
+pixi run test-lib      # trainhard library unit tests (no Postgres)
+pixi run docs          # library Sphinx site
+pixi run up            # needed for hub tests
+pixi run test          # pytest hub/tests (Postgres trainhard_test on :5435)
 pixi run ui-test       # vitest in ui/
 ```

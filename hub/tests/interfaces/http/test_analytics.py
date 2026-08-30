@@ -5,17 +5,16 @@ from collections.abc import Callable
 from datetime import date, timedelta
 
 from fastapi.testclient import TestClient
-from trainhard.domain.analytics.hr_curve import NBINS as HR_NBINS
-from trainhard.domain.analytics.power_curve import NBINS
-from trainhard.domain.ingest.sync import _copy_ride_metrics_to_workout
-from trainhard.infrastructure.database.models import (
+from trainhard.analytics import HR_NBINS, NBINS
+from trainhard_hub.domain.ingest.sync import _copy_ride_metrics_to_workout
+from trainhard_hub.infrastructure.database.models import (
     PlannedWorkout,
     Ride,
     RideHrCurve,
     RidePowerCurve,
     Workout,
 )
-from trainhard.infrastructure.database.session import session_scope
+from trainhard_hub.infrastructure.database.session import session_scope
 
 
 def _headers(user: dict[str, str]) -> dict[str, str]:

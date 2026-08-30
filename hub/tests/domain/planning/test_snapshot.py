@@ -1,10 +1,15 @@
 from __future__ import annotations
 
-from trainhard.domain.planning.snapshot import (
+from trainhard_hub.domain.planning.snapshot import (
     patch_requires_rebuild,
     source_layout_for_patch,
 )
-from trainhard.domain.workouts.templates import BlockLayout, BlockLayoutStep, PowerTarget, TimeEnd
+from trainhard_hub.domain.workouts.templates import (
+    BlockLayout,
+    BlockLayoutStep,
+    PowerTarget,
+    TimeEnd,
+)
 
 
 def test_notes_only_does_not_require_rebuild() -> None:

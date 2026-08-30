@@ -1,0 +1,137 @@
+"""Extract and validate API keys, OIDC cookies, and bearer JWTs."""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import logging
+import uuid
+from datetime import UTC, datetime
+
+import jwt
+from fastapi import Request
+from jwt import PyJWKClient
+from jwt.exceptions import InvalidTokenError
+from pwdlib import PasswordHash
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from trainhard_hub.common.config import Settings
+from trainhard_hub.domain.exceptions import UnauthorizedError
+from trainhard_hub.infrastructure.database.models import UserApiKey
+from trainhard_hub.infrastructure.oidc.configuration import fetch_oidc_config
+from trainhard_hub.infrastructure.oidc.idp_service import token_is_active
+
+log = logging.getLogger(__name__)
+_password_hash = PasswordHash.recommended()
+_jwks_clients: dict[str, PyJWKClient] = {}
+
+
+def looks_like_api_key(token: str) -> bool:
+    if not token or "." in token or token.count(":") != 1:
+        return False
+    user_part, secret = token.split(":", 1)
+    if not user_part or not secret:
+        return False
+    try:
+        base64.b64decode(user_part, validate=True)
+    except binascii.Error:
+        return False
+    return True
+
+
+def bearer_token(request: Request) -> str | None:
+    auth_header = request.headers.get("Authorization")
+    if auth_header and auth_header.startswith("Bearer "):
+        token = auth_header.split("Bearer ", 1)[1].strip()
+        return token or None
+    return None
+
+
+def presented_credential(request: Request) -> str:
+    return request.headers.get("X-API-Key") or bearer_token(request) or ""
+
+
+def _jwks_client(jwks_uri: str) -> PyJWKClient:
+    client = _jwks_clients.get(jwks_uri)
+    if client is None:
+        client = PyJWKClient(jwks_uri)
+        _jwks_clients[jwks_uri] = client
+    return client
+
+
+def decode_oidc_token(token: str, settings: Settings, *, check_active: bool = True) -> uuid.UUID:
+    oidc = fetch_oidc_config(settings)
+    try:
+        signing_key = _jwks_client(oidc.jwks_uri).get_signing_key_from_jwt(token)
+        payload = jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=oidc.id_token_signing_alg_values_supported or ["RS256"],
+            issuer=oidc.issuer,
+            options={"verify_aud": False},
+        )
+    except (InvalidTokenError, ValueError) as exc:
+        raise UnauthorizedError("Could not validate credentials") from exc
+    if check_active and not token_is_active(settings, token):
+        raise UnauthorizedError("Could not validate credentials")
+    sub = payload.get("sub")
+    if not sub:
+        raise UnauthorizedError("Could not validate credentials")
+    try:
+        return uuid.UUID(str(sub))
+    except ValueError as exc:
+        raise UnauthorizedError("Could not validate credentials") from exc
+
+
+def decode_api_key_user_id(token: str) -> uuid.UUID:
+    user_part, _secret = token.split(":", 1)
+    try:
+        decoded = base64.b64decode(user_part, validate=True).decode("utf-8")
+        return uuid.UUID(decoded)
+    except (binascii.Error, UnicodeDecodeError, ValueError) as exc:
+        raise UnauthorizedError("Could not validate credentials") from exc
+
+
+def verify_api_key(session: Session, token: str) -> uuid.UUID:
+    user_id = decode_api_key_user_id(token)
+    _user_part, secret = token.split(":", 1)
+    now = datetime.now(UTC)
+    rows = session.scalars(
+        select(UserApiKey).where(
+            UserApiKey.user_id == user_id,
+            UserApiKey.revoked_at.is_(None),
+        )
+    ).all()
+    for row in rows:
+        if row.expires_at is not None:
+            expires = row.expires_at
+            if expires.tzinfo is None:
+                expires = expires.replace(tzinfo=UTC)
+            if expires <= now:
+                continue
+        try:
+            if _password_hash.verify(secret, row.key_hash):
+                session.execute(
+                    update(UserApiKey).where(UserApiKey.id == row.id).values(last_used_at=now)
+                )
+                return user_id
+        except Exception:
+            continue
+    raise UnauthorizedError("Could not validate credentials")
+
+
+def resolve_request_user_id(request: Request, session: Session, settings: Settings) -> uuid.UUID:
+    header_key = request.headers.get("X-API-Key")
+    bearer = bearer_token(request)
+    cookie = request.cookies.get("access_token")
+
+    if header_key:
+        return verify_api_key(session, header_key)
+    if bearer and looks_like_api_key(bearer):
+        return verify_api_key(session, bearer)
+    if bearer:
+        return decode_oidc_token(bearer, settings)
+    if cookie:
+        return decode_oidc_token(cookie, settings)
+    raise UnauthorizedError("Could not validate credentials")

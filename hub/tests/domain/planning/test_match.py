@@ -5,8 +5,8 @@ from datetime import date
 
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
-from trainhard.domain.planning.match import match_workouts_to_plans
-from trainhard.infrastructure.database.models import PlannedWorkout, Workout
+from trainhard_hub.domain.planning.match import match_workouts_to_plans
+from trainhard_hub.infrastructure.database.models import PlannedWorkout, Workout
 
 
 def _headers(user: dict[str, str]) -> dict[str, str]:

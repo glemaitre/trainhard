@@ -25,6 +25,13 @@ __pycache__/
 .ruff_cache/
 build/
 dist/
+.coverage
+coverage.xml
+htmlcov/
+trainhard/doc/_build/
+trainhard/doc/auto_examples/
+trainhard/doc/reference/generated/
+trainhard/doc/sg_execution_times.rst
 
 # UI
 ui/node_modules/

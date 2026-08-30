@@ -7,8 +7,8 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
-from trainhard.domain.workouts.templates import FTP_OVER_MAP
-from trainhard.infrastructure.database.models import Workout
+from trainhard_hub.domain.workouts.templates import FTP_OVER_MAP
+from trainhard_hub.infrastructure.database.models import Workout
 
 
 def test_planned_workout_crud(

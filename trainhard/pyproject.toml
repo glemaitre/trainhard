@@ -1,0 +1,86 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trainhard"
+dynamic = ["version"]
+description = "Parse FIT/GPX activity files and compute endurance statistics."
+readme = "README.rst"
+requires-python = ">=3.12"
+authors = [{ name = "Guillaume Lemaitre", email = "guillaume@probabl.ai" }]
+license = { text = "MIT" }
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering",
+]
+dependencies = [
+    "fitparse>=1.2.0,<2",
+    "numpy",
+    "pandas",
+]
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-cov"]
+doc = [
+    "matplotlib",
+    "numpydoc",
+    "pydata-sphinx-theme",
+    "sphinx",
+    "sphinx-copybutton",
+    "sphinx-design",
+    "sphinx-gallery",
+]
+
+[tool.hatch.version]
+path = "VERSION.txt"
+pattern = "(?P<version>.+)"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trainhard"]
+
+[tool.hatch.build.targets.wheel.sources]
+"src" = ""
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/doc",
+    "/examples",
+    "/README.rst",
+    "/VERSION.txt",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "--doctest-modules",
+    "--cov=trainhard",
+    "--cov-report=term-missing",
+]
+xfail_strict = true
+
+[tool.coverage.run]
+source = ["trainhard"]
+omit = ["*/tests/*"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src"]
+
+[tool.ruff.lint]
+select = ["E", "F", "UP", "B", "SIM", "T", "I", "TID"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+"examples/**" = ["D", "T"]
+"doc/**" = ["D"]

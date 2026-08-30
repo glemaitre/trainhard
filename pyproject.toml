@@ -1,54 +1,15 @@
-[project]
-name = "trainhard"
-version = "0.1.0"
-description = "Pull TrainingPeaks athlete workouts + FIT files into a local PostgreSQL database"
-requires-python = ">=3.12"
-readme = "README.md"
-dependencies = [
-    "httpx",
-    "pydantic",
-    "sqlalchemy",
-    "psycopg",
-    "pydantic-settings",
-    "typer",
-    "fitparse",
-    "fastapi",
-    "uvicorn",
-    "pandas",
-    "pyjwt",
-    "python-multipart",
-    "email-validator",
-    "pwdlib[argon2]",
-    "cryptography",
-    "alembic",
-]
-
-[project.optional-dependencies]
-dev = ["pytest", "httpx"]
-
-[project.scripts]
-trainhard = "trainhard.interfaces.cli.app:app"
-
-[build-system]
-requires = ["hatchling"]
-build-backend = "hatchling.build"
-
-[tool.hatch.build.targets.wheel]
-packages = ["src/trainhard"]
-
-[tool.hatch.build.targets.wheel.sources]
-"hub/src" = ""
-
 [tool.pytest.ini_options]
 testpaths = ["hub/tests"]
-pythonpath = ["hub/src"]
+pythonpath = ["hub/src", "trainhard/src"]
 markers = ["ory: tests that need the local Ory stack"]
 
 [tool.ruff]
 target-version = "py312"
 line-length = 100
 exclude = [
-    "hub/src/trainhard/infrastructure/database/migrations/versions",
+    "hub/src/trainhard_hub/infrastructure/database/migrations/versions",
+    "trainhard/doc/_build",
+    "trainhard/examples",
 ]
 
 [tool.ruff.lint]
@@ -72,3 +33,6 @@ extend-immutable-calls = [
     "typer.Option",
     "typer.Argument",
 ]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"

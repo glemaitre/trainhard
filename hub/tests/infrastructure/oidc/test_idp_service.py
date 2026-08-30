@@ -2,10 +2,10 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from trainhard.common.config import Settings
-from trainhard.domain.exceptions import UnauthorizedError
-from trainhard.infrastructure.auth import token_handlers
-from trainhard.infrastructure.oidc import idp_service
+from trainhard_hub.common.config import Settings
+from trainhard_hub.domain.exceptions import UnauthorizedError
+from trainhard_hub.infrastructure.auth import token_handlers
+from trainhard_hub.infrastructure.oidc import idp_service
 
 
 class _FakeResponse:

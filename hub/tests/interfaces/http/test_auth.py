@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 
 def test_login_redirects_to_idp(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
-    from trainhard.interfaces.http.routers import auth as auth_routes
+    from trainhard_hub.interfaces.http.routers import auth as auth_routes
 
     monkeypatch.setattr(
         auth_routes,
@@ -26,7 +26,7 @@ def test_login_redirects_to_idp(client: TestClient, monkeypatch: pytest.MonkeyPa
 def test_login_json_returns_authorization_url(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from trainhard.interfaces.http.routers import auth as auth_routes
+    from trainhard_hub.interfaces.http.routers import auth as auth_routes
 
     monkeypatch.setattr(
         auth_routes,
@@ -57,7 +57,7 @@ def test_api_key_authenticates(client: TestClient, registered_user: dict[str, st
 def test_logout_revokes_tokens_and_ends_idp_session(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from trainhard.interfaces.http.routers import auth as auth_routes
+    from trainhard_hub.interfaces.http.routers import auth as auth_routes
 
     user_id = uuid.uuid4()
     revoked: list[str] = []

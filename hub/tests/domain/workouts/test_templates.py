@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import pytest
-from trainhard.domain.workouts.templates import (
+from trainhard_hub.domain.workouts.templates import (
     ASSUMED_SPEED_MPS,
     TEMPLATES,
     BlockLayout,

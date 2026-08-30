@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trainhard-hub"
+version = "0.1.0"
+description = "TrainingPeaks ingest, FastAPI hub, CLI, and HTTP SDK."
+requires-python = ">=3.12"
+dependencies = [
+    "trainhard",
+    "httpx",
+    "pydantic",
+    "sqlalchemy",
+    "psycopg",
+    "pydantic-settings",
+    "typer",
+    "fastapi",
+    "uvicorn",
+    "pandas",
+    "pyjwt",
+    "python-multipart",
+    "email-validator",
+    "pwdlib[argon2]",
+    "cryptography",
+    "alembic",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx"]
+
+[project.scripts]
+trainhard = "trainhard_hub.interfaces.cli.app:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trainhard_hub"]
+
+[tool.hatch.build.targets.wheel.sources]
+"src" = ""

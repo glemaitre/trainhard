@@ -1,0 +1,21 @@
+"""trainhard: parse activity files and compute endurance statistics."""
+
+from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+
+from trainhard.analytics import compute_hr_curve, compute_pmc, compute_power_curve
+from trainhard.io import parse_activity, parse_activity_from_bytes
+
+try:
+    __version__ = version("trainhard")
+except PackageNotFoundError:
+    __version__ = Path(__file__).with_name("VERSION.txt").read_text().strip()
+
+__all__ = [
+    "__version__",
+    "compute_hr_curve",
+    "compute_pmc",
+    "compute_power_curve",
+    "parse_activity",
+    "parse_activity_from_bytes",
+]

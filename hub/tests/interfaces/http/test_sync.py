@@ -6,8 +6,8 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
-from trainhard.infrastructure.database.models import Workout
-from trainhard.infrastructure.database.session import session_scope
+from trainhard_hub.infrastructure.database.models import Workout
+from trainhard_hub.infrastructure.database.session import session_scope
 
 TP_ATHLETE_ID = 4242
 TP_WORKOUT_TITLE = "Easy spin"

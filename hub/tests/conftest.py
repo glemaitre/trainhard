@@ -25,15 +25,15 @@ os.environ["TRAINHARD__IDP__BASE_URL"] = "http://localhost:4444"
 os.environ["TRAINHARD__API_URL"] = "http://localhost:8000"
 os.environ["TRAINHARD__UI_URL"] = "http://localhost:5173"
 
-from trainhard.common.config import Settings, reset_settings_cache  # noqa: E402
-from trainhard.domain.identity.api_keys import create_api_key  # noqa: E402
-from trainhard.domain.identity.service import create_user_with_roles, user_summary  # noqa: E402
-from trainhard.infrastructure.database.session import (  # noqa: E402
+from trainhard_hub.common.config import Settings, reset_settings_cache  # noqa: E402
+from trainhard_hub.domain.identity.api_keys import create_api_key  # noqa: E402
+from trainhard_hub.domain.identity.service import create_user_with_roles, user_summary  # noqa: E402
+from trainhard_hub.infrastructure.database.session import (  # noqa: E402
     init_schema,
     reset_engine,
     session_scope,
 )
-from trainhard.interfaces.http.app import create_app  # noqa: E402
+from trainhard_hub.interfaces.http.app import create_app  # noqa: E402
 
 reset_settings_cache()
 TEST_SETTINGS = Settings.load()
@@ -80,7 +80,7 @@ def engine(test_config: Settings) -> Iterator[Engine]:
         init_schema()
     except Exception as exc:
         pytest.skip(f"Could not migrate test DB: {exc}")
-    from trainhard.infrastructure.database.session import get_engine
+    from trainhard_hub.infrastructure.database.session import get_engine
 
     eng = get_engine(test_config)
     yield eng
@@ -142,6 +142,6 @@ def registered_user(make_user: Callable[..., dict[str, str]]) -> dict[str, str]:
 def fake_tp(monkeypatch: pytest.MonkeyPatch) -> type:
     from .infrastructure.fakes import FakeTPClient
 
-    monkeypatch.setattr("trainhard.interfaces.http.routers.users.TPClient", FakeTPClient)
-    monkeypatch.setattr("trainhard.domain.ingest.sync.TPClient", FakeTPClient)
+    monkeypatch.setattr("trainhard_hub.interfaces.http.routers.users.TPClient", FakeTPClient)
+    monkeypatch.setattr("trainhard_hub.domain.ingest.sync.TPClient", FakeTPClient)
     return FakeTPClient

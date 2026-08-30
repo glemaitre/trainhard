@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from trainhard.common.config import Settings, reset_settings_cache
+from trainhard_hub.common.config import Settings, reset_settings_cache
 
 
 def test_env_overrides_toml(monkeypatch, tmp_path) -> None:

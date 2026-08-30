@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from trainhard.infrastructure.auth.token_handlers import looks_like_api_key
+from trainhard_hub.infrastructure.auth.token_handlers import looks_like_api_key
 
 
 def test_looks_like_api_key_rejects_jwt() -> None:

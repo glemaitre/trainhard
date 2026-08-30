@@ -1,20 +1,21 @@
 # AGENTS
 
-Applies repo-wide. Child files (`hub/AGENTS.md`, `ui/AGENTS.md`) add local rules.
+Applies repo-wide. Child files (`trainhard/AGENTS.md`, `hub/AGENTS.md`, `ui/AGENTS.md`) add local rules.
 
 ## Workflow
 
 - Read the closest `AGENTS.md` for the area you touch.
 - Find tooling commands in [`README.md`](README.md) and the `[tasks]` table of [`pixi.toml`](pixi.toml). Every command is a `pixi run <task>`; do not add a `justfile` or other task runner.
 - This project uses **pixi** exclusively for env + dependencies; do not introduce `pip`/`venv`/`uv`/`poetry`/`conda` workflows.
-- Run relevant hooks/tests locally before opening a PR (`pixi run lint`, plus `pixi run test` / `pixi run ui-test` as needed).
+- Run relevant hooks/tests locally before opening a PR (`pixi run lint`, plus `pixi run test-lib` / `pixi run test` / `pixi run ui-test` as needed). Library-only changes: `pixi run test-lib` (and `pixi run docs` if you touched public API or examples).
 - PR title: `type(scope): Imperative summary`. All CI checks must pass before merge.
 - Avoid redundant comments that restate what obvious code already expresses.
 
 ## Layout
 
-- `hub/` — Python package `trainhard` (FastAPI, CLI, SDK, ingest).
-- `ui/` — Vue 3 + TypeScript + Vite app.
+- `trainhard/` — standalone library, import `trainhard` (FIT/GPX parse, analytics). Rules: [`trainhard/AGENTS.md`](trainhard/AGENTS.md).
+- `hub/` — application package, import `trainhard_hub` (FastAPI, CLI named `trainhard`, SDK, ingest). Rules: [`hub/AGENTS.md`](hub/AGENTS.md).
+- `ui/` — Vue 3 + TypeScript + Vite app. Rules: [`ui/AGENTS.md`](ui/AGENTS.md).
 
 ## Coding Discipline
 

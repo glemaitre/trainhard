@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 from cryptography.fernet import Fernet
-from trainhard.infrastructure.crypto import SecretCryptoError, decrypt, encrypt
+from trainhard_hub.infrastructure.crypto import SecretCryptoError, decrypt, encrypt
 
 
 def test_encrypt_roundtrip() -> None:
