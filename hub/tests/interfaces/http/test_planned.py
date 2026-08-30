@@ -412,6 +412,7 @@ def test_native_threshold_snapshot_is_immutable_and_linked_plan_rejects_patch(
         Workout(
             workout_id=workout_id,
             athlete_id=uuid.UUID(athlete_id),
+            workout_day=date.today(),
             completed=True,
         )
     )
@@ -428,3 +429,154 @@ def test_native_threshold_snapshot_is_immutable_and_linked_plan_rejects_patch(
         json={"notes": "too late"},
     )
     assert rejected.status_code == 409
+
+
+def test_notes_only_patch_does_not_rebuild_snapshot(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    today = date.today().isoformat()
+    client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={
+            "ftp_watts": 250,
+            "ftp_source": "manual",
+            "threshold_effective_on": today,
+        },
+    )
+    templates = client.get("/api/workout-templates", headers=headers).json()
+    created = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={"template_id": templates[0]["template_id"], "planned_day": today},
+    )
+    assert created.status_code == 200, created.text
+    plan = created.json()
+    ftp_used = plan["ftp_used"]
+    tss = plan["estimated_tss"]
+    client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={
+            "ftp_watts": 400,
+            "ftp_source": "manual",
+            "threshold_effective_on": today,
+        },
+    )
+    patched = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{plan['id']}",
+        headers=headers,
+        json={"notes": "Keep the frozen TSS"},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["notes"] == "Keep the frozen TSS"
+    assert patched.json()["ftp_used"] == ftp_used
+    assert patched.json()["estimated_tss"] == tss
+
+
+def test_detach_template_keeps_source_layout(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    templates = client.get("/api/workout-templates", headers=headers).json()
+    created = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={
+            "template_id": templates[0]["template_id"],
+            "planned_day": date.today().isoformat(),
+            "name": "Keep me",
+        },
+    )
+    assert created.status_code == 200, created.text
+    source = created.json()["snapshot_source_block_layout"]
+    patched = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{created.json()['id']}",
+        headers=headers,
+        json={"template_id": None},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["template_id"] is None
+    assert patched.json()["snapshot_name"] == "Keep me"
+    assert patched.json()["snapshot_source_block_layout"] == source
+
+
+def test_link_rejects_mismatched_calendar_day(
+    client: TestClient, registered_user: dict[str, str], session: Session
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    templates = client.get("/api/workout-templates", headers=headers).json()
+    planned = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={"template_id": templates[0]["template_id"], "planned_day": date.today().isoformat()},
+    )
+    assert planned.status_code == 200, planned.text
+    workout_id = 9_000_000_000 + int(uuid.uuid4().hex[:6], 16)
+    session.add(
+        Workout(
+            workout_id=workout_id,
+            athlete_id=uuid.UUID(athlete_id),
+            workout_day=date(2020, 1, 1),
+            completed=True,
+        )
+    )
+    session.commit()
+    linked = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned.json()['id']}/link",
+        headers=headers,
+        json={"workout_id": workout_id},
+    )
+    assert linked.status_code == 400
+    assert "same calendar day" in linked.json()["detail"]
+
+
+def test_unlink_and_delete_linked_plan(
+    client: TestClient, registered_user: dict[str, str], session: Session
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    templates = client.get("/api/workout-templates", headers=headers).json()
+    planned = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={"template_id": templates[0]["template_id"], "planned_day": date.today().isoformat()},
+    )
+    assert planned.status_code == 200, planned.text
+    planned_id = planned.json()["id"]
+    workout_id = 9_000_000_000 + int(uuid.uuid4().hex[:6], 16)
+    session.add(
+        Workout(
+            workout_id=workout_id,
+            athlete_id=uuid.UUID(athlete_id),
+            workout_day=date.today(),
+            completed=True,
+        )
+    )
+    session.commit()
+    linked = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}/link",
+        headers=headers,
+        json={"workout_id": workout_id},
+    )
+    assert linked.status_code == 200, linked.text
+    blocked = client.delete(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}",
+        headers=headers,
+    )
+    assert blocked.status_code == 409
+    unlinked = client.delete(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}/link",
+        headers=headers,
+    )
+    assert unlinked.status_code == 200, unlinked.text
+    assert unlinked.json()["completed_workout_id"] is None
+    deleted = client.delete(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}",
+        headers=headers,
+    )
+    assert deleted.status_code == 204

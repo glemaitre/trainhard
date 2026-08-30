@@ -56,23 +56,40 @@ async function mountDrawer(activity = activities[0]) {
         PlannedSessionDetail: {
           name: "PlannedSessionDetail",
           template: '<div class="planned-detail" />',
-          emits: ["update:editing", "update:title", "update:editable"],
+          emits: [
+            "update:editing",
+            "update:title",
+            "update:editable",
+            "update:canSave",
+            "update:dirty",
+          ],
           setup(
             _: unknown,
             {
               emit,
               expose,
             }: {
-              emit: (event: "update:title" | "update:editable", value: string | boolean) => void;
+              emit: (
+                event:
+                  | "update:title"
+                  | "update:editable"
+                  | "update:canSave"
+                  | "update:dirty"
+                  | "update:editing",
+                value: string | boolean
+              ) => void;
               expose: (exposed: Record<string, unknown>) => void;
             }
           ) {
             expose({
               save: () => Promise.resolve(),
               setTitle: (value: string) => emit("update:title", value),
+              beginEdit: () => emit("update:editing", true),
             });
             emit("update:title", "Sweet spot");
             emit("update:editable", true);
+            emit("update:canSave", false);
+            emit("update:dirty", false);
           },
         },
         WorkoutView: {
@@ -129,7 +146,7 @@ describe("ActivityDetailDrawer", () => {
     const { wrapper } = await mountDrawer();
 
     expect(document.body.querySelector(".planned-detail")).not.toBeNull();
-    expect(document.body.querySelector('button[aria-label="Save"]')).toBeNull();
+    expect(toolbarButton("Save").disabled).toBe(true);
     expect(toolbarButton("Previous activity").disabled).toBe(true);
     expect(toolbarButton("Next activity").disabled).toBe(false);
 
@@ -222,5 +239,24 @@ describe("ActivityDetailDrawer", () => {
 
     expect(writeText).toHaveBeenCalledWith(expect.stringMatching(/\/workouts\/44$/));
     expect(document.body.textContent).toContain("Link copied");
+  });
+
+  it("starts title edit from the underlined heading", async () => {
+    await mountDrawer();
+
+    document.body.querySelector<HTMLElement>(".drawer-title strong.editable")!.click();
+    await flushPromises();
+
+    expect(document.body.querySelector('.drawer-title [aria-label="Title"]')).not.toBeNull();
+  });
+
+  it("enables toolbar Save when the planned session can save", async () => {
+    const { wrapper } = await mountDrawer();
+    const detail = wrapper.findComponent({ name: "PlannedSessionDetail" });
+
+    expect(toolbarButton("Save").disabled).toBe(true);
+    detail.vm.$emit("update:canSave", true);
+    await flushPromises();
+    expect(toolbarButton("Save").disabled).toBe(false);
   });
 });

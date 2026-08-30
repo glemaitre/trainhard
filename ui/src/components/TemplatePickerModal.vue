@@ -8,7 +8,12 @@ import type {
   BlockLayout,
 } from "../lib/api";
 import { fmtActivityWhen } from "../lib/format";
-import { describeBlockLayout, fallbackBlockLayout, nodeDurationS } from "../lib/blockLayout";
+import {
+  describeBlockLayout,
+  fallbackBlockLayout,
+  blockLayoutDuration,
+  notesFromLayoutIfGenerated,
+} from "../lib/blockLayout";
 import { addDaysIso } from "../lib/timeWindow";
 import DrawerToolbar from "./DrawerToolbar.vue";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
@@ -51,18 +56,9 @@ const formattedDay = computed(() => fmtActivityWhen(null, selectedDay.value));
 const selected = computed(
   () => templates.value.find((template) => template.template_id === selectedId.value) ?? null
 );
-
 const clearDisabled = computed(
   () => selectedId.value == null && (overrides.value.block_layout?.nodes.length ?? 0) === 0
 );
-
-function blockLayoutDuration(template: WorkoutTemplate): number {
-  function nodeDuration(node: WorkoutTemplate["block_layout"]["nodes"][number]): number {
-    if (node.type === "step") return nodeDurationS(node);
-    return node.count * node.nodes.reduce((total, child) => total + nodeDuration(child), 0);
-  }
-  return template.block_layout.nodes.reduce((total, node) => total + nodeDuration(node), 0);
-}
 
 async function load() {
   loading.value = true;
@@ -100,10 +96,12 @@ function updateOverrides(value: PlannedWorkoutPatch) {
   if (notesChanged) notesAreGenerated.value = false;
   overrides.value = {
     ...value,
-    notes:
-      layoutChanged && notesAreGenerated.value && !notesChanged && value.block_layout
-        ? describeBlockLayout(value.block_layout).markdown
-        : notes,
+    notes: notesFromLayoutIfGenerated(
+      layoutChanged ? value.block_layout : undefined,
+      notesAreGenerated.value,
+      notesChanged,
+      notes
+    ),
   };
 }
 
@@ -153,7 +151,7 @@ watch(selected, (template) => {
   const block_layout = JSON.parse(JSON.stringify(template.block_layout)) as BlockLayout;
   overrides.value = {
     name: template.name,
-    total_duration_s: template.default_duration_s ?? blockLayoutDuration(template),
+    total_duration_s: template.default_duration_s ?? blockLayoutDuration(template.block_layout),
     ...(template.default_distance_m == null ? {} : { distance_m: template.default_distance_m }),
     block_layout,
     notes: describeBlockLayout(block_layout).markdown,

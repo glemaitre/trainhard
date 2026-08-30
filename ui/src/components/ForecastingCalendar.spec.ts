@@ -89,12 +89,14 @@ async function mountCalendar(
     loadWorkouts?: ReturnType<typeof vi.fn>;
     deletePlanned?: ReturnType<typeof vi.fn>;
     deleteWorkout?: ReturnType<typeof vi.fn>;
+    unlinkPlanned?: ReturnType<typeof vi.fn>;
   } = {}
 ) {
   const loadPlanned = loaders.loadPlanned ?? vi.fn().mockResolvedValue([planned]);
   const loadWorkouts = loaders.loadWorkouts ?? vi.fn().mockResolvedValue([workout]);
   const deletePlanned = loaders.deletePlanned ?? vi.fn();
   const deleteWorkout = loaders.deleteWorkout ?? vi.fn();
+  const unlinkPlanned = loaders.unlinkPlanned ?? vi.fn();
   const wrapper = mount(ForecastingCalendar, {
     props: {
       athleteId: "a1",
@@ -103,6 +105,7 @@ async function mountCalendar(
       loadTemplates: vi.fn().mockResolvedValue([]),
       deletePlanned,
       deleteWorkout,
+      unlinkPlanned,
       createPlanned: vi.fn(),
     },
     global: { stubs: { RouterLink: RouterLinkStub } },
@@ -110,7 +113,7 @@ async function mountCalendar(
   });
   wrappers.push(wrapper);
   await flushPromises();
-  return { wrapper, loadPlanned, loadWorkouts, deletePlanned, deleteWorkout };
+  return { wrapper, loadPlanned, loadWorkouts, deletePlanned, deleteWorkout, unlinkPlanned };
 }
 
 async function clickWeeks(
@@ -272,10 +275,11 @@ describe("ForecastingCalendar", () => {
     expect(wrapper.emitted("changed")).toHaveLength(1);
   });
 
-  it("removes a completed-as-planned chip by deleting the ride then the plan", async () => {
+  it("unlinks a completed-as-planned chip without deleting the ride", async () => {
     freezeToday();
-    const deletePlanned = vi.fn();
+    const unlinkPlanned = vi.fn();
     const deleteWorkout = vi.fn();
+    const deletePlanned = vi.fn();
     const { wrapper } = await mountCalendar({
       loadPlanned: vi.fn().mockResolvedValue([
         {
@@ -284,24 +288,26 @@ describe("ForecastingCalendar", () => {
           completed_workout_id: 44,
         },
       ]),
-      deletePlanned,
+      unlinkPlanned,
       deleteWorkout,
+      deletePlanned,
     });
 
     const sweetSpot = wrapper
       .findAll(".entry")
       .find((entry) => entry.text().includes("Sweet spot"))!;
     expect(sweetSpot.classes()).toContain("matched");
-    await sweetSpot.get('[aria-label="Remove completed workout"]').trigger("click");
+    await sweetSpot.get('[aria-label="Unlink planned workout"]').trigger("click");
     await flushPromises();
+    expect(document.body.querySelector('[aria-label="Remove workout"]')?.textContent).toContain(
+      'Unlink "Sweet spot" from the completed ride?'
+    );
     document.body.querySelector<HTMLButtonElement>(".confirm-dialog .confirm")?.click();
     await flushPromises();
 
-    expect(deleteWorkout.mock.invocationCallOrder[0]).toBeLessThan(
-      deletePlanned.mock.invocationCallOrder[0]
-    );
-    expect(deleteWorkout).toHaveBeenCalledWith(44);
-    expect(deletePlanned).toHaveBeenCalledWith(9);
+    expect(unlinkPlanned).toHaveBeenCalledWith(9);
+    expect(deleteWorkout).not.toHaveBeenCalled();
+    expect(deletePlanned).not.toHaveBeenCalled();
     expect(wrapper.emitted("changed")).toHaveLength(1);
   });
 

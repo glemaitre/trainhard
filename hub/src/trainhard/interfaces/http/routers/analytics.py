@@ -751,14 +751,12 @@ def athlete_pmc(
     # replace the implicit zero. Past days are left to the actual TSS that
     # already covers them, and a day whose workout TSS was counted keeps that
     # value rather than stacking the plan on top of it.
-    planned_count = 0
     for day, tss, completed_id in planned_rows:
         if day is None or tss is None or completed_id is not None:
             continue
         if day < today or day in counted_workout_days:
             continue
         daily_tss[day] = daily_tss.get(day, 0.0) + float(tss)
-        planned_count += 1
 
     if not daily_tss:
         return PmcOut(

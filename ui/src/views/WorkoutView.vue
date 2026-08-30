@@ -60,8 +60,8 @@ const props = defineProps<{
   /** Rendered inside another page (drawer, planned session): no breadcrumb of
    * our own, no workspace shell, and the host owns the scroll. */
   embedded?: boolean;
-  /** Skip the TrainingPeaks description (a planned session already shows notes). */
-  hideDescription?: boolean;
+  /** Nested under a planned session: hide ride-type duplication, keep metadata edit. */
+  embeddedInPlan?: boolean;
   blockLayoutOverlay?: { xs: number[]; ys: (number | null)[] } | null;
 }>();
 
@@ -140,7 +140,7 @@ const headline = computed(() => {
 });
 
 /** A planned-session host owns the heading, so it hides the pen with the notes. */
-const titleEditable = computed(() => workout.value != null && !props.hideDescription);
+const titleEditable = computed(() => workout.value != null);
 /** Hosts render the title, so they need the draft while the pen is open. */
 const displayTitle = computed(() => (editing.value ? draftTitle.value : headline.value));
 
@@ -308,7 +308,7 @@ const taggedTemplate = computed(
 const rideTypeEditable = computed(() => workout.value?.planned_workout_id == null);
 /** A planned-session host already shows the layout in its own summary. */
 const taggedLayout = computed(() =>
-  !props.hideDescription && taggedTemplate.value?.block_layout.nodes.length
+  !props.embeddedInPlan && taggedTemplate.value?.block_layout.nodes.length
     ? taggedTemplate.value.block_layout
     : null
 );
@@ -591,7 +591,7 @@ function updateCrumb() {
 }
 
 async function loadTemplates() {
-  if (props.hideDescription || templates.value.length > 0) return;
+  if (props.embeddedInPlan || templates.value.length > 0) return;
   try {
     templates.value = await api.workoutTemplates();
   } catch {
@@ -738,7 +738,7 @@ defineExpose({ save, setTitle });
           title="Overview"
           icon="fa-solid fa-circle-info"
         >
-          <template v-if="!hideDescription" #actions>
+          <template #actions>
             <button
               type="button"
               class="summary-toggle"
@@ -753,17 +753,15 @@ defineExpose({ save, setTitle });
           <div class="overview-main">
             <div>
               <WorkoutOverviewNotes
-                v-if="!hideDescription || workout.coach_comments"
-                :description="
-                  hideDescription ? null : editing ? draftDescription : workout.description
-                "
+                v-if="!embeddedInPlan || workout.coach_comments || workout.description || editing"
+                :description="editing ? draftDescription : workout.description"
                 :coach-comments="workout.coach_comments"
                 :template-id="editing ? draftTemplateId : workout.template_id"
                 :template-name="workout.template_name"
                 :template-group="workout.template_group"
                 :templates="templates"
                 :editing="editing"
-                :show-type="!hideDescription"
+                :show-type="!embeddedInPlan"
                 :type-editable="rideTypeEditable"
                 @update:description="draftDescription = $event"
                 @update:template-id="draftTemplateId = $event"

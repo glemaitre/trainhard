@@ -131,3 +131,27 @@ def test_already_linked_plan_is_skipped(
     assert leftover.completed_workout_id == new_id
     assert linked.completed_workout_id == old_id
     assert ambiguities == []
+
+
+def test_plan_candidate_uses_snapshot_name(
+    client: TestClient, registered_user: dict[str, str], session: Session
+) -> None:
+    athlete_id = _athlete_id(client, registered_user)
+    day = date(2026, 8, 5)
+    am, pm = _wid(), _wid()
+    named = _plan(athlete_id, day, "hidden notes")
+    named.params = {"snapshot": {"name": "Sweet spot"}}
+    session.add_all(
+        [
+            named,
+            _plan(athlete_id, day, "Other"),
+            _workout(athlete_id, am, day, "AM"),
+            _workout(athlete_id, pm, day, "PM"),
+        ]
+    )
+    session.flush()
+
+    ambiguities = match_workouts_to_plans(session, athlete_id, [am, pm])
+    titles = {c.title for c in ambiguities[0].plans}
+    assert "Sweet spot" in titles
+    assert "Other" in titles

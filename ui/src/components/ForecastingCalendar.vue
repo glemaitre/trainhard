@@ -19,6 +19,7 @@ const props = defineProps<{
   loadTemplates: () => Promise<WorkoutTemplate[]>;
   deletePlanned: (id: number) => Promise<void>;
   deleteWorkout: (id: number) => Promise<void>;
+  unlinkPlanned: (id: number) => Promise<void>;
   createPlanned: (body: PlannedWorkoutCreate) => Promise<void>;
   ftpWatts?: number | null;
   mapWatts?: number | null;
@@ -402,9 +403,14 @@ function planLabel(p: PlannedWorkout): string {
   return p.snapshot_name ?? p.template_name ?? "Planned";
 }
 
-const deleteMessage = computed(() =>
-  pendingDelete.value ? `Are you sure you want to remove "${pendingDelete.value.label}"?` : ""
-);
+const deleteMessage = computed(() => {
+  const pending = pendingDelete.value;
+  if (!pending) return "";
+  if (pending.kind === "matched") {
+    return `Unlink "${pending.label}" from the completed ride? The ride stays on the calendar.`;
+  }
+  return `Are you sure you want to remove "${pending.label}"?`;
+});
 function workoutById(id: number | null): WorkoutSummary | undefined {
   if (id == null) return undefined;
   return workouts.value.find((w) => w.workout_id === id);
@@ -494,8 +500,7 @@ async function confirmDelete() {
     } else if (pending.kind === "actual") {
       await props.deleteWorkout(pending.workoutId);
     } else {
-      await props.deleteWorkout(pending.workoutId);
-      await props.deletePlanned(pending.plannedId);
+      await props.unlinkPlanned(pending.plannedId);
     }
     await reloadSpan();
     emit("changed");

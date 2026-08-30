@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { PlannedWorkoutPatch, TemplateGroup, WorkoutTemplateCreate } from "../lib/api";
-import { describeBlockLayout } from "../lib/blockLayout";
+import { describeBlockLayout, notesFromLayoutIfGenerated } from "../lib/blockLayout";
 import DrawerToolbar from "./DrawerToolbar.vue";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
 import SideDrawer from "./SideDrawer.vue";
@@ -10,7 +10,6 @@ const props = withDefaults(
   defineProps<{
     open: boolean;
     mode: "new" | "edit" | "duplicate";
-    layoutMode?: "template" | "planned";
     modelValue: WorkoutTemplateCreate | null;
     ftpWatts?: number | null;
     mapWatts?: number | null;
@@ -20,7 +19,6 @@ const props = withDefaults(
     canNext?: boolean;
   }>(),
   {
-    layoutMode: "template",
     saving: false,
     error: null,
     ftpWatts: null,
@@ -70,9 +68,12 @@ function updateEditor(value: PlannedWorkoutPatch) {
     ...current,
     name: value.name ?? "",
     description:
-      layoutChanged && descriptionIsGenerated.value && !descriptionChanged && value.block_layout
-        ? describeBlockLayout(value.block_layout).markdown
-        : description,
+      notesFromLayoutIfGenerated(
+        layoutChanged ? value.block_layout : undefined,
+        descriptionIsGenerated.value,
+        descriptionChanged,
+        description
+      ) ?? "",
     default_duration_s: value.total_duration_s ?? null,
     default_distance_m: value.distance_m ?? null,
     block_layout: value.block_layout ?? current.block_layout,
@@ -138,7 +139,7 @@ watch(
       <PlannedWorkoutEditor
         :model-value="editorValue"
         :group="modelValue.group"
-        :group-editable="layoutMode === 'template'"
+        :group-editable="true"
         :ftp-watts="ftpWatts"
         :map-watts="mapWatts"
         :reveal-block-layout="true"

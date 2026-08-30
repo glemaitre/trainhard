@@ -46,7 +46,7 @@ const emit = defineEmits<{
           {{ templateGroupLabel(templateGroup) }}
         </span>
       </p>
-      <p v-else class="notes-empty">No session type</p>
+      <p v-else class="notes-empty">No template tagged</p>
     </div>
 
     <div v-if="editing || description" class="prose">

@@ -11,7 +11,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trainhard.domain.athletes.service import threshold_event_effective_on
+from trainhard.domain.exceptions import ConflictError, DomainError, NotFoundError
 from trainhard.domain.identity.service import require_athlete_access
+from trainhard.domain.planning.snapshot import (
+    build_snapshot,
+    patch_requires_rebuild,
+    snapshot_dict,
+    source_layout_for_patch,
+)
 from trainhard.domain.workouts.templates import (
     BlockLayout,
     TemplateGroup,
@@ -203,7 +210,7 @@ def archive_workout_template(
 def _planned_to_out(row: PlannedWorkout, session: Session) -> PlannedWorkoutOut:
     catalog = session.get(WorkoutSessionTemplate, row.template_id) if row.template_id else None
     legacy = get_template(row.template_id) if row.template_id else None
-    snapshot = (row.params or {}).get("snapshot") or {}
+    snapshot = snapshot_dict(row.params)
     metadata = snapshot.get("metadata") or {}
     return PlannedWorkoutOut(
         id=row.id,
@@ -249,7 +256,7 @@ def _threshold_value(
     return float(athlete.map_watts) if athlete.map_watts is not None else None
 
 
-def _build_snapshot(
+def _apply_snapshot(
     session: Session,
     athlete: Athlete,
     planned_day: date,
@@ -261,44 +268,24 @@ def _build_snapshot(
     total_duration_s: int | None = None,
     distance_m: float | None = None,
 ) -> tuple[dict, float, float, float, float | None, float | None, float | None]:
-    source = block_layout or (
-        parse_block_layout(template.block_layout) if template is not None else None
+    built = build_snapshot(
+        template,
+        block_layout=block_layout,
+        name=name,
+        group=group,
+        total_duration_s=total_duration_s,
+        distance_m=distance_m,
+        ftp_watts=_threshold_value(session, athlete, "ftp", planned_day),
+        map_watts=_threshold_value(session, athlete, "map", planned_day),
     )
-    if source is None:
-        raise HTTPException(status_code=400, detail="A block layout is required")
-    ftp_watts = _threshold_value(session, athlete, "ftp", planned_day)
-    map_watts = _threshold_value(session, athlete, "map", planned_day)
-    default_duration_s = template.default_duration_s if template is not None else None
-    default_distance_m = template.default_distance_m if template is not None else None
-    steps = expand_block_layout(
-        source,
-        ftp_watts=ftp_watts,
-        map_watts=map_watts,
-        total_duration_s=total_duration_s or default_duration_s,
-    )
-    estimate = estimate_block_layout(steps)
-    resolved_distance = distance_m if distance_m is not None else default_distance_m
-    snapshot = {
-        "name": name or (template.name if template is not None else None) or "Planned session",
-        "source_block_layout": source.model_dump(mode="json", exclude_none=True),
-        "block_layout": [step.model_dump(mode="json", exclude_none=True) for step in steps],
-        "metadata": {
-            "template_id": template.id if template is not None else None,
-            "group": template.group if template is not None else group,
-            "description": template.description if template is not None else "",
-            "environment": template.environment if template is not None else "unspecified",
-            "total_duration_s": estimate.duration_s,
-            "distance_m": resolved_distance,
-        },
-    }
     return (
-        {"snapshot": snapshot},
-        estimate.tss,
-        estimate.duration_s / 3600,
-        estimate.intensity_factor,
-        resolved_distance,
-        ftp_watts,
-        map_watts,
+        built.params,
+        built.estimated_tss,
+        built.estimated_duration_h,
+        built.estimated_if,
+        built.estimated_distance_m,
+        built.ftp_used,
+        built.map_used,
     )
 
 
@@ -372,7 +359,7 @@ def create_planned_workout(
             distance_m,
             ftp_used,
             map_used,
-        ) = _build_snapshot(
+        ) = _apply_snapshot(
             session,
             ath,
             body.planned_day,
@@ -391,7 +378,7 @@ def create_planned_workout(
             distance_m,
             ftp_used,
             map_used,
-        ) = _build_snapshot(
+        ) = _apply_snapshot(
             session,
             ath,
             body.planned_day,
@@ -434,43 +421,54 @@ def patch_planned_workout(
     athlete = require_athlete_access(session, athlete_id, current_user)
     row = session.get(PlannedWorkout, planned_id)
     if row is None or row.athlete_id != athlete_id:
-        raise HTTPException(status_code=404, detail="Planned workout not found")
+        raise NotFoundError("Planned workout not found")
     if row.completed_workout_id is not None:
-        raise HTTPException(status_code=409, detail="Linked planned workouts cannot be edited")
+        raise ConflictError("Linked planned workouts cannot be edited")
+
+    if "notes" in body.model_fields_set:
+        row.notes = body.notes
+    if not patch_requires_rebuild(body.model_fields_set):
+        session.flush()
+        return _planned_to_out(row, session)
 
     template_id = body.template_id if "template_id" in body.model_fields_set else row.template_id
     template: WorkoutSessionTemplate | None = None
     if template_id is not None:
         template = session.get(WorkoutSessionTemplate, template_id)
         if template is None or template.archived_at is not None:
-            raise HTTPException(status_code=400, detail=f"Unknown template_id {template_id!r}")
+            raise DomainError(f"Unknown template_id {template_id!r}")
 
-    previous = (row.params or {}).get("snapshot") or {}
-    changing_template = "template_id" in body.model_fields_set and template_id != row.template_id
-    source_data = previous.get("source_block_layout")
-    block_layout = body.block_layout
-    if block_layout is None and source_data is not None and not changing_template:
-        block_layout = parse_block_layout(source_data)
+    previous = snapshot_dict(row.params)
+    switching_catalog = (
+        "template_id" in body.model_fields_set
+        and template_id != row.template_id
+        and template_id is not None
+    )
+    block_layout = source_layout_for_patch(
+        body_layout=body.block_layout,
+        previous_source=previous.get("source_block_layout"),
+        switching_catalog=switching_catalog,
+    )
     previous_metadata = previous.get("metadata") or {}
     name = (
         body.name
         if "name" in body.model_fields_set
         else None
-        if changing_template
+        if switching_catalog
         else previous.get("name")
     )
     total_duration_s = (
         body.total_duration_s
         if "total_duration_s" in body.model_fields_set
         else None
-        if changing_template
+        if switching_catalog
         else previous_metadata.get("total_duration_s")
     )
     distance_m = (
         body.distance_m
         if "distance_m" in body.model_fields_set
         else None
-        if changing_template
+        if switching_catalog
         else previous_metadata.get("distance_m")
     )
     planned_day = body.planned_day or row.planned_day
@@ -482,7 +480,7 @@ def patch_planned_workout(
         row.estimated_distance_m,
         row.ftp_used,
         row.map_used,
-    ) = _build_snapshot(
+    ) = _apply_snapshot(
         session,
         athlete,
         planned_day,
@@ -497,8 +495,6 @@ def patch_planned_workout(
 
     if body.planned_day is not None:
         row.planned_day = body.planned_day
-    if "notes" in body.model_fields_set:
-        row.notes = body.notes
     session.flush()
     return _planned_to_out(row, session)
 
@@ -517,10 +513,12 @@ def link_planned_workout(
     require_athlete_access(session, athlete_id, current_user)
     row = session.get(PlannedWorkout, planned_id)
     if row is None or row.athlete_id != athlete_id:
-        raise HTTPException(status_code=404, detail="Planned workout not found")
+        raise NotFoundError("Planned workout not found")
     workout = session.get(Workout, body.workout_id)
     if workout is None or workout.athlete_id != athlete_id:
-        raise HTTPException(status_code=400, detail="Workout not found")
+        raise DomainError("Workout not found")
+    if workout.workout_day != row.planned_day:
+        raise DomainError("Workout and planned session must be on the same calendar day")
     taken = session.scalar(
         select(PlannedWorkout.id).where(
             PlannedWorkout.completed_workout_id == body.workout_id,
@@ -528,8 +526,29 @@ def link_planned_workout(
         )
     )
     if taken is not None:
-        raise HTTPException(status_code=409, detail="Workout is already linked to a plan")
+        raise ConflictError("Workout is already linked to a plan")
     row.completed_workout_id = body.workout_id
+    session.flush()
+    return _planned_to_out(row, session)
+
+
+@router.delete(
+    "/api/athletes/{athlete_id}/planned-workouts/{planned_id}/link",
+    response_model=PlannedWorkoutOut,
+)
+def unlink_planned_workout(
+    athlete_id: uuid.UUID,
+    planned_id: int,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> PlannedWorkoutOut:
+    require_athlete_access(session, athlete_id, current_user)
+    row = session.get(PlannedWorkout, planned_id)
+    if row is None or row.athlete_id != athlete_id:
+        raise NotFoundError("Planned workout not found")
+    if row.completed_workout_id is None:
+        raise DomainError("Planned workout is not linked")
+    row.completed_workout_id = None
     session.flush()
     return _planned_to_out(row, session)
 
@@ -547,5 +566,7 @@ def delete_planned_workout(
     require_athlete_access(session, athlete_id, current_user)
     row = session.get(PlannedWorkout, planned_id)
     if row is None or row.athlete_id != athlete_id:
-        raise HTTPException(status_code=404, detail="Planned workout not found")
+        raise NotFoundError("Planned workout not found")
+    if row.completed_workout_id is not None:
+        raise ConflictError("Unlink the completed workout before deleting this plan")
     session.delete(row)

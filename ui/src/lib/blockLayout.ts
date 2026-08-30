@@ -362,6 +362,10 @@ export function nodeDurationS(node: BlockLayoutNode): number {
   return node.count * node.nodes.reduce((sum, child) => sum + nodeDurationS(child), 0);
 }
 
+export function blockLayoutDuration(layout: { nodes: BlockLayoutNode[] }): number {
+  return layout.nodes.reduce((total, node) => total + nodeDurationS(node), 0);
+}
+
 export function formatPowerTarget(
   target: PowerTarget,
   ftpWatts?: number | null,
@@ -482,4 +486,14 @@ export function describeBlockLayout(blockLayout: BlockLayout): BlockLayoutDescri
     summary: blockLayout.nodes.map(nodeSummary).join(" → ") || "No structured blocks",
     markdown: bullets.join("\n"),
   };
+}
+
+export function notesFromLayoutIfGenerated(
+  layout: BlockLayout | undefined,
+  notesAreGenerated: boolean,
+  notesChanged: boolean,
+  notes: string | null
+): string | null {
+  if (notesAreGenerated && !notesChanged && layout) return describeBlockLayout(layout).markdown;
+  return notes;
 }

@@ -823,6 +823,8 @@ export const api = {
     postJsonBody<PlannedWorkout>(`/api/athletes/${athleteId}/planned-workouts/${plannedId}/link`, {
       workout_id: workoutId,
     }),
+  unlinkPlannedWorkout: (athleteId: string, plannedId: number) =>
+    deleteRequest(`/api/athletes/${athleteId}/planned-workouts/${plannedId}/link`),
   athleteActivityYears: (athleteId: string) =>
     get<number[]>(`/api/athletes/${athleteId}/activity-years`),
   athleteHrMax: (

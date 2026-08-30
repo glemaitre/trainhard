@@ -9,7 +9,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from trainhard.domain.athletes.service import (
     ThresholdMetric,
@@ -22,6 +22,7 @@ from trainhard.domain.identity.service import (
     accessible_athlete_ids,
     require_athlete_access,
 )
+from trainhard.domain.planning.resolve import resolved_template_id
 from trainhard.infrastructure.database.models import (
     Athlete,
     AthleteThresholdEvent,
@@ -364,7 +365,11 @@ def athlete_workouts(
     end: date | None = None,
 ) -> list[WorkoutSummaryOut]:
     require_athlete_access(session, athlete_id, current_user)
-    stmt = select(Workout).where(Workout.athlete_id == athlete_id)
+    stmt = (
+        select(Workout)
+        .options(selectinload(Workout.fulfilling_plan))
+        .where(Workout.athlete_id == athlete_id)
+    )
     if start is not None:
         stmt = stmt.where(Workout.workout_day >= start)
     if end is not None:
@@ -384,7 +389,7 @@ def athlete_workouts(
         select(Ride).where(Ride.workout_id.in_(workout_ids)).order_by(Ride.id)
     ).all():
         rides.setdefault(ride.workout_id, ride)
-    template_ids = {w.template_id for w in rows if w.template_id}
+    template_ids = {tid for w in rows if (tid := resolved_template_id(w))}
     catalogs: dict[str, WorkoutSessionTemplate] = {}
     if template_ids:
         catalogs = {
@@ -408,7 +413,9 @@ def athlete_workouts(
             tss_actual=w.tss_actual,
             elevation_gain_m=w.elevation_gain_m,
             has_file=w.workout_id in file_workout_ids,
-            template_group=catalogs[w.template_id].group if w.template_id in catalogs else None,
+            template_group=(
+                catalogs[tid].group if (tid := resolved_template_id(w)) in catalogs else None
+            ),
         )
         for w in rows
     ]

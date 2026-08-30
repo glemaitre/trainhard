@@ -26,8 +26,16 @@ class MatchAmbiguity:
     workouts: tuple[MatchCandidate, ...]
 
 
+def _plan_title(row: PlannedWorkout) -> str | None:
+    snapshot = (row.params or {}).get("snapshot") or {}
+    name = snapshot.get("name") if isinstance(snapshot, dict) else None
+    if isinstance(name, str) and name.strip():
+        return name
+    return row.notes
+
+
 def _plan_candidate(row: PlannedWorkout) -> MatchCandidate:
-    return MatchCandidate(id=row.id, title=row.notes, tss=row.estimated_tss)
+    return MatchCandidate(id=row.id, title=_plan_title(row), tss=row.estimated_tss)
 
 
 def _workout_candidate(row: Workout) -> MatchCandidate:

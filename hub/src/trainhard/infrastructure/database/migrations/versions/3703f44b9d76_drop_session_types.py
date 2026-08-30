@@ -1,13 +1,13 @@
 """Convert leftover session-type plans to snapshots, then drop session_types.
 
-Revision ID: 3703f44b9d76
-Revises: 9b31c0d7a54e
-Create Date: 2026-08-30 12:06:54.607001
+Downgrade recreates an empty ``session_types`` table and column; athlete
+custom types and snapshot reverse-mapping are not restored.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 from collections.abc import Mapping, Sequence
 
 import sqlalchemy as sa
@@ -23,36 +23,39 @@ down_revision: str | Sequence[str] | None = "9b31c0d7a54e"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
+log = logging.getLogger("alembic")
 
-def _snapshot_from_session_type(row: Mapping[str, object]) -> dict:
+
+def _snapshot_from_session_type(row: Mapping[str, object]) -> dict | None:
     template_id = row["template_id"] or row["source_template_id"]
     template = row["block_layout"]
-    source = parse_block_layout(template) if isinstance(template, dict) else None
+    if not isinstance(template, dict):
+        log.warning(
+            "planned workout %s has no catalog block_layout; leaving params unchanged",
+            row["plan_id"],
+        )
+        return None
+    source = parse_block_layout(template)
     duration_s = None
     if row["default_duration_s"] is not None:
         duration_s = int(row["default_duration_s"])
     elif row["estimated_duration_h"] is not None:
         duration_s = int(round(float(row["estimated_duration_h"]) * 3600))
-    expanded: list[dict] = []
-    metadata_duration = duration_s
-    if source is not None:
-        steps = expand_block_layout(
-            source,
-            ftp_watts=row["ftp_used"],
-            map_watts=row["map_used"],
-            total_duration_s=duration_s,
-        )
-        expanded = [step.model_dump(mode="json", exclude_none=True) for step in steps]
-        metadata_duration = estimate_block_layout(steps).duration_s
+    steps = expand_block_layout(
+        source,
+        ftp_watts=row["ftp_used"],
+        map_watts=row["map_used"],
+        total_duration_s=duration_s,
+    )
+    expanded = [step.model_dump(mode="json", exclude_none=True) for step in steps]
+    metadata_duration = estimate_block_layout(steps).duration_s
     distance_m = row["estimated_distance_m"]
     if distance_m is None:
         distance_m = row["default_distance_m"]
     return {
         "snapshot": {
             "name": row["session_name"] or row["template_name"] or "Planned session",
-            "source_block_layout": (
-                source.model_dump(mode="json", exclude_none=True) if source is not None else None
-            ),
+            "source_block_layout": source.model_dump(mode="json", exclude_none=True),
             "block_layout": expanded,
             "metadata": {
                 "template_id": template_id,
@@ -100,7 +103,20 @@ def upgrade() -> None:
         params = row["params"]
         snapshot = (params or {}).get("snapshot") if isinstance(params, dict) else None
         if not snapshot:
-            params = _snapshot_from_session_type(row)
+            converted = _snapshot_from_session_type(row)
+            if converted is None:
+                bind.execute(
+                    sa.text(
+                        """
+                        UPDATE planned_workouts
+                        SET template_id = :template_id
+                        WHERE id = :plan_id
+                        """
+                    ),
+                    {"template_id": template_id, "plan_id": row["plan_id"]},
+                )
+                continue
+            params = converted
         bind.execute(
             sa.text(
                 """
@@ -127,6 +143,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Recreate the empty table/column; snapshot data is not converted back."""
     op.create_table(
         "session_types",
         sa.Column("id", sa.BigInteger(), autoincrement=True, nullable=False),

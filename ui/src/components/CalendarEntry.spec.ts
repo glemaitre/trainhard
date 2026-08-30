@@ -88,14 +88,14 @@ describe("CalendarEntry", () => {
     expect(wrapper.emitted("open")).toBeUndefined();
   });
 
-  it("offers removal on a plan that was completed as planned", async () => {
+  it("offers unlinking on a plan that was completed as planned", async () => {
     const wrapper = mountEntry({
       kind: "matched",
       label: "Sweet spot 2x20",
       tss: 92,
     });
 
-    await wrapper.get('[aria-label="Remove completed workout"]').trigger("click");
+    await wrapper.get('[aria-label="Unlink planned workout"]').trigger("click");
     expect(wrapper.emitted("remove")).toHaveLength(1);
     expect(wrapper.emitted("open")).toBeUndefined();
   });

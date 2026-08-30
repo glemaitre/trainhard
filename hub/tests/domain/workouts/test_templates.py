@@ -287,3 +287,20 @@ def test_parse_block_layout_replaces_legacy_repeat_and_free_default() -> None:
     )
     assert parsed.duration_behavior == "fill"
     assert parsed.default_power == PowerTarget(basis="map", value=0.575)
+
+
+def test_expand_watts_without_ftp_raises_when_required() -> None:
+    layout = BlockLayout(
+        nodes=[
+            BlockLayoutStep(
+                end=TimeEnd(duration_s=600),
+                power=PowerTarget(basis="watts", value=250),
+            )
+        ]
+    )
+    silent = expand_block_layout(layout)
+    assert silent[0].pct_ftp == 0.0
+    with pytest.raises(ValueError, match="absolute watt targets require an FTP"):
+        expand_block_layout(layout, require_ftp_for_watts=True)
+    ok = expand_block_layout(layout, ftp_watts=250, require_ftp_for_watts=True)
+    assert ok[0].pct_ftp == pytest.approx(1.0)

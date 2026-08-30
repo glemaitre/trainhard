@@ -85,8 +85,8 @@ describe("WorkoutSessionEditorDrawer", () => {
     expect(wrapper.getComponent(PlannedWorkoutEditor).props("startEditing")).toBe(false);
   });
 
-  it("adapts planned mode to the shared workout editor", async () => {
-    const wrapper = factory({ mode: "edit", layoutMode: "planned" });
+  it("opens the shared workout editor for a template draft", async () => {
+    const wrapper = factory({ mode: "edit" });
     await flushPromises();
 
     const editor = wrapper.getComponent(PlannedWorkoutEditor);
@@ -96,7 +96,7 @@ describe("WorkoutSessionEditorDrawer", () => {
       total_duration_s: 3600,
       block_layout: draft().block_layout,
     });
-    expect(editor.props("groupEditable")).toBe(false);
+    expect(editor.props("groupEditable")).toBe(true);
   });
 
   it("uses an icon save and closes from the toolbar, backdrop, or Escape", async () => {

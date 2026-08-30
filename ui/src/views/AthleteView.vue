@@ -809,6 +809,9 @@ function loadPlanned(start: string, end: string) {
 function deletePlanned(id: number) {
   return api.deletePlannedWorkout(props.athleteId, id);
 }
+function unlinkPlanned(id: number) {
+  return api.unlinkPlannedWorkout(props.athleteId, id);
+}
 function deleteWorkout(id: number) {
   return api.deleteWorkout(id);
 }
@@ -1276,6 +1279,7 @@ async function onSelect(key: string) {
             :load-templates="loadTemplates"
             :delete-planned="deletePlanned"
             :delete-workout="deleteWorkout"
+            :unlink-planned="unlinkPlanned"
             :create-planned="createPlanned"
             :ftp-watts="athlete.ftp_watts"
             :map-watts="athlete.map_watts"

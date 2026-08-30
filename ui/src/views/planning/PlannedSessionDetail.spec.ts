@@ -213,7 +213,7 @@ describe("PlannedSessionDetail", () => {
       stubs: {
         WorkoutView: {
           name: "WorkoutView",
-          props: { hideDescription: { type: Boolean, default: false } },
+          props: { embeddedInPlan: { type: Boolean, default: false } },
           template: '<div class="workout-stub" />',
         },
       },
@@ -221,7 +221,7 @@ describe("PlannedSessionDetail", () => {
 
     expect(wrapper.text()).toContain("Completed activity");
     expect(wrapper.find(".workout-stub").exists()).toBe(true);
-    expect(wrapper.findComponent({ name: "WorkoutView" }).props("hideDescription")).toBe(true);
+    expect(wrapper.findComponent({ name: "WorkoutView" }).props("embeddedInPlan")).toBe(true);
     expect(wrapper.find('[aria-label="Edit"]').exists()).toBe(false);
     expect(wrapper.find('[aria-label="Edit title"]').exists()).toBe(false);
     expect(wrapper.find('[aria-label="Save"]').exists()).toBe(false);

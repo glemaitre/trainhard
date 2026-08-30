@@ -249,6 +249,9 @@ watch(
 defineExpose({
   expand: () => summaryCard.value?.expand(),
   collapse: () => summaryCard.value?.collapse(),
+  setEditing: (value: boolean) => {
+    if (!props.readOnly) editing.value = value;
+  },
 });
 </script>
 

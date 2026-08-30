@@ -74,6 +74,43 @@ def test_workout_summary_reports_tagged_template_group(
     assert row["template_group"] == template["group"]
 
 
+def test_workout_summary_inherits_linked_plan_template_group(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    templates = client.get("/api/workout-templates", headers=headers).json()
+    template = next(item for item in templates if item["name"].startswith("Maximal Aerobic Power"))
+    planned = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={"template_id": template["template_id"], "planned_day": date.today().isoformat()},
+    )
+    assert planned.status_code == 200, planned.text
+    workout_id = uuid.uuid4().int % 10**9
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=uuid.UUID(athlete_id),
+                workout_day=date.today(),
+                title="Linked ride",
+                completed=True,
+            )
+        )
+    linked = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned.json()['id']}/link",
+        headers=headers,
+        json={"workout_id": workout_id},
+    )
+    assert linked.status_code == 200, linked.text
+
+    listed = client.get(f"/api/athletes/{athlete_id}/workouts", headers=headers)
+    assert listed.status_code == 200, listed.text
+    row = next(item for item in listed.json() if item["workout_id"] == workout_id)
+    assert row["template_group"] == template["group"]
+
+
 def test_athletes_list_empty_for_new_user(
     client: TestClient, registered_user: dict[str, str]
 ) -> None:

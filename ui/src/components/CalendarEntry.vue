@@ -51,7 +51,11 @@ const status = computed(() =>
 );
 
 const removeLabel = computed(() =>
-  kind === "planned" ? "Remove planned workout" : "Remove completed workout"
+  kind === "planned"
+    ? "Remove planned workout"
+    : kind === "matched"
+      ? "Unlink planned workout"
+      : "Remove completed workout"
 );
 </script>
 

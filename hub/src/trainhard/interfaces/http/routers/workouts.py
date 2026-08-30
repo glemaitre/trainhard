@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from trainhard.domain.planning.resolve import resolved_template_id
 from trainhard.infrastructure.database.models import (
     Athlete,
     Ride,
@@ -80,10 +81,7 @@ def _ride_out(session: Session, workout_id: int) -> RideOut | None:
 
 
 def _resolved_template_id(workout: Workout) -> str | None:
-    plan = workout.fulfilling_plan
-    if plan is not None:
-        return plan.template_id
-    return workout.template_id
+    return resolved_template_id(workout)
 
 
 def _planned_workout_id(workout: Workout) -> int | None:

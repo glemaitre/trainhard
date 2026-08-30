@@ -23,10 +23,17 @@ const emit = defineEmits<{
 const router = useRouter();
 
 const copied = ref(false);
-const detail = ref<{ save: () => Promise<void>; setTitle: (value: string) => void } | null>(null);
+const detail = ref<{
+  save: () => Promise<void>;
+  setTitle: (value: string) => void;
+  beginEdit?: () => void;
+} | null>(null);
 const editable = ref(false);
 const editingTitle = ref(false);
 const detailTitle = ref("");
+const canSave = ref(false);
+const saving = ref(false);
+const dirty = ref(false);
 /** Start time from the loaded workout; the calendar only knows the day. */
 const loadedWhenLabel = ref("");
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -53,15 +60,31 @@ const canonicalRoute = computed<RouteLocationRaw | null>(() => {
   return { name: "workout", params: { workoutId: activity.workoutId } };
 });
 
+function confirmLeave(): boolean {
+  if (!dirty.value) return true;
+  return window.confirm("Discard unsaved changes?");
+}
+
 function selectOffset(offset: number) {
+  if (!confirmLeave()) return;
   const next = props.activities[index.value + offset];
   if (next) emit("select", next);
 }
 
 function expand() {
-  if (!canonicalRoute.value) return;
+  if (!canonicalRoute.value || !confirmLeave()) return;
   void router.push(canonicalRoute.value);
   emit("close");
+}
+
+function close() {
+  if (!confirmLeave()) return;
+  emit("close");
+}
+
+function onHeadingClick() {
+  if (!editable.value || editingTitle.value) return;
+  detail.value?.beginEdit?.();
 }
 
 async function copyLink() {
@@ -84,6 +107,9 @@ watch(
     editable.value = false;
     editingTitle.value = false;
     detailTitle.value = "";
+    canSave.value = false;
+    saving.value = false;
+    dirty.value = false;
   }
 );
 
@@ -96,7 +122,7 @@ onBeforeUnmount(() => {
   <SideDrawer
     :open="open"
     :aria-label="activity ? `${activity.title} details` : 'Activity details'"
-    @close="emit('close')"
+    @close="close"
   >
     <template #toolbar>
       <DrawerToolbar
@@ -105,13 +131,17 @@ onBeforeUnmount(() => {
         show-expand
         show-copy
         :copied="copied"
+        :show-save="editable"
+        :can-save="canSave"
+        :saving="saving"
         previous-label="Previous activity"
         next-label="Next activity"
-        @close="emit('close')"
+        @close="close"
         @expand="expand"
         @previous="selectOffset(-1)"
         @next="selectOffset(1)"
         @copy="copyLink"
+        @save="detail?.save()"
       />
     </template>
 
@@ -132,7 +162,7 @@ onBeforeUnmount(() => {
           :value="detailTitle"
           @input="detail?.setTitle(($event.target as HTMLInputElement).value)"
         />
-        <strong v-else :class="{ editable }">
+        <strong v-else :class="{ editable }" @click="onHeadingClick">
           {{ headingTitle }}
         </strong>
         <span class="when">{{ whenLabel }}</span>
@@ -150,6 +180,9 @@ onBeforeUnmount(() => {
       @update:editable="editable = $event"
       @update:editing="editingTitle = $event"
       @update:title="detailTitle = $event"
+      @update:can-save="canSave = $event"
+      @update:saving="saving = $event"
+      @update:dirty="dirty = $event"
     />
     <WorkoutView
       v-else-if="activity?.kind === 'workout'"
@@ -181,6 +214,7 @@ onBeforeUnmount(() => {
 }
 
 .drawer-title strong.editable {
+  cursor: pointer;
   text-decoration: underline;
   text-decoration-color: var(--color-brand);
   text-decoration-thickness: var(--stroke-width-lg);

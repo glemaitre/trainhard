@@ -564,6 +564,7 @@ def _resolve_power(
     *,
     ftp_watts: float | None,
     map_watts: float | None,
+    require_ftp_for_watts: bool = False,
 ) -> tuple[float | None, float, float | None, float | None]:
     """Return watts, %FTP, and the same watt bounds used by compliance."""
 
@@ -583,7 +584,11 @@ def _resolve_power(
                 else raw / FTP_OVER_MAP
             )
             return resolved, pct_ftp
-        return raw, raw / ftp_watts if ftp_watts is not None else 0.0
+        if ftp_watts is None:
+            if require_ftp_for_watts:
+                raise ValueError("absolute watt targets require an FTP")
+            return raw, 0.0
+        return raw, raw / ftp_watts
 
     resolved, pct_ftp = as_watts_and_pct(midpoint)
     return resolved, pct_ftp, resolved, resolved
@@ -638,6 +643,7 @@ def expand_block_layout(
     ftp_watts: float | None = None,
     map_watts: float | None = None,
     total_duration_s: int | None = None,
+    require_ftp_for_watts: bool = False,
 ) -> list[ExpandedBlockLayoutStep]:
     """Expand repeats and apply a deterministic total-duration override."""
 
@@ -674,6 +680,7 @@ def expand_block_layout(
             step.power,
             ftp_watts=ftp_watts,
             map_watts=map_watts,
+            require_ftp_for_watts=require_ftp_for_watts,
         )
         resolved_end = None
         if step.power_end is not None:
@@ -681,6 +688,7 @@ def expand_block_layout(
                 step.power_end,
                 ftp_watts=ftp_watts,
                 map_watts=map_watts,
+                require_ftp_for_watts=require_ftp_for_watts,
             )
             pct_ftp = (pct_ftp + end_pct) / 2
             watts_min = (

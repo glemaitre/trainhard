@@ -11,7 +11,11 @@ import {
   type BlockLayout,
   type WorkoutTemplate,
 } from "../../lib/api";
-import { blockLayoutOverlay, nodeDurationS, normalizeBlockLayout } from "../../lib/blockLayout";
+import {
+  blockLayoutOverlay,
+  blockLayoutDuration,
+  normalizeBlockLayout,
+} from "../../lib/blockLayout";
 import { fmtActivityWhen } from "../../lib/format";
 import WorkoutView from "../WorkoutView.vue";
 
@@ -26,6 +30,7 @@ const emit = defineEmits<{
   "update:saving": [boolean];
   "update:editable": [boolean];
   "update:editing": [boolean];
+  "update:dirty": [boolean];
   "update:title": [string];
 }>();
 
@@ -48,7 +53,7 @@ const templates = ref<WorkoutTemplate[]>([]);
 let loadToken = 0;
 
 const cards = ref<HTMLElement | null>(null);
-const editor = ref<{ expand: () => void } | null>(null);
+const editor = ref<{ expand: () => void; setEditing: (value: boolean) => void } | null>(null);
 
 const overlay = computed(() =>
   planned.value?.snapshot_block_layout?.length
@@ -59,6 +64,8 @@ const overlay = computed(() =>
 const editable = computed(
   () => planned.value != null && planned.value.completed_workout_id == null
 );
+const hasSourceLayout = computed(() => planned.value?.snapshot_source_block_layout != null);
+const layoutEditable = computed(() => editable.value && hasSourceLayout.value);
 const selectedTemplate = computed(
   () => templates.value.find((template) => template.template_id === draft.value.template_id) ?? null
 );
@@ -118,6 +125,7 @@ function label(row: PlannedWorkout): string {
 }
 
 function goBack() {
+  if (dirty.value && !window.confirm("Discard unsaved changes?")) return;
   void router.push(`/athletes/${props.athleteId}?section=planning#forecasting`);
 }
 
@@ -138,12 +146,13 @@ function scrollTo(target: HTMLElement | null | undefined) {
   target?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-function editableBlockLayout(row: PlannedWorkout): BlockLayout {
+function editableBlockLayout(row: PlannedWorkout): BlockLayout | undefined {
   if (row.snapshot_source_block_layout) {
     return normalizeBlockLayout(JSON.parse(JSON.stringify(row.snapshot_source_block_layout)));
   }
+  if (!row.snapshot_block_layout?.length) return undefined;
   return {
-    nodes: (row.snapshot_block_layout ?? []).map((step) => ({
+    nodes: row.snapshot_block_layout.map((step) => ({
       type: "step" as const,
       end: { kind: "time" as const, duration_s: step.duration_s },
       power: step.power,
@@ -157,14 +166,13 @@ function editableBlockLayout(row: PlannedWorkout): BlockLayout {
 }
 
 function draftFrom(row: PlannedWorkout): PlannedWorkoutPatch {
-  const hasLayout =
-    row.snapshot_source_block_layout != null || (row.snapshot_block_layout?.length ?? 0) > 0;
+  const layout = editableBlockLayout(row);
   return {
     name: label(row),
     ...(row.template_id == null ? {} : { template_id: row.template_id }),
     total_duration_s: Math.round(row.estimated_duration_h * 3600),
     ...(row.estimated_distance_m == null ? {} : { distance_m: row.estimated_distance_m }),
-    ...(hasLayout ? { block_layout: editableBlockLayout(row) } : {}),
+    ...(layout ? { block_layout: layout } : {}),
     notes: row.notes,
   };
 }
@@ -185,6 +193,7 @@ function syncToolbar() {
   emit("update:canSave", canSave.value);
   emit("update:saving", saving.value);
   emit("update:editable", editable.value);
+  emit("update:dirty", dirty.value);
 }
 
 async function load() {
@@ -211,14 +220,6 @@ async function load() {
   }
 }
 
-function blockLayoutDuration(template: WorkoutTemplate): number {
-  function nodeDuration(node: WorkoutTemplate["block_layout"]["nodes"][number]): number {
-    if (node.type === "step") return nodeDurationS(node);
-    return node.count * node.nodes.reduce((total, child) => total + nodeDuration(child), 0);
-  }
-  return template.block_layout.nodes.reduce((total, node) => total + nodeDuration(node), 0);
-}
-
 function applyTemplate(templateId: string | null) {
   const template = templates.value.find((item) => item.template_id === templateId) ?? null;
   if (!template) {
@@ -229,7 +230,7 @@ function applyTemplate(templateId: string | null) {
   draft.value = {
     ...draft.value,
     template_id: template.template_id,
-    total_duration_s: template.default_duration_s ?? blockLayoutDuration(template),
+    total_duration_s: template.default_duration_s ?? blockLayoutDuration(template.block_layout),
     ...(template.default_distance_m == null
       ? { distance_m: undefined }
       : { distance_m: template.default_distance_m }),
@@ -250,6 +251,11 @@ function setTitle(value: string) {
   draft.value = { ...draft.value, name: value };
 }
 
+function beginEdit() {
+  editor.value?.expand();
+  editor.value?.setEditing(true);
+}
+
 async function save() {
   if (!planned.value || !canSave.value) return;
   saving.value = true;
@@ -257,7 +263,8 @@ async function save() {
   try {
     const structuralChanged =
       draft.value.template_id !== (planned.value.template_id ?? undefined) ||
-      JSON.stringify(draft.value.block_layout) !== JSON.stringify(baseline.value.block_layout) ||
+      (hasSourceLayout.value &&
+        JSON.stringify(draft.value.block_layout) !== JSON.stringify(baseline.value.block_layout)) ||
       draft.value.total_duration_s !== baseline.value.total_duration_s ||
       draft.value.distance_m !== baseline.value.distance_m;
     const body: PlannedWorkoutPatch = structuralChanged
@@ -276,13 +283,13 @@ async function save() {
 
 onMounted(load);
 watch(() => [props.athleteId, props.plannedId], load);
-watch([canSave, saving, editable], syncToolbar, { immediate: true });
+watch([canSave, saving, editable, dirty], syncToolbar, { immediate: true });
 watch(
   () => draft.value.name ?? "",
   (value) => emit("update:title", value),
   { immediate: true }
 );
-defineExpose({ save, setTitle });
+defineExpose({ save, setTitle, beginEdit });
 </script>
 
 <template>
@@ -314,7 +321,7 @@ defineExpose({ save, setTitle });
         :tss="planned.estimated_tss"
         :intensity-factor="planned.estimated_if"
         :read-only="!editable"
-        :layout-editable="editable"
+        :layout-editable="layoutEditable"
         :ride-type="rideType"
         :title-in-card="false"
         :templates="templates"
@@ -329,7 +336,7 @@ defineExpose({ save, setTitle });
         <WorkoutView
           :workout-id="String(planned.completed_workout_id)"
           embedded
-          hide-description
+          embedded-in-plan
           :block-layout-overlay="overlay"
         />
       </section>

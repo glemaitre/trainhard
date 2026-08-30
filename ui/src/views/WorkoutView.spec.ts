@@ -218,7 +218,7 @@ const athletePowerCurve: AthletePowerCurve = {
 };
 
 async function mountWorkout(
-  options: { embedded?: boolean; hideDescription?: boolean; workoutId?: string } = {}
+  options: { embedded?: boolean; embeddedInPlan?: boolean; workoutId?: string } = {}
 ) {
   const workoutId = options.workoutId ?? "7";
   const router = createRouter({
@@ -240,7 +240,7 @@ async function mountWorkout(
     props: {
       workoutId,
       embedded: options.embedded,
-      hideDescription: options.hideDescription,
+      embeddedInPlan: options.embeddedInPlan,
     },
     global: { plugins: [router] },
   });
@@ -456,14 +456,16 @@ describe("WorkoutView", () => {
     expect(overview.find(".stat-big .unit").exists()).toBe(false);
   });
 
-  it("omits the TrainingPeaks description when a planned session already shows notes", async () => {
-    const { wrapper } = await mountWorkout({ hideDescription: true });
+  it("hides ride type when nested in a planned session and still allows editing notes", async () => {
+    const { wrapper } = await mountWorkout({ embeddedInPlan: true });
     const overview = card(wrapper, "Overview");
 
-    expect(overview.find(".overview-main .notes").exists()).toBe(false);
+    expect(overview.find(".ride-type").exists()).toBe(false);
     expect(overview.find(".block-layout").exists()).toBe(false);
-    expect(overview.text()).not.toContain("Three by twelve at threshold.");
-    expect(overview.find('[aria-label="Edit"]').exists()).toBe(false);
+    expect(overview.find('[aria-label="Edit"]').exists()).toBe(true);
+    await overview.get('[aria-label="Edit"]').trigger("click");
+    await flushPromises();
+    expect(overview.find('[aria-label="Description"]').exists()).toBe(true);
   });
 
   it("edits the ride type and description from the overview pen", async () => {

@@ -106,6 +106,7 @@ def test_get_workout_falls_back_to_linked_plan_template(
             Workout(
                 workout_id=workout_id,
                 athlete_id=uuid.UUID(athlete_id),
+                workout_day=date.today(),
                 completed=True,
             )
         )
@@ -144,6 +145,7 @@ def test_patch_workout_template_rejected_when_linked(
             Workout(
                 workout_id=workout_id,
                 athlete_id=uuid.UUID(athlete_id),
+                workout_day=date.today(),
                 completed=True,
                 template_id=other["template_id"],
             )
@@ -248,6 +250,7 @@ def test_delete_workout_unlinks_plan(client: TestClient, registered_user: dict[s
             Workout(
                 workout_id=workout_id,
                 athlete_id=uuid.UUID(athlete_id),
+                workout_day=date.today(),
                 completed=True,
             )
         )
