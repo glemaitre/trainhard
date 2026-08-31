@@ -8,6 +8,7 @@ from trainhard.analytics._align import (
     build_1hz_cadence_series,
     series_from_segments,
 )
+from trainhard.analytics._elastic import ElasticAlignment, align_elastic_segments
 from trainhard.analytics._hr_curve import (
     BIN_CENTERS as HR_BIN_CENTERS,
 )
@@ -112,9 +113,11 @@ __all__ = [
     "MapEstimate",
     "PmcPoint",
     "PowerCurvePoint",
+    "ElasticAlignment",
     "SeriesAlignment",
     "WindowSummary",
     "aggregate_histograms",
+    "align_elastic_segments",
     "align_series",
     "build_1hz_altitude_series",
     "build_1hz_cadence_series",

@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   blockLayoutCadenceOverlay,
+  blockLayoutCadenceOverlayFromLaps,
   describeBlockLayout,
   estimateBlockLayout,
   expandBlockLayout,
   extendBlockLayoutPowerOverlay,
   blockLayoutCompliance,
   blockLayoutOverlay,
+  blockLayoutOverlayFromLaps,
   blockLayoutShade,
   normalizePowerTarget,
   timeStep,
@@ -341,6 +343,60 @@ describe("blockLayoutCadenceOverlay", () => {
     expect(blockLayoutCadenceOverlay(steps, 30)).toEqual({
       xs: [30, 40, 40, 60, 60, 65],
       ys: [95, 95, 75, 75, null, null],
+    });
+  });
+});
+
+describe("blockLayoutOverlayFromLaps", () => {
+  it("draws prescribed watts on detected window times", () => {
+    const steps = expandBlockLayout(recipe, { ftpWatts: 200 });
+    expect(
+      blockLayoutOverlayFromLaps(
+        [
+          { start_t: 0, end_t: 40, step_group: null },
+          { start_t: 40, end_t: 700, step_group: 0 },
+          { start_t: 700, end_t: 940, step_group: 1 },
+        ],
+        steps
+      )
+    ).toEqual({
+      xs: [40, 700, 700, 940],
+      ys: [200, 200, 100, 100],
+    });
+  });
+});
+
+describe("blockLayoutCadenceOverlayFromLaps", () => {
+  it("uses detected window times for cadence targets", () => {
+    const steps = expandBlockLayout({
+      nodes: [
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 60 },
+          power: { basis: "ftp", value: 0.8 },
+          cadence: { target: 95, min: null, max: null },
+        },
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 60 },
+          power: { basis: "ftp", value: 0.6 },
+          cadence: { target: 70, min: null, max: null },
+        },
+      ],
+      duration_behavior: "fill",
+      default_power: { basis: "ftp", value: 0.5 },
+    });
+    expect(
+      blockLayoutCadenceOverlayFromLaps(
+        [
+          { start_t: 10, end_t: 80, step_group: 0 },
+          { start_t: 80, end_t: 130, step_group: 1 },
+        ],
+        steps
+      )
+    ).toEqual({
+      xs: [10, 80, 80, 130],
+      ys: [95, 95, 70, 70],
     });
   });
 });

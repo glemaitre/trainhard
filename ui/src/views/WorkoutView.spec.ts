@@ -431,9 +431,9 @@ describe("WorkoutView", () => {
     expect(wrapper.find(".workspace").exists()).toBe(true);
     expect(wrapper.findAll(".panel-item").map((item) => item.text())).toEqual([
       "Overview",
-      "Block layout",
       "Map",
       "Measurements",
+      "Block layout",
       "Power",
       "Laps analysis",
       "Heart rate",
@@ -763,7 +763,7 @@ describe("WorkoutView", () => {
     expect(cadenceChart.props("overlayYs")).toEqual([100, 100, 70, 70]);
   });
 
-  it("keeps the tagged session block layout behind the overview toggle, above the map", async () => {
+  it("keeps the tagged session block layout behind the overview toggle, below the measurements", async () => {
     vi.mocked(api.workout).mockResolvedValue({
       ...workoutDetail(7),
       template_id: "endurance-id",
@@ -922,6 +922,9 @@ describe("WorkoutView", () => {
     const steps = overview.findAll("#block-overview-layout .step-card");
     expect(steps).toHaveLength(2);
     expect(steps[0].get(".title-text").text()).toContain("Z5 · VO₂max");
+    expect(overview.get("#block-overview-layout .power-bar").attributes("style")).toContain(
+      "var(--workout-group-power-interval)"
+    );
 
     await overview.get('[aria-label="Done editing"]').trigger("click");
     await flushPromises();

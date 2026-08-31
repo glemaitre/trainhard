@@ -4,6 +4,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 from trainhard.analytics import (
+    align_elastic_segments,
     align_series,
     compute_hr_curve,
     compute_pmc,
@@ -19,6 +20,7 @@ except PackageNotFoundError:
 
 __all__ = [
     "__version__",
+    "align_elastic_segments",
     "align_series",
     "compute_hr_curve",
     "compute_pmc",

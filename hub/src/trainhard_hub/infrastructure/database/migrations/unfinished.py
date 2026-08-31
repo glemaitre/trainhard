@@ -21,9 +21,7 @@ class EmptyUpgradeError(RuntimeError):
     def __init__(self, revision_ids: list[str]) -> None:
         self.revision_ids = revision_ids
         listed = ", ".join(revision_ids)
-        super().__init__(
-            f"Unfinished migration(s) {listed}; fill in upgrade() before applying."
-        )
+        super().__init__(f"Unfinished migration(s) {listed}; fill in upgrade() before applying.")
 
 
 def upgrade_is_empty(source: str) -> bool:

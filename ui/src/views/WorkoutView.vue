@@ -16,7 +16,9 @@ import {
 import { meanMaxCurve } from "../lib/meanMax";
 import {
   blockLayoutCadenceOverlay as buildBlockLayoutCadenceOverlay,
+  blockLayoutCadenceOverlayFromLaps as buildBlockLayoutCadenceOverlayFromLaps,
   blockLayoutOverlay as buildBlockLayoutOverlay,
+  blockLayoutOverlayFromLaps as buildBlockLayoutOverlayFromLaps,
   expandBlockLayout,
   extendBlockLayoutPowerOverlay,
   fallbackBlockLayout,
@@ -416,6 +418,16 @@ const layoutVisible = computed(
   () => !props.embeddedInPlan && (editing.value || resolvedLayout.value != null)
 );
 const editedLayout = computed(() => draftBlockLayout.value ?? resolvedLayout.value ?? null);
+/** While editing, the colour follows the type being picked, not the saved one. */
+const activeTemplateGroup = computed(() => {
+  if (!editing.value) return workout.value?.template_group ?? null;
+  if (draftTemplateId.value == null) return null;
+  return (
+    templates.value.find((item) => item.template_id === draftTemplateId.value)?.group ??
+    workout.value?.template_group ??
+    null
+  );
+});
 
 const taggedSteps = computed(() => {
   const layout = resolvedLayout.value;
@@ -434,13 +446,20 @@ const layoutMatched = computed(() => tt.track.value?.layout_matched === true);
 const layoutOffsetS = computed(() =>
   layoutMatched.value ? (tt.track.value?.layout_offset_s ?? 0) : 0
 );
+const prescribedDetectedLaps = computed(() =>
+  detectedLaps.value.filter(
+    (lap) => lap.step_group != null && lap.start_t != null && lap.end_t != null && lap.end_t > lap.start_t
+  )
+);
 
 /** A planned-session host owns the overlay (and reports compliance itself). */
 const powerOverlay = computed(() => {
   if (!layoutMatched.value) return null;
   const offset = layoutOffsetS.value;
   let overlay: { xs: number[]; ys: (number | null)[] } | null;
-  if (props.blockLayoutOverlay) {
+  if (prescribedDetectedLaps.value.length && taggedSteps.value.length) {
+    overlay = buildBlockLayoutOverlayFromLaps(prescribedDetectedLaps.value, taggedSteps.value);
+  } else if (props.blockLayoutOverlay) {
     overlay = !offset
       ? props.blockLayoutOverlay
       : {
@@ -462,6 +481,9 @@ const powerOverlay = computed(() => {
 const cadenceOverlay = computed(() => {
   if (!layoutMatched.value) return null;
   const offset = layoutOffsetS.value;
+  if (prescribedDetectedLaps.value.length && taggedSteps.value.length) {
+    return buildBlockLayoutCadenceOverlayFromLaps(prescribedDetectedLaps.value, taggedSteps.value);
+  }
   if (props.cadenceBlockLayoutOverlay) {
     if (!offset) return props.cadenceBlockLayoutOverlay;
     return {
@@ -520,12 +542,6 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       disabled: !workout.value || props.omitOverview,
     },
     {
-      key: "overview-layout",
-      label: "Block layout",
-      parentKey: "overview",
-      disabled: props.omitOverview || !layoutVisible.value,
-    },
-    {
       key: "overview-map",
       label: "Map",
       parentKey: "overview",
@@ -536,6 +552,12 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       label: "Measurements",
       parentKey: "overview",
       disabled: props.omitOverview || !tt.track.value,
+    },
+    {
+      key: "overview-layout",
+      label: "Block layout",
+      parentKey: "overview",
+      disabled: props.omitOverview || !layoutVisible.value,
     },
     {
       key: "power",
@@ -1022,30 +1044,6 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
 
           <template #expandableContent>
             <div class="overview-details">
-              <section v-if="layoutVisible" id="block-overview-layout" class="overview-section">
-                <BlockLayoutEditor
-                  v-if="editedLayout"
-                  :model-value="editedLayout"
-                  :group="workout.template_group"
-                  :ftp-watts="effectiveThresholds?.ftp?.value"
-                  :map-watts="effectiveThresholds?.map?.value"
-                  editable
-                  :editing-metrics="editing"
-                  @update:model-value="onLayoutChange"
-                >
-                  <template #actions>
-                    <button
-                      v-if="workout.block_layout_overridden"
-                      type="button"
-                      class="reset-layout"
-                      @click="resetBlockLayout"
-                    >
-                      Reset to session layout
-                    </button>
-                  </template>
-                </BlockLayoutEditor>
-              </section>
-
               <section id="block-overview-map" class="overview-section">
                 <h2>Map</h2>
                 <div class="map-block">
@@ -1076,6 +1074,30 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                     @hover="onChartHover"
                   />
                 </ResizablePlot>
+              </section>
+
+              <section v-if="layoutVisible" id="block-overview-layout" class="overview-section">
+                <BlockLayoutEditor
+                  v-if="editedLayout"
+                  :model-value="editedLayout"
+                  :group="activeTemplateGroup"
+                  :ftp-watts="effectiveThresholds?.ftp?.value"
+                  :map-watts="effectiveThresholds?.map?.value"
+                  editable
+                  :editing-metrics="editing"
+                  @update:model-value="onLayoutChange"
+                >
+                  <template #actions>
+                    <button
+                      v-if="workout.block_layout_overridden"
+                      type="button"
+                      class="reset-layout"
+                      @click="resetBlockLayout"
+                    >
+                      Reset to session layout
+                    </button>
+                  </template>
+                </BlockLayoutEditor>
               </section>
             </div>
           </template>

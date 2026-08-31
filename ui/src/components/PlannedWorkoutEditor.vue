@@ -407,28 +407,6 @@ defineExpose({
 
       <template v-if="showExpandable" #expandableContent>
         <div class="overview-details">
-          <section v-if="hasLayout" id="block-overview-layout" class="overview-section">
-            <BlockLayoutEditor
-              :model-value="blockLayout"
-              :group="group"
-              :ftp-watts="ftpWatts"
-              :map-watts="mapWatts"
-              :editable="canEditLayout"
-              :editing-metrics="editingLayout"
-              @update:model-value="commitBlockLayout"
-            >
-              <template #actions>
-                <button
-                  v-if="editingLayout && layoutOverridden"
-                  type="button"
-                  class="reset-layout"
-                  @click="emit('reset-layout')"
-                >
-                  Reset to session layout
-                </button>
-              </template>
-            </BlockLayoutEditor>
-          </section>
           <section v-if="hasCompletedRide" id="block-overview-map" class="overview-section">
             <h2>Map</h2>
             <div class="map-block">
@@ -458,6 +436,28 @@ defineExpose({
                 @hover="emit('hover', $event)"
               />
             </ResizablePlot>
+          </section>
+          <section v-if="hasLayout" id="block-overview-layout" class="overview-section">
+            <BlockLayoutEditor
+              :model-value="blockLayout"
+              :group="group"
+              :ftp-watts="ftpWatts"
+              :map-watts="mapWatts"
+              :editable="canEditLayout"
+              :editing-metrics="editingLayout"
+              @update:model-value="commitBlockLayout"
+            >
+              <template #actions>
+                <button
+                  v-if="editingLayout && layoutOverridden"
+                  type="button"
+                  class="reset-layout"
+                  @click="emit('reset-layout')"
+                >
+                  Reset to session layout
+                </button>
+              </template>
+            </BlockLayoutEditor>
           </section>
         </div>
       </template>

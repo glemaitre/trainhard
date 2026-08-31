@@ -4,7 +4,11 @@ import subprocess
 import sys
 
 import numpy as np
-from trainhard_hub.domain.workouts.align import rasterize_expanded_steps, step_group_ids
+from trainhard_hub.domain.workouts.align import (
+    rasterize_expanded_steps,
+    step_group_ids,
+    uses_elastic_alignment,
+)
 from trainhard_hub.domain.workouts.templates import (
     CadenceTarget,
     ExpandedBlockLayoutStep,
@@ -53,6 +57,16 @@ def test_step_groups_repeat_identical_steps() -> None:
     recovery = _step(120, 150.0)
 
     assert step_group_ids([warmup, effort, recovery, effort, recovery]) == [0, 1, 2, 1, 2]
+
+
+def test_uses_elastic_alignment_for_long_multi_level_blocks() -> None:
+    long_i2 = _step(1800, 171.0)
+    long_i3 = _step(1200, 210.0)
+    long_i4 = _step(600, 240.0)
+    short = _step(60, 300.0)
+    assert uses_elastic_alignment([long_i2, long_i3, long_i4]) is True
+    assert uses_elastic_alignment([long_i2, long_i2]) is False
+    assert uses_elastic_alignment([short, _step(240, 150.0)]) is False
 
 
 def test_align_imports_before_planning_match() -> None:

@@ -86,11 +86,7 @@ def summarize_windows(
     distance_a = _optional_array(distance_m)
     altitude_a = _optional_array(altitude_m)
     length = max(
-        (
-            arr.size
-            for arr in (power_a, hr_a, cadence_a, distance_a, altitude_a)
-            if arr is not None
-        ),
+        (arr.size for arr in (power_a, hr_a, cadence_a, distance_a, altitude_a) if arr is not None),
         default=0,
     )
     pairs = np.asarray(windows, dtype=np.float64)

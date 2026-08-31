@@ -398,6 +398,65 @@ export function blockLayoutCadenceOverlay(
   return { xs, ys };
 }
 
+type OverlayLap = {
+  start_t?: number | null;
+  end_t?: number | null;
+  step_group?: number | null;
+};
+
+function prescribedOverlayLaps(laps: OverlayLap[]): OverlayLap[] {
+  return laps
+    .filter(
+      (lap) =>
+        lap.step_group != null &&
+        lap.start_t != null &&
+        lap.end_t != null &&
+        lap.end_t > lap.start_t
+    )
+    .sort((a, b) => a.start_t! - b.start_t!);
+}
+
+export function blockLayoutOverlayFromLaps(
+  laps: OverlayLap[],
+  steps: ExpandedBlockLayoutStep[]
+): {
+  xs: number[];
+  ys: (number | null)[];
+} {
+  const xs: number[] = [];
+  const ys: (number | null)[] = [];
+  const prescribed = prescribedOverlayLaps(laps);
+  for (let i = 0; i < prescribed.length; i++) {
+    const step = steps[i];
+    if (!step) break;
+    const start = prescribed[i].start_t!;
+    const end = prescribed[i].end_t!;
+    xs.push(start, end);
+    ys.push(step.resolved_watts, step.resolved_watts_end ?? step.resolved_watts);
+  }
+  return { xs, ys };
+}
+
+export function blockLayoutCadenceOverlayFromLaps(
+  laps: OverlayLap[],
+  steps: ExpandedBlockLayoutStep[]
+): {
+  xs: number[];
+  ys: (number | null)[];
+} {
+  const xs: number[] = [];
+  const ys: (number | null)[] = [];
+  const prescribed = prescribedOverlayLaps(laps);
+  for (let i = 0; i < prescribed.length; i++) {
+    const step = steps[i];
+    if (!step) break;
+    const cadence = cadenceTargetRpm(step);
+    xs.push(prescribed[i].start_t!, prescribed[i].end_t!);
+    ys.push(cadence, cadence);
+  }
+  return { xs, ys };
+}
+
 export function blockLayoutCompliance(
   steps: ExpandedBlockLayoutStep[],
   points: TrackPoint[],

@@ -14,8 +14,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from trainhard.analytics import (
     GAP_FILL_S,
-    SeriesAlignment,
     WindowSummary,
+    align_elastic_segments,
     align_series,
     build_1hz_altitude_series,
     build_1hz_cadence_series,
@@ -31,6 +31,7 @@ from trainhard_hub.domain.planning.resolve import resolved_template_id
 from trainhard_hub.domain.planning.snapshot import parse_planned_snapshot
 from trainhard_hub.domain.workouts.templates import (
     BlockLayout,
+    BlockLayoutRepeat,
     BlockLayoutStep,
     CadenceTarget,
     ExpandedBlockLayoutStep,
@@ -47,6 +48,10 @@ from trainhard_hub.infrastructure.database.models import (
     WorkoutSessionTemplate,
 )
 
+MIN_ELASTIC_STEP_S: int = 300
+SIGMA_OVER_MAP: float = 0.075
+AlignMode = Literal["rigid", "elastic"]
+
 
 @dataclass(frozen=True)
 class DetectedInterval:
@@ -54,6 +59,17 @@ class DetectedInterval:
 
     summary: WindowSummary
     step_group: int | None
+
+
+@dataclass(frozen=True)
+class LayoutMatch:
+    """Result of placing a block layout on a ride."""
+
+    offset: int
+    score: float
+    matched: bool
+    mode: AlignMode
+    bounds: tuple[int, ...] | None = None
 
 
 def rasterize_expanded_steps(
@@ -149,18 +165,54 @@ def _thresholds_on_day(session: Session, workout: Workout) -> tuple[float | None
     return _thresholds(session, athlete, workout.workout_day or date.today())
 
 
+def structured_steps_for_workout(
+    session: Session, workout: Workout
+) -> list[ExpandedBlockLayoutStep]:
+    """Expanded steps that come from layout nodes, excluding fill padding."""
+    steps = expanded_steps_for_workout(session, workout)
+    layout, _, _ = source_layout_for_workout(session, workout)
+    if layout is None:
+        return steps
+    count = _flatten_step_count(layout.nodes)
+    return steps[: min(count, len(steps))]
+
+
+def uses_elastic_alignment(steps: list[ExpandedBlockLayoutStep]) -> bool:
+    """True for long multi-level blocks (critical / supra-critical / rhythm)."""
+    if len(steps) < 2:
+        return False
+    if any(step.duration_s < MIN_ELASTIC_STEP_S for step in steps):
+        return False
+    watts = {
+        round(step.resolved_watts, 1)
+        for step in steps
+        if step.resolved_watts is not None and math.isfinite(step.resolved_watts)
+    }
+    return len(watts) >= 2
+
+
+def _flatten_step_count(nodes: list[Any]) -> int:
+    total = 0
+    for node in nodes:
+        if isinstance(node, BlockLayoutRepeat):
+            total += node.count * _flatten_step_count(node.nodes)
+        else:
+            total += 1
+    return total
+
+
 def align_workout_layout(
     session: Session,
     workout: Workout,
     records: list[dict[str, Any]],
     start_time: Any,
-) -> SeriesAlignment:
+) -> LayoutMatch:
     """Match the prescribed layout inside parsed activity records."""
-    unmatched = SeriesAlignment(offset=0, score=float("nan"), matched=False)
+    unmatched = LayoutMatch(offset=0, score=float("nan"), matched=False, mode="rigid")
     steps = expanded_steps_for_workout(session, workout)
     if not steps:
         return unmatched
-    expected_power, expected_cadence = rasterize_expanded_steps(steps)
+    structured = structured_steps_for_workout(session, workout)
     observed_power = build_1hz_power_series(
         records, start_time, fill_value=None, gap_fill_s=GAP_FILL_S
     )
@@ -168,11 +220,36 @@ def align_workout_layout(
     length = max(observed_power.size, observed_cadence.size)
     if length == 0:
         return unmatched
-    return align_series(
-        _pad_nan(observed_power, length),
+    power = _pad_nan(observed_power, length)
+    if uses_elastic_alignment(structured):
+        durations = [step.duration_s for step in structured]
+        targets = [
+            step.resolved_watts if step.resolved_watts is not None else np.nan
+            for step in structured
+        ]
+        _, _, map_watts = source_layout_for_workout(session, workout)
+        sigma = SIGMA_OVER_MAP * map_watts if map_watts else None
+        fit = align_elastic_segments(power, durations, targets, sigma=sigma)
+        bounds = tuple(int(v) for v in fit.bounds.tolist()) if fit.matched else None
+        return LayoutMatch(
+            offset=fit.offset,
+            score=fit.score,
+            matched=fit.matched,
+            mode="elastic",
+            bounds=bounds,
+        )
+    expected_power, expected_cadence = rasterize_expanded_steps(steps)
+    fit = align_series(
+        power,
         expected_power,
         observed_aux=_pad_nan(observed_cadence, length) if observed_cadence.size else None,
         template_aux=expected_cadence if np.isfinite(expected_cadence).any() else None,
+    )
+    return LayoutMatch(
+        offset=fit.offset,
+        score=fit.score,
+        matched=fit.matched,
+        mode="rigid",
     )
 
 
@@ -191,7 +268,7 @@ def detected_interval_summaries(
     workout: Workout,
     records: list[dict[str, Any]],
     start_time: Any,
-    alignment: SeriesAlignment,
+    alignment: LayoutMatch,
 ) -> list[DetectedInterval]:
     """Summarize 1 Hz samples on each prescribed step after a successful match."""
     if not alignment.matched:
@@ -211,15 +288,29 @@ def detected_interval_summaries(
     ride_length = max((values.size for values in series.values()), default=0)
     windows: list[tuple[int, int]] = []
     groups: list[int | None] = []
-    cursor = alignment.offset
-    if cursor > 0:
-        windows.append((0, cursor))
-        groups.append(None)
-    for step, group in zip(steps, step_group_ids(steps), strict=True):
-        end = cursor + step.duration_s
-        windows.append((cursor, end))
-        groups.append(group)
-        cursor = end
+    if alignment.mode == "elastic" and alignment.bounds is not None and len(alignment.bounds) >= 2:
+        structured = structured_steps_for_workout(session, workout)
+        bounds = alignment.bounds
+        cursor = bounds[0]
+        if cursor > 0:
+            windows.append((0, cursor))
+            groups.append(None)
+        for start, end, group in zip(
+            bounds[:-1], bounds[1:], step_group_ids(structured), strict=False
+        ):
+            windows.append((start, end))
+            groups.append(group)
+        cursor = bounds[-1]
+    else:
+        cursor = alignment.offset
+        if cursor > 0:
+            windows.append((0, cursor))
+            groups.append(None)
+        for step, group in zip(steps, step_group_ids(steps), strict=True):
+            end = cursor + step.duration_s
+            windows.append((cursor, end))
+            groups.append(group)
+            cursor = end
     if cursor < ride_length:
         windows.append((cursor, ride_length))
         groups.append(None)
@@ -239,11 +330,13 @@ def layout_fingerprint(
     workout_file_id: int | None,
     steps: list[ExpandedBlockLayoutStep],
     default_power: float | None = None,
+    align_mode: AlignMode = "rigid",
 ) -> str:
     payload = {
         "file": workout_file_id,
         "steps": [step.model_dump(mode="json") for step in steps],
         "default_power": default_power,
+        "align_mode": align_mode,
     }
     raw = json.dumps(payload, sort_keys=True, default=str)
     return hashlib.sha256(raw.encode()).hexdigest()
@@ -266,7 +359,11 @@ def persist_detected_intervals(
         return None
     steps = expanded_steps_for_workout(session, workout)
     default_power = default_power_for_workout(session, workout)
-    fingerprint = layout_fingerprint(ride.workout_file_id, steps, default_power)
+    structured = structured_steps_for_workout(session, workout)
+    align_mode: AlignMode = "elastic" if uses_elastic_alignment(structured) else "rigid"
+    fingerprint = layout_fingerprint(
+        ride.workout_file_id, steps, default_power, align_mode=align_mode
+    )
     if ride.layout_matched is not None and ride.layout_fingerprint == fingerprint:
         return ride
 

@@ -360,9 +360,9 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.get(".bar-detail .readonly").text()).toContain("Aug");
     expect(wrapper.findAll(".panel-item").map((item) => item.text())).toEqual([
       "Overview",
-      "Block layout",
       "Map",
       "Measurements",
+      "Block layout",
       "Power",
       "Laps analysis",
       "Heart rate",

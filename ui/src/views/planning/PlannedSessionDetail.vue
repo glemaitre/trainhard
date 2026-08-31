@@ -122,14 +122,14 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       parentKey: WORKSPACE_TAB,
       disabled: planned.value == null,
     },
-    {
-      key: "overview-layout",
-      label: "Block layout",
-      parentKey: "overview",
-      disabled: draft.value.block_layout == null,
-    },
   ];
-  if (!matched) return items;
+  const layoutItem: WorkspaceNavItem = {
+    key: "overview-layout",
+    label: "Block layout",
+    parentKey: "overview",
+    disabled: draft.value.block_layout == null,
+  };
+  if (!matched) return [...items, layoutItem];
   return [
     ...items,
     {
@@ -144,6 +144,7 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       parentKey: "overview",
       disabled: !tt.track.value,
     },
+    layoutItem,
     {
       key: "power",
       label: "Power",
