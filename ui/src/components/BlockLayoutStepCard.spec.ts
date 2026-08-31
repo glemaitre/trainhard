@@ -155,4 +155,15 @@ describe("BlockLayoutStepCard", () => {
 
     expect(wrapper.emitted("convert")).toHaveLength(1);
   });
+
+  it("titles a watts step from its Grappe zone", () => {
+    const wrapper = factory({
+      ...step(),
+      power: { basis: "watts", value: 240 },
+    });
+
+    expect(wrapper.get(".title-text").text()).toContain("I2 · Fundamental Endurance");
+    expect(wrapper.get(".title-text").text()).not.toContain("240 W");
+    expect(wrapper.get(".recap").text()).toContain("240 W");
+  });
 });

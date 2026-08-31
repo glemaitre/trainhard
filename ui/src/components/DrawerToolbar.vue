@@ -12,7 +12,7 @@ const props = withDefaults(
     saving?: boolean;
     savePrimary?: boolean;
     saveForm?: string;
-    saveIcon?: "check" | "plus";
+    saveIcon?: "floppy-disk" | "plus";
     saveLabel?: string;
     saveTitle?: string;
     saveTestId?: string;
@@ -30,7 +30,7 @@ const props = withDefaults(
     canSave: false,
     saving: false,
     savePrimary: false,
-    saveIcon: "check",
+    saveIcon: "floppy-disk",
     saveLabel: "Save",
     saveTitle: "Save",
     previousLabel: "Previous",
@@ -110,7 +110,7 @@ function onSaveClick() {
               ? 'fa-solid fa-spinner fa-spin'
               : saveIcon === 'plus'
                 ? 'fa-solid fa-plus'
-                : 'fa-solid fa-check'
+                : 'fa-solid fa-floppy-disk'
           "
           aria-hidden="true"
         />

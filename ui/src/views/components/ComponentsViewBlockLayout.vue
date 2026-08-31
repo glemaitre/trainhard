@@ -3,7 +3,7 @@ import { ref, toRaw } from "vue";
 import PlannedWorkoutEditor from "../../components/PlannedWorkoutEditor.vue";
 import BlockLayoutStepCard from "../../components/BlockLayoutStepCard.vue";
 import WorkoutBlockLayoutProfile from "../../components/WorkoutBlockLayoutProfile.vue";
-import WorkoutBlockLayoutReadout from "../../components/WorkoutBlockLayoutReadout.vue";
+import BlockLayoutEditor from "../../components/BlockLayoutEditor.vue";
 import type { PlannedWorkoutPatch, BlockLayoutStep, WorkoutTemplateCreate } from "../../lib/api";
 import { timeStep } from "../../lib/blockLayout";
 
@@ -61,11 +61,12 @@ function patchBlock(patch: Partial<BlockLayoutStep>) {
       :total-duration-s="draft.default_duration_s"
     />
     <h3>Completed overview</h3>
-    <WorkoutBlockLayoutReadout
-      :block-layout="draft.block_layout"
+    <BlockLayoutEditor
+      :model-value="draft.block_layout"
       :group="draft.group"
       :ftp-watts="280"
       :map-watts="360"
+      :title="null"
     />
     <h3>Single block</h3>
     <BlockLayoutStepCard

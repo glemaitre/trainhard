@@ -72,7 +72,8 @@ function updateEditor(value: PlannedWorkoutPatch) {
         layoutChanged ? value.block_layout : undefined,
         descriptionIsGenerated.value,
         descriptionChanged,
-        description
+        description,
+        { ftpWatts: props.ftpWatts, mapWatts: props.mapWatts }
       ) ?? "",
     default_duration_s: value.total_duration_s ?? null,
     default_distance_m: value.distance_m ?? null,
@@ -92,7 +93,10 @@ watch(
       descriptionIsGenerated.value = false;
       return;
     }
-    const generated = describeBlockLayout(value.block_layout).markdown;
+    const generated = describeBlockLayout(value.block_layout, {
+      ftpWatts: props.ftpWatts,
+      mapWatts: props.mapWatts,
+    }).markdown;
     descriptionIsGenerated.value =
       value.description === generated || (props.mode === "new" && !value.description);
   },

@@ -109,7 +109,7 @@ describe("WorkoutSessionEditorDrawer", () => {
     await flushPromises();
     expect(wrapper.emitted("save")).toHaveLength(1);
     expect(
-      document.body.querySelector('[aria-label="Save workout template"] .fa-check')
+      document.body.querySelector('[aria-label="Save workout template"] .fa-floppy-disk')
     ).not.toBeNull();
 
     document.body.querySelector<HTMLButtonElement>('[aria-label="Close"]')?.click();

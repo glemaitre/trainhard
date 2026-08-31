@@ -7,6 +7,7 @@ import type {
   WorkoutTemplate,
   BlockLayout,
 } from "../lib/api";
+import type { CalendarDraftPrefill } from "../lib/calendarDraft";
 import { fmtActivityWhen } from "../lib/format";
 import {
   describeBlockLayout,
@@ -15,19 +16,24 @@ import {
   notesFromLayoutIfGenerated,
 } from "../lib/blockLayout";
 import { addDaysIso } from "../lib/timeWindow";
+import DateInput from "./DateInput.vue";
 import DrawerToolbar from "./DrawerToolbar.vue";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
 import SideDrawer from "./SideDrawer.vue";
 import TemplateSessionSelect from "./TemplateSessionSelect.vue";
 
-const props = defineProps<{
-  open: boolean;
-  day: string | null;
-  loadTemplates: () => Promise<WorkoutTemplate[]>;
-  createPlanned: (body: PlannedWorkoutCreate) => Promise<void>;
-  ftpWatts?: number | null;
-  mapWatts?: number | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    open: boolean;
+    day: string | null;
+    loadTemplates: () => Promise<WorkoutTemplate[]>;
+    createPlanned: (body: PlannedWorkoutCreate) => Promise<void>;
+    ftpWatts?: number | null;
+    mapWatts?: number | null;
+    prefill?: CalendarDraftPrefill | null;
+  }>(),
+  { prefill: null }
+);
 const emit = defineEmits<{ cancel: []; created: [] }>();
 
 const templates = ref<WorkoutTemplate[]>([]);
@@ -40,13 +46,17 @@ const selectedDay = ref(props.day ?? "");
 const sessionGroup = ref<TemplateGroup>("endurance");
 const notesAreGenerated = ref(true);
 
+function layoutThresholds() {
+  return { ftpWatts: props.ftpWatts, mapWatts: props.mapWatts };
+}
+
 function blankDraft(): PlannedWorkoutPatch {
   const block_layout = fallbackBlockLayout();
   return {
     name: "",
     total_duration_s: 3600,
     block_layout,
-    notes: describeBlockLayout(block_layout).markdown,
+    notes: describeBlockLayout(block_layout, layoutThresholds()).markdown,
   };
 }
 
@@ -84,6 +94,22 @@ function resetDraft() {
   saveError.value = null;
 }
 
+function applyPrefill(prefill: CalendarDraftPrefill) {
+  selectedId.value = null;
+  sessionGroup.value = prefill.group;
+  const block_layout = prefill.patch.block_layout
+    ? (JSON.parse(JSON.stringify(prefill.patch.block_layout)) as BlockLayout)
+    : fallbackBlockLayout();
+  const providedNotes = prefill.patch.notes;
+  notesAreGenerated.value = providedNotes == null;
+  overrides.value = {
+    ...prefill.patch,
+    block_layout,
+    notes: providedNotes ?? describeBlockLayout(block_layout, layoutThresholds()).markdown,
+  };
+  saveError.value = null;
+}
+
 function shiftDay(days: number) {
   selectedDay.value = addDaysIso(selectedDay.value, days);
 }
@@ -100,7 +126,8 @@ function updateOverrides(value: PlannedWorkoutPatch) {
       layoutChanged ? value.block_layout : undefined,
       notesAreGenerated.value,
       notesChanged,
-      notes
+      notes,
+      layoutThresholds()
     ),
   };
 }
@@ -129,7 +156,8 @@ watch(
   () => props.open,
   (open) => {
     if (!open) return;
-    resetDraft();
+    if (props.prefill) applyPrefill(props.prefill);
+    else resetDraft();
     void load();
   },
   { immediate: true }
@@ -141,11 +169,7 @@ watch(
   }
 );
 watch(selected, (template) => {
-  if (!template) {
-    notesAreGenerated.value = true;
-    overrides.value = blankDraft();
-    return;
-  }
+  if (!template) return;
   notesAreGenerated.value = true;
   sessionGroup.value = template.group;
   const block_layout = JSON.parse(JSON.stringify(template.block_layout)) as BlockLayout;
@@ -154,7 +178,7 @@ watch(selected, (template) => {
     total_duration_s: template.default_duration_s ?? blockLayoutDuration(template.block_layout),
     ...(template.default_distance_m == null ? {} : { distance_m: template.default_distance_m }),
     block_layout,
-    notes: describeBlockLayout(block_layout).markdown,
+    notes: describeBlockLayout(block_layout, layoutThresholds()).markdown,
   };
 });
 </script>
@@ -192,7 +216,12 @@ watch(selected, (template) => {
       <div class="drawer-title">
         <i class="fa-solid fa-calendar-plus" aria-hidden="true" />
         <h2>Add workout</h2>
-        <span class="when">{{ formattedDay }}</span>
+        <DateInput
+          v-model="selectedDay"
+          class="when"
+          :label="formattedDay"
+          aria-label="Workout date"
+        />
       </div>
     </template>
 
@@ -221,7 +250,9 @@ watch(selected, (template) => {
           :ftp-watts="ftpWatts"
           :map-watts="mapWatts"
           :ride-type="selected?.name"
-          :reveal-block-layout="selected !== null"
+          :reveal-block-layout="
+            selected !== null || (overrides.block_layout?.nodes.length ?? 0) > 0
+          "
           data-testid="planned-workout-editor"
           @update:model-value="updateOverrides"
         />
@@ -276,8 +307,6 @@ watch(selected, (template) => {
   .when {
     flex-shrink: 0;
     margin-left: auto;
-    color: var(--content-tertiary);
-    font-size: var(--text-size-caption);
   }
 }
 </style>

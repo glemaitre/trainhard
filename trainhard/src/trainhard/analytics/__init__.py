@@ -1,5 +1,13 @@
 """Ride statistics: power and heart-rate curves, MAP/FTP, and PMC."""
 
+from trainhard.analytics._align import (
+    CADENCE_MAX_RPM,
+    MIN_ALIGN_SCORE,
+    SeriesAlignment,
+    align_series,
+    build_1hz_cadence_series,
+    series_from_segments,
+)
 from trainhard.analytics._hr_curve import (
     BIN_CENTERS as HR_BIN_CENTERS,
 )
@@ -60,9 +68,18 @@ from trainhard.analytics._power_curve import (
     outlier_fences,
     percentiles_from_hist,
 )
+from trainhard.analytics._windows import (
+    ASCENT_THRESHOLD_M,
+    WindowSummary,
+    build_1hz_altitude_series,
+    build_1hz_distance_series,
+    summarize_windows,
+)
 
 __all__ = [
+    "ASCENT_THRESHOLD_M",
     "ATL_TAU_DEFAULT",
+    "CADENCE_MAX_RPM",
     "BIN_CENTERS",
     "BIN_EDGES",
     "BIN_MAX_BPM",
@@ -84,6 +101,7 @@ __all__ = [
     "MAP_CANDIDATE_MIN_S",
     "MAP_FIT_MAX_S",
     "MAP_FIT_MIN_S",
+    "MIN_ALIGN_SCORE",
     "MIN_RIDES_FOR_FENCE",
     "NBINS",
     "CpThreeParam",
@@ -94,7 +112,13 @@ __all__ = [
     "MapEstimate",
     "PmcPoint",
     "PowerCurvePoint",
+    "SeriesAlignment",
+    "WindowSummary",
     "aggregate_histograms",
+    "align_series",
+    "build_1hz_altitude_series",
+    "build_1hz_cadence_series",
+    "build_1hz_distance_series",
     "build_1hz_hr_series",
     "build_1hz_power_series",
     "compute_ftp",
@@ -108,4 +132,6 @@ __all__ = [
     "has_power_data",
     "outlier_fences",
     "percentiles_from_hist",
+    "series_from_segments",
+    "summarize_windows",
 ]

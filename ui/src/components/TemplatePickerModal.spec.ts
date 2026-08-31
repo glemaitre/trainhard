@@ -59,6 +59,18 @@ async function mountPicker() {
   return { wrapper, createPlanned, loadTemplates };
 }
 
+function dayLabel(): string {
+  return document.body.querySelector(".drawer-title .date-trigger")!.textContent!.trim();
+}
+
+async function pickDay(value: string) {
+  const field = new DOMWrapper(
+    document.body.querySelector<HTMLInputElement>(".drawer-title .date-field")!
+  );
+  await field.setValue(value);
+  await field.trigger("change");
+}
+
 async function openGroup(label: string) {
   const trigger = [
     ...document.body.querySelectorAll<HTMLButtonElement>(".picker-list .group-trigger"),
@@ -79,9 +91,7 @@ describe("TemplatePickerModal", () => {
       "Add workout, Mon, Aug 24, 2026"
     );
     expect(document.body.querySelector(".drawer-title h2")?.textContent).toBe("Add workout");
-    expect(document.body.querySelector(".drawer-title .when")?.textContent).toBe(
-      "Mon, Aug 24, 2026"
-    );
+    expect(dayLabel()).toBe("Mon, Aug 24, 2026");
     const triggers = [
       ...document.body.querySelectorAll<HTMLButtonElement>(".picker-list .group-trigger"),
     ];
@@ -132,9 +142,7 @@ describe("TemplatePickerModal", () => {
     await wrapper.setProps({ open: true, day: "2026-08-25" });
     await flushPromises();
 
-    expect(document.body.querySelector(".drawer-title .when")?.textContent).toBe(
-      "Tue, Aug 25, 2026"
-    );
+    expect(dayLabel()).toBe("Tue, Aug 25, 2026");
     expect(document.body.querySelector(".group-trigger.active")).toBeNull();
     expect(loadTemplates).toHaveBeenCalledTimes(2);
   });
@@ -145,18 +153,14 @@ describe("TemplatePickerModal", () => {
     await new DOMWrapper(
       document.body.querySelector<HTMLButtonElement>('[aria-label="Previous day"]')!
     ).trigger("click");
-    expect(document.body.querySelector(".drawer-title .when")?.textContent).toBe(
-      "Sun, Aug 23, 2026"
-    );
+    expect(dayLabel()).toBe("Sun, Aug 23, 2026");
 
     const next = new DOMWrapper(
       document.body.querySelector<HTMLButtonElement>('[aria-label="Next day"]')!
     );
     await next.trigger("click");
     await next.trigger("click");
-    expect(document.body.querySelector(".drawer-title .when")?.textContent).toBe(
-      "Tue, Aug 25, 2026"
-    );
+    expect(dayLabel()).toBe("Tue, Aug 25, 2026");
 
     await openGroup("Endurance");
     document.body.querySelector<HTMLButtonElement>(".template")?.click();
@@ -165,6 +169,26 @@ describe("TemplatePickerModal", () => {
     await flushPromises();
     expect(createPlanned).toHaveBeenCalledWith(
       expect.objectContaining({ planned_day: "2026-08-25" })
+    );
+  });
+
+  it("changes the selected day from the header calendar", async () => {
+    const { wrapper, createPlanned } = await mountPicker();
+
+    await pickDay("2026-09-01");
+    expect(dayLabel()).toBe("Tue, Sep 1, 2026");
+
+    const editor = wrapper.getComponent(PlannedWorkoutEditor);
+    editor.vm.$emit("update:modelValue", {
+      ...editor.props("modelValue"),
+      name: "Tuesday ride",
+    });
+    await flushPromises();
+    document.body.querySelector<HTMLButtonElement>('[data-testid="add-to-calendar"]')?.click();
+    await flushPromises();
+
+    expect(createPlanned).toHaveBeenCalledWith(
+      expect.objectContaining({ planned_day: "2026-09-01", name: "Tuesday ride" })
     );
   });
 
@@ -332,5 +356,58 @@ describe("TemplatePickerModal", () => {
       "See more"
     );
     expect(clear.disabled).toBe(true);
+  });
+
+  it("opens a custom draft from a prefill without binding a template", async () => {
+    const createPlanned = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mount(TemplatePickerModal, {
+      props: {
+        open: true,
+        day: "2026-08-24",
+        loadTemplates: vi.fn().mockResolvedValue(templates),
+        createPlanned,
+        prefill: {
+          group: "power_interval",
+          patch: {
+            name: "Sweet spot",
+            total_duration_s: 5400,
+            distance_m: 40000,
+            block_layout: {
+              nodes: [timeStep(1200, "ftp", 0.88)],
+              duration_behavior: "fill",
+              default_power: { basis: "map", value: 0.575 },
+            },
+            notes: "Keep cadence high",
+          },
+        },
+      },
+      attachTo: document.body,
+    });
+    wrappers.push(wrapper);
+    await flushPromises();
+
+    const workout = document.body.querySelector('[aria-label="Workout"]')!;
+    expect(workout.textContent).toContain("Sweet spot");
+    expect(workout.querySelector(".ride-type")?.textContent).toContain("Power interval");
+    expect(document.body.querySelector('[aria-label="Workout summary"]')?.textContent).toContain(
+      "1h30"
+    );
+    expect(document.body.querySelector(".group-trigger.active")).toBeNull();
+    expect(document.body.querySelector(".block-layout h3")?.textContent).toBe("Block layout");
+
+    document.body.querySelector<HTMLButtonElement>('[data-testid="add-to-calendar"]')?.click();
+    await flushPromises();
+
+    expect(createPlanned).toHaveBeenCalledWith(
+      expect.objectContaining({
+        planned_day: "2026-08-24",
+        group: "power_interval",
+        name: "Sweet spot",
+        total_duration_s: 5400,
+        distance_m: 40000,
+        notes: "Keep cadence high",
+      })
+    );
+    expect(createPlanned.mock.calls[0][0]).not.toHaveProperty("template_id");
   });
 });

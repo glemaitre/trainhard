@@ -9,9 +9,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trainhard_hub.domain.planning.resolve import resolved_template_id
+from trainhard_hub.domain.workouts.align import (
+    persist_detected_intervals,
+    persist_detected_intervals_from_file,
+    source_layout_for_workout,
+)
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
     Ride,
+    RideDetectedLap,
     RideLap,
     User,
     Workout,
@@ -33,6 +39,25 @@ from trainhard_hub.interfaces.http.schemas import (
 )
 
 router = APIRouter()
+
+
+def _detected_lap_out(row: RideDetectedLap) -> LapOut:
+    return LapOut(
+        lap_index=row.lap_index,
+        start_t=row.start_t,
+        end_t=row.end_t,
+        step_group=row.step_group,
+        total_elapsed_time_s=row.total_elapsed_time_s,
+        total_distance_m=row.total_distance_m,
+        avg_heart_rate=row.avg_heart_rate,
+        max_heart_rate=row.max_heart_rate,
+        avg_power=row.avg_power,
+        max_power=row.max_power,
+        normalized_power=row.normalized_power,
+        avg_cadence=row.avg_cadence,
+        avg_speed_mps=row.avg_speed_mps,
+        total_ascent_m=row.total_ascent_m,
+    )
 
 
 def _ride_out(session: Session, workout_id: int) -> RideOut | None:
@@ -93,6 +118,7 @@ def _workout_detail_out(session: Session, workout: Workout) -> WorkoutDetailOut:
     ath = session.get(Athlete, workout.athlete_id)
     template_id = _resolved_template_id(workout)
     catalog = session.get(WorkoutSessionTemplate, template_id) if template_id else None
+    block_layout, _, _ = source_layout_for_workout(session, workout)
     return WorkoutDetailOut(
         workout_id=workout.workout_id,
         athlete_id=workout.athlete_id,
@@ -108,6 +134,8 @@ def _workout_detail_out(session: Session, workout: Workout) -> WorkoutDetailOut:
         template_name=catalog.name if catalog is not None else None,
         template_group=catalog.group if catalog is not None else None,
         planned_workout_id=_planned_workout_id(workout),
+        block_layout=block_layout,
+        block_layout_overridden=workout.block_layout is not None,
         total_time_planned_h=workout.total_time_planned_h,
         distance_planned_m=workout.distance_planned_m,
         tss_planned=workout.tss_planned,
@@ -163,8 +191,22 @@ def patch_workout(
             template = session.get(WorkoutSessionTemplate, template_id)
             if template is None or template.archived_at is not None:
                 raise HTTPException(status_code=400, detail=f"Unknown template_id {template_id!r}")
+        # Adopting another ride type adopts its prescription, so a stale override
+        # is dropped unless this request sends a layout of its own. Clearing the
+        # ride type keeps the override: nothing would be left to align against.
+        switching_catalog = template_id is not None and template_id != w.template_id
+        if switching_catalog and "block_layout" not in body.model_fields_set:
+            w.block_layout = None
         w.template_id = template_id
+    if "block_layout" in body.model_fields_set:
+        w.block_layout = (
+            body.block_layout.model_dump(mode="json", exclude_none=True)
+            if body.block_layout is not None
+            else None
+        )
     session.flush()
+    if body.model_fields_set & {"template_id", "block_layout"}:
+        persist_detected_intervals_from_file(session, w)
     return _workout_detail_out(session, w)
 
 
@@ -185,12 +227,12 @@ def workout_track(
     session: Annotated[Session, Depends(get_session)],
     max_points: int = 2000,
 ) -> TrackOut:
-    from trainhard.io import parse_activity_track_from_bytes
+    from trainhard.io import parse_activity_from_bytes, track_from_parsed
 
     from trainhard_hub.infrastructure.storage import get_fit_storage
 
     storage = get_fit_storage()
-    _require_workout_access(session, workout_id, current_user)
+    workout = _require_workout_access(session, workout_id, current_user)
     wf = session.scalar(
         select(WorkoutFile).where(WorkoutFile.workout_id == workout_id).order_by(WorkoutFile.id)
     )
@@ -207,14 +249,36 @@ def workout_track(
             detail="FIT file content is missing for this workout.",
         ) from exc
 
-    parsed = parse_activity_track_from_bytes(data, max_points=max_points)
+    parsed = parse_activity_from_bytes(data)
+    downsampled = track_from_parsed(parsed, max_points=max_points)
+    ride = session.scalar(select(Ride).where(Ride.workout_file_id == wf.id)) or session.scalar(
+        select(Ride).where(Ride.workout_id == workout_id).order_by(Ride.id)
+    )
+    if ride is None:
+        from trainhard_hub.domain.ingest.sync import _store_ride
+
+        _store_ride(session, workout_id, wf.id, parsed)
+        ride = session.scalar(select(Ride).where(Ride.workout_file_id == wf.id))
+    else:
+        persist_detected_intervals(session, workout, parsed.records, parsed.start_time, ride=ride)
+    assert ride is not None
+    detected = session.scalars(
+        select(RideDetectedLap)
+        .where(RideDetectedLap.ride_id == ride.id)
+        .order_by(RideDetectedLap.lap_index)
+    ).all()
 
     candidates = ("alt", "speed", "power", "hr", "cadence", "temp")
-    available = [m for m in candidates if any(p.get(m) is not None for p in parsed.points)]
+    available = [m for m in candidates if any(p.get(m) is not None for p in downsampled.points)]
     return TrackOut(
-        points=[TrackPoint(**p) for p in parsed.points],
-        laps=[TrackLap(**lp) for lp in parsed.laps],
-        has_gps=parsed.has_gps,
-        bounds=TrackBounds(**parsed.bounds) if parsed.bounds else None,
+        points=[TrackPoint(**p) for p in downsampled.points],
+        laps=[TrackLap(**lp) for lp in downsampled.laps],
+        has_gps=downsampled.has_gps,
+        bounds=TrackBounds(**downsampled.bounds) if downsampled.bounds else None,
         available_metrics=available,
+        layout_offset_s=ride.layout_offset_s,
+        layout_match_score=ride.layout_match_score,
+        layout_matched=bool(ride.layout_matched),
+        layout_default_power_watts=ride.layout_default_power_watts,
+        detected_laps=[_detected_lap_out(row) for row in detected],
     )

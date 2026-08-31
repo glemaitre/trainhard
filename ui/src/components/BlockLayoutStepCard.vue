@@ -37,7 +37,7 @@ const emit = defineEmits<{
 const localEditing = ref(false);
 const confirmingRemove = ref(false);
 
-const label = computed(() => powerTargetLabel(props.step.power));
+const label = computed(() => powerTargetLabel(props.step.power, props.ftpWatts, props.mapWatts));
 const isEditing = computed(() => props.editing ?? localEditing.value);
 const removeMessage = computed(() => `Are you sure you want to remove "${label.value}"?`);
 

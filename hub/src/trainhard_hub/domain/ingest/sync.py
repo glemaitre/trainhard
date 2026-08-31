@@ -27,6 +27,7 @@ from trainhard.io import ParsedFit, parse_activity_from_bytes
 
 from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.planning.match import MatchAmbiguity, match_workouts_to_plans
+from trainhard_hub.domain.workouts.align import persist_detected_intervals
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
     Ride,
@@ -295,6 +296,10 @@ def _store_ride(session: Session, workout_id: int, workout_file_id: int, parsed:
     for row in _hr_curve_rows(ride, workout_id, parsed):
         ride.hr_curve.append(row)
     session.add(ride)
+    session.flush()
+    workout = session.get(Workout, workout_id)
+    if workout is not None:
+        persist_detected_intervals(session, workout, parsed.records, parsed.start_time, ride=ride)
     _copy_ride_metrics_to_workout(session, workout_id, ride)
 
 

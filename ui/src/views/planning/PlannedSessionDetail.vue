@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
+import DateInput from "../../components/DateInput.vue";
 import PlannedWorkoutEditor from "../../components/PlannedWorkoutEditor.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../../components/WorkspaceLayout.vue";
 import {
@@ -9,14 +10,18 @@ import {
   type PlannedWorkoutPatch,
   type TemplateGroup,
   type BlockLayout,
+  type WorkoutDetail,
   type WorkoutTemplate,
 } from "../../lib/api";
 import {
+  blockLayoutCadenceOverlay,
   blockLayoutOverlay,
   blockLayoutDuration,
   normalizeBlockLayout,
 } from "../../lib/blockLayout";
 import { fmtActivityWhen } from "../../lib/format";
+import { useTrack } from "../../lib/useTrack";
+import { workoutOverviewStats } from "../../lib/workoutOverviewStats";
 import WorkoutView from "../WorkoutView.vue";
 
 const props = withDefaults(
@@ -32,6 +37,7 @@ const emit = defineEmits<{
   "update:editing": [boolean];
   "update:dirty": [boolean];
   "update:title": [string];
+  "update:day": [string];
 }>();
 
 /** The workspace shell has a single, static tab; the cards are its entries. */
@@ -46,7 +52,9 @@ const saving = ref(false);
 const saveError = ref<string | null>(null);
 const draft = ref<PlannedWorkoutPatch>({});
 const baseline = ref<PlannedWorkoutPatch>({});
+const completedWorkout = ref<WorkoutDetail | null>(null);
 const editorEpoch = ref(0);
+const completedEpoch = ref(0);
 const editingTitle = ref(false);
 const activeCard = ref<string | null>(null);
 const templates = ref<WorkoutTemplate[]>([]);
@@ -54,25 +62,42 @@ let loadToken = 0;
 
 const cards = ref<HTMLElement | null>(null);
 const editor = ref<{ expand: () => void; setEditing: (value: boolean) => void } | null>(null);
+const completedView = ref<{ expandCard: (key: string) => void | Promise<void> } | null>(null);
 
 const overlay = computed(() =>
   planned.value?.snapshot_block_layout?.length
     ? blockLayoutOverlay(planned.value.snapshot_block_layout)
     : null
 );
+const cadenceOverlay = computed(() =>
+  planned.value?.snapshot_block_layout?.length
+    ? blockLayoutCadenceOverlay(planned.value.snapshot_block_layout)
+    : null
+);
 
-const editable = computed(
+const dayEditable = computed(
   () => planned.value != null && planned.value.completed_workout_id == null
 );
 const hasSourceLayout = computed(() => planned.value?.snapshot_source_block_layout != null);
-const layoutEditable = computed(() => editable.value && hasSourceLayout.value);
+const completedWorkoutId = computed(() => planned.value?.completed_workout_id ?? null);
+const tt = useTrack(completedWorkoutId);
+const layoutEditable = computed(
+  () => (dayEditable.value && hasSourceLayout.value) || completedWorkoutId.value != null
+);
 const selectedTemplate = computed(
   () => templates.value.find((template) => template.template_id === draft.value.template_id) ?? null
 );
 const dirty = computed(() => JSON.stringify(draft.value) !== JSON.stringify(baseline.value));
 const canSave = computed(
-  () => editable.value && dirty.value && Boolean(draft.value.name?.trim()) && !saving.value
+  () => planned.value != null && dirty.value && Boolean(draft.value.name?.trim()) && !saving.value
 );
+/** A completed ride draws its own overlay once it overrides the prescription. */
+const overlayFromPlan = computed(() => completedWorkout.value?.block_layout_overridden !== true);
+const completedStats = computed(() =>
+  completedWorkout.value ? workoutOverviewStats(completedWorkout.value) : null
+);
+const hasCompletedRide = computed(() => Boolean(completedWorkout.value?.ride));
+const hasCadence = computed(() => tt.track.value?.available_metrics.includes("cadence") ?? false);
 const group = computed<TemplateGroup>(
   () =>
     (selectedTemplate.value?.group ?? planned.value?.template_group ?? "endurance") as TemplateGroup
@@ -86,21 +111,87 @@ const headline = computed(() => {
   return draft.value.name?.trim() || label(row);
 });
 
-const workspaceItems = computed<WorkspaceNavItem[]>(() => [
-  {
-    key: "overview",
-    label: "Overview",
-    icon: "fa-solid fa-circle-info",
-    parentKey: WORKSPACE_TAB,
-    disabled: planned.value == null,
-  },
-  {
-    key: "overview-layout",
-    label: "Block layout",
-    parentKey: "overview",
-    disabled: draft.value.block_layout == null,
-  },
-]);
+const workspaceItems = computed<WorkspaceNavItem[]>(() => {
+  const matched = completedWorkoutId.value != null;
+  const hasRide = hasCompletedRide.value;
+  const items: WorkspaceNavItem[] = [
+    {
+      key: "overview",
+      label: "Overview",
+      icon: "fa-solid fa-circle-info",
+      parentKey: WORKSPACE_TAB,
+      disabled: planned.value == null,
+    },
+    {
+      key: "overview-layout",
+      label: "Block layout",
+      parentKey: "overview",
+      disabled: draft.value.block_layout == null,
+    },
+  ];
+  if (!matched) return items;
+  return [
+    ...items,
+    {
+      key: "overview-map",
+      label: "Map",
+      parentKey: "overview",
+      disabled: completedWorkout.value == null,
+    },
+    {
+      key: "overview-analysis",
+      label: "Measurements",
+      parentKey: "overview",
+      disabled: !tt.track.value,
+    },
+    {
+      key: "power",
+      label: "Power",
+      icon: "fa-solid fa-bolt",
+      parentKey: WORKSPACE_TAB,
+      disabled: !hasRide,
+    },
+    {
+      key: "power-analysis",
+      label: "Laps analysis",
+      parentKey: "power",
+      disabled: !hasRide || !tt.track.value,
+    },
+    {
+      key: "heart-rate",
+      label: "Heart rate",
+      icon: "fa-solid fa-heart-pulse",
+      parentKey: WORKSPACE_TAB,
+      disabled: !hasRide,
+    },
+    {
+      key: "heart-rate-analysis",
+      label: "Laps analysis",
+      parentKey: "heart-rate",
+      disabled: !hasRide || !tt.track.value,
+    },
+    {
+      key: "cadence",
+      label: "Cadence",
+      icon: "fa-solid fa-gauge-high",
+      parentKey: WORKSPACE_TAB,
+      disabled: !hasRide || !hasCadence.value,
+    },
+    {
+      key: "cadence-analysis",
+      label: "Laps analysis",
+      parentKey: "cadence",
+      disabled: !hasRide || !hasCadence.value || !tt.track.value,
+    },
+    {
+      key: "laps",
+      label: "Laps",
+      icon: "fa-solid fa-flag-checkered",
+      parentKey: WORKSPACE_TAB,
+      disabled: !hasRide,
+    },
+  ];
+});
 
 /** The drawer owns its own chrome, so the cards are rendered bare; on our own
  * route the workspace shell wraps them. */
@@ -132,14 +223,17 @@ function goBack() {
 async function onCardSelect(key: string) {
   if (key === WORKSPACE_TAB) return;
   activeCard.value = key;
-  // The block layout still lives in the Overview card's expandable pane.
-  if (key === "overview-layout") {
+  if (key === "overview" || key.startsWith("overview-")) {
     editor.value?.expand();
     await nextTick();
-    scrollTo(cards.value?.querySelector<HTMLElement>(".block-layout"));
+    const target =
+      key === "overview"
+        ? cards.value?.querySelector<HTMLElement>("#card-overview")
+        : cards.value?.querySelector<HTMLElement>(`#block-${key}`);
+    scrollTo(target);
     return;
   }
-  scrollTo(cards.value?.querySelector<HTMLElement>(`#card-${key}`));
+  await completedView.value?.expandCard(key);
 }
 
 function scrollTo(target: HTMLElement | null | undefined) {
@@ -166,8 +260,12 @@ function editableBlockLayout(row: PlannedWorkout): BlockLayout | undefined {
 }
 
 function draftFrom(row: PlannedWorkout): PlannedWorkoutPatch {
-  const layout = editableBlockLayout(row);
+  const rideLayout = completedWorkout.value?.block_layout;
+  const layout = rideLayout
+    ? normalizeBlockLayout(JSON.parse(JSON.stringify(rideLayout)) as BlockLayout)
+    : editableBlockLayout(row);
   return {
+    planned_day: row.planned_day,
     name: label(row),
     ...(row.template_id == null ? {} : { template_id: row.template_id }),
     total_duration_s: Math.round(row.estimated_duration_h * 3600),
@@ -192,7 +290,7 @@ function applyDraft(row: PlannedWorkout) {
 function syncToolbar() {
   emit("update:canSave", canSave.value);
   emit("update:saving", saving.value);
-  emit("update:editable", editable.value);
+  emit("update:editable", dayEditable.value);
   emit("update:dirty", dirty.value);
 }
 
@@ -202,6 +300,10 @@ async function load() {
   error.value = null;
   try {
     const next = await api.plannedWorkout(props.athleteId, Number(props.plannedId));
+    if (token !== loadToken) return;
+    completedWorkout.value = next.completed_workout_id
+      ? await api.workout(next.completed_workout_id).catch(() => null)
+      : null;
     if (token !== loadToken) return;
     planned.value = next;
     applyDraft(next);
@@ -239,11 +341,12 @@ function applyTemplate(templateId: string | null) {
   editor.value?.expand();
 }
 
-/** The title is edited in the host heading, so hosts follow the card's pen. */
+/** The title is edited in the host heading, so hosts follow the card's pen
+ * until the session is matched (title stays frozen after a completed ride). */
 function onEditorEditing(value: boolean) {
   const wasEditing = editingTitle.value;
   editingTitle.value = value;
-  emit("update:editing", value);
+  if (dayEditable.value) emit("update:editing", value);
   if (wasEditing && !value) void save();
 }
 
@@ -251,9 +354,65 @@ function setTitle(value: string) {
   draft.value = { ...draft.value, name: value };
 }
 
+async function setDay(value: string) {
+  if (!dayEditable.value) return;
+  draft.value = { ...draft.value, planned_day: value };
+  if (!props.embedded) {
+    await nextTick();
+    await save();
+  }
+}
+
 function beginEdit() {
   editor.value?.expand();
   editor.value?.setEditing(true);
+}
+
+async function saveRideLayout(workoutId: number) {
+  completedWorkout.value = await api.patchWorkout(workoutId, {
+    block_layout: draft.value.block_layout ?? null,
+  });
+  completedEpoch.value += 1;
+}
+
+async function resetRideLayout() {
+  const workoutId = completedWorkoutId.value;
+  if (workoutId == null) return;
+  completedWorkout.value = await api.patchWorkout(workoutId, { block_layout: null });
+  if (planned.value) applyDraft(planned.value);
+  completedEpoch.value += 1;
+  if (planned.value) emit("changed", planned.value);
+}
+
+function planFieldsChanged(): boolean {
+  return (
+    draft.value.notes !== baseline.value.notes ||
+    draft.value.name !== baseline.value.name ||
+    draft.value.template_id !== baseline.value.template_id ||
+    draft.value.total_duration_s !== baseline.value.total_duration_s ||
+    draft.value.distance_m !== baseline.value.distance_m
+  );
+}
+
+function layoutChanged(): boolean {
+  return JSON.stringify(draft.value.block_layout) !== JSON.stringify(baseline.value.block_layout);
+}
+
+function matchedPlanPatch(): PlannedWorkoutPatch {
+  const body: PlannedWorkoutPatch = {};
+  if (draft.value.notes !== baseline.value.notes) body.notes = draft.value.notes;
+  if (draft.value.name !== baseline.value.name) body.name = draft.value.name;
+  if (
+    draft.value.template_id !== baseline.value.template_id ||
+    draft.value.total_duration_s !== baseline.value.total_duration_s ||
+    draft.value.distance_m !== baseline.value.distance_m
+  ) {
+    body.template_id = draft.value.template_id;
+    body.total_duration_s = draft.value.total_duration_s;
+    body.distance_m = draft.value.distance_m;
+    body.block_layout = draft.value.block_layout;
+  }
+  return body;
 }
 
 async function save() {
@@ -261,7 +420,27 @@ async function save() {
   saving.value = true;
   saveError.value = null;
   try {
+    const workoutId = completedWorkoutId.value;
+    if (workoutId != null) {
+      if (planFieldsChanged()) {
+        const updated = await api.patchPlannedWorkout(
+          props.athleteId,
+          Number(props.plannedId),
+          matchedPlanPatch()
+        );
+        planned.value = updated;
+      }
+      if (layoutChanged()) {
+        await saveRideLayout(workoutId);
+      } else if (planFieldsChanged() && draft.value.template_id !== baseline.value.template_id) {
+        completedEpoch.value += 1;
+      }
+      baseline.value = clonePatch(draft.value);
+      emit("changed", planned.value);
+      return;
+    }
     const structuralChanged =
+      draft.value.planned_day !== baseline.value.planned_day ||
       draft.value.template_id !== (planned.value.template_id ?? undefined) ||
       (hasSourceLayout.value &&
         JSON.stringify(draft.value.block_layout) !== JSON.stringify(baseline.value.block_layout)) ||
@@ -283,13 +462,21 @@ async function save() {
 
 onMounted(load);
 watch(() => [props.athleteId, props.plannedId], load);
-watch([canSave, saving, editable, dirty], syncToolbar, { immediate: true });
+watch([canSave, saving, dayEditable, dirty], syncToolbar, { immediate: true });
 watch(
   () => draft.value.name ?? "",
   (value) => emit("update:title", value),
   { immediate: true }
 );
-defineExpose({ save, setTitle, beginEdit });
+watch(
+  () => draft.value.planned_day ?? planned.value?.planned_day,
+  (value) => {
+    // Until the session loads the host knows the day better than we do.
+    if (value) emit("update:day", value);
+  },
+  { immediate: true }
+);
+defineExpose({ save, setTitle, setDay, beginEdit });
 </script>
 
 <template>
@@ -303,7 +490,16 @@ defineExpose({ save, setTitle, beginEdit });
         :value="draft.name ?? ''"
         @input="setTitle(($event.target as HTMLInputElement).value)"
       />
-      <span v-else :class="{ 'heading-title': editable }">{{ headline }}</span>
+      <span v-else :class="{ 'heading-title': dayEditable }">{{ headline }}</span>
+    </template>
+    <template v-if="!embedded && planned" #detail>
+      <DateInput
+        :model-value="draft.planned_day ?? planned.planned_day"
+        :label="fmtActivityWhen(null, draft.planned_day ?? planned.planned_day)"
+        :disabled="!dayEditable"
+        aria-label="Workout date"
+        @update:model-value="setDay"
+      />
     </template>
 
     <p v-if="loading" class="state">Loading workout…</p>
@@ -320,26 +516,35 @@ defineExpose({ save, setTitle, beginEdit });
         :map-watts="planned.map_used"
         :tss="planned.estimated_tss"
         :intensity-factor="planned.estimated_if"
-        :read-only="!editable"
         :layout-editable="layoutEditable"
         :ride-type="rideType"
         :title-in-card="false"
         :templates="templates"
         :template-id="draft.template_id ?? null"
+        :completed-stats="completedStats"
+        :coach-comments="completedWorkout?.coach_comments ?? null"
+        :completed-track="tt.track.value"
+        :track-loading="tt.loading.value"
+        :hover-point="tt.hoverPoint.value"
+        :layout-overridden="completedWorkout?.block_layout_overridden === true"
         @update:editing="onEditorEditing"
         @update:template-id="applyTemplate"
+        @hover="tt.hoverT.value = $event"
+        @reset-layout="resetRideLayout"
       />
       <p v-if="saveError" class="state error" role="alert">{{ saveError }}</p>
 
-      <section v-if="planned.completed_workout_id" class="completed">
-        <h2>Completed activity</h2>
-        <WorkoutView
-          :workout-id="String(planned.completed_workout_id)"
-          embedded
-          embedded-in-plan
-          :block-layout-overlay="overlay"
-        />
-      </section>
+      <WorkoutView
+        v-if="planned.completed_workout_id"
+        :key="completedEpoch"
+        ref="completedView"
+        :workout-id="String(planned.completed_workout_id)"
+        embedded
+        embedded-in-plan
+        omit-overview
+        :block-layout-overlay="overlayFromPlan ? overlay : null"
+        :cadence-block-layout-overlay="overlayFromPlan ? cadenceOverlay : null"
+      />
     </div>
   </component>
 </template>
@@ -372,14 +577,5 @@ defineExpose({ save, setTitle, beginEdit });
   text-decoration-color: var(--color-brand);
   text-decoration-thickness: var(--stroke-width-lg);
   text-underline-offset: var(--numbers-4);
-}
-
-.completed h2 {
-  margin: 0 0 var(--numbers-12);
-  font-size: var(--text-size-section-title);
-}
-
-.completed {
-  min-height: 36rem;
 }
 </style>

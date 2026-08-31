@@ -19,6 +19,7 @@ from trainhard_hub.domain.planning.snapshot import (
     snapshot_dict,
     source_layout_for_patch,
 )
+from trainhard_hub.domain.workouts.align import persist_detected_intervals_from_file
 from trainhard_hub.domain.workouts.templates import (
     BlockLayout,
     TemplateGroup,
@@ -422,8 +423,8 @@ def patch_planned_workout(
     row = session.get(PlannedWorkout, planned_id)
     if row is None or row.athlete_id != athlete_id:
         raise NotFoundError("Planned workout not found")
-    if row.completed_workout_id is not None:
-        raise ConflictError("Linked planned workouts cannot be edited")
+    if row.completed_workout_id is not None and "planned_day" in body.model_fields_set:
+        raise ConflictError("Linked planned workouts cannot change day")
 
     if "notes" in body.model_fields_set:
         row.notes = body.notes
@@ -496,6 +497,11 @@ def patch_planned_workout(
     if body.planned_day is not None:
         row.planned_day = body.planned_day
     session.flush()
+    workout_id = row.completed_workout_id
+    if workout_id is not None:
+        workout = session.get(Workout, workout_id)
+        if workout is not None:
+            persist_detected_intervals_from_file(session, workout)
     return _planned_to_out(row, session)
 
 
@@ -529,6 +535,8 @@ def link_planned_workout(
         raise ConflictError("Workout is already linked to a plan")
     row.completed_workout_id = body.workout_id
     session.flush()
+    session.expire(workout, ["fulfilling_plan"])
+    persist_detected_intervals_from_file(session, workout)
     return _planned_to_out(row, session)
 
 
@@ -548,8 +556,13 @@ def unlink_planned_workout(
         raise NotFoundError("Planned workout not found")
     if row.completed_workout_id is None:
         raise DomainError("Planned workout is not linked")
+    workout_id = row.completed_workout_id
     row.completed_workout_id = None
     session.flush()
+    workout = session.get(Workout, workout_id)
+    if workout is not None:
+        session.expire(workout, ["fulfilling_plan"])
+        persist_detected_intervals_from_file(session, workout)
     return _planned_to_out(row, session)
 
 

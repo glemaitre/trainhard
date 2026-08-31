@@ -8,12 +8,72 @@ vi.mock("../../lib/api", () => ({
     patchPlannedWorkout: vi.fn(),
     workoutTemplates: vi.fn(),
     workout: vi.fn(),
+    patchWorkout: vi.fn(),
     track: vi.fn(),
   },
 }));
 
-import { api, type PlannedWorkout, type WorkoutTemplate } from "../../lib/api";
+import { api, type PlannedWorkout, type WorkoutDetail, type WorkoutTemplate } from "../../lib/api";
 import PlannedSessionDetail from "./PlannedSessionDetail.vue";
+
+function completedRide(overrides: Partial<WorkoutDetail> = {}): WorkoutDetail {
+  return {
+    workout_id: 44,
+    athlete_id: "a1",
+    athlete_name: "Ada",
+    workout_day: "2026-08-23",
+    title: "Sweet spot",
+    description: "What happened on the bike.",
+    sport: "cycling",
+    completed: true,
+    coach_comments: null,
+    athlete_comments: null,
+    template_id: null,
+    template_name: null,
+    template_group: null,
+    planned_workout_id: 9,
+    block_layout: null,
+    block_layout_overridden: false,
+    total_time_planned_h: null,
+    distance_planned_m: null,
+    tss_planned: null,
+    if_planned: null,
+    total_time_actual_h: 1,
+    distance_actual_m: 30000,
+    tss_actual: 72,
+    if_actual: 0.78,
+    avg_hr: 140,
+    max_hr: 170,
+    avg_power: 200,
+    max_power: 400,
+    normalized_power: 210,
+    avg_cadence: 85,
+    elevation_gain_m: 280,
+    energy_kj: 650,
+    ride: {
+      sport: "cycling",
+      sub_sport: null,
+      start_time: "2026-08-23T07:00:00Z",
+      total_elapsed_time_s: 3600,
+      total_distance_m: 30000,
+      avg_speed_mps: 8,
+      max_speed_mps: 12,
+      avg_heart_rate: 140,
+      max_heart_rate: 170,
+      avg_power: 200,
+      max_power: 400,
+      normalized_power: 210,
+      avg_cadence: 85,
+      total_ascent_m: 280,
+      total_descent_m: 280,
+      total_calories_kcal: 680,
+      training_stress_score: 72,
+      intensity_factor: 0.78,
+      laps: [],
+    },
+    ...overrides,
+  };
+}
 
 const planned: PlannedWorkout = {
   id: 9,
@@ -120,7 +180,10 @@ async function mountDetail(options: { embedded?: boolean; stubs?: Record<string,
   await router.isReady();
   const wrapper = mount(PlannedSessionDetail, {
     props: { athleteId: "a1", plannedId: 9, embedded: options.embedded },
-    global: { plugins: [router], stubs: { WorkoutView: true, ...options.stubs } },
+    global: {
+      plugins: [router],
+      stubs: { WorkoutView: true, CombinedChart: true, RouteMap: true, ...options.stubs },
+    },
   });
   wrappers.push(wrapper);
   await flushPromises();
@@ -136,8 +199,15 @@ beforeEach(() => {
   vi.mocked(api.plannedWorkout).mockResolvedValue(planned);
   vi.mocked(api.patchPlannedWorkout).mockResolvedValue(planned);
   vi.mocked(api.workoutTemplates).mockResolvedValue(catalog);
-  vi.mocked(api.workout).mockResolvedValue({} as never);
-  vi.mocked(api.track).mockResolvedValue({ points: [], laps: [], bounds: null } as never);
+  vi.mocked(api.workout).mockResolvedValue(completedRide());
+  vi.mocked(api.patchWorkout).mockResolvedValue(completedRide());
+  vi.mocked(api.track).mockResolvedValue({
+    points: [],
+    laps: [],
+    bounds: null,
+    has_gps: false,
+    available_metrics: ["power", "hr"],
+  } as never);
 });
 
 afterEach(() => {
@@ -169,7 +239,7 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.find(".heading-title").exists()).toBe(true);
     expect(wrapper.find('[aria-label="Edit title"]').exists()).toBe(false);
     expect(wrapper.find('[aria-label="Save"]').exists()).toBe(false);
-    expect(wrapper.get(".bar-detail").text()).toContain("Aug");
+    expect(wrapper.get(".bar-detail .date-trigger").text()).toBe("Sun, Aug 23, 2026");
     expect(wrapper.findAll(".panel-item").map((item) => item.text())).toEqual([
       "Overview",
       "Block layout",
@@ -183,6 +253,35 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.find(".bar-action").exists()).toBe(false);
     expect(wrapper.find('[aria-label="Save"]').exists()).toBe(false);
     expect(wrapper.find('[aria-label="Discard changes"]').exists()).toBe(false);
+  });
+
+  it("changes and saves the planned day from the workspace header", async () => {
+    vi.mocked(api.patchPlannedWorkout).mockResolvedValue({
+      ...planned,
+      planned_day: "2026-09-01",
+    });
+    const { wrapper } = await mountDetail();
+
+    const field = wrapper.get(".bar-detail .date-field");
+    await field.setValue("2026-09-01");
+    await field.trigger("change");
+    await flushPromises();
+
+    expect(api.patchPlannedWorkout).toHaveBeenCalledWith(
+      "a1",
+      9,
+      expect.objectContaining({ planned_day: "2026-09-01" })
+    );
+    expect(wrapper.get(".bar-detail .date-trigger").text()).toBe("Tue, Sep 1, 2026");
+    expect(wrapper.emitted("changed")?.[0]?.[0]).toEqual(
+      expect.objectContaining({ planned_day: "2026-09-01" })
+    );
+  });
+
+  it("reports the day to its host only once the session has loaded", async () => {
+    const { wrapper } = await mountDetail({ embedded: true });
+
+    expect(wrapper.emitted("update:day")).toEqual([["2026-08-23"]]);
   });
 
   it("goes back to the planning section", async () => {
@@ -208,23 +307,170 @@ describe("PlannedSessionDetail", () => {
   });
 
   it("adds the linked workout experience after completion", async () => {
-    vi.mocked(api.plannedWorkout).mockResolvedValue({ ...planned, completed_workout_id: 44 });
+    vi.mocked(api.plannedWorkout).mockResolvedValue({
+      ...planned,
+      completed_workout_id: 44,
+      snapshot_block_layout: [
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 60 },
+          duration_s: 60,
+          power: { basis: "watts", value: 250 },
+          cadence: { target: 90, min: null, max: null },
+          resolved_watts: 250,
+          pct_ftp: 0.8,
+        },
+      ],
+    });
     const { wrapper } = await mountDetail({
       stubs: {
         WorkoutView: {
           name: "WorkoutView",
-          props: { embeddedInPlan: { type: Boolean, default: false } },
+          props: {
+            embeddedInPlan: { type: Boolean, default: false },
+            omitOverview: { type: Boolean, default: false },
+            blockLayoutOverlay: { type: Object, default: null },
+            cadenceBlockLayoutOverlay: { type: Object, default: null },
+          },
           template: '<div class="workout-stub" />',
         },
       },
     });
 
-    expect(wrapper.text()).toContain("Completed activity");
+    expect(wrapper.text()).not.toContain("Completed activity");
     expect(wrapper.find(".workout-stub").exists()).toBe(true);
-    expect(wrapper.findComponent({ name: "WorkoutView" }).props("embeddedInPlan")).toBe(true);
-    expect(wrapper.find('[aria-label="Edit"]').exists()).toBe(false);
+    const workoutView = wrapper.findComponent({ name: "WorkoutView" });
+    expect(workoutView.props("embeddedInPlan")).toBe(true);
+    expect(workoutView.props("omitOverview")).toBe(true);
+    expect(workoutView.props("blockLayoutOverlay")).toEqual({ xs: [0, 60], ys: [250, 250] });
+    expect(workoutView.props("cadenceBlockLayoutOverlay")).toEqual({
+      xs: [0, 60],
+      ys: [90, 90],
+    });
+    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("30.00 km");
+    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("Moving Time");
+    expect(wrapper.get(".ride-type .type-value").text()).toContain("Endurance");
+    expect(wrapper.get(".description .prose").html()).toContain("<strong>it</strong>");
+    // Type and description stay editable; title and day stay frozen.
+    expect(wrapper.find('[aria-label="Edit"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Title"]').exists()).toBe(false);
     expect(wrapper.find('[aria-label="Edit title"]').exists()).toBe(false);
     expect(wrapper.find('[aria-label="Save"]').exists()).toBe(false);
+    expect(wrapper.find(".bar-detail .date-trigger").exists()).toBe(false);
+    expect(wrapper.get(".bar-detail .readonly").text()).toContain("Aug");
+    expect(wrapper.findAll(".panel-item").map((item) => item.text())).toEqual([
+      "Overview",
+      "Block layout",
+      "Map",
+      "Measurements",
+      "Power",
+      "Laps analysis",
+      "Heart rate",
+      "Laps analysis",
+      "Cadence",
+      "Laps analysis",
+      "Laps",
+    ]);
+  });
+
+  it("saves a completed session's layout onto the ride, not the plan", async () => {
+    vi.mocked(api.plannedWorkout).mockResolvedValue({
+      ...planned,
+      completed_workout_id: 44,
+      snapshot_source_block_layout: {
+        nodes: [
+          {
+            type: "step",
+            end: { kind: "time", duration_s: 600 },
+            power: { basis: "ftp", value: 0.7 },
+            cadence: null,
+          },
+        ],
+        duration_behavior: "fill",
+        default_power: { basis: "map", value: 0.575 },
+      },
+    });
+    vi.mocked(api.workout).mockResolvedValue({
+      workout_id: 44,
+      block_layout: null,
+      block_layout_overridden: false,
+    } as never);
+    const { wrapper } = await mountDetail();
+
+    await wrapper.get('[aria-label="Workout"] .more').trigger("click");
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
+    await flushPromises();
+    await wrapper.get('.block-layout [aria-label="Add block"]').trigger("click");
+    await wrapper.get(".block-layout .add-option").trigger("click");
+    await wrapper.get('[aria-label="Done editing"]').trigger("click");
+    await flushPromises();
+
+    expect(api.patchPlannedWorkout).not.toHaveBeenCalled();
+    expect(api.patchWorkout).toHaveBeenCalledTimes(1);
+    const body = vi.mocked(api.patchWorkout).mock.calls[0]!;
+    expect(body[0]).toBe(44);
+    expect(body[1].block_layout!.nodes).toHaveLength(2);
+  });
+
+  it("saves matched description onto the plan", async () => {
+    vi.mocked(api.plannedWorkout).mockResolvedValue({
+      ...planned,
+      completed_workout_id: 44,
+    });
+    vi.mocked(api.patchPlannedWorkout).mockResolvedValue({
+      ...planned,
+      completed_workout_id: 44,
+      notes: "Still the prescription.",
+    });
+    const { wrapper } = await mountDetail();
+
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
+    await wrapper.get('[aria-label="Description"]').setValue("Still the prescription.");
+    await wrapper.get('[aria-label="Done editing"]').trigger("click");
+    await flushPromises();
+
+    expect(api.patchPlannedWorkout).toHaveBeenCalledWith("a1", 9, {
+      notes: "Still the prescription.",
+    });
+    expect(api.patchWorkout).not.toHaveBeenCalled();
+  });
+
+  it("saves a matched type change onto the plan and the ride layout", async () => {
+    vi.mocked(api.plannedWorkout).mockResolvedValue({
+      ...planned,
+      completed_workout_id: 44,
+      template_id: "endurance-id",
+      template_name: "Long ride",
+      template_group: "endurance",
+      snapshot_source_block_layout: catalog[0]!.block_layout,
+    });
+    vi.mocked(api.patchPlannedWorkout).mockResolvedValue({
+      ...planned,
+      completed_workout_id: 44,
+      template_id: "vo2-id",
+      template_name: "VO2 set",
+    });
+    const { wrapper } = await mountDetail();
+
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
+    await wrapper.get('[aria-label="Power interval"]').trigger("click");
+    await wrapper.get(".template").trigger("click");
+    await wrapper.get('[aria-label="Done editing"]').trigger("click");
+    await flushPromises();
+
+    expect(api.patchPlannedWorkout).toHaveBeenCalledWith(
+      "a1",
+      9,
+      expect.objectContaining({ template_id: "vo2-id" })
+    );
+    expect(api.patchWorkout).toHaveBeenCalledWith(
+      44,
+      expect.objectContaining({
+        block_layout: expect.objectContaining({
+          nodes: expect.any(Array),
+        }),
+      })
+    );
   });
 
   it("renders the full ordered block layout snapshot", async () => {
@@ -265,7 +511,7 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.text()).toContain("80% MAP");
     expect(wrapper.text()).toContain("320 W");
     expect(wrapper.text()).toContain("100 rpm");
-    expect(wrapper.text()).toContain("I4 · Threshold (SV2)");
+    expect(wrapper.text()).toContain("I4 · Threshold");
     expect(wrapper.text()).toContain("250 W");
   });
 

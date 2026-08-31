@@ -175,6 +175,10 @@ class WorkoutSummaryOut(BaseModel):
 
 class LapOut(BaseModel):
     lap_index: int
+    start_t: float | None = None
+    end_t: float | None = None
+    # Detected intervals only: identical prescribed steps share this id.
+    step_group: int | None = None
     total_elapsed_time_s: float | None
     total_distance_m: float | None
     avg_heart_rate: float | None
@@ -224,6 +228,10 @@ class WorkoutDetailOut(BaseModel):
     template_name: str | None = None
     template_group: TemplateGroup | None = None
     planned_workout_id: int | None = None
+    # The layout the ride is aligned against: own override, else the linked
+    # plan's snapshot, else the catalog template.
+    block_layout: BlockLayout | None = None
+    block_layout_overridden: bool = False
 
     # planned
     total_time_planned_h: float | None
@@ -254,6 +262,8 @@ class WorkoutPatchIn(BaseModel):
     title: str | None = None
     description: str | None = None
     template_id: str | None = None
+    # An explicit null clears the override and falls back to plan or catalog.
+    block_layout: BlockLayout | None = None
 
 
 class TrackPoint(BaseModel):
@@ -290,6 +300,11 @@ class TrackOut(BaseModel):
     has_gps: bool
     bounds: TrackBounds | None
     available_metrics: list[str]
+    layout_offset_s: int = 0
+    layout_match_score: float | None = None
+    layout_matched: bool = False
+    layout_default_power_watts: float | None = None
+    detected_laps: list[LapOut] = Field(default_factory=list)
 
 
 class RidePowerCurvePoint(BaseModel):

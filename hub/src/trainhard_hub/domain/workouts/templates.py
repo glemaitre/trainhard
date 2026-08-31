@@ -112,7 +112,7 @@ TEMPLATES: tuple[WorkoutTemplate, ...] = (
         template_id="grappe-i4-4x10",
         name="I4 · 4 × 10 min Threshold",
         category="Threshold",
-        description="Classic 4×10' threshold (75-85% MAP) with 5' rest. SV2 work.",
+        description="Classic 4×10' threshold (75-85% MAP) with 5' rest.",
         segments=(
             WARMUP_55,
             *_intervals(

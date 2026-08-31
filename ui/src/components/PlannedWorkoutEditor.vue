@@ -2,12 +2,14 @@
 import { computed, nextTick, ref, watch } from "vue";
 import type {
   PlannedWorkoutPatch,
-  BlockLayoutStep,
   PowerTarget,
   TemplateGroup,
   BlockLayout,
+  Track,
+  TrackPoint,
   WorkoutTemplate,
 } from "../lib/api";
+import type { WorkoutOverviewStats } from "../lib/workoutOverviewStats";
 import { fmtDuration, fmtKm, fmtNumber } from "../lib/format";
 import {
   MAX_DISTANCE_KM,
@@ -16,20 +18,20 @@ import {
   fallbackBlockLayout,
   formatPowerTarget,
   normalizeBlockLayout,
-  timeStep,
 } from "../lib/blockLayout";
 import { TEMPLATE_GROUPS, templateGroupColor, templateGroupLabel } from "../lib/templateGroups";
-import ConfirmDialog from "./ConfirmDialog.vue";
-import DropdownMenu from "./DropdownMenu.vue";
 import DurationInput from "./DurationInput.vue";
 import ExpandableCard from "./ExpandableCard.vue";
 import MenuSelect, { type MenuSelectOption } from "./MenuSelect.vue";
 import NumericInput from "./NumericInput.vue";
-import BlockLayoutStepCard from "./BlockLayoutStepCard.vue";
-import BlockLayoutTimeline from "./BlockLayoutTimeline.vue";
+import BlockLayoutEditor from "./BlockLayoutEditor.vue";
+import CombinedChart from "./CombinedChart.vue";
 import MarkdownNote from "./MarkdownNote.vue";
 import MetricHint from "./MetricHint.vue";
 import PowerTargetFields from "./PowerTargetFields.vue";
+import ResizablePlot from "./ResizablePlot.vue";
+import RideOverviewStats from "./RideOverviewStats.vue";
+import RouteMap from "./RouteMap.vue";
 import TemplateSessionSelect from "./TemplateSessionSelect.vue";
 
 const props = withDefaults(
@@ -44,23 +46,36 @@ const props = withDefaults(
     revealBlockLayout?: boolean;
     startEditing?: boolean;
     readOnly?: boolean;
+    /** Defaults to following `readOnly`; set it to edit the layout alone. */
     layoutEditable?: boolean;
     rideType?: string | null;
     /** Hosts with a heading of their own edit the title there instead. */
     titleInCard?: boolean;
     templates?: WorkoutTemplate[];
     templateId?: string | null;
+    completedStats?: WorkoutOverviewStats | null;
+    coachComments?: string | null;
+    completedTrack?: Track | null;
+    trackLoading?: boolean;
+    hoverPoint?: TrackPoint | null;
+    layoutOverridden?: boolean;
   }>(),
   {
     groupEditable: true,
     revealBlockLayout: false,
     startEditing: false,
     readOnly: false,
-    layoutEditable: true,
+    layoutEditable: undefined,
     rideType: null,
     titleInCard: true,
     templates: () => [],
     templateId: null,
+    completedStats: null,
+    coachComments: null,
+    completedTrack: null,
+    trackLoading: false,
+    hoverPoint: null,
+    layoutOverridden: false,
   }
 );
 const emit = defineEmits<{
@@ -68,18 +83,23 @@ const emit = defineEmits<{
   "update:group": [value: TemplateGroup];
   "update:editing": [value: boolean];
   "update:templateId": [value: string | null];
+  hover: [t: number | null];
+  "reset-layout": [];
 }>();
 
 const editing = ref(props.startEditing && !props.readOnly);
-const editingRepeat = ref<number | null>(null);
-const pendingRepeatRemove = ref<number | null>(null);
 const summaryCard = ref<{ expand: () => void; collapse: () => void } | null>(null);
 
 const canEditTitle = computed(() => !props.readOnly);
-const canEditLayout = computed(() => !props.readOnly && props.layoutEditable);
-const editingTitle = computed(() => editing.value && canEditTitle.value);
-const editingMetrics = computed(() => editing.value && canEditLayout.value);
+const canEditLayout = computed(() => props.layoutEditable ?? !props.readOnly);
 const hasLayout = computed(() => props.modelValue.block_layout != null);
+const hasCompletedRide = computed(() => props.completedStats != null);
+const showExpandable = computed(
+  () => hasLayout.value || props.completedTrack != null || props.trackLoading
+);
+const editingTitle = computed(() => editing.value && canEditTitle.value);
+const editingLayout = computed(() => editing.value && canEditLayout.value);
+const editingEstimates = computed(() => editingLayout.value && !hasCompletedRide.value);
 
 const groupOptions = computed<MenuSelectOption[]>(() =>
   TEMPLATE_GROUPS.map((item) => ({ value: item.value, label: item.label }))
@@ -152,80 +172,6 @@ function cloneBlockLayout(): BlockLayout {
   return JSON.parse(JSON.stringify(blockLayout.value)) as BlockLayout;
 }
 
-function patchStep(nodeIndex: number, childIndex: number | null, patch: Partial<BlockLayoutStep>) {
-  const next = cloneBlockLayout();
-  const node = next.nodes[nodeIndex];
-  if (!node) return;
-  if (childIndex == null && node.type === "step") {
-    next.nodes[nodeIndex] = { ...node, ...patch };
-  } else if (childIndex != null && node.type === "repeat") {
-    const child = node.nodes[childIndex];
-    if (child?.type === "step") node.nodes[childIndex] = { ...child, ...patch };
-  }
-  commitBlockLayout(next);
-}
-
-function updateRepeatCount(nodeIndex: number, count: number) {
-  const next = cloneBlockLayout();
-  const node = next.nodes[nodeIndex];
-  if (node?.type !== "repeat") return;
-  node.count = Math.max(1, count);
-  commitBlockLayout(next);
-}
-
-function removeNode(nodeIndex: number) {
-  const next = cloneBlockLayout();
-  next.nodes.splice(nodeIndex, 1);
-  editingRepeat.value = null;
-  commitBlockLayout(next);
-}
-
-function confirmRemoveRepeat() {
-  const index = pendingRepeatRemove.value;
-  pendingRepeatRemove.value = null;
-  if (index == null) return;
-  removeNode(index);
-}
-
-function addStep() {
-  const next = cloneBlockLayout();
-  next.nodes.push(timeStep(300, "ftp", 0.65));
-  commitBlockLayout(next);
-}
-
-function addRepeat() {
-  const next = cloneBlockLayout();
-  next.nodes.push({
-    type: "repeat",
-    count: 4,
-    nodes: [timeStep(300, "ftp", 0.98), timeStep(180, "ftp", 0.65)],
-  });
-  commitBlockLayout(next);
-}
-
-function convertToRepeat(nodeIndex: number) {
-  const next = cloneBlockLayout();
-  const node = next.nodes[nodeIndex];
-  if (node?.type !== "step") return;
-  next.nodes[nodeIndex] = {
-    type: "repeat",
-    count: 4,
-    nodes: [node, timeStep(180, "ftp", 0.65)],
-  };
-  commitBlockLayout(next);
-}
-
-function convertToStep(nodeIndex: number) {
-  const next = cloneBlockLayout();
-  const node = next.nodes[nodeIndex];
-  if (node?.type !== "repeat") return;
-  const first = node.nodes[0];
-  if (first?.type !== "step") return;
-  next.nodes[nodeIndex] = first;
-  editingRepeat.value = null;
-  commitBlockLayout(next);
-}
-
 watch(
   () => props.revealBlockLayout,
   async (open, wasOpen) => {
@@ -241,8 +187,7 @@ watch(editing, (value) => emit("update:editing", value), { immediate: true });
 watch(
   () => [props.readOnly, props.layoutEditable] as const,
   ([readOnly, layoutEditable]) => {
-    if (readOnly) editing.value = false;
-    if (readOnly || !layoutEditable) editingRepeat.value = null;
+    if (readOnly && !layoutEditable) editing.value = false;
   }
 );
 
@@ -250,7 +195,7 @@ defineExpose({
   expand: () => summaryCard.value?.expand(),
   collapse: () => summaryCard.value?.collapse(),
   setEditing: (value: boolean) => {
-    if (!props.readOnly) editing.value = value;
+    if (canEditTitle.value || canEditLayout.value) editing.value = value;
   },
 });
 </script>
@@ -266,7 +211,7 @@ defineExpose({
       <template #actions>
         <slot name="actions" />
         <button
-          v-if="canEditTitle"
+          v-if="canEditTitle || canEditLayout"
           type="button"
           class="summary-toggle"
           :aria-label="editing ? 'Done editing' : 'Edit'"
@@ -319,10 +264,15 @@ defineExpose({
             />
             <p v-else class="description-empty">No description</p>
           </div>
+          <div v-if="coachComments" class="prose">
+            <h3 class="description-title">Coach comments</h3>
+            <MarkdownNote :model-value="coachComments" />
+          </div>
         </div>
 
-        <div class="overview-stats" aria-label="Workout summary">
-          <div v-if="!editingMetrics" class="summary-stats">
+        <RideOverviewStats v-if="completedStats" :stats="completedStats" />
+        <div v-else class="overview-stats" aria-label="Workout summary">
+          <div v-if="!editingEstimates" class="summary-stats">
             <div>
               <span class="caption">
                 <i class="fa-solid fa-clock" aria-hidden="true" />
@@ -455,172 +405,63 @@ defineExpose({
         </div>
       </div>
 
-      <template v-if="hasLayout" #expandableContent>
-        <section class="block-layout">
-          <div class="section-heading">
-            <h3>Block layout</h3>
-            <DropdownMenu v-if="canEditLayout" align="right" :scrollable="false">
-              <template #trigger="{ open, toggle, triggerAttrs }">
+      <template v-if="showExpandable" #expandableContent>
+        <div class="overview-details">
+          <section v-if="hasLayout" id="block-overview-layout" class="overview-section">
+            <BlockLayoutEditor
+              :model-value="blockLayout"
+              :group="group"
+              :ftp-watts="ftpWatts"
+              :map-watts="mapWatts"
+              :editable="canEditLayout"
+              :editing-metrics="editingLayout"
+              @update:model-value="commitBlockLayout"
+            >
+              <template #actions>
                 <button
-                  v-bind="triggerAttrs"
+                  v-if="editingLayout && layoutOverridden"
                   type="button"
-                  class="icon-action"
-                  :class="{ open }"
-                  aria-label="Add block"
-                  title="Add block"
-                  @click="toggle"
+                  class="reset-layout"
+                  @click="emit('reset-layout')"
                 >
-                  <i class="fa-solid fa-plus" aria-hidden="true" />
+                  Reset to session layout
                 </button>
               </template>
-              <template #default="{ close }">
-                <button
-                  type="button"
-                  class="add-option"
-                  role="menuitem"
-                  @click="
-                    () => {
-                      close();
-                      addStep();
-                    }
-                  "
-                >
-                  <i class="fa-solid fa-bolt" aria-hidden="true" />
-                  Single block
-                </button>
-                <button
-                  type="button"
-                  class="add-option"
-                  role="menuitem"
-                  @click="
-                    () => {
-                      close();
-                      addRepeat();
-                    }
-                  "
-                >
-                  <i class="fa-solid fa-repeat" aria-hidden="true" />
-                  Repeated block
-                </button>
-              </template>
-            </DropdownMenu>
-          </div>
-
-          <BlockLayoutTimeline
-            :block-layout="blockLayout"
-            :group="group"
-            :ftp-watts="ftpWatts"
-            :map-watts="mapWatts"
-          >
-            <template #node="{ node, index: nodeIndex }">
-              <ExpandableCard
-                v-if="node.type === 'repeat'"
-                class="repeat-card"
-                title="Repeated block"
-                icon="fa-solid fa-repeat"
-                :is-expandable="false"
-                aria-label="Repeated block"
-              >
-                <template #actions>
-                  <label v-if="editingMetrics || editingRepeat === nodeIndex" class="repeat-count">
-                    <NumericInput
-                      aria-label="Repeat count"
-                      integer
-                      :min="1"
-                      :model-value="node.count"
-                      @update:model-value="
-                        (value) => value != null && updateRepeatCount(nodeIndex, value)
-                      "
-                    />
-                    times
-                  </label>
-                  <span v-else class="repeat-count">{{ node.count }} times</span>
-                  <button
-                    v-if="canEditLayout && editingRepeat === nodeIndex && !editingMetrics"
-                    type="button"
-                    class="icon-action"
-                    aria-label="Done editing repeated block"
-                    title="Done"
-                    @click="editingRepeat = null"
-                  >
-                    <i class="fa-solid fa-check" aria-hidden="true" />
-                  </button>
-                  <button
-                    v-else-if="canEditLayout && !editingMetrics"
-                    type="button"
-                    class="icon-action"
-                    aria-label="Edit repeated block"
-                    title="Edit"
-                    @click="editingRepeat = nodeIndex"
-                  >
-                    <i class="fa-solid fa-pen" aria-hidden="true" />
-                  </button>
-                  <button
-                    v-if="canEditLayout"
-                    type="button"
-                    class="icon-action"
-                    aria-label="Convert repeated block to single block"
-                    title="Convert to single block"
-                    @click="convertToStep(nodeIndex)"
-                  >
-                    <i class="fa-solid fa-repeat" aria-hidden="true" />
-                  </button>
-                  <button
-                    v-if="canEditLayout"
-                    type="button"
-                    class="icon-action danger"
-                    aria-label="Remove repeated block"
-                    title="Remove"
-                    @click="
-                      () => {
-                        pendingRepeatRemove = nodeIndex;
-                      }
-                    "
-                  >
-                    <i class="fa-solid fa-trash" aria-hidden="true" />
-                  </button>
-                </template>
-
-                <div class="repeat-steps">
-                  <template v-for="(step, childIndex) in node.nodes" :key="childIndex">
-                    <BlockLayoutStepCard
-                      v-if="step.type === 'step'"
-                      :step="step"
-                      :ftp-watts="ftpWatts"
-                      :map-watts="mapWatts"
-                      :editing="editingMetrics || editingRepeat === nodeIndex || null"
-                      hide-actions
-                      @patch="patchStep(nodeIndex, childIndex, $event)"
-                    />
-                  </template>
-                </div>
-              </ExpandableCard>
-
-              <BlockLayoutStepCard
-                v-else
-                :step="node"
-                :ftp-watts="ftpWatts"
-                :map-watts="mapWatts"
-                :editing="canEditLayout && editingMetrics ? true : null"
-                :hide-actions="!canEditLayout"
-                :convertible="canEditLayout"
-                @patch="patchStep(nodeIndex, null, $event)"
-                @remove="removeNode(nodeIndex)"
-                @convert="convertToRepeat(nodeIndex)"
+            </BlockLayoutEditor>
+          </section>
+          <section v-if="hasCompletedRide" id="block-overview-map" class="overview-section">
+            <h2>Map</h2>
+            <div class="map-block">
+              <RouteMap
+                v-if="completedTrack?.has_gps"
+                :points="completedTrack.points"
+                :bounds="completedTrack.bounds"
+                :cursor-point="hoverPoint"
               />
-            </template>
-          </BlockLayoutTimeline>
-        </section>
+              <p v-else-if="trackLoading" class="map-state">Loading map…</p>
+              <p v-else class="map-state">No GPS data for this activity.</p>
+            </div>
+          </section>
+          <section
+            v-if="completedTrack"
+            id="block-overview-analysis"
+            class="overview-section plots"
+          >
+            <h2>Measurements</h2>
+            <ResizablePlot
+              storage-key="workout-overview-measurements"
+              label="Resize measurements height"
+            >
+              <CombinedChart
+                :points="completedTrack.points"
+                :available-metrics="completedTrack.available_metrics"
+                @hover="emit('hover', $event)"
+              />
+            </ResizablePlot>
+          </section>
+        </div>
       </template>
     </ExpandableCard>
-    <ConfirmDialog
-      :open="pendingRepeatRemove != null"
-      title="Remove repeated block"
-      message="Are you sure you want to remove this repeated block?"
-      confirm-text="Remove"
-      @cancel="pendingRepeatRemove = null"
-      @confirm="confirmRemoveRepeat"
-    />
   </div>
 </template>
 
@@ -886,6 +727,73 @@ button {
 
 .repeat-count :deep(input) {
   width: var(--numbers-56);
+}
+
+.overview-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--numbers-22);
+}
+
+.overview-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--numbers-12);
+  scroll-margin-top: var(--numbers-16);
+}
+
+.overview-section h2 {
+  margin: 0;
+  color: var(--content-primary);
+  font-size: var(--text-size-section-title);
+  font-weight: var(--font-weight-semibold);
+}
+
+.reset-layout {
+  padding: var(--numbers-4) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--background-primary);
+  color: var(--content-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-caption);
+  white-space: nowrap;
+}
+
+.reset-layout:hover {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
+
+.map-block {
+  overflow: hidden;
+  border: var(--stroke-width-md) solid var(--border-muted);
+  border-radius: var(--radius-md);
+}
+
+.map-block :deep(.route-map) {
+  height: 100%;
+  min-height: 360px;
+  border: none;
+  border-radius: 0;
+}
+
+.map-state {
+  display: flex;
+  height: 100%;
+  min-height: 240px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  background: var(--background-tertiary);
+  color: var(--content-tertiary);
+}
+
+.plots {
+  display: flex;
+  flex-direction: column;
+  gap: var(--numbers-14);
 }
 
 .add-option {

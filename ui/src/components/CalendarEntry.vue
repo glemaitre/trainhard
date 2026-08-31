@@ -3,6 +3,7 @@ import { computed } from "vue";
 import type { TemplateGroup } from "../lib/api";
 import { fmtDuration, fmtNumber } from "../lib/format";
 import { templateGroupColor } from "../lib/templateGroups";
+import DropdownMenu from "./DropdownMenu.vue";
 
 /** Kilometres without the unit — the route icon already says what the number is. */
 function fmtKmValue(metres: number | null | undefined): string {
@@ -36,7 +37,7 @@ const {
   group?: TemplateGroup | null;
 }>();
 
-const emit = defineEmits<{ open: []; remove: [] }>();
+const emit = defineEmits<{ open: []; remove: []; duplicate: [] }>();
 
 const entryStyle = computed(() => {
   const color = templateGroupColor(group);
@@ -78,9 +79,47 @@ const removeLabel = computed(() =>
         :aria-label="status.label"
       />
       <span class="title">{{ label }}</span>
-      <button type="button" class="remove" :aria-label="removeLabel" @click.stop="emit('remove')">
-        ×
-      </button>
+      <DropdownMenu align="right" :scrollable="false" @click.stop>
+        <template #trigger="{ open, toggle, triggerAttrs }">
+          <button
+            v-bind="triggerAttrs"
+            type="button"
+            class="menu-trigger"
+            :class="{ open }"
+            aria-label="More actions"
+            @click="toggle"
+          >
+            <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
+          </button>
+        </template>
+        <template #default="{ close }">
+          <button
+            type="button"
+            class="menu-item"
+            role="menuitem"
+            @click="
+              close();
+              emit('duplicate');
+            "
+          >
+            <i class="fa-solid fa-clone" aria-hidden="true" />
+            Duplicate
+          </button>
+          <button
+            type="button"
+            class="menu-item"
+            role="menuitem"
+            :aria-label="removeLabel"
+            @click="
+              close();
+              emit('remove');
+            "
+          >
+            <i class="fa-solid fa-xmark" aria-hidden="true" />
+            {{ removeLabel }}
+          </button>
+        </template>
+      </DropdownMenu>
     </div>
     <div class="stats">
       <span class="stat" :title="`Distance ${fmtKmValue(distanceM)} km`">
@@ -191,7 +230,11 @@ const removeLabel = computed(() =>
   white-space: nowrap;
 }
 
-.remove {
+.head :deep(.dropdown-menu) {
+  flex-shrink: 0;
+}
+
+.menu-trigger {
   flex-shrink: 0;
   padding: 0;
   border: none;
@@ -201,5 +244,32 @@ const removeLabel = computed(() =>
   font: inherit;
   font-size: var(--text-size-caption);
   line-height: var(--line-height-chip);
+}
+
+.menu-trigger.open,
+.menu-trigger:hover {
+  color: var(--content-primary);
+}
+
+.menu-item {
+  display: flex;
+  width: 100%;
+  min-height: var(--numbers-32);
+  align-items: center;
+  padding: var(--numbers-6) var(--numbers-10);
+  border: none;
+  background: transparent;
+  color: var(--content-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-caption);
+  gap: var(--numbers-8);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.menu-item:hover {
+  background: var(--background-hover);
+  color: var(--color-brand);
 }
 </style>

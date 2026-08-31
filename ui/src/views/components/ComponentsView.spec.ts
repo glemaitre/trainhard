@@ -39,6 +39,7 @@ describe("ComponentsView", () => {
       "Workout notes",
       "Calendar entry",
       "Block layout",
+      "Lap analysis",
       "Typography",
     ]);
     expect(wrapper.text()).toContain("Short menu (left align)");

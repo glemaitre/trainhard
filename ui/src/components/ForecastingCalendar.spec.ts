@@ -128,6 +128,20 @@ async function clickWeeks(
   }
 }
 
+async function chooseEntryAction(
+  entry: { get: (selector: string) => { trigger: (event: string) => Promise<unknown> } },
+  action: string
+) {
+  await entry.get('[aria-label="More actions"]').trigger("click");
+  await flushPromises();
+  const item = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find(
+    (button) =>
+      button.getAttribute("aria-label") === action || button.textContent?.trim() === action
+  );
+  item?.click();
+  await flushPromises();
+}
+
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
   document.body.querySelectorAll(".confirm-dialog").forEach((node) => node.remove());
@@ -225,8 +239,7 @@ describe("ForecastingCalendar", () => {
     const sweetSpot = wrapper
       .findAll(".entry")
       .find((entry) => entry.text().includes("Sweet spot"))!;
-    await sweetSpot.get('[aria-label="Remove planned workout"]').trigger("click");
-    await flushPromises();
+    await chooseEntryAction(sweetSpot, "Remove planned workout");
 
     expect(document.body.querySelector('[aria-label="Remove workout"]')?.textContent).toContain(
       'Are you sure you want to remove "Sweet spot"?'
@@ -246,8 +259,7 @@ describe("ForecastingCalendar", () => {
     const sweetSpot = wrapper
       .findAll(".entry")
       .find((entry) => entry.text().includes("Sweet spot"))!;
-    await sweetSpot.get('[aria-label="Remove planned workout"]').trigger("click");
-    await flushPromises();
+    await chooseEntryAction(sweetSpot, "Remove planned workout");
     document.body.querySelector<HTMLButtonElement>(".confirm-dialog .ghost")?.click();
     await flushPromises();
 
@@ -264,8 +276,7 @@ describe("ForecastingCalendar", () => {
     const endurance = wrapper
       .findAll(".entry")
       .find((entry) => entry.text().includes("Endurance"))!;
-    await endurance.get('[aria-label="Remove completed workout"]').trigger("click");
-    await flushPromises();
+    await chooseEntryAction(endurance, "Remove completed workout");
     document.body.querySelector<HTMLButtonElement>(".confirm-dialog .confirm")?.click();
     await flushPromises();
 
@@ -297,8 +308,7 @@ describe("ForecastingCalendar", () => {
       .findAll(".entry")
       .find((entry) => entry.text().includes("Sweet spot"))!;
     expect(sweetSpot.classes()).toContain("matched");
-    await sweetSpot.get('[aria-label="Unlink planned workout"]').trigger("click");
-    await flushPromises();
+    await chooseEntryAction(sweetSpot, "Unlink planned workout");
     expect(document.body.querySelector('[aria-label="Remove workout"]')?.textContent).toContain(
       'Unlink "Sweet spot" from the completed ride?'
     );
@@ -309,6 +319,75 @@ describe("ForecastingCalendar", () => {
     expect(deleteWorkout).not.toHaveBeenCalled();
     expect(deletePlanned).not.toHaveBeenCalled();
     expect(wrapper.emitted("changed")).toHaveLength(1);
+  });
+
+  it("duplicates a planned session into the add-workout drawer", async () => {
+    freezeToday();
+    const { wrapper } = await mountCalendar();
+    const sweetSpot = wrapper
+      .findAll(".entry")
+      .find((entry) => entry.text().includes("Sweet spot"))!;
+
+    await chooseEntryAction(sweetSpot, "Duplicate");
+
+    expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
+      "Add workout, Sun, Aug 23, 2026"
+    );
+    expect(document.body.querySelector('[aria-label="Workout"]')?.textContent).toContain(
+      "Sweet spot"
+    );
+    expect(document.body.querySelector('[aria-label="Workout summary"]')?.textContent).toContain(
+      "1h30"
+    );
+    expect(document.body.querySelector(".group-trigger.active")).toBeNull();
+  });
+
+  it("duplicates an unplanned ride with recorded time and distance only", async () => {
+    freezeToday();
+    const { wrapper } = await mountCalendar();
+    const endurance = wrapper
+      .findAll(".entry")
+      .find((entry) => entry.text().includes("Endurance"))!;
+
+    await chooseEntryAction(endurance, "Duplicate");
+
+    expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
+      "Add workout, Sat, Aug 22, 2026"
+    );
+    const workout = document.body.querySelector('[aria-label="Workout"]')!;
+    expect(workout.textContent).toContain("Endurance");
+    expect(document.body.querySelector('[aria-label="Workout summary"]')?.textContent).toContain(
+      "2h00"
+    );
+    expect(document.body.querySelector('[aria-label="Workout summary"] .block-layout')).toBeNull();
+  });
+
+  it("duplicates a matched plan from its snapshot, not the ride", async () => {
+    freezeToday();
+    const { wrapper } = await mountCalendar({
+      loadPlanned: vi.fn().mockResolvedValue([
+        {
+          ...planned,
+          planned_day: "2026-08-22",
+          completed_workout_id: 44,
+          snapshot_source_block_layout: template.block_layout,
+        },
+      ]),
+    });
+    const sweetSpot = wrapper
+      .findAll(".entry")
+      .find((entry) => entry.text().includes("Sweet spot"))!;
+    expect(sweetSpot.classes()).toContain("matched");
+
+    await chooseEntryAction(sweetSpot, "Duplicate");
+
+    expect(document.body.querySelector('[role="dialog"]')?.getAttribute("aria-label")).toBe(
+      "Add workout, Sat, Aug 22, 2026"
+    );
+    expect(document.body.querySelector('[aria-label="Workout"]')?.textContent).toContain(
+      "Sweet spot"
+    );
+    expect(document.body.querySelector(".block-layout h3")?.textContent).toBe("Block layout");
   });
 
   it("creates from a workout template then refreshes the visible span", async () => {

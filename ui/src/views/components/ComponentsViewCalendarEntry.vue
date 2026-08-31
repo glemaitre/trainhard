@@ -5,6 +5,7 @@ import CalendarEntry from "../../components/CalendarEntry.vue";
 import SideDrawer from "../../components/SideDrawer.vue";
 
 const removed = ref<string[]>([]);
+const duplicated = ref<string[]>([]);
 
 const busyDay = [
   {
@@ -60,6 +61,7 @@ function moveDrawer(offset: number) {
         :duration-h="2"
         :tss="80"
         @open="openDrawer(1)"
+        @duplicate="duplicated.push('Endurance 2h')"
         @remove="removed.push('Endurance 2h')"
       />
       <CalendarEntry
@@ -70,6 +72,7 @@ function moveDrawer(offset: number) {
         :duration-h="1.75"
         :tss="92"
         @open="openDrawer(0)"
+        @duplicate="duplicated.push('Sweet spot 2x20')"
         @remove="removed.push('Sweet spot 2x20')"
       />
       <CalendarEntry
@@ -79,10 +82,12 @@ function moveDrawer(offset: number) {
         :duration-h="0.6"
         :tss="28"
         @open="openDrawer(3)"
+        @duplicate="duplicated.push('Commute')"
         @remove="removed.push('Commute')"
       />
     </div>
     <p v-if="removed.length">Removed: {{ removed.join(", ") }}</p>
+    <p v-if="duplicated.length">Duplicated: {{ duplicated.join(", ") }}</p>
 
     <h2>Long labels in a narrow day</h2>
     <div class="day narrow">
@@ -118,6 +123,7 @@ function moveDrawer(offset: number) {
           :tss="entry.tss"
           :planned-tss="entry.plannedTss"
           @open="openDrawer(busyDay.indexOf(entry))"
+          @duplicate="duplicated.push(entry.label)"
           @remove="removed.push(entry.label)"
         />
       </div>

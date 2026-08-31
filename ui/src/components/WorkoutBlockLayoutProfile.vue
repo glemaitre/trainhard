@@ -39,7 +39,7 @@ const color = computed(() => templateGroupColor(props.group) ?? "var(--color-bra
         background: color,
         opacity: blockLayoutShade(step.pct_ftp),
       }"
-      :title="powerTargetLabel(step.power)"
+      :title="powerTargetLabel(step.power, ftpWatts, mapWatts)"
     />
     <span v-if="!steps.length" class="empty" />
   </div>

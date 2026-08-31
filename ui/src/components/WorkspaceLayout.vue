@@ -50,6 +50,7 @@ const props = defineProps<{
 const emit = defineEmits<{ select: [key: string]; action: []; back: [] }>();
 const slots = useSlots();
 const hasHeading = computed(() => Boolean(props.heading) || Boolean(slots.heading));
+const hasDetail = computed(() => Boolean(props.detail) || Boolean(slots.detail));
 
 const id = `workspace-${useId()}`;
 const panelId = `${id}-panel`;
@@ -266,7 +267,9 @@ defineExpose({
             <span>{{ heading }}</span>
           </slot>
         </h1>
-        <p v-if="detail" class="bar-detail">{{ detail }}</p>
+        <div v-if="hasDetail" class="bar-detail">
+          <slot name="detail">{{ detail }}</slot>
+        </div>
       </div>
 
       <div

@@ -83,6 +83,7 @@ def hampel_filter(values: np.ndarray, *, window: int = 7, k: float = 5.0) -> np.
     rolling_mad = diff.rolling(window, center=True, min_periods=1).median()
     threshold = k * 1.4826 * rolling_mad
     cleaned = s.where(diff <= threshold, rolling_median)
+    cleaned = cleaned.where(s.notna(), np.nan)
     return cleaned.to_numpy(dtype=np.float64)
 
 
@@ -91,12 +92,15 @@ def build_1hz_power_series(
     start_time: datetime | None,
     *,
     despike: bool = True,
+    fill_value: float | None = 0.0,
+    gap_fill_s: int = 0,
 ) -> np.ndarray:
     """Return a contiguous 1 Hz numpy array of power values.
 
-    Records are de-duplicated by second, gaps are forward-filled (then 0 for
-    leading gaps). NaN values become 0 — "no signal" is treated as "no power
-    output" for the rolling-mean calculation.
+    Records are de-duplicated by second. Missing seconds are filled with
+    ``fill_value`` (0 by default — "no signal" is "no power" for rolling-mean
+    curves). Pass ``fill_value=None`` to leave gaps as NaN, optionally after
+    forward-filling at most ``gap_fill_s`` seconds.
 
     When ``despike`` is True (default), an in-ride Hampel filter clips
     isolated sensor spikes (e.g. one or two samples reading thousands of W in
@@ -131,7 +135,12 @@ def build_1hz_power_series(
     )
     t_max = int(df.index.max())
     full_idx = pd.RangeIndex(0, t_max + 1, name="t")
-    arr = df["p"].reindex(full_idx).fillna(0.0).to_numpy(dtype=np.float64)
+    series = df["p"].reindex(full_idx)
+    if gap_fill_s > 0:
+        series = series.ffill(limit=gap_fill_s)
+    if fill_value is not None:
+        series = series.fillna(fill_value)
+    arr = series.to_numpy(dtype=np.float64)
     if despike:
         arr = hampel_filter(arr)
     return arr

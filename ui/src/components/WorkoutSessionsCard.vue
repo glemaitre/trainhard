@@ -310,12 +310,22 @@ onMounted(load);
                   <FloatingTooltip placement="top" class="block-layout-tooltip">
                     <template #default="{ tooltipId }">
                       <span class="block-layout-text" tabindex="0" :aria-describedby="tooltipId">
-                        {{ describeBlockLayout(template.block_layout).summary }}
+                        {{
+                          describeBlockLayout(template.block_layout, {
+                            ftpWatts,
+                            mapWatts,
+                          }).summary
+                        }}
                       </span>
                     </template>
                     <template #tooltipContent>
                       <MarkdownNote
-                        :model-value="describeBlockLayout(template.block_layout).markdown"
+                        :model-value="
+                          describeBlockLayout(template.block_layout, {
+                            ftpWatts,
+                            mapWatts,
+                          }).markdown
+                        "
                       />
                     </template>
                   </FloatingTooltip>

@@ -5,6 +5,7 @@ import {
   api,
   type AthleteDetail,
   type AthleteHrCurve,
+  type BlockLayout,
   type WorkoutDetail,
   type RidePowerCurve,
   type AthletePowerCurve,
@@ -14,9 +15,11 @@ import {
 } from "../lib/api";
 import { meanMaxCurve } from "../lib/meanMax";
 import {
-  blockLayoutCompliance,
+  blockLayoutCadenceOverlay as buildBlockLayoutCadenceOverlay,
   blockLayoutOverlay as buildBlockLayoutOverlay,
   expandBlockLayout,
+  extendBlockLayoutPowerOverlay,
+  fallbackBlockLayout,
 } from "../lib/blockLayout";
 import {
   POWER_CURVE_WINDOW_COLORS,
@@ -25,30 +28,27 @@ import {
   type PowerCurveWindow,
 } from "../lib/powerCurveWindows";
 import { formatIsoDay, timeWindowParams } from "../lib/timeWindow";
-import {
-  fmtActivityWhen,
-  fmtBpm,
-  fmtKm,
-  fmtMeters,
-  fmtNumber,
-  fmtSecondsAsHMS,
-  fmtWatts,
-} from "../lib/format";
+import { fmtActivityWhen } from "../lib/format";
+import { workoutOverviewStats } from "../lib/workoutOverviewStats";
 import { METRIC_SPECS, fmtChartTime } from "../lib/metrics";
 import { heartRateZoneRowsFromMax, powerZoneRowsFromMap } from "../lib/zones";
 import { computeHrZoneTimes, computePowerZoneTimes } from "../lib/powerZoneTimeDistribution";
 import { useTrack } from "../lib/useTrack";
 import LapTable from "../components/LapTable.vue";
+import LapAnalysisBar, {
+  type LapAnalysisSegment,
+  type LapSource,
+} from "../components/LapAnalysisBar.vue";
 import RouteMap from "../components/RouteMap.vue";
 import MetricChart from "../components/MetricChart.vue";
 import MetricDistribution from "../components/MetricDistribution.vue";
 import CombinedChart from "../components/CombinedChart.vue";
 import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
-import MetricHint from "../components/MetricHint.vue";
 import RangeSelectionBadge from "../components/RangeSelectionBadge.vue";
+import RideOverviewStats from "../components/RideOverviewStats.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
-import WorkoutBlockLayoutReadout from "../components/WorkoutBlockLayoutReadout.vue";
+import BlockLayoutEditor from "../components/BlockLayoutEditor.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
 import WorkoutOverviewNotes from "../components/WorkoutOverviewNotes.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
@@ -62,7 +62,10 @@ const props = defineProps<{
   embedded?: boolean;
   /** Nested under a planned session: hide ride-type duplication, keep metadata edit. */
   embeddedInPlan?: boolean;
+  /** Planned session already owns the fused overview card. */
+  omitOverview?: boolean;
   blockLayoutOverlay?: { xs: number[]; ys: (number | null)[] } | null;
+  cadenceBlockLayoutOverlay?: { xs: number[]; ys: (number | null)[] } | null;
 }>();
 
 /** Lets an embedded host (the drawer) label the activity with its start time,
@@ -85,13 +88,26 @@ const loading = ref(true);
 const error = ref<string | null>(null);
 type MetricView = "ride" | "distribution" | "meanmax";
 type CadenceView = Exclude<MetricView, "meanmax">;
+type LapsView = "device" | "detected";
 type TrackRange = { start: number; end: number } | null;
 const powerView = ref<MetricView>("ride");
 const heartRateView = ref<MetricView>("ride");
 const cadenceView = ref<CadenceView>("ride");
+const lapsView = ref<LapsView>("detected");
 const powerRange = ref<TrackRange>(null);
 const heartRateRange = ref<TrackRange>(null);
 const cadenceRange = ref<TrackRange>(null);
+const powerLapSource = ref<LapSource>("detected");
+const heartRateLapSource = ref<LapSource>("detected");
+const cadenceLapSource = ref<LapSource>("detected");
+const powerLapIndex = ref<number | null>(null);
+const heartRateLapIndex = ref<number | null>(null);
+const cadenceLapIndex = ref<number | null>(null);
+type PlotArea = { left: number; right: number } | null;
+/** Reported by each ride chart, so its lap selector lines up with the x-axis. */
+const powerPlotArea = ref<PlotArea>(null);
+const heartRatePlotArea = ref<PlotArea>(null);
+const cadencePlotArea = ref<PlotArea>(null);
 const activeCard = ref<string | null>(null);
 const ridePc = ref<RidePowerCurve | null>(null);
 const pcLoading = ref(false);
@@ -100,7 +116,18 @@ let loadToken = 0;
 let pcToken = 0;
 
 const cards = ref<HTMLElement | null>(null);
-const overviewCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
+type CardRef = InstanceType<typeof ExpandableCard> | null;
+const overviewCard = ref<CardRef>(null);
+const powerCard = ref<CardRef>(null);
+const heartRateCard = ref<CardRef>(null);
+const cadenceCard = ref<CardRef>(null);
+/** Cards whose submenu entries live behind their "See more" pane. */
+const expandableCards = computed<Record<string, CardRef>>(() => ({
+  overview: overviewCard.value,
+  power: powerCard.value,
+  "heart-rate": heartRateCard.value,
+  cadence: cadenceCard.value,
+}));
 const templates = ref<WorkoutTemplate[]>([]);
 const editing = ref(false);
 const saving = ref(false);
@@ -108,6 +135,12 @@ const notesError = ref<string | null>(null);
 const draftDescription = ref<string | null>(null);
 const draftTemplateId = ref<string | null>(null);
 const draftTitle = ref("");
+const draftBlockLayout = ref<BlockLayout | null>(null);
+/** The layout as it was last persisted; an untouched draft is not sent. */
+let layoutBaseline = "";
+/** Layout fields publish on every keystroke, so autosaves wait for a pause. */
+const LAYOUT_AUTOSAVE_MS = 500;
+let layoutSaveTimer: ReturnType<typeof setTimeout> | null = null;
 
 /** Shared plot height (px) for each card's primary raw trace. */
 const METRIC_CHART_HEIGHT = 240;
@@ -148,37 +181,114 @@ const activityWhenLabel = computed(() =>
   workout.value ? fmtActivityWhen(workout.value.ride?.start_time, workout.value.workout_day) : ""
 );
 
-const m = computed(() => {
-  const w = workout.value;
-  if (!w) return null;
-  const r = w.ride;
-  return {
-    distance_m: r?.total_distance_m ?? w.distance_actual_m,
-    elapsed_s:
-      r?.total_elapsed_time_s ??
-      (w.total_time_actual_h != null ? w.total_time_actual_h * 3600 : null),
-    elevation_m: r?.total_ascent_m ?? w.elevation_gain_m,
-    tss: w.tss_actual,
-    intensity: r?.intensity_factor ?? w.if_actual,
-    avg_power: r?.avg_power ?? w.avg_power,
-    max_power: r?.max_power ?? w.max_power,
-    np: r?.normalized_power ?? w.normalized_power,
-    avg_hr: r?.avg_heart_rate ?? w.avg_hr,
-    max_hr: r?.max_heart_rate ?? w.max_hr,
-    avg_cadence: r?.avg_cadence ?? w.avg_cadence,
-    calories: r?.total_calories_kcal ?? null,
-    energy_kj: w.energy_kj,
-  };
-});
+const m = computed(() => (workout.value ? workoutOverviewStats(workout.value) : null));
 
-const lapCount = computed(() => workout.value?.ride?.laps.length ?? 0);
+const deviceLaps = computed(() => workout.value?.ride?.laps ?? []);
+const detectedLaps = computed(() => {
+  const track = tt.track.value;
+  if (!track?.layout_matched) return [];
+  return track.detected_laps ?? [];
+});
+const deviceAnalysisLaps = computed((): LapAnalysisSegment[] => {
+  const times = tt.track.value?.laps ?? [];
+  if (!times.length) return [];
+  const summaries = workout.value?.ride?.laps ?? [];
+  const segments: LapAnalysisSegment[] = [];
+  for (let i = 0; i < times.length; i++) {
+    const start = times[i].start_t;
+    const end = times[i].end_t;
+    if (start == null || end == null || end <= start) continue;
+    // Device laps carry no prescription, so each one is simply its own colour.
+    segments.push({
+      start,
+      end,
+      group: segments.length,
+      normalizedPower: summaries[i]?.normalized_power ?? null,
+    });
+  }
+  return segments;
+});
+const detectedAnalysisLaps = computed((): LapAnalysisSegment[] =>
+  detectedLaps.value.flatMap((lap) => {
+    const start = lap.start_t;
+    const end = lap.end_t;
+    if (start == null || end == null || end <= start) return [];
+    return [{ start, end, group: lap.step_group ?? null, normalizedPower: lap.normalized_power }];
+  })
+);
+const showLaps = computed(() => Boolean(workout.value?.ride));
+const activeLapsView = computed<LapsView>(() => {
+  if (lapsView.value === "device" && deviceLaps.value.length) return "device";
+  if (detectedLaps.value.length) return "detected";
+  if (deviceLaps.value.length) return "device";
+  return "detected";
+});
+const visibleLaps = computed(() =>
+  activeLapsView.value === "detected" ? detectedLaps.value : deviceLaps.value
+);
 const powerSpec = METRIC_SPECS.find((spec) => spec.key === "power")!;
 const heartRateSpec = METRIC_SPECS.find((spec) => spec.key === "hr")!;
 const cadenceSpec = METRIC_SPECS.find((spec) => spec.key === "cadence")!;
 const fullTrackPoints = computed(() => tt.track.value?.points ?? []);
+const analysisXs = computed(() => fullTrackPoints.value.map((point) => point.t ?? 0));
 const hasPower = computed(() => tt.track.value?.available_metrics.includes("power") ?? false);
 const hasHeartRate = computed(() => tt.track.value?.available_metrics.includes("hr") ?? false);
 const hasCadence = computed(() => tt.track.value?.available_metrics.includes("cadence") ?? false);
+
+function analysisLapsFor(source: LapSource): LapAnalysisSegment[] {
+  const detected = detectedAnalysisLaps.value;
+  const device = deviceAnalysisLaps.value;
+  if (source === "device" && device.length) return device;
+  if (detected.length) return detected;
+  return device;
+}
+
+function rangeFromLap(source: LapSource, index: number | null): TrackRange {
+  if (index == null) return null;
+  const lap = analysisLapsFor(source)[index];
+  if (!lap) return null;
+  return { start: lap.start, end: lap.end };
+}
+
+function matchingLapIndex(source: LapSource, range: TrackRange): number | null {
+  if (!range) return null;
+  const index = analysisLapsFor(source).findIndex(
+    (lap) => Math.abs(lap.start - range.start) < 0.5 && Math.abs(lap.end - range.end) < 0.5
+  );
+  return index >= 0 ? index : null;
+}
+
+function bindLapCard(source: Ref<LapSource>, index: Ref<number | null>, range: Ref<TrackRange>) {
+  return {
+    onSource(next: LapSource) {
+      source.value = next;
+      index.value = null;
+      range.value = null;
+    },
+    onIndex(next: number | null) {
+      index.value = next;
+      range.value = rangeFromLap(source.value, next);
+    },
+    onRange(next: TrackRange) {
+      range.value = next;
+      index.value = matchingLapIndex(source.value, next);
+    },
+    clear() {
+      range.value = null;
+      index.value = null;
+    },
+    /** Collapsing the Analysis pane hands the card back to the full ride. */
+    onExpanded(open: boolean) {
+      if (open) return;
+      range.value = null;
+      index.value = null;
+    },
+  };
+}
+
+const powerLap = bindLapCard(powerLapSource, powerLapIndex, powerRange);
+const heartRateLap = bindLapCard(heartRateLapSource, heartRateLapIndex, heartRateRange);
+const cadenceLap = bindLapCard(cadenceLapSource, cadenceLapIndex, cadenceRange);
 
 function pointsInRange(range: TrackRange): TrackPoint[] {
   if (!range) return fullTrackPoints.value;
@@ -297,47 +407,71 @@ const hrComparisonWindows = comparisonWindowsModel(hrComparisonSeries, (id) => {
 const powerChartComparisonSeries = chartComparisonSeries(powerComparisonSeries);
 const hrChartComparisonSeries = chartComparisonSeries(hrComparisonSeries);
 
-/** The session this ride was tagged with, stretched over the ride's own
- * duration: its estimated time and TSS belong to the plan, not to what was
- * actually done, so only the shape of the targets is carried over. */
-const taggedTemplate = computed(
-  () =>
-    templates.value.find((candidate) => candidate.template_id === workout.value?.template_id) ??
-    null
-);
 const rideTypeEditable = computed(() => workout.value?.planned_workout_id == null);
+/** The layout the ride was aligned against: its own override, else the plan's
+ * snapshot, else the template it is tagged with. */
+const resolvedLayout = computed(() => workout.value?.block_layout ?? null);
 /** A planned-session host already shows the layout in its own summary. */
-const taggedLayout = computed(() =>
-  !props.embeddedInPlan && taggedTemplate.value?.block_layout.nodes.length
-    ? taggedTemplate.value.block_layout
-    : null
+const layoutVisible = computed(
+  () => !props.embeddedInPlan && (editing.value || resolvedLayout.value != null)
 );
+const editedLayout = computed(() => draftBlockLayout.value ?? resolvedLayout.value ?? null);
 
 const taggedSteps = computed(() => {
-  const template = taggedTemplate.value;
-  if (!template) return [];
+  const layout = resolvedLayout.value;
+  if (!layout) return [];
   try {
-    return expandBlockLayout(template.block_layout, {
+    return expandBlockLayout(layout, {
       ftpWatts: effectiveThresholds.value?.ftp?.value ?? null,
       mapWatts: effectiveThresholds.value?.map?.value ?? null,
-      totalDurationS: tt.totalDuration.value || null,
     });
   } catch {
     return [];
   }
 });
 
+const layoutMatched = computed(() => tt.track.value?.layout_matched === true);
+const layoutOffsetS = computed(() =>
+  layoutMatched.value ? (tt.track.value?.layout_offset_s ?? 0) : 0
+);
+
 /** A planned-session host owns the overlay (and reports compliance itself). */
 const powerOverlay = computed(() => {
-  if (props.blockLayoutOverlay) return props.blockLayoutOverlay;
-  return taggedSteps.value.length ? buildBlockLayoutOverlay(taggedSteps.value) : null;
+  if (!layoutMatched.value) return null;
+  const offset = layoutOffsetS.value;
+  let overlay: { xs: number[]; ys: (number | null)[] } | null;
+  if (props.blockLayoutOverlay) {
+    overlay = !offset
+      ? props.blockLayoutOverlay
+      : {
+          xs: props.blockLayoutOverlay.xs.map((x) => x + offset),
+          ys: props.blockLayoutOverlay.ys,
+        };
+  } else {
+    overlay = taggedSteps.value.length ? buildBlockLayoutOverlay(taggedSteps.value, offset) : null;
+  }
+  return overlay
+    ? extendBlockLayoutPowerOverlay(
+        overlay,
+        tt.track.value?.layout_default_power_watts ?? null,
+        tt.totalDuration.value
+      )
+    : null;
 });
 
-const taggedCompliance = computed(() => {
-  if (props.blockLayoutOverlay || !taggedSteps.value.length) return null;
-  const points = tt.track.value?.points;
-  if (!points?.length) return null;
-  return blockLayoutCompliance(taggedSteps.value, points);
+const cadenceOverlay = computed(() => {
+  if (!layoutMatched.value) return null;
+  const offset = layoutOffsetS.value;
+  if (props.cadenceBlockLayoutOverlay) {
+    if (!offset) return props.cadenceBlockLayoutOverlay;
+    return {
+      xs: props.cadenceBlockLayoutOverlay.xs.map((x) => x + offset),
+      ys: props.cadenceBlockLayoutOverlay.ys,
+    };
+  }
+  return taggedSteps.value.length
+    ? buildBlockLayoutCadenceOverlay(taggedSteps.value, offset)
+    : null;
 });
 
 const powerZonesRows = computed(() =>
@@ -383,25 +517,25 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       label: "Overview",
       icon: "fa-solid fa-circle-info",
       parentKey: WORKSPACE_TAB,
-      disabled: !workout.value,
+      disabled: !workout.value || props.omitOverview,
     },
     {
       key: "overview-layout",
       label: "Block layout",
       parentKey: "overview",
-      disabled: !taggedLayout.value,
+      disabled: props.omitOverview || !layoutVisible.value,
     },
     {
       key: "overview-map",
       label: "Map",
       parentKey: "overview",
-      disabled: !workout.value,
+      disabled: props.omitOverview || !workout.value,
     },
     {
       key: "overview-analysis",
       label: "Measurements",
       parentKey: "overview",
-      disabled: !tt.track.value,
+      disabled: props.omitOverview || !tt.track.value,
     },
     {
       key: "power",
@@ -411,11 +545,23 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       disabled: !hasRide,
     },
     {
+      key: "power-analysis",
+      label: "Laps analysis",
+      parentKey: "power",
+      disabled: !hasRide || !tt.track.value,
+    },
+    {
       key: "heart-rate",
       label: "Heart rate",
       icon: "fa-solid fa-heart-pulse",
       parentKey: WORKSPACE_TAB,
       disabled: !hasRide,
+    },
+    {
+      key: "heart-rate-analysis",
+      label: "Laps analysis",
+      parentKey: "heart-rate",
+      disabled: !hasRide || !tt.track.value,
     },
     {
       key: "cadence",
@@ -425,11 +571,17 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       disabled: !hasRide || !hasCadence.value,
     },
     {
+      key: "cadence-analysis",
+      label: "Laps analysis",
+      parentKey: "cadence",
+      disabled: !hasRide || !hasCadence.value || !tt.track.value,
+    },
+    {
       key: "laps",
       label: "Laps",
       icon: "fa-solid fa-flag-checkered",
       parentKey: WORKSPACE_TAB,
-      disabled: lapCount.value === 0,
+      disabled: !hasRide,
     },
   ];
 });
@@ -540,9 +692,9 @@ async function onCardSelect(key: string) {
   if (key === WORKSPACE_TAB) return;
   activeCard.value = key;
   const parentKey = workspaceItems.value.find((item) => item.key === key)?.parentKey;
-  // Overview sections still live in its expandable pane.
+  // Submenu entries are sections of their card's expandable pane.
   if (parentKey && parentKey !== WORKSPACE_TAB) {
-    overviewCard.value?.expand();
+    expandableCards.value[parentKey]?.expand();
     await nextTick();
     cards.value
       ?.querySelector<HTMLElement>(`#block-${key}`)
@@ -605,9 +757,87 @@ function startEditing() {
   draftTitle.value = w.title ?? "";
   draftDescription.value = w.description;
   draftTemplateId.value = w.template_id;
+  // The draft already tracks the persisted layout, so a pending autosave only
+  // has to hand its changes over to the pen.
+  cancelLayoutAutosave();
   notesError.value = null;
   editing.value = true;
   void loadTemplates();
+}
+
+/** A ride with no session to inherit from starts from an empty layout, which
+ * only becomes an override once the athlete actually adds a block to it. */
+function seedLayoutDraft() {
+  const layout = workout.value?.block_layout;
+  draftBlockLayout.value = layout
+    ? (JSON.parse(JSON.stringify(layout)) as BlockLayout)
+    : fallbackBlockLayout();
+  layoutBaseline = JSON.stringify(draftBlockLayout.value);
+}
+
+/** Picking a ride type adopts that template's prescription, so the draft follows
+ * the catalog layout; left untouched it is not sent, and the ride keeps
+ * resolving its layout from the template rather than gaining an override. */
+function applyTemplate(templateId: string | null) {
+  draftTemplateId.value = templateId;
+  const template = templates.value.find((item) => item.template_id === templateId);
+  draftBlockLayout.value = template
+    ? (JSON.parse(JSON.stringify(template.block_layout)) as BlockLayout)
+    : fallbackBlockLayout();
+  layoutBaseline = JSON.stringify(draftBlockLayout.value);
+}
+
+function cancelLayoutAutosave() {
+  if (layoutSaveTimer == null) return;
+  clearTimeout(layoutSaveTimer);
+  layoutSaveTimer = null;
+}
+
+/** The layout stands on its own outside the pen, so it persists its own edits. */
+function onLayoutChange(next: BlockLayout) {
+  draftBlockLayout.value = next;
+  if (editing.value) return;
+  cancelLayoutAutosave();
+  layoutSaveTimer = setTimeout(() => {
+    layoutSaveTimer = null;
+    void saveLayoutOverride();
+  }, LAYOUT_AUTOSAVE_MS);
+}
+
+async function saveLayoutOverride() {
+  const w = workout.value;
+  const layout = draftBlockLayout.value;
+  // A reset in flight reseeds the draft itself, so its layout wins.
+  if (!w || layout == null || saving.value) return;
+  if (JSON.stringify(layout) === layoutBaseline) return;
+  saving.value = true;
+  notesError.value = null;
+  try {
+    workout.value = await api.patchWorkout(w.workout_id, { block_layout: layout });
+    layoutBaseline = JSON.stringify(layout);
+    emit("changed");
+  } catch (e) {
+    notesError.value = (e as Error).message;
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function resetBlockLayout() {
+  const w = workout.value;
+  if (!w || saving.value) return;
+  cancelLayoutAutosave();
+  saving.value = true;
+  notesError.value = null;
+  try {
+    workout.value = await api.patchWorkout(w.workout_id, { block_layout: null });
+    seedLayoutDraft();
+    emit("changed");
+  } catch (e) {
+    notesError.value = (e as Error).message;
+  } finally {
+    saving.value = false;
+  }
 }
 
 /** The title is edited in the host heading, so hosts follow the card's pen. */
@@ -621,10 +851,13 @@ async function save() {
   saving.value = true;
   notesError.value = null;
   try {
+    const layout = draftBlockLayout.value;
+    const layoutChanged = layout != null && JSON.stringify(layout) !== layoutBaseline;
     workout.value = await api.patchWorkout(w.workout_id, {
       title: draftTitle.value.trim() || null,
       description: draftDescription.value,
       ...(rideTypeEditable.value ? { template_id: draftTemplateId.value } : {}),
+      ...(layoutChanged ? { block_layout: layout } : {}),
     });
     editing.value = false;
     emit("changed");
@@ -651,21 +884,31 @@ async function load() {
   ridePc.value = null;
   editing.value = false;
   notesError.value = null;
+  cancelLayoutAutosave();
+  draftBlockLayout.value = null;
   powerComparisonSeries.value = defaultComparisonSeries();
   hrComparisonSeries.value = defaultComparisonSeries();
   pcError.value = null;
   powerView.value = "ride";
   heartRateView.value = "ride";
   cadenceView.value = "ride";
+  lapsView.value = "detected";
   powerRange.value = null;
   heartRateRange.value = null;
   cadenceRange.value = null;
+  powerLapSource.value = "detected";
+  heartRateLapSource.value = "detected";
+  cadenceLapSource.value = "detected";
+  powerLapIndex.value = null;
+  heartRateLapIndex.value = null;
+  cadenceLapIndex.value = null;
   activeCard.value = null;
   try {
     const nextWorkout = await api.workout(Number(props.workoutId));
     if (token !== loadToken) return;
     workout.value = nextWorkout;
     if (nextWorkout) {
+      seedLayoutDraft();
       void loadTemplates();
       if (nextWorkout.ride) void loadPowerCurves();
       try {
@@ -701,6 +944,10 @@ function onChartHover(t: number | null) {
 
 onMounted(load);
 onBeforeUnmount(() => {
+  if (layoutSaveTimer != null) {
+    cancelLayoutAutosave();
+    void saveLayoutOverride();
+  }
   if (!props.embedded) clearCrumb();
 });
 
@@ -711,7 +958,7 @@ watch(editing, (value) => emit("update:editing", value));
 watch(titleEditable, (value) => emit("update:editable", value), { immediate: true });
 watch(displayTitle, (value) => emit("update:title", value), { immediate: true });
 
-defineExpose({ save, setTitle });
+defineExpose({ save, setTitle, expandCard: onCardSelect });
 </script>
 
 <template>
@@ -733,6 +980,7 @@ defineExpose({ save, setTitle });
 
       <div v-else-if="workout && m" ref="cards" class="cards">
         <ExpandableCard
+          v-if="!omitOverview"
           id="card-overview"
           ref="overviewCard"
           title="Overview"
@@ -764,108 +1012,38 @@ defineExpose({ save, setTitle });
                 :show-type="!embeddedInPlan"
                 :type-editable="rideTypeEditable"
                 @update:description="draftDescription = $event"
-                @update:template-id="draftTemplateId = $event"
+                @update:template-id="applyTemplate($event)"
               />
               <p v-if="notesError" class="notes-error" role="alert">{{ notesError }}</p>
             </div>
 
-            <div class="overview-stats">
-              <div class="stats-inline">
-                <div class="stats-big">
-                  <div class="stat-big">
-                    <div class="value">{{ fmtKm(m.distance_m, 2) }}</div>
-                    <div class="label">Distance</div>
-                  </div>
-                  <div class="stat-big">
-                    <div class="value">{{ fmtSecondsAsHMS(m.elapsed_s) }}</div>
-                    <div class="label">Moving Time</div>
-                  </div>
-                  <div class="stat-big">
-                    <div class="value">{{ fmtMeters(m.elevation_m) }}</div>
-                    <div class="label">Elevation</div>
-                  </div>
-                  <div class="stat-big">
-                    <div class="value accent">{{ fmtNumber(m.tss, 0) }}</div>
-                    <div class="label">TSS <MetricHint metric="tss" /></div>
-                  </div>
-                </div>
-
-                <div class="stats-sub">
-                  <div class="stat-sub">
-                    <div class="value">{{ fmtWatts(m.avg_power) }}</div>
-                    <div class="label">Avg Power</div>
-                  </div>
-                  <div class="stat-sub">
-                    <div class="value">{{ fmtWatts(m.np) }}</div>
-                    <div class="label">NP</div>
-                  </div>
-                  <div class="stat-sub">
-                    <div class="value">{{ fmtNumber(m.calories, 0) }}</div>
-                    <div class="label">Calories</div>
-                  </div>
-                  <div class="stat-sub">
-                    <div class="value">{{ fmtNumber(m.intensity, 2) }}</div>
-                    <div class="label">IF <MetricHint metric="if" /></div>
-                  </div>
-                </div>
-              </div>
-
-              <table class="ride-table">
-                <thead>
-                  <tr>
-                    <th class="col-key"></th>
-                    <th>Avg</th>
-                    <th>Max</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <th class="col-key">Heart Rate</th>
-                    <td>{{ fmtBpm(m.avg_hr) }}</td>
-                    <td>{{ fmtBpm(m.max_hr) }}</td>
-                  </tr>
-                  <tr>
-                    <th class="col-key">Cadence</th>
-                    <td>
-                      {{ m.avg_cadence != null ? `${fmtNumber(m.avg_cadence, 0)} rpm` : "—" }}
-                    </td>
-                    <td>—</td>
-                  </tr>
-                  <tr>
-                    <th class="col-key">Power</th>
-                    <td>{{ fmtWatts(m.avg_power) }}</td>
-                    <td>{{ fmtWatts(m.max_power) }}</td>
-                  </tr>
-                  <tr>
-                    <th class="col-key">Calories</th>
-                    <td>{{ m.calories != null ? `${fmtNumber(m.calories, 0)} kcal` : "—" }}</td>
-                    <td></td>
-                  </tr>
-                  <tr>
-                    <th class="col-key">Energy</th>
-                    <td>{{ m.energy_kj != null ? `${fmtNumber(m.energy_kj, 0)} kJ` : "—" }}</td>
-                    <td></td>
-                  </tr>
-                  <tr>
-                    <th class="col-key">Elapsed Time</th>
-                    <td>{{ fmtSecondsAsHMS(m.elapsed_s) }}</td>
-                    <td></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+            <RideOverviewStats v-if="m" :stats="m" />
           </div>
 
           <template #expandableContent>
             <div class="overview-details">
-              <section v-if="taggedLayout" id="block-overview-layout" class="overview-section">
-                <h2>Block layout</h2>
-                <WorkoutBlockLayoutReadout
-                  :block-layout="taggedLayout"
+              <section v-if="layoutVisible" id="block-overview-layout" class="overview-section">
+                <BlockLayoutEditor
+                  v-if="editedLayout"
+                  :model-value="editedLayout"
                   :group="workout.template_group"
                   :ftp-watts="effectiveThresholds?.ftp?.value"
                   :map-watts="effectiveThresholds?.map?.value"
-                />
+                  editable
+                  :editing-metrics="editing"
+                  @update:model-value="onLayoutChange"
+                >
+                  <template #actions>
+                    <button
+                      v-if="workout.block_layout_overridden"
+                      type="button"
+                      class="reset-layout"
+                      @click="resetBlockLayout"
+                    >
+                      Reset to session layout
+                    </button>
+                  </template>
+                </BlockLayoutEditor>
               </section>
 
               <section id="block-overview-map" class="overview-section">
@@ -903,13 +1081,20 @@ defineExpose({ save, setTitle });
           </template>
         </ExpandableCard>
 
-        <ExpandableCard v-if="workout.ride" id="card-power" title="Power" icon="fa-solid fa-bolt">
+        <ExpandableCard
+          v-if="workout.ride"
+          id="card-power"
+          ref="powerCard"
+          title="Power"
+          icon="fa-solid fa-bolt"
+          @expanded="powerLap.onExpanded"
+        >
           <template v-if="powerRange" #title-extra>
             <RangeSelectionBadge
               metric="Power"
               :start="powerRange.start"
               :end="powerRange.end"
-              @clear="powerRange = null"
+              @clear="powerLap.clear"
             />
           </template>
           <template #actions>
@@ -963,10 +1148,6 @@ defineExpose({ save, setTitle });
           >
             <p v-if="!hasPower" class="empty text-muted">No power samples for this activity.</p>
             <template v-else>
-              <p v-if="taggedCompliance != null" class="overlay-note">
-                {{ workout.template_name }} targets ·
-                <strong>{{ Math.round(taggedCompliance * 100) }}% in band</strong>
-              </p>
               <ResizablePlot storage-key="workout-power-ride" label="Resize power curve height">
                 <MetricChart
                   :title="powerSpec.label"
@@ -977,12 +1158,14 @@ defineExpose({ save, setTitle });
                   :ys="fullTrackPoints.map(powerSpec.accessor)"
                   :overlay-xs="powerOverlay?.xs"
                   :overlay-ys="powerOverlay?.ys"
-                  overlay-label="Block layout"
+                  overlay-label="Planned block layout"
+                  :overlay-score="tt.track.value?.layout_match_score"
                   :total-duration="tt.totalDuration.value"
                   :range="powerRange"
                   :height="METRIC_CHART_HEIGHT"
                   @hover="onChartHover"
-                  @update:range="powerRange = $event"
+                  @update:range="powerLap.onRange"
+                  @plot-area="powerPlotArea = $event"
                 />
               </ResizablePlot>
             </template>
@@ -1027,20 +1210,49 @@ defineExpose({ save, setTitle });
             </ResizablePlot>
             <p v-else class="empty text-muted">No power samples for a mean-max curve.</p>
           </div>
+
+          <template #expandableContent>
+            <section id="block-power-analysis" class="overview-section">
+              <p v-if="tt.loading.value" class="empty text-muted">Loading power data…</p>
+              <p v-else-if="!tt.track.value" class="empty text-muted">
+                No track samples for this activity.
+              </p>
+              <LapAnalysisBar
+                v-else
+                :source="powerLapSource"
+                :selected-index="powerLapIndex"
+                :range="powerRange"
+                :device-laps="deviceAnalysisLaps"
+                :detected-laps="detectedAnalysisLaps"
+                :total-duration="tt.totalDuration.value"
+                :xs="analysisXs"
+                :ys="fullTrackPoints.map(powerSpec.accessor)"
+                :unit="powerSpec.unit"
+                metric="Power"
+                show-normalized-power
+                :full-normalized-power="m?.np ?? null"
+                :axis-inset="powerPlotArea"
+                @update:source="powerLap.onSource"
+                @update:selected-index="powerLap.onIndex"
+              />
+            </section>
+          </template>
         </ExpandableCard>
 
         <ExpandableCard
           v-if="workout.ride"
           id="card-heart-rate"
+          ref="heartRateCard"
           title="Heart rate"
           icon="fa-solid fa-heart-pulse"
+          @expanded="heartRateLap.onExpanded"
         >
           <template v-if="heartRateRange" #title-extra>
             <RangeSelectionBadge
               metric="Heart rate"
               :start="heartRateRange.start"
               :end="heartRateRange.end"
-              @clear="heartRateRange = null"
+              @clear="heartRateLap.clear"
             />
           </template>
           <template #actions>
@@ -1090,7 +1302,8 @@ defineExpose({ save, setTitle });
               :range="heartRateRange"
               :height="METRIC_CHART_HEIGHT"
               @hover="onChartHover"
-              @update:range="heartRateRange = $event"
+              @update:range="heartRateLap.onRange"
+              @plot-area="heartRatePlotArea = $event"
             />
           </ResizablePlot>
           <p v-else-if="heartRateView === 'ride'" class="empty text-muted">
@@ -1130,20 +1343,47 @@ defineExpose({ save, setTitle });
             />
           </ResizablePlot>
           <p v-else class="empty text-muted">No heart-rate samples for a mean-max curve.</p>
+
+          <template #expandableContent>
+            <section id="block-heart-rate-analysis" class="overview-section">
+              <p v-if="tt.loading.value" class="empty text-muted">Loading heart-rate data…</p>
+              <p v-else-if="!tt.track.value" class="empty text-muted">
+                No track samples for this activity.
+              </p>
+              <LapAnalysisBar
+                v-else
+                :source="heartRateLapSource"
+                :selected-index="heartRateLapIndex"
+                :range="heartRateRange"
+                :device-laps="deviceAnalysisLaps"
+                :detected-laps="detectedAnalysisLaps"
+                :total-duration="tt.totalDuration.value"
+                :xs="analysisXs"
+                :ys="fullTrackPoints.map(heartRateSpec.accessor)"
+                :unit="heartRateSpec.unit"
+                metric="Heart rate"
+                :axis-inset="heartRatePlotArea"
+                @update:source="heartRateLap.onSource"
+                @update:selected-index="heartRateLap.onIndex"
+              />
+            </section>
+          </template>
         </ExpandableCard>
 
         <ExpandableCard
           v-if="workout.ride && hasCadence"
           id="card-cadence"
+          ref="cadenceCard"
           title="Cadence"
           icon="fa-solid fa-gauge-high"
+          @expanded="cadenceLap.onExpanded"
         >
           <template v-if="cadenceRange" #title-extra>
             <RangeSelectionBadge
               metric="Cadence"
               :start="cadenceRange.start"
               :end="cadenceRange.end"
-              @clear="cadenceRange = null"
+              @clear="cadenceLap.clear"
             />
           </template>
           <template #actions>
@@ -1179,11 +1419,16 @@ defineExpose({ save, setTitle });
               :unit="cadenceSpec.unit"
               :xs="fullTrackPoints.map((point) => point.t ?? 0)"
               :ys="fullTrackPoints.map(cadenceSpec.accessor)"
+              :overlay-xs="cadenceOverlay?.xs"
+              :overlay-ys="cadenceOverlay?.ys"
+              overlay-label="Planned block layout"
+              :overlay-score="tt.track.value?.layout_match_score"
               :total-duration="tt.totalDuration.value"
               :range="cadenceRange"
               :height="METRIC_CHART_HEIGHT"
               @hover="onChartHover"
-              @update:range="cadenceRange = $event"
+              @update:range="cadenceLap.onRange"
+              @plot-area="cadencePlotArea = $event"
             />
           </ResizablePlot>
           <ResizablePlot
@@ -1201,15 +1446,66 @@ defineExpose({ save, setTitle });
               bin-mode="uniform"
             />
           </ResizablePlot>
+
+          <template #expandableContent>
+            <section id="block-cadence-analysis" class="overview-section">
+              <p v-if="tt.loading.value" class="empty text-muted">Loading cadence data…</p>
+              <p v-else-if="!tt.track.value" class="empty text-muted">
+                No track samples for this activity.
+              </p>
+              <LapAnalysisBar
+                v-else
+                :source="cadenceLapSource"
+                :selected-index="cadenceLapIndex"
+                :range="cadenceRange"
+                :device-laps="deviceAnalysisLaps"
+                :detected-laps="detectedAnalysisLaps"
+                :total-duration="tt.totalDuration.value"
+                :xs="analysisXs"
+                :ys="fullTrackPoints.map(cadenceSpec.accessor)"
+                :unit="cadenceSpec.unit"
+                metric="Cadence"
+                :axis-inset="cadencePlotArea"
+                @update:source="cadenceLap.onSource"
+                @update:selected-index="cadenceLap.onIndex"
+              />
+            </section>
+          </template>
         </ExpandableCard>
 
         <ExpandableCard
-          v-if="lapCount > 0"
+          v-if="showLaps"
           id="card-laps"
           title="Laps"
           icon="fa-solid fa-flag-checkered"
         >
-          <LapTable :laps="workout.ride!.laps" embedded />
+          <template #actions>
+            <div class="segmented" role="tablist" aria-label="Laps view">
+              <button
+                type="button"
+                class="segmented-btn"
+                :class="{ active: activeLapsView === 'detected' }"
+                role="tab"
+                :aria-selected="activeLapsView === 'detected'"
+                :disabled="!detectedLaps.length"
+                @click="lapsView = 'detected'"
+              >
+                Automatic
+              </button>
+              <button
+                type="button"
+                class="segmented-btn"
+                :class="{ active: activeLapsView === 'device' }"
+                role="tab"
+                :aria-selected="activeLapsView === 'device'"
+                :disabled="!deviceLaps.length"
+                @click="lapsView = 'device'"
+              >
+                Manual
+              </button>
+            </div>
+          </template>
+          <LapTable :laps="visibleLaps" embedded />
         </ExpandableCard>
       </div>
     </div>
@@ -1253,29 +1549,10 @@ defineExpose({ save, setTitle });
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
-.overview-stats {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--numbers-10);
-}
-
 .notes-error {
   margin: var(--numbers-8) 0 0;
   color: var(--content-negative);
   font-size: var(--text-size-body-compact);
-}
-
-.overlay-note {
-  margin: 0 0 var(--numbers-8);
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
-}
-
-.overlay-note strong {
-  color: var(--content-secondary);
-  font-weight: var(--font-weight-semibold);
 }
 
 .heading-title {
@@ -1307,109 +1584,6 @@ defineExpose({ save, setTitle });
   color: var(--color-brand);
 }
 
-/* ---- Big / sub stats: first row = big block, second row = sub block ---- */
-.stats-inline {
-  display: flex;
-  width: 100%;
-  flex-direction: column;
-  container: workout-stats / inline-size;
-  gap: 0;
-}
-
-.stats-inline .stats-big {
-  display: grid;
-  padding: 0 0 var(--numbers-12);
-  border-bottom: var(--stroke-width-md) solid var(--border-muted);
-  margin: 0;
-  gap: var(--numbers-6) var(--numbers-6);
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.stats-inline .stats-sub {
-  display: grid;
-  padding: var(--numbers-12) 0 0;
-  margin: 0;
-  gap: var(--numbers-4) var(--numbers-6);
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.stat-big {
-  display: flex;
-  flex-direction: column;
-  gap: var(--numbers-1);
-}
-
-.stat-big .value {
-  color: var(--content-primary);
-  font-size: var(--text-size-stat);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--font-weight-normal);
-  letter-spacing: var(--tracking-tight);
-  line-height: var(--line-height-display);
-}
-
-.stat-big .value.accent {
-  color: var(--color-brand);
-}
-
-.stat-big .label {
-  display: inline-flex;
-  align-items: center;
-  color: var(--content-tertiary);
-  font-size: var(--text-size-tiny-md);
-  font-weight: var(--font-weight-semibold);
-  gap: var(--numbers-4);
-  letter-spacing: var(--tracking-badge);
-  text-transform: uppercase;
-}
-
-.stat-sub {
-  display: flex;
-  flex-direction: column;
-  gap: var(--numbers-1);
-}
-
-.stat-sub .value {
-  font-size: var(--text-size-base);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--font-weight-medium);
-}
-
-.stat-sub .label {
-  display: inline-flex;
-  align-items: center;
-  color: var(--content-tertiary);
-  font-size: var(--text-size-tiny);
-  font-weight: var(--font-weight-semibold);
-  gap: var(--numbers-4);
-  letter-spacing: var(--tracking-badge);
-  text-transform: uppercase;
-}
-
-.stats-inline .stat-big,
-.stats-inline .stat-sub {
-  min-width: 0;
-  text-align: center;
-}
-
-.stats-inline .stat-big .value,
-.stats-inline .stat-sub .value {
-  white-space: nowrap;
-}
-
-.stats-inline .stat-big .value {
-  font-size: var(--text-size-workout-stat-fluid);
-}
-
-.stats-inline .stat-sub .value {
-  font-size: var(--text-size-workout-stat-fluid-sm);
-}
-
-.stats-inline .stat-big .label,
-.stats-inline .stat-sub .label {
-  font-size: var(--text-size-micro-md);
-}
-
 /* ---- Overview "See more": map and plots ---- */
 .overview-details {
   display: flex;
@@ -1429,6 +1603,23 @@ defineExpose({ save, setTitle });
   color: var(--content-primary);
   font-size: var(--text-size-section-title);
   font-weight: var(--font-weight-semibold);
+}
+
+.reset-layout {
+  padding: var(--numbers-4) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--background-primary);
+  color: var(--content-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-caption);
+  white-space: nowrap;
+}
+
+.reset-layout:hover {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
 }
 
 .map-block {
@@ -1452,47 +1643,6 @@ defineExpose({ save, setTitle });
   justify-content: center;
   margin: 0;
   background: var(--background-tertiary);
-}
-
-/* ---- Avg / Max table ---- */
-.ride-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-size-tiny);
-  font-variant-numeric: tabular-nums;
-}
-
-.ride-table th,
-.ride-table td {
-  padding: var(--numbers-4) 0;
-  color: var(--content-primary);
-  font-weight: var(--font-weight-medium);
-  text-align: right;
-}
-
-.ride-table thead th {
-  padding-bottom: var(--numbers-4);
-  border-bottom: var(--stroke-width-md) solid var(--border-primary);
-  color: var(--content-tertiary);
-  font-size: var(--text-size-micro);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-badge);
-  text-transform: uppercase;
-}
-
-.ride-table tbody tr {
-  border-bottom: var(--stroke-width-md) solid var(--border-muted);
-}
-
-.ride-table .col-key {
-  width: 40%;
-  color: var(--content-secondary);
-  font-weight: var(--font-weight-medium);
-  text-align: left;
-}
-
-.ride-table thead .col-key {
-  border-bottom-color: transparent;
 }
 
 /* ---- Analysis plots ---- */
@@ -1539,6 +1689,16 @@ defineExpose({ save, setTitle });
   filter: brightness(1.05);
 }
 
+.segmented-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.segmented-btn:disabled:not(.active):hover {
+  background: transparent;
+  filter: none;
+}
+
 .empty {
   margin: 0;
   color: var(--content-tertiary);
@@ -1558,24 +1718,6 @@ defineExpose({ save, setTitle });
 @media (width <= 640px) {
   .map-block :deep(.route-map) {
     min-height: 240px;
-  }
-}
-
-/* Below this, four columns squeeze the base size down far enough that the
- * derived sub value collapses to the size of its own label, so trade columns
- * for width: doubling the cell width roughly doubles the base coefficient.
- * The `-sm` derivation is restated because a derived property reads the base as
- * of its own declaration, so the root one still holds `4.6cqi`.
- * The container cannot be the subject of its own query, hence the two grids. */
-@container workout-stats (width < 380px) {
-  .stats-inline .stats-big,
-  .stats-inline .stats-sub {
-    --text-size-workout-stat-fluid: clamp(var(--numbers-14), 9cqi, var(--numbers-22));
-    --text-size-workout-stat-fluid-sm: calc(
-      var(--text-size-workout-stat-fluid) * var(--text-scale-workout-stat-sub)
-    );
-
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 </style>

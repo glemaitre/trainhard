@@ -131,6 +131,10 @@ export interface WorkoutSummary {
 
 export interface Lap {
   lap_index: number;
+  start_t?: number | null;
+  end_t?: number | null;
+  /** Detected intervals only: identical prescribed steps share this id. */
+  step_group?: number | null;
   total_elapsed_time_s: number | null;
   total_distance_m: number | null;
   avg_heart_rate: number | null;
@@ -199,6 +203,11 @@ export interface Track {
   has_gps: boolean;
   bounds: TrackBounds | null;
   available_metrics: string[];
+  layout_offset_s?: number;
+  layout_match_score?: number | null;
+  layout_matched?: boolean;
+  layout_default_power_watts?: number | null;
+  detected_laps?: Lap[];
 }
 
 export interface RidePowerCurvePoint {
@@ -544,6 +553,9 @@ export interface WorkoutDetail {
   template_name: string | null;
   template_group: TemplateGroup | null;
   planned_workout_id: number | null;
+  /** The layout the ride is aligned against: own override, else plan, else template. */
+  block_layout: BlockLayout | null;
+  block_layout_overridden: boolean;
   total_time_planned_h: number | null;
   distance_planned_m: number | null;
   tss_planned: number | null;
@@ -759,7 +771,13 @@ export const api = {
   workout: (workoutId: number) => get<WorkoutDetail>(`/api/workouts/${workoutId}`),
   patchWorkout: (
     workoutId: number,
-    body: { title?: string | null; description?: string | null; template_id?: string | null }
+    body: {
+      title?: string | null;
+      description?: string | null;
+      template_id?: string | null;
+      /** Null clears the override and falls back to the plan or the template. */
+      block_layout?: BlockLayout | null;
+    }
   ) => patchJsonBody<WorkoutDetail>(`/api/workouts/${workoutId}`, body),
   deleteWorkout: (workoutId: number) => deleteRequest(`/api/workouts/${workoutId}`),
   track: (workoutId: number, maxPoints = 2000) =>

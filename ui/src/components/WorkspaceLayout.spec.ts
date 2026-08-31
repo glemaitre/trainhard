@@ -66,6 +66,19 @@ describe("WorkspaceLayout", () => {
     expect(wrapper.get(".workspace-main .content").text()).toBe("Body");
   });
 
+  it("renders a custom detail control beside the heading", () => {
+    stubViewport(false);
+    const wrapper = mount(WorkspaceLayout, {
+      props: { activeTab: "training", items, heading: "Sweet spot" },
+      slots: {
+        default: '<p class="content">Body</p>',
+        detail: '<button class="date-control">Sun, Aug 23, 2026</button>',
+      },
+    });
+
+    expect(wrapper.get(".bar-detail .date-control").text()).toBe("Sun, Aug 23, 2026");
+  });
+
   it("shows only the active tab children in the panel, open by default on desktop", () => {
     stubViewport(false);
     const wrapper = mountLayout();

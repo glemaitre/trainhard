@@ -1,10 +1,18 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import CalendarEntry from "./CalendarEntry.vue";
 
 function mountEntry(props: InstanceType<typeof CalendarEntry>["$props"]) {
-  return mount(CalendarEntry, { props });
+  return mount(CalendarEntry, { props, attachTo: document.body });
 }
+
+async function openActions(wrapper: ReturnType<typeof mountEntry>) {
+  await wrapper.get('[aria-label="More actions"]').trigger("click");
+}
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
 
 describe("CalendarEntry", () => {
   it("shows title, distance, duration and TSS on a planned session", () => {
@@ -61,9 +69,31 @@ describe("CalendarEntry", () => {
     expect(wrapper.emitted("open")).toHaveLength(2);
   });
 
+  it("opens the overflow menu without opening the session", async () => {
+    const wrapper = mountEntry({ kind: "planned", label: "Endurance 2h" });
+
+    await openActions(wrapper);
+
+    expect(wrapper.get('[role="menu"]').text()).toContain("Duplicate");
+    expect(wrapper.get('[role="menu"]').text()).toContain("Remove planned workout");
+    expect(wrapper.emitted("open")).toBeUndefined();
+  });
+
+  it("duplicates from the overflow menu without opening the session", async () => {
+    const wrapper = mountEntry({ kind: "planned", label: "Endurance 2h" });
+
+    await openActions(wrapper);
+    await wrapper.get('[role="menuitem"]').trigger("click");
+
+    expect(wrapper.emitted("duplicate")).toHaveLength(1);
+    expect(wrapper.emitted("remove")).toBeUndefined();
+    expect(wrapper.emitted("open")).toBeUndefined();
+  });
+
   it("offers removal on a plan that has no ride yet", async () => {
     const wrapper = mountEntry({ kind: "planned", label: "Endurance 2h" });
 
+    await openActions(wrapper);
     await wrapper.get('[aria-label="Remove planned workout"]').trigger("click");
 
     expect(wrapper.emitted("remove")).toHaveLength(1);
@@ -83,6 +113,7 @@ describe("CalendarEntry", () => {
     expect(wrapper.get('[aria-label="Completed"]').classes()).toContain("fa-circle-check");
     expect(wrapper.get(".stats").text()).toContain("12");
     expect(wrapper.get(".stats").text()).toContain("28");
+    await openActions(wrapper);
     await wrapper.get('[aria-label="Remove completed workout"]').trigger("click");
     expect(wrapper.emitted("remove")).toHaveLength(1);
     expect(wrapper.emitted("open")).toBeUndefined();
@@ -95,6 +126,7 @@ describe("CalendarEntry", () => {
       tss: 92,
     });
 
+    await openActions(wrapper);
     await wrapper.get('[aria-label="Unlink planned workout"]').trigger("click");
     expect(wrapper.emitted("remove")).toHaveLength(1);
     expect(wrapper.emitted("open")).toBeUndefined();

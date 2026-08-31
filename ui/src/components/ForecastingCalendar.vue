@@ -7,6 +7,7 @@ import type {
   WorkoutTemplate,
 } from "../lib/api";
 import { workoutTss, type ActivityDescriptor } from "../lib/activity";
+import { plannedToDraft, workoutToDraft, type CalendarDraftPrefill } from "../lib/calendarDraft";
 import CalendarEntry from "./CalendarEntry.vue";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import ResizablePlot from "./ResizablePlot.vue";
@@ -57,6 +58,7 @@ const anchorIndex = ref(0);
 const initialLoading = ref(true);
 const error = ref<string | null>(null);
 const pickerDay = ref<string | null>(null);
+const pickerPrefill = ref<CalendarDraftPrefill | null>(null);
 const pendingDelete = ref<PendingDelete | null>(null);
 const entryHeight = ref(ENTRY_HEIGHT);
 const scroller = ref<HTMLElement | null>(null);
@@ -460,7 +462,24 @@ function openActivity(activity: ActivityDescriptor) {
 }
 
 function onCellClick(c: Cell) {
+  pickerPrefill.value = null;
   pickerDay.value = c.iso;
+}
+
+function closePicker() {
+  pickerDay.value = null;
+  pickerPrefill.value = null;
+}
+
+function requestDuplicatePlanned(p: PlannedWorkout) {
+  pickerPrefill.value = plannedToDraft(p);
+  pickerDay.value = p.planned_day;
+}
+
+function requestDuplicateActual(w: WorkoutSummary) {
+  if (!w.workout_day) return;
+  pickerPrefill.value = workoutToDraft(w);
+  pickerDay.value = w.workout_day;
 }
 async function reloadSpan() {
   const { start, end } = spanBounds();
@@ -469,7 +488,7 @@ async function reloadSpan() {
   scrollToIndex(anchorIndex.value, true);
 }
 async function onCreated() {
-  pickerDay.value = null;
+  closePicker();
   await reloadSpan();
   emit("changed");
 }
@@ -553,6 +572,7 @@ defineExpose({ reload: reloadSpan });
                 :planned-tss="p.estimated_tss"
                 :group="p.template_group"
                 @open="openActivity(plannedActivity(p))"
+                @duplicate="requestDuplicatePlanned(p)"
                 @remove="requestRemoveMatched(p)"
               />
               <CalendarEntry
@@ -565,6 +585,7 @@ defineExpose({ reload: reloadSpan });
                 :tss="p.estimated_tss"
                 :group="p.template_group"
                 @open="openActivity(plannedActivity(p))"
+                @duplicate="requestDuplicatePlanned(p)"
                 @remove="requestRemovePlanned(p)"
               />
               <CalendarEntry
@@ -577,6 +598,7 @@ defineExpose({ reload: reloadSpan });
                 :tss="rideTss(w)"
                 :group="w.template_group"
                 @open="openActivity(workoutActivity(w))"
+                @duplicate="requestDuplicateActual(w)"
                 @remove="requestRemoveActual(w)"
               />
             </div>
@@ -596,11 +618,12 @@ defineExpose({ reload: reloadSpan });
     <TemplatePickerModal
       :open="pickerDay != null"
       :day="pickerDay"
+      :prefill="pickerPrefill"
       :load-templates="loadTemplates"
       :create-planned="createPlanned"
       :ftp-watts="ftpWatts"
       :map-watts="mapWatts"
-      @cancel="pickerDay = null"
+      @cancel="closePicker"
       @created="onCreated"
     />
     <ConfirmDialog

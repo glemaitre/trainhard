@@ -7,7 +7,7 @@ import { nearestPointByT } from "./track";
  * and a chart-hover→GPS-cursor mapping. Returned refs are reactive so the
  * caller can use them directly in templates.
  */
-export function useTrack(workoutId: MaybeRefOrGetter<number>) {
+export function useTrack(workoutId: MaybeRefOrGetter<number | null | undefined>) {
   const track = ref<Track | null>(null);
   const loading = ref(true);
   const error = ref<string | null>(null);
@@ -16,14 +16,20 @@ export function useTrack(workoutId: MaybeRefOrGetter<number>) {
   let loadToken = 0;
 
   async function load() {
+    const id = toValue(workoutId);
     const token = ++loadToken;
-    loading.value = true;
-    error.value = null;
     range.value = null;
     hoverT.value = null;
     track.value = null;
+    if (id == null || id <= 0) {
+      loading.value = false;
+      error.value = null;
+      return;
+    }
+    loading.value = true;
+    error.value = null;
     try {
-      const next = await api.track(toValue(workoutId));
+      const next = await api.track(id);
       if (token !== loadToken) return;
       track.value = next;
     } catch (e) {

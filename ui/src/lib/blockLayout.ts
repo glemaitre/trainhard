@@ -131,22 +131,39 @@ export function blockLayoutShade(pctFtp: number): number {
   return SHADE_FLOOR_OPACITY + (1 - SHADE_FLOOR_OPACITY) * clamped;
 }
 
-export function powerTargetLabel(target: PowerTarget): string {
-  if (target.basis === "free") return "Free";
-  const midpoint = powerMidpoint(target);
-  if (target.basis === "watts") return `${Math.round(midpoint ?? 0)} W`;
-  const system = target.basis === "ftp" ? "coggan" : "grappe";
+function zoneLabel(system: "coggan" | "grappe", fraction: number): string | null {
   const zone = POWER_ZONE_ROWS.find((row) => {
     const spec = row[system];
     return (
-      midpoint != null &&
-      (spec.lower == null || midpoint >= spec.lower) &&
-      (spec.upper == null || midpoint <= spec.upper)
+      (spec.lower == null || fraction >= spec.lower) &&
+      (spec.upper == null || fraction <= spec.upper)
     );
   });
-  if (!zone) return target.basis.toUpperCase();
+  if (!zone) return null;
   const name = system === "grappe" ? zone.grappe.englishName : zone.label;
   return `${zone[system].key} · ${name}`;
+}
+
+export function powerTargetLabel(
+  target: PowerTarget,
+  ftpWatts?: number | null,
+  mapWatts?: number | null
+): string {
+  if (target.basis === "free") return "Free";
+  const midpoint = powerMidpoint(target);
+  if (midpoint == null) return target.basis === "watts" ? "0 W" : target.basis.toUpperCase();
+  if (target.basis === "watts") {
+    const fraction =
+      mapWatts != null && mapWatts > 0
+        ? midpoint / mapWatts
+        : ftpWatts != null && ftpWatts > 0
+          ? (midpoint * FTP_OVER_MAP) / ftpWatts
+          : null;
+    if (fraction == null) return `${Math.round(midpoint)} W`;
+    return zoneLabel("grappe", fraction) ?? `${Math.round(midpoint)} W`;
+  }
+  const system = target.basis === "ftp" ? "coggan" : "grappe";
+  return zoneLabel(system, midpoint) ?? target.basis.toUpperCase();
 }
 
 export function stepDurationS(step: BlockLayoutStep): number {
@@ -311,13 +328,16 @@ export function estimateBlockLayout(steps: ExpandedBlockLayoutStep[]) {
   };
 }
 
-export function blockLayoutOverlay(steps: ExpandedBlockLayoutStep[]): {
+export function blockLayoutOverlay(
+  steps: ExpandedBlockLayoutStep[],
+  offsetS = 0
+): {
   xs: number[];
   ys: (number | null)[];
 } {
   const xs: number[] = [];
   const ys: (number | null)[] = [];
-  let t = 0;
+  let t = offsetS;
   for (const step of steps) {
     xs.push(t);
     ys.push(step.resolved_watts);
@@ -328,17 +348,70 @@ export function blockLayoutOverlay(steps: ExpandedBlockLayoutStep[]): {
   return { xs, ys };
 }
 
+export function extendBlockLayoutPowerOverlay(
+  overlay: { xs: number[]; ys: (number | null)[] },
+  defaultWatts: number | null,
+  totalDurationS: number
+): { xs: number[]; ys: (number | null)[] } {
+  if (defaultWatts == null || !overlay.xs.length || totalDurationS <= 0) return overlay;
+  const xs = [...overlay.xs];
+  const ys = [...overlay.ys];
+  const start = xs[0];
+  const end = xs.at(-1)!;
+  if (start > 0) {
+    xs.unshift(0, start);
+    ys.unshift(defaultWatts, defaultWatts);
+  }
+  if (end < totalDurationS) {
+    xs.push(end, totalDurationS);
+    ys.push(defaultWatts, defaultWatts);
+  }
+  return { xs, ys };
+}
+
+function cadenceTargetRpm(step: ExpandedBlockLayoutStep): number | null {
+  const cadence = step.cadence;
+  if (!cadence) return null;
+  if (cadence.target != null) return cadence.target;
+  if (cadence.min != null && cadence.max != null) return (cadence.min + cadence.max) / 2;
+  return cadence.min ?? cadence.max ?? null;
+}
+
+export function blockLayoutCadenceOverlay(
+  steps: ExpandedBlockLayoutStep[],
+  offsetS = 0
+): {
+  xs: number[];
+  ys: (number | null)[];
+} {
+  const xs: number[] = [];
+  const ys: (number | null)[] = [];
+  let t = offsetS;
+  for (const step of steps) {
+    const cadence = cadenceTargetRpm(step);
+    xs.push(t);
+    ys.push(cadence);
+    t += step.duration_s;
+    xs.push(t);
+    ys.push(cadence);
+  }
+  return { xs, ys };
+}
+
 export function blockLayoutCompliance(
   steps: ExpandedBlockLayoutStep[],
-  points: TrackPoint[]
+  points: TrackPoint[],
+  offsetS = 0
 ): number | null {
   const scored = points.filter((point) => point.t != null && point.power != null);
   if (!scored.length) return null;
   let hits = 0;
   let counted = 0;
+  const end = offsetS + steps.reduce((sum, step) => sum + step.duration_s, 0);
   for (const point of scored) {
     const t = point.t!;
-    let cursor = 0;
+    if (t < offsetS || t >= end) continue;
+    let cursor = offsetS;
     const step = steps.find((item) => {
       const next = cursor + item.duration_s;
       const inside = t >= cursor && t < next;
@@ -423,13 +496,24 @@ function formatRange(
   return null;
 }
 
-function formatStepPower(step: BlockLayoutStep): string {
-  const start = formatPowerTarget(step.power);
-  return step.power_end ? `${start} → ${formatPowerTarget(step.power_end)}` : start;
+export type BlockLayoutThresholds = {
+  ftpWatts?: number | null;
+  mapWatts?: number | null;
+};
+
+function formatStepPower(step: BlockLayoutStep, thresholds?: BlockLayoutThresholds): string {
+  const start = formatPowerTarget(step.power, thresholds?.ftpWatts, thresholds?.mapWatts);
+  return step.power_end
+    ? `${start} → ${formatPowerTarget(step.power_end, thresholds?.ftpWatts, thresholds?.mapWatts)}`
+    : start;
 }
 
-function stepDetails(step: BlockLayoutStep, zone: string): string[] {
-  const power = formatStepPower(step);
+function stepDetails(
+  step: BlockLayoutStep,
+  zone: string,
+  thresholds?: BlockLayoutThresholds
+): string[] {
+  const power = formatStepPower(step, thresholds);
   const details = [formatEnd(step)];
   // A watts target reads identically as a zone name, so it is not repeated.
   if (power !== zone) details.push(`power ${power}`);
@@ -443,12 +527,12 @@ function stepDetails(step: BlockLayoutStep, zone: string): string[] {
   return details;
 }
 
-function nodeSummary(node: BlockLayoutNode): string {
+function nodeSummary(node: BlockLayoutNode, thresholds?: BlockLayoutThresholds): string {
   if (node.type === "repeat") {
-    return `${node.count}× (${node.nodes.map(nodeSummary).join(", ")})`;
+    return `${node.count}× (${node.nodes.map((child) => nodeSummary(child, thresholds)).join(", ")})`;
   }
-  const zone = powerTargetLabel(node.power);
-  const power = formatStepPower(node);
+  const zone = powerTargetLabel(node.power, thresholds?.ftpWatts, thresholds?.mapWatts);
+  const power = formatStepPower(node, thresholds);
   const cadence = node.cadence ? formatRange(node.cadence, "rpm") : null;
   const heartRate = node.hr ? formatRange(node.hr, "bpm") : null;
   return [
@@ -461,14 +545,21 @@ function nodeSummary(node: BlockLayoutNode): string {
     .join(" · ");
 }
 
-function markdownNodes(nodes: BlockLayoutNode[], depth = 0): string[] {
+function markdownNodes(
+  nodes: BlockLayoutNode[],
+  depth = 0,
+  thresholds?: BlockLayoutThresholds
+): string[] {
   const indent = "  ".repeat(depth);
   return nodes.flatMap((node) => {
     if (node.type === "repeat") {
-      return [`${indent}- **Repeat ${node.count}×**`, ...markdownNodes(node.nodes, depth + 1)];
+      return [
+        `${indent}- **Repeat ${node.count}×**`,
+        ...markdownNodes(node.nodes, depth + 1, thresholds),
+      ];
     }
-    const zone = powerTargetLabel(node.power);
-    return [`${indent}- **${zone}** — ${stepDetails(node, zone).join("; ")}`];
+    const zone = powerTargetLabel(node.power, thresholds?.ftpWatts, thresholds?.mapWatts);
+    return [`${indent}- **${zone}** — ${stepDetails(node, zone, thresholds).join("; ")}`];
   });
 }
 
@@ -477,13 +568,24 @@ function markdownNodes(nodes: BlockLayoutNode[], depth = 0): string[] {
  * list shown in full. Every name comes from the power zone, since layouts carry
  * no stored step text.
  */
-export function describeBlockLayout(blockLayout: BlockLayout): BlockLayoutDescription {
-  const bullets = markdownNodes(blockLayout.nodes);
+export function describeBlockLayout(
+  blockLayout: BlockLayout,
+  thresholds: BlockLayoutThresholds = {}
+): BlockLayoutDescription {
+  const bullets = markdownNodes(blockLayout.nodes, 0, thresholds);
   if (blockLayout.default_power) {
-    bullets.push(`- **Default power** — ${formatPowerTarget(blockLayout.default_power)}`);
+    bullets.push(
+      `- **Default power** — ${formatPowerTarget(
+        blockLayout.default_power,
+        thresholds.ftpWatts,
+        thresholds.mapWatts
+      )}`
+    );
   }
   return {
-    summary: blockLayout.nodes.map(nodeSummary).join(" → ") || "No structured blocks",
+    summary:
+      blockLayout.nodes.map((node) => nodeSummary(node, thresholds)).join(" → ") ||
+      "No structured blocks",
     markdown: bullets.join("\n"),
   };
 }
@@ -492,8 +594,10 @@ export function notesFromLayoutIfGenerated(
   layout: BlockLayout | undefined,
   notesAreGenerated: boolean,
   notesChanged: boolean,
-  notes: string | null
+  notes: string | null,
+  thresholds: BlockLayoutThresholds = {}
 ): string | null {
-  if (notesAreGenerated && !notesChanged && layout) return describeBlockLayout(layout).markdown;
+  if (notesAreGenerated && !notesChanged && layout)
+    return describeBlockLayout(layout, thresholds).markdown;
   return notes;
 }

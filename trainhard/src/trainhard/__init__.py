@@ -3,7 +3,13 @@
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
-from trainhard.analytics import compute_hr_curve, compute_pmc, compute_power_curve
+from trainhard.analytics import (
+    align_series,
+    compute_hr_curve,
+    compute_pmc,
+    compute_power_curve,
+    summarize_windows,
+)
 from trainhard.io import parse_activity, parse_activity_from_bytes
 
 try:
@@ -13,9 +19,11 @@ except PackageNotFoundError:
 
 __all__ = [
     "__version__",
+    "align_series",
     "compute_hr_curve",
     "compute_pmc",
     "compute_power_curve",
     "parse_activity",
     "parse_activity_from_bytes",
+    "summarize_windows",
 ]

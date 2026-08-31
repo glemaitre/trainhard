@@ -39,7 +39,11 @@ Data flow: CLI or HTTP → ingest use case → `TPClient` → upsert ORM rows �
 
 Auth: OIDC (Ory Hydra) with HttpOnly cookies, plus user API keys. TrainingPeaks is optional, linked via `athletes.tp_athlete_id`. Coaches store an encrypted `Production_tpAuth` cookie. No SMTP — invite links are copied by hand.
 
-Schema changes: Alembic revision under `migrations/versions/`. API startup runs `alembic upgrade head`. Destructive reset: `pixi run down` then `pixi run clean` (volumes) and `pixi run up`.
+Schema changes: Alembic revision under `migrations/versions/`. API startup
+runs `alembic upgrade head`, but skips (does not stamp) unfinished revisions
+whose `upgrade()` is still `pass` or `raise NotImplementedError`. Fill in
+`upgrade()` before expecting the new schema. Destructive reset: `pixi run down`
+then `pixi run clean` (volumes) and `pixi run up`.
 
 ## Tests
 

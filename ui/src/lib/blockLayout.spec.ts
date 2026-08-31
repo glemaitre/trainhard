@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  blockLayoutCadenceOverlay,
   describeBlockLayout,
   estimateBlockLayout,
   expandBlockLayout,
+  extendBlockLayoutPowerOverlay,
   blockLayoutCompliance,
+  blockLayoutOverlay,
   blockLayoutShade,
   normalizePowerTarget,
   timeStep,
+  powerTargetLabel,
 } from "./blockLayout";
 import type { BlockLayout } from "./api";
 
@@ -210,6 +214,25 @@ describe("describeBlockLayout", () => {
     );
   });
 
+  it("names a watts step from its Grappe zone when MAP is known", () => {
+    const description = describeBlockLayout(
+      {
+        nodes: [timeStep(600, "watts", 400)],
+        duration_behavior: "fill",
+        default_power: { basis: "map", value: 0.575 },
+      },
+      { mapWatts: 400 }
+    );
+
+    expect(description.summary).toBe("10m I5 · PMA / VO₂max · 400 W");
+    expect(description.markdown).toBe(
+      [
+        "- **I5 · PMA / VO₂max** — 10m; power 400 W",
+        "- **Default power** — 57.5% MAP · 230 W",
+      ].join("\n")
+    );
+  });
+
   it("names every bullet from its zone without repeating the summary line", () => {
     const description = describeBlockLayout({
       nodes: [timeStep(3600, "map", 0.45, { cadence: { target: 90, min: null, max: null } })],
@@ -241,6 +264,24 @@ describe("describeBlockLayout", () => {
   });
 });
 
+describe("powerTargetLabel", () => {
+  it("labels watts from Grappe when MAP is set", () => {
+    expect(powerTargetLabel({ basis: "watts", value: 240 }, 300, 400)).toBe(
+      "I2 · Fundamental Endurance"
+    );
+  });
+
+  it("estimates MAP from FTP when MAP is missing", () => {
+    expect(powerTargetLabel({ basis: "watts", value: 240 }, 300, null)).toBe(
+      "I2 · Fundamental Endurance"
+    );
+  });
+
+  it("keeps a watt string when no threshold is available", () => {
+    expect(powerTargetLabel({ basis: "watts", value: 240 })).toBe("240 W");
+  });
+});
+
 describe("blockLayoutShade", () => {
   it("separates the endurance intensities an old wide scale flattened", () => {
     // 10% of FTP apart, the spacing typical of endurance steps.
@@ -251,6 +292,56 @@ describe("blockLayoutShade", () => {
     expect(blockLayoutShade(0.2)).toBe(blockLayoutShade(0.4));
     expect(blockLayoutShade(1.2)).toBe(1);
     expect(blockLayoutShade(1.6)).toBe(1);
+  });
+});
+
+describe("blockLayoutOverlay", () => {
+  it("shifts the profile when the layout does not start at t=0", () => {
+    const steps = expandBlockLayout(recipe, { ftpWatts: 200 });
+    expect(blockLayoutOverlay(steps, 15).xs[0]).toBe(15);
+  });
+
+  it("extends the default target before and after an aligned profile", () => {
+    expect(
+      extendBlockLayoutPowerOverlay({ xs: [30, 40, 40, 50], ys: [200, 200, 100, 100] }, 120, 80)
+    ).toEqual({
+      xs: [0, 30, 30, 40, 40, 50, 50, 80],
+      ys: [120, 120, 200, 200, 100, 100, 120, 120],
+    });
+  });
+});
+
+describe("blockLayoutCadenceOverlay", () => {
+  it("uses targets, range midpoints, missing values, and the alignment offset", () => {
+    const steps = expandBlockLayout({
+      nodes: [
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 10 },
+          power: { basis: "ftp", value: 0.8 },
+          cadence: { target: 95, min: null, max: null },
+        },
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 20 },
+          power: { basis: "ftp", value: 0.6 },
+          cadence: { target: null, min: 70, max: 80 },
+        },
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 5 },
+          power: { basis: "ftp", value: 0.5 },
+          cadence: null,
+        },
+      ],
+      duration_behavior: "fill",
+      default_power: { basis: "ftp", value: 0.5 },
+    });
+
+    expect(blockLayoutCadenceOverlay(steps, 30)).toEqual({
+      xs: [30, 40, 40, 60, 60, 65],
+      ys: [95, 95, 75, 75, null, null],
+    });
   });
 });
 
@@ -284,5 +375,40 @@ describe("blockLayoutCompliance", () => {
       },
     ]);
     expect(hit).toBe(0.5);
+  });
+
+  it("scores only samples inside a shifted layout window", () => {
+    const steps = expandBlockLayout(recipe, { ftpWatts: 200 });
+    const hit = blockLayoutCompliance(
+      steps,
+      [
+        {
+          t: 10,
+          d: null,
+          lat: null,
+          lng: null,
+          alt: null,
+          speed: null,
+          power: 200,
+          hr: null,
+          cadence: null,
+          temp: null,
+        },
+        {
+          t: 610,
+          d: null,
+          lat: null,
+          lng: null,
+          alt: null,
+          speed: null,
+          power: 200,
+          hr: null,
+          cadence: null,
+          temp: null,
+        },
+      ],
+      600
+    );
+    expect(hit).toBe(1);
   });
 });

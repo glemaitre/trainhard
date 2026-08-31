@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter, type RouteLocationRaw } from "vue-router";
+import DateInput from "../../components/DateInput.vue";
 import DrawerToolbar from "../../components/DrawerToolbar.vue";
 import SideDrawer from "../../components/SideDrawer.vue";
 import type { ActivityDescriptor } from "../../lib/activity";
@@ -26,6 +27,7 @@ const copied = ref(false);
 const detail = ref<{
   save: () => Promise<void>;
   setTitle: (value: string) => void;
+  setDay?: (value: string) => void;
   beginEdit?: () => void;
 } | null>(null);
 const editable = ref(false);
@@ -34,6 +36,7 @@ const detailTitle = ref("");
 const canSave = ref(false);
 const saving = ref(false);
 const dirty = ref(false);
+const plannedDay = ref(props.activity?.day ?? "");
 /** Start time from the loaded workout; the calendar only knows the day. */
 const loadedWhenLabel = ref("");
 let copyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -42,7 +45,12 @@ const index = computed(() =>
   props.activity ? props.activities.findIndex((item) => item.key === props.activity?.key) : -1
 );
 const whenLabel = computed(
-  () => loadedWhenLabel.value || fmtActivityWhen(null, props.activity?.day)
+  () =>
+    loadedWhenLabel.value ||
+    fmtActivityWhen(
+      null,
+      props.activity?.kind === "planned" ? plannedDay.value : props.activity?.day
+    )
 );
 const hasPrevious = computed(() => index.value > 0);
 const hasNext = computed(() => index.value >= 0 && index.value < props.activities.length - 1);
@@ -110,6 +118,7 @@ watch(
     canSave.value = false;
     saving.value = false;
     dirty.value = false;
+    plannedDay.value = props.activity?.day ?? "";
   }
 );
 
@@ -165,7 +174,16 @@ onBeforeUnmount(() => {
         <strong v-else :class="{ editable }" @click="onHeadingClick">
           {{ headingTitle }}
         </strong>
-        <span class="when">{{ whenLabel }}</span>
+        <DateInput
+          v-if="activity.kind === 'planned'"
+          :model-value="plannedDay"
+          class="when"
+          :label="whenLabel"
+          :disabled="!editable"
+          aria-label="Workout date"
+          @update:model-value="detail?.setDay?.($event)"
+        />
+        <span v-else class="when">{{ whenLabel }}</span>
       </div>
     </template>
 
@@ -180,6 +198,7 @@ onBeforeUnmount(() => {
       @update:editable="editable = $event"
       @update:editing="editingTitle = $event"
       @update:title="detailTitle = $event"
+      @update:day="plannedDay = $event"
       @update:can-save="canSave = $event"
       @update:saving="saving = $event"
       @update:dirty="dirty = $event"

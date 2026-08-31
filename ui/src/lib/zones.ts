@@ -77,7 +77,7 @@ export const POWER_ZONE_ROWS: PowerZoneRow[] = [
       lower: 0.75,
       upper: 0.85,
       frenchName: "Intensité critique",
-      englishName: "Threshold (SV2)",
+      englishName: "Threshold",
     },
   },
   {

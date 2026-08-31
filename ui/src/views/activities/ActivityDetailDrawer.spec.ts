@@ -59,6 +59,7 @@ async function mountDrawer(activity = activities[0]) {
           emits: [
             "update:editing",
             "update:title",
+            "update:day",
             "update:editable",
             "update:canSave",
             "update:dirty",
@@ -72,6 +73,7 @@ async function mountDrawer(activity = activities[0]) {
               emit: (
                 event:
                   | "update:title"
+                  | "update:day"
                   | "update:editable"
                   | "update:canSave"
                   | "update:dirty"
@@ -84,6 +86,7 @@ async function mountDrawer(activity = activities[0]) {
             expose({
               save: () => Promise.resolve(),
               setTitle: (value: string) => emit("update:title", value),
+              setDay: (value: string) => emit("update:day", value),
               beginEdit: () => emit("update:editing", true),
             });
             emit("update:title", "Sweet spot");
@@ -217,8 +220,34 @@ describe("ActivityDetailDrawer", () => {
     await mountDrawer();
 
     const when = document.body.querySelector(".drawer-title .when")!;
-    expect(when.textContent).toContain("2026");
-    expect(when.textContent).not.toContain(":");
+    expect(when.textContent).toContain("Sun, Aug 23, 2026");
+  });
+
+  it("changes an editable planned day from the drawer header calendar", async () => {
+    const { wrapper } = await mountDrawer();
+    const trigger = document.body.querySelector(".drawer-title .date-trigger")!;
+    const field = document.body.querySelector<HTMLInputElement>(".drawer-title .date-field")!;
+
+    expect(trigger.textContent).toContain("Sun, Aug 23, 2026");
+    field.value = "2026-09-01";
+    field.dispatchEvent(new Event("change"));
+    await flushPromises();
+
+    expect(
+      wrapper.findComponent({ name: "PlannedSessionDetail" }).emitted("update:day")
+    ).toContainEqual(["2026-09-01"]);
+    expect(document.body.querySelector(".drawer-title .date-trigger")?.textContent).toContain(
+      "Tue, Sep 1, 2026"
+    );
+  });
+
+  it("keeps completed activity dates as read-only text", async () => {
+    await mountDrawer(activities[1]);
+
+    expect(document.body.querySelector(".drawer-title .date-trigger")).toBeNull();
+    expect(document.body.querySelector(".drawer-title .when")?.textContent).toContain(
+      "Mon, Aug 24, 2026"
+    );
   });
 
   it("expands to the canonical planned-session page", async () => {

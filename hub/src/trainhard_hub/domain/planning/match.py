@@ -98,6 +98,11 @@ def match_workouts_to_plans(
         if len(plans) == 1 and len(unmatched) == 1:
             plans[0].completed_workout_id = unmatched[0].workout_id
             linked_ids.add(unmatched[0].workout_id)
+            session.flush()
+            session.expire(unmatched[0], ["fulfilling_plan"])
+            from trainhard_hub.domain.workouts.align import persist_detected_intervals_from_file
+
+            persist_detected_intervals_from_file(session, unmatched[0])
             continue
         if plans and unmatched:
             ambiguities.append(

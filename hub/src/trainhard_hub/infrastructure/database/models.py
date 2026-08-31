@@ -250,6 +250,9 @@ class Workout(Base):
     title: Mapped[str | None] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
     template_id: Mapped[str | None] = mapped_column(String(80))
+    # Per-ride override of the prescribed layout; wins over the plan snapshot
+    # and the catalog template when aligning the recorded activity.
+    block_layout: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     sport: Mapped[str | None] = mapped_column(String(40), index=True)
     workout_type_family_id: Mapped[int | None] = mapped_column(Integer)
     workout_type_value_id: Mapped[int | None] = mapped_column(Integer)
@@ -354,8 +357,19 @@ class Ride(Base):
 
     raw_session: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
+    layout_offset_s: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    layout_match_score: Mapped[float | None] = mapped_column(Float)
+    layout_matched: Mapped[bool | None] = mapped_column(Boolean)
+    layout_default_power_watts: Mapped[float | None] = mapped_column(Float)
+    layout_fingerprint: Mapped[str | None] = mapped_column(String(64))
+
     workout: Mapped[Workout] = relationship(back_populates="rides")
     laps: Mapped[list[RideLap]] = relationship(back_populates="ride", cascade="all, delete-orphan")
+    detected_laps: Mapped[list[RideDetectedLap]] = relationship(
+        back_populates="ride",
+        cascade="all, delete-orphan",
+        order_by="RideDetectedLap.lap_index",
+    )
     power_curve: Mapped[list[RidePowerCurve]] = relationship(
         back_populates="ride", cascade="all, delete-orphan"
     )
@@ -441,6 +455,34 @@ class RideLap(Base):
     raw_lap: Mapped[dict[str, Any] | None] = mapped_column(JSON)
 
     ride: Mapped[Ride] = relationship(back_populates="laps")
+
+
+class RideDetectedLap(Base):
+    """One row per aligned prescribed-step window (not a FIT lap message)."""
+
+    __tablename__ = "ride_detected_laps"
+    __table_args__ = (UniqueConstraint("ride_id", "lap_index"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ride_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("rides.id", ondelete="CASCADE"), index=True
+    )
+    lap_index: Mapped[int] = mapped_column(Integer)
+    start_t: Mapped[float | None] = mapped_column(Float)
+    end_t: Mapped[float | None] = mapped_column(Float)
+    step_group: Mapped[int | None] = mapped_column(Integer)
+    total_elapsed_time_s: Mapped[float | None] = mapped_column(Float)
+    total_distance_m: Mapped[float | None] = mapped_column(Float)
+    avg_heart_rate: Mapped[float | None] = mapped_column(Float)
+    max_heart_rate: Mapped[float | None] = mapped_column(Float)
+    avg_power: Mapped[float | None] = mapped_column(Float)
+    max_power: Mapped[float | None] = mapped_column(Float)
+    normalized_power: Mapped[float | None] = mapped_column(Float)
+    avg_cadence: Mapped[float | None] = mapped_column(Float)
+    avg_speed_mps: Mapped[float | None] = mapped_column(Float)
+    total_ascent_m: Mapped[float | None] = mapped_column(Float)
+
+    ride: Mapped[Ride] = relationship(back_populates="detected_laps")
 
 
 class WorkoutSessionTemplate(Base):

@@ -1,7 +1,20 @@
 import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PlannedWorkoutPatch, WorkoutTemplate } from "../lib/api";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
+
+vi.mock("vue-chartjs", () => ({
+  Line: {
+    name: "Line",
+    props: ["data", "options", "plugins"],
+    template: '<div class="line-chart-stub" />',
+  },
+  Bar: {
+    name: "Bar",
+    props: ["data", "options", "plugins"],
+    template: '<div class="bar-chart-stub" />',
+  },
+}));
 
 function draft(): PlannedWorkoutPatch {
   return {
@@ -403,7 +416,7 @@ describe("PlannedWorkoutEditor", () => {
       basis: "map",
       value: 0.8,
     });
-    expect(wrapper.get(".step-card .title-text").text()).toContain("I4 · Threshold (SV2)");
+    expect(wrapper.get(".step-card .title-text").text()).toContain("I4 · Threshold");
   });
 
   it("adds one optional exact cadence target", async () => {
@@ -624,6 +637,45 @@ describe("PlannedWorkoutEditor", () => {
 
     expect(wrapper.find(".power-bar").exists()).toBe(false);
     expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("57.5% MAP");
+  });
+
+  it("shows completed ride stats and map instead of plan estimates", async () => {
+    const wrapper = factory();
+    await wrapper.setProps({
+      titleInCard: false,
+      completedStats: {
+        distance_m: 30000,
+        elapsed_s: 3600,
+        elevation_m: 280,
+        tss: 72,
+        intensity: 0.78,
+        avg_power: 200,
+        max_power: 400,
+        np: 210,
+        avg_hr: 140,
+        max_hr: 170,
+        avg_cadence: 85,
+        calories: 680,
+        energy_kj: 650,
+      },
+      completedTrack: {
+        points: [],
+        laps: [],
+        has_gps: false,
+        bounds: null,
+        available_metrics: ["power"],
+      },
+    });
+
+    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("30.00 km");
+    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("Moving Time");
+    expect(wrapper.find(".summary-stats").exists()).toBe(false);
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
+    expect(wrapper.find(".summary-fields").exists()).toBe(false);
+    await openLayout(wrapper);
+    expect(wrapper.text()).toContain("Map");
+    expect(wrapper.text()).toContain("No GPS data for this activity.");
+    expect(wrapper.text()).toContain("Measurements");
   });
 
   it("hides section editors when read-only", () => {

@@ -29,7 +29,7 @@ function powerSegments(node: BlockLayoutNode) {
   return flattenBlockLayout([node]).map((step) => {
     const pct = stepPctFtp(step, props.ftpWatts, props.mapWatts);
     const grow = Math.max(1, stepDurationS(step));
-    const title = powerTargetLabel(step.power);
+    const title = powerTargetLabel(step.power, props.ftpWatts, props.mapWatts);
     if (pct == null) return { title, class: { free: true }, style: { flexGrow: grow } };
     return {
       title,

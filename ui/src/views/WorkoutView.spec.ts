@@ -33,10 +33,12 @@ import {
   api,
   type AthleteDetail,
   type AthletePowerCurve,
+  type BlockLayout,
   type Lap,
   type RidePowerCurve,
   type Track,
   type WorkoutDetail,
+  type WorkoutTemplate,
 } from "../lib/api";
 import { clearCrumb, setCrumb, useBreadcrumb } from "../composables/useBreadcrumb";
 import CombinedChart from "../components/CombinedChart.vue";
@@ -60,6 +62,40 @@ const lap: Lap = {
   total_ascent_m: 150,
 };
 
+/** What the API resolves for a ride tagged with the "Long ride" template. */
+const enduranceLayout: BlockLayout = {
+  nodes: [
+    {
+      type: "step",
+      end: { kind: "time", duration_s: 3600 },
+      power: { basis: "ftp", value: 0.9 },
+      cadence: null,
+    },
+  ],
+  duration_behavior: "fill",
+  default_power: { basis: "map", value: 0.575 },
+};
+
+const enduranceTemplate: WorkoutTemplate = {
+  id: "endurance-id",
+  template_id: "endurance-id",
+  name: "Long ride",
+  group: "endurance",
+  category: "Endurance",
+  environment: "unspecified",
+  description: "Aerobic",
+  default_duration_s: 3600,
+  default_distance_m: 30000,
+  block_layout: enduranceLayout,
+  archived_at: null,
+  created_at: "2026-08-01T00:00:00Z",
+  updated_at: "2026-08-01T00:00:00Z",
+  segments: [],
+  duration_h: 1,
+  intensity_factor: 0.7,
+  tss: 49,
+};
+
 function workoutDetail(workoutId: number): WorkoutDetail {
   return {
     workout_id: workoutId,
@@ -76,6 +112,8 @@ function workoutDetail(workoutId: number): WorkoutDetail {
     template_name: null,
     template_group: null,
     planned_workout_id: null,
+    block_layout: null,
+    block_layout_overridden: false,
     total_time_planned_h: null,
     distance_planned_m: null,
     tss_planned: null,
@@ -218,7 +256,12 @@ const athletePowerCurve: AthletePowerCurve = {
 };
 
 async function mountWorkout(
-  options: { embedded?: boolean; embeddedInPlan?: boolean; workoutId?: string } = {}
+  options: {
+    embedded?: boolean;
+    embeddedInPlan?: boolean;
+    omitOverview?: boolean;
+    workoutId?: string;
+  } = {}
 ) {
   const workoutId = options.workoutId ?? "7";
   const router = createRouter({
@@ -241,6 +284,7 @@ async function mountWorkout(
       workoutId,
       embedded: options.embedded,
       embeddedInPlan: options.embeddedInPlan,
+      omitOverview: options.omitOverview,
     },
     global: { plugins: [router] },
   });
@@ -286,40 +330,11 @@ beforeEach(() => {
       template_id: body.template_id ?? null,
       template_name: body.template_id ? "Long ride" : null,
       template_group: body.template_id ? "endurance" : null,
+      block_layout: body.block_layout ?? null,
+      block_layout_overridden: body.block_layout != null,
     })
   );
-  vi.mocked(api.workoutTemplates).mockResolvedValue([
-    {
-      id: "endurance-id",
-      template_id: "endurance-id",
-      name: "Long ride",
-      group: "endurance",
-      category: "Endurance",
-      environment: "unspecified",
-      description: "Aerobic",
-      default_duration_s: 3600,
-      default_distance_m: 30000,
-      block_layout: {
-        nodes: [
-          {
-            type: "step",
-            end: { kind: "time", duration_s: 3600 },
-            power: { basis: "ftp", value: 0.9 },
-            cadence: null,
-          },
-        ],
-        duration_behavior: "fill",
-        default_power: { basis: "map", value: 0.575 },
-      },
-      archived_at: null,
-      created_at: "2026-08-01T00:00:00Z",
-      updated_at: "2026-08-01T00:00:00Z",
-      segments: [],
-      duration_h: 1,
-      intensity_factor: 0.7,
-      tss: 49,
-    },
-  ]);
+  vi.mocked(api.workoutTemplates).mockResolvedValue([enduranceTemplate]);
   vi.mocked(api.athlete).mockRejectedValue(new Error("no athlete"));
   vi.mocked(api.effectiveThresholds).mockResolvedValue({
     ftp: null,
@@ -367,6 +382,49 @@ describe("WorkoutView", () => {
     expect(card(wrapper, "Laps").find(".lap-embedded").exists()).toBe(true);
   });
 
+  it("shows a lone device lap and disables the empty detected view", async () => {
+    const detail = workoutDetail(7);
+    detail.ride!.laps = [lap];
+    vi.mocked(api.workout).mockResolvedValue(detail);
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      layout_matched: false,
+      detected_laps: [],
+    });
+    const { wrapper } = await mountWorkout();
+    const laps = card(wrapper, "Laps");
+    const buttons = laps.findAll(".segmented-btn");
+
+    expect(cardTitles(wrapper)).toContain("Laps");
+    expect(panelItem(wrapper, "Laps").attributes("disabled")).toBeUndefined();
+    expect(buttons.map((button) => button.text())).toEqual(["Automatic", "Manual"]);
+    expect(buttons[0].attributes("disabled")).toBeDefined();
+    expect(buttons[1].attributes("disabled")).toBeUndefined();
+    expect(laps.findAll("tbody tr")).toHaveLength(1);
+  });
+
+  it("switches the laps card between device and detected tables", async () => {
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      layout_matched: true,
+      detected_laps: [{ ...lap, lap_index: 0 }],
+    });
+    const { wrapper } = await mountWorkout();
+    const laps = card(wrapper, "Laps");
+
+    expect(laps.findAll(".segmented-btn").map((button) => button.text())).toEqual([
+      "Automatic",
+      "Manual",
+    ]);
+    expect(laps.findAll(".segmented-btn")[0].attributes("disabled")).toBeUndefined();
+    expect(laps.findAll(".segmented-btn")[1].attributes("disabled")).toBeUndefined();
+    expect(laps.findAll("tbody tr")).toHaveLength(1);
+
+    await laps.findAll(".segmented-btn")[1].trigger("click");
+
+    expect(laps.findAll("tbody tr")).toHaveLength(2);
+  });
+
   it("wraps the cards in the workspace shell and links to them from the panel", async () => {
     const { wrapper } = await mountWorkout();
 
@@ -377,8 +435,11 @@ describe("WorkoutView", () => {
       "Map",
       "Measurements",
       "Power",
+      "Laps analysis",
       "Heart rate",
+      "Laps analysis",
       "Cadence",
+      "Laps analysis",
       "Laps",
     ]);
 
@@ -427,7 +488,34 @@ describe("WorkoutView", () => {
       .findAll(".panel-item")
       .filter((item) => item.attributes("disabled") !== undefined)
       .map((item) => item.text());
-    expect(disabled).toEqual(["Block layout", "Power", "Heart rate", "Cadence", "Laps"]);
+    expect(disabled).toEqual([
+      "Block layout",
+      "Power",
+      "Laps analysis",
+      "Heart rate",
+      "Laps analysis",
+      "Cadence",
+      "Laps analysis",
+      "Laps",
+    ]);
+  });
+
+  it("opens a metric's Laps analysis pane from the panel", async () => {
+    const { wrapper } = await mountWorkout();
+    const heartRate = card(wrapper, "Heart rate");
+
+    expect(heartRate.find("#block-heart-rate-analysis").exists()).toBe(false);
+
+    const analysis = wrapper
+      .findAll(".panel-item")
+      .filter((item) => item.text() === "Laps analysis");
+    expect(analysis.map((item) => item.classes().includes("nested"))).toEqual([true, true, true]);
+    await analysis[1].trigger("click");
+    await flushPromises();
+
+    expect(heartRate.find("#block-heart-rate-analysis .lap-analysis").exists()).toBe(true);
+    expect(card(wrapper, "Power").find("#block-power-analysis").exists()).toBe(false);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
   });
 
   it("drops the workspace shell and the title block when embedded", async () => {
@@ -454,6 +542,13 @@ describe("WorkoutView", () => {
     expect(values).toContain("30.00 km");
     expect(values).toContain("300 m");
     expect(overview.find(".stat-big .unit").exists()).toBe(false);
+  });
+
+  it("omits the overview card when a planned session already owns it", async () => {
+    const { wrapper } = await mountWorkout({ embedded: true, omitOverview: true });
+
+    expect(cardTitles(wrapper)).toEqual(["Power", "Heart rate", "Cadence", "Laps"]);
+    expect(wrapper.find("#card-overview").exists()).toBe(false);
   });
 
   it("hides ride type when nested in a planned session and still allows editing notes", async () => {
@@ -545,24 +640,127 @@ describe("WorkoutView", () => {
     expect(crumb.value?.current).toBe("Tuesday endurance");
   });
 
-  it("traces the tagged session targets over the ride and scores time in band", async () => {
+  it("traces the tagged session targets over the ride", async () => {
     vi.mocked(api.workout).mockResolvedValue({
       ...workoutDetail(7),
       template_id: "endurance-id",
       template_name: "Long ride",
       template_group: "endurance",
+      block_layout: enduranceLayout,
     });
     vi.mocked(api.effectiveThresholds).mockResolvedValue({
       ftp: { value: 200, source: "manual", effective_on: "2026-03-01" },
       map: null,
       hr_max: null,
     });
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      layout_matched: true,
+      layout_offset_s: 0,
+      layout_match_score: 0.9,
+    });
     const { wrapper } = await mountWorkout();
     const power = card(wrapper, "Power");
 
     // The 1h template is stretched over the ride, so 0.9 FTP lands at 180 W.
     expect(power.findComponent(MetricChart).props("overlayYs")).toEqual([180, 180]);
-    expect(power.get(".overlay-note").text()).toBe("Long ride targets · 50% in band");
+    expect(power.find(".overlay-note").exists()).toBe(false);
+  });
+
+  it("hides layout results when correlation is not accepted", async () => {
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      template_id: "endurance-id",
+      template_name: "Long ride",
+      template_group: "endurance",
+      block_layout: enduranceLayout,
+    });
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: { value: 200, source: "manual", effective_on: "2026-03-01" },
+      map: null,
+      hr_max: null,
+    });
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      layout_matched: false,
+      layout_offset_s: 0,
+      layout_match_score: 0.3,
+    });
+
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+
+    expect(power.findComponent(MetricChart).props("overlayXs")).toBeUndefined();
+  });
+
+  it("places tagged targets at the matched layout offset", async () => {
+    const intervalsLayout: BlockLayout = {
+      nodes: [
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 60 },
+          power: { basis: "ftp", value: 1.0 },
+          cadence: { target: 100, min: null, max: null },
+        },
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 60 },
+          power: { basis: "ftp", value: 0.5 },
+          cadence: { target: 70, min: null, max: null },
+        },
+      ],
+      duration_behavior: "fill",
+      default_power: { basis: "ftp", value: 0.6 },
+    };
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      template_id: "intervals-id",
+      template_name: "VO2",
+      template_group: "power_interval",
+      block_layout: intervalsLayout,
+    });
+    vi.mocked(api.workoutTemplates).mockResolvedValue([
+      {
+        id: "intervals-id",
+        template_id: "intervals-id",
+        name: "VO2",
+        group: "power_interval",
+        category: "VO2max",
+        environment: "unspecified",
+        description: "Short",
+        default_duration_s: 120,
+        default_distance_m: null,
+        block_layout: intervalsLayout,
+        archived_at: null,
+        created_at: "2026-08-01T00:00:00Z",
+        updated_at: "2026-08-01T00:00:00Z",
+        segments: [],
+        duration_h: 0.03,
+        intensity_factor: 0.8,
+        tss: 10,
+      },
+    ]);
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: { value: 200, source: "manual", effective_on: "2026-03-01" },
+      map: null,
+      hr_max: null,
+    });
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      layout_matched: true,
+      layout_offset_s: 30,
+      layout_match_score: 0.95,
+      layout_default_power_watts: 115,
+    });
+    const { wrapper } = await mountWorkout();
+    const powerChart = card(wrapper, "Power").findComponent(MetricChart);
+    const cadenceChart = card(wrapper, "Cadence").findComponent(MetricChart);
+
+    expect(powerChart.props("overlayXs")).toEqual([0, 30, 30, 90, 90, 150, 150, 3600]);
+    expect(powerChart.props("overlayYs")).toEqual([115, 115, 200, 200, 100, 100, 115, 115]);
+    expect(powerChart.props("overlayScore")).toBe(0.95);
+    expect(cadenceChart.props("overlayXs")).toEqual([30, 90, 90, 150]);
+    expect(cadenceChart.props("overlayYs")).toEqual([100, 100, 70, 70]);
   });
 
   it("keeps the tagged session block layout behind the overview toggle, above the map", async () => {
@@ -571,6 +769,7 @@ describe("WorkoutView", () => {
       template_id: "endurance-id",
       template_name: "Long ride",
       template_group: "endurance",
+      block_layout: enduranceLayout,
     });
     const { wrapper } = await mountWorkout();
     const overview = card(wrapper, "Overview");
@@ -580,14 +779,194 @@ describe("WorkoutView", () => {
     await overview.find(".more").trigger("click");
 
     expect(overview.findAll("h2").map((heading) => heading.text())).toEqual([
-      "Block layout",
       "Map",
       "Measurements",
     ]);
+    expect(overview.get("#block-overview-layout h3").text()).toBe("Block layout");
     expect(overview.get("#block-overview-layout .step-card .title-text").text()).toContain(
       "Z3 · Tempo"
     );
-    expect(overview.find('.step-card [aria-label^="Edit "]').exists()).toBe(false);
+    // The layout is edited on its own, so it offers its blocks outside the pen.
+    expect(overview.find('#block-overview-layout [aria-label="Add block"]').exists()).toBe(true);
+    expect(overview.find('.step-card [aria-label^="Edit "]').exists()).toBe(true);
+  });
+
+  it("autosaves a block added outside the pen", async () => {
+    vi.useFakeTimers();
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      template_id: "endurance-id",
+      template_name: "Long ride",
+      template_group: "endurance",
+      block_layout: enduranceLayout,
+    });
+    try {
+      const { wrapper } = await mountWorkout();
+      const overview = card(wrapper, "Overview");
+      await overview.find(".more").trigger("click");
+
+      await overview.get('#block-overview-layout [aria-label="Add block"]').trigger("click");
+      await overview.get("#block-overview-layout .add-option").trigger("click");
+
+      expect(api.patchWorkout).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(500);
+
+      const [workoutId, body] = vi.mocked(api.patchWorkout).mock.calls[0]!;
+      expect(workoutId).toBe(7);
+      expect(Object.keys(body)).toEqual(["block_layout"]);
+      expect(body.block_layout!.nodes).toHaveLength(2);
+      expect(body.block_layout!.nodes[0]).toEqual(enduranceLayout.nodes[0]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("saves a tweaked block layout as an override for the ride", async () => {
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      template_id: "endurance-id",
+      template_name: "Long ride",
+      template_group: "endurance",
+      block_layout: enduranceLayout,
+    });
+    const { wrapper } = await mountWorkout();
+    const overview = card(wrapper, "Overview");
+    await overview.find(".more").trigger("click");
+    await overview.get('[aria-label="Edit"]').trigger("click");
+    await flushPromises();
+
+    await overview.get('#block-overview-layout [aria-label="Add block"]').trigger("click");
+    await overview.get("#block-overview-layout .add-option").trigger("click");
+    await overview.get('[aria-label="Done editing"]').trigger("click");
+    await flushPromises();
+
+    const body = vi.mocked(api.patchWorkout).mock.calls[0]![1];
+    expect(body.block_layout!.nodes).toHaveLength(2);
+    expect(body.block_layout!.nodes[0]).toEqual(enduranceLayout.nodes[0]);
+  });
+
+  it("leaves an untouched layout out of the patch", async () => {
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      template_id: "endurance-id",
+      template_name: "Long ride",
+      template_group: "endurance",
+      block_layout: enduranceLayout,
+    });
+    const { wrapper } = await mountWorkout();
+    const overview = card(wrapper, "Overview");
+    await overview.get('[aria-label="Edit"]').trigger("click");
+    await flushPromises();
+    await overview.get('[aria-label="Done editing"]').trigger("click");
+    await flushPromises();
+
+    expect(vi.mocked(api.patchWorkout).mock.calls[0]![1]).not.toHaveProperty("block_layout");
+  });
+
+  it("adopts the layout of the ride type it is switched to", async () => {
+    const intervalsLayout: BlockLayout = {
+      nodes: [
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 60 },
+          power: { basis: "ftp", value: 1.1 },
+          cadence: null,
+        },
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 120 },
+          power: { basis: "ftp", value: 0.5 },
+          cadence: null,
+        },
+      ],
+      duration_behavior: "fill",
+      default_power: { basis: "map", value: 0.575 },
+    };
+    vi.mocked(api.workoutTemplates).mockResolvedValue([
+      enduranceTemplate,
+      {
+        ...enduranceTemplate,
+        id: "intervals-id",
+        template_id: "intervals-id",
+        name: "VO2",
+        group: "power_interval",
+        category: "VO2max",
+        default_duration_s: 180,
+        block_layout: intervalsLayout,
+      },
+    ]);
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      template_id: "endurance-id",
+      template_name: "Long ride",
+      template_group: "endurance",
+      block_layout: enduranceLayout,
+      block_layout_overridden: true,
+    });
+    const { wrapper } = await mountWorkout();
+    const overview = card(wrapper, "Overview");
+    await overview.find(".more").trigger("click");
+    await overview.get('[aria-label="Edit"]').trigger("click");
+    await flushPromises();
+
+    expect(overview.findAll("#block-overview-layout .step-card")).toHaveLength(1);
+
+    await overview.get('.ride-type [aria-label="Power interval"]').trigger("click");
+    await overview
+      .findAll(".ride-type .template")
+      .find((option) => option.text().includes("VO2"))!
+      .trigger("click");
+    await flushPromises();
+
+    const steps = overview.findAll("#block-overview-layout .step-card");
+    expect(steps).toHaveLength(2);
+    expect(steps[0].get(".title-text").text()).toContain("Z5 · VO₂max");
+
+    await overview.get('[aria-label="Done editing"]').trigger("click");
+    await flushPromises();
+
+    // The catalog layout is the ride's prescription, not an override of it.
+    expect(api.patchWorkout).toHaveBeenCalledWith(7, {
+      title: "Sweet spot 7",
+      description: "Three by twelve at threshold.",
+      template_id: "intervals-id",
+    });
+  });
+
+  it("clears the override when resetting to the session layout", async () => {
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      template_id: "endurance-id",
+      template_name: "Long ride",
+      template_group: "endurance",
+      block_layout: enduranceLayout,
+      block_layout_overridden: true,
+    });
+    const { wrapper } = await mountWorkout();
+    const overview = card(wrapper, "Overview");
+    await overview.find(".more").trigger("click");
+    await overview.get('[aria-label="Edit"]').trigger("click");
+    await flushPromises();
+
+    await overview.get(".reset-layout").trigger("click");
+    await flushPromises();
+
+    expect(api.patchWorkout).toHaveBeenCalledWith(7, { block_layout: null });
+  });
+
+  it("offers a layout to build when the ride has none", async () => {
+    const { wrapper } = await mountWorkout();
+    const overview = card(wrapper, "Overview");
+    await overview.find(".more").trigger("click");
+
+    expect(overview.find("#block-overview-layout").exists()).toBe(false);
+
+    await overview.get('[aria-label="Edit"]').trigger("click");
+    await flushPromises();
+
+    expect(overview.find('#block-overview-layout [aria-label="Add block"]').exists()).toBe(true);
+    expect(overview.find("#block-overview-layout .step-card").exists()).toBe(false);
   });
 
   it("uses the canonical actual TSS instead of the FIT session estimate", async () => {
@@ -646,7 +1025,8 @@ describe("WorkoutView", () => {
     expect(card(wrapper, "Cadence").findComponent(MetricChart).props("ys")).toEqual([80, 88, 84]);
     expect(
       ["Power", "Heart rate", "Cadence"].map((title) => card(wrapper, title).find(".more").exists())
-    ).toEqual([false, false, false]);
+    ).toEqual([true, true, true]);
+    expect(card(wrapper, "Power").find(".lap-analysis").exists()).toBe(false);
     expect(
       ["Power", "Heart rate", "Cadence"].map((title) =>
         card(wrapper, title).get('[role="separator"]').attributes("aria-label")
@@ -745,6 +1125,105 @@ describe("WorkoutView", () => {
     expect(heartRate.findComponent(PowerZoneDistributionTable).props("totalSeconds")).toBe(1800);
     expect(cadence.findComponent(MetricDistribution).props("values")).toEqual([80, 88]);
     expect(power.find(".range-badge").exists()).toBe(true);
+  });
+
+  it("selects laps independently per metric and restores the full ride", async () => {
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      layout_matched: true,
+      detected_laps: [
+        { ...lap, lap_index: 0, start_t: 0, end_t: 900 },
+        { ...lap, lap_index: 1, start_t: 900, end_t: 1800 },
+        { ...lap, lap_index: 2, start_t: 1800, end_t: 3600 },
+      ],
+    });
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+    const heartRate = card(wrapper, "Heart rate");
+
+    await power.get(".more").trigger("click");
+    expect(power.get(".lap-analysis .stats").text()).toContain("180 W");
+    expect(
+      power
+        .get('[aria-label="Power lap source"]')
+        .findAll('[role="tab"]')
+        .map((tab) => tab.text())
+    ).toEqual(["Automatic", "Manual"]);
+    await power.findAll(".seg")[0].trigger("click");
+    await wrapper.vm.$nextTick();
+
+    expect(power.findComponent(MetricChart).props("range")).toEqual({ start: 0, end: 900 });
+    expect(heartRate.find(".range-badge").exists()).toBe(false);
+
+    await power.get('[aria-label="Power lap source"]').findAll("button")[1].trigger("click");
+    await wrapper.vm.$nextTick();
+    await power.findAll(".seg")[1].trigger("click");
+    await wrapper.vm.$nextTick();
+
+    expect(power.findComponent(MetricChart).props("range")).toEqual({ start: 1800, end: 3600 });
+    expect(heartRate.findComponent(MetricChart).props("range")).toBeNull();
+
+    await power.get('button[aria-label="Clear Power range"]').trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(power.findComponent(MetricChart).props("range")).toBeNull();
+  });
+
+  it("colors detected laps by their prescribed step", async () => {
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      layout_matched: true,
+      detected_laps: [
+        { ...lap, lap_index: 0, start_t: 0, end_t: 900, step_group: 0 },
+        { ...lap, lap_index: 1, start_t: 900, end_t: 1800, step_group: 1 },
+        { ...lap, lap_index: 2, start_t: 1800, end_t: 2700, step_group: 0 },
+        { ...lap, lap_index: 3, start_t: 2700, end_t: 3600 },
+      ],
+    });
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+    await power.get(".more").trigger("click");
+
+    expect(
+      power.findAll(".seg").map((seg) => seg.classes().find((name) => name.startsWith("tone-")))
+    ).toEqual(["tone-0", "tone-1", "tone-0", "tone-none"]);
+  });
+
+  it("offers the Analysis pane even when the track arrives after the workout", async () => {
+    let arrive: (value: Track) => void = () => {};
+    vi.mocked(api.track).mockReturnValue(
+      new Promise<Track>((resolve) => {
+        arrive = resolve;
+      })
+    );
+    const { wrapper } = await mountWorkout();
+
+    expect(card(wrapper, "Power").find(".more").exists()).toBe(true);
+
+    arrive(track);
+    await flushPromises();
+
+    await card(wrapper, "Power").get(".more").trigger("click");
+
+    expect(card(wrapper, "Power").find(".lap-analysis").exists()).toBe(true);
+    expect(card(wrapper, "Power").findAll(".seg")).toHaveLength(2);
+  });
+
+  it("resets to the full ride when the Analysis pane is collapsed", async () => {
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+
+    await power.get(".more").trigger("click");
+    expect(power.findAll("h2").map((heading) => heading.text())).toContain("Laps analysis");
+
+    await power.findAll(".seg")[1].trigger("click");
+    await wrapper.vm.$nextTick();
+    expect(power.findComponent(MetricChart).props("range")).toEqual({ start: 1800, end: 3600 });
+
+    await power.get(".more").trigger("click");
+    await wrapper.vm.$nextTick();
+
+    expect(power.findComponent(MetricChart).props("range")).toBeNull();
+    expect(power.find(".range-badge").exists()).toBe(false);
   });
 
   it("uses a selected range for this-ride mean max and clears it from the badge", async () => {

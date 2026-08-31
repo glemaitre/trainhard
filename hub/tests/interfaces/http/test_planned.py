@@ -235,6 +235,14 @@ def test_template_catalog_is_readable_by_athletes_and_writable_by_coaches(
         "Maximal Aerobic Power — Long",
         "Lactate Tolerance",
     ]
+    for template_id, easy_pct_map, hard_pct_map in (
+        ("grappe-session-07", 0.575, 0.8),
+        ("grappe-session-08", 0.7, 1.0),
+        ("grappe-session-09", 0.7, 1.0),
+    ):
+        interval = next(row for row in catalog if row["id"] == template_id)
+        steps = interval["block_layout"]["nodes"][0]["nodes"]
+        assert [step["power"]["value"] for step in steps] == [easy_pct_map, hard_pct_map]
     sprint_names = [
         row["name"]
         for row in catalog
@@ -423,12 +431,19 @@ def test_native_threshold_snapshot_is_immutable_and_linked_plan_rejects_patch(
         json={"workout_id": workout_id},
     )
     assert linked.status_code == 200, linked.text
-    rejected = client.patch(
+    notes = client.patch(
         f"/api/athletes/{athlete_id}/planned-workouts/{plan['id']}",
         headers=headers,
-        json={"notes": "too late"},
+        json={"notes": "still the plan's description"},
     )
-    assert rejected.status_code == 409
+    assert notes.status_code == 200, notes.text
+    assert notes.json()["notes"] == "still the plan's description"
+    moved = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{plan['id']}",
+        headers=headers,
+        json={"planned_day": date.today().isoformat()},
+    )
+    assert moved.status_code == 409
 
 
 def test_notes_only_patch_does_not_rebuild_snapshot(
@@ -533,6 +548,47 @@ def test_link_rejects_mismatched_calendar_day(
     )
     assert linked.status_code == 400
     assert "same calendar day" in linked.json()["detail"]
+
+
+def test_linked_plan_can_switch_template(
+    client: TestClient, registered_user: dict[str, str], session: Session
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    templates = client.get("/api/workout-templates", headers=headers).json()
+    assert len(templates) >= 2
+    planned = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={"template_id": templates[0]["template_id"], "planned_day": date.today().isoformat()},
+    )
+    assert planned.status_code == 200, planned.text
+    planned_id = planned.json()["id"]
+    original_name = planned.json()["template_name"]
+    workout_id = 9_000_000_000 + int(uuid.uuid4().hex[:6], 16)
+    session.add(
+        Workout(
+            workout_id=workout_id,
+            athlete_id=uuid.UUID(athlete_id),
+            workout_day=date.today(),
+            completed=True,
+        )
+    )
+    session.commit()
+    linked = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}/link",
+        headers=headers,
+        json={"workout_id": workout_id},
+    )
+    assert linked.status_code == 200, linked.text
+    switched = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}",
+        headers=headers,
+        json={"template_id": templates[1]["template_id"]},
+    )
+    assert switched.status_code == 200, switched.text
+    assert switched.json()["template_id"] == templates[1]["template_id"]
+    assert switched.json()["template_name"] != original_name
 
 
 def test_unlink_and_delete_linked_plan(

@@ -13,6 +13,7 @@ import ComponentsViewTypography from "./ComponentsViewTypography.vue";
 import ComponentsViewUserMenu from "./ComponentsViewUserMenu.vue";
 import ComponentsViewWorkspace from "./ComponentsViewWorkspace.vue";
 import ComponentsViewWorkoutNotes from "./ComponentsViewWorkoutNotes.vue";
+import ComponentsViewLapAnalysis from "./ComponentsViewLapAnalysis.vue";
 
 const catalogItems: WorkspaceNavItem[] = [
   { key: "dropdown", label: "Dropdown", icon: "fa-solid fa-caret-down" },
@@ -25,6 +26,7 @@ const catalogItems: WorkspaceNavItem[] = [
   { key: "workout-notes", label: "Workout notes", icon: "fa-solid fa-align-left" },
   { key: "calendar-entry", label: "Calendar entry", icon: "fa-solid fa-calendar-day" },
   { key: "block-layout", label: "Block layout", icon: "fa-solid fa-chart-simple" },
+  { key: "lap-analysis", label: "Lap analysis", icon: "fa-solid fa-flag-checkered" },
   { key: "typography", label: "Typography", icon: "fa-solid fa-font" },
 ];
 
@@ -63,6 +65,7 @@ function onSelect(key: string) {
       <ComponentsViewWorkoutNotes v-else-if="activeTab === 'workout-notes'" />
       <ComponentsViewCalendarEntry v-else-if="activeTab === 'calendar-entry'" />
       <ComponentsViewBlockLayout v-else-if="activeTab === 'block-layout'" />
+      <ComponentsViewLapAnalysis v-else-if="activeTab === 'lap-analysis'" />
       <ComponentsViewTypography v-else-if="activeTab === 'typography'" />
     </div>
   </WorkspaceLayout>

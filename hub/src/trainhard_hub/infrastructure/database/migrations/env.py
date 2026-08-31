@@ -8,6 +8,9 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 
 from trainhard_hub.common.config import Settings
+from trainhard_hub.infrastructure.database.migrations.unfinished import (
+    abort_if_pending_upgrade_empty,
+)
 from trainhard_hub.infrastructure.database.models import Base
 
 config = context.config
@@ -37,6 +40,7 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
+        abort_if_pending_upgrade_empty(config, connection)
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():
             context.run_migrations()

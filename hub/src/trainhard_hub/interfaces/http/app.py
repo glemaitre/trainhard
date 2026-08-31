@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -9,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from trainhard_hub.common.config import Settings
+from trainhard_hub.infrastructure.database.migrations.unfinished import EmptyUpgradeError
 from trainhard_hub.infrastructure.database.session import get_engine, init_schema
 from trainhard_hub.interfaces.http.errors import register_exception_handlers
 from trainhard_hub.interfaces.http.routers import analytics as analytics_router
@@ -21,10 +23,15 @@ from trainhard_hub.interfaces.http.routers import sync as sync_router
 from trainhard_hub.interfaces.http.routers import users as users_router
 from trainhard_hub.interfaces.http.routers import workouts as workouts_router
 
+log = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def _lifespan(_api: FastAPI) -> AsyncIterator[None]:
-    init_schema()
+    try:
+        init_schema()
+    except EmptyUpgradeError as exc:
+        log.warning("%s The API is starting without applying it.", exc)
     get_engine()
     yield
 
