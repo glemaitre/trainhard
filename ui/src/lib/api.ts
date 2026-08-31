@@ -295,6 +295,11 @@ export type StepEnd =
   | { kind: "distance"; distance_m: number; expected_duration_s?: number | null }
   | { kind: "open" };
 
+export interface MeasurementInterval {
+  start_t: number;
+  end_t: number;
+}
+
 export interface BlockLayoutStep {
   type: "step";
   end: StepEnd;
@@ -302,6 +307,7 @@ export interface BlockLayoutStep {
   power_end?: PowerTarget | null;
   cadence: CadenceTarget | null;
   hr?: HeartRateTarget | null;
+  measurement_interval?: MeasurementInterval | null;
 }
 
 export interface BlockLayoutRepeat {

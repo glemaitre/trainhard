@@ -1,7 +1,11 @@
-import { mount } from "@vue/test-utils";
-import { nextTick } from "vue";
+import { enableAutoUnmount, mount } from "@vue/test-utils";
+import { defineComponent, nextTick, ref } from "vue";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import WorkspaceLayout, { type WorkspaceNavItem } from "./WorkspaceLayout.vue";
+
+// Unmount between cases so the panel's debounced resize notification is cleared
+// before the environment tears down.
+enableAutoUnmount(afterEach);
 
 const items: WorkspaceNavItem[] = [
   { key: "profile", label: "Profile", icon: "fa-solid fa-user" },
@@ -93,6 +97,8 @@ describe("WorkspaceLayout", () => {
     expect(wrapper.get(".panel-footer .panel-toggle").attributes("aria-expanded")).toBe("true");
     expect(wrapper.find(".workspace-panel").classes()).not.toContain("drawer");
     expect(wrapper.find('[data-testid="workspace-backdrop"]').exists()).toBe(false);
+    expect(wrapper.find(".panel-card").exists()).toBe(true);
+    expect(wrapper.find(".pane.stats").exists()).toBe(false);
   });
 
   it("indents the entries belonging to a submenu entry and selects them", async () => {
@@ -155,6 +161,72 @@ describe("WorkspaceLayout", () => {
     await expand.trigger("click");
     expect(wrapper.get(".workspace-panel").classes()).not.toContain("collapsed");
     expect(wrapper.get(".panel-item").text()).toBe("Overview");
+  });
+
+  it("renders the stats pane when slotted and tells it when the rail folds", async () => {
+    stubViewport(false);
+    const wrapper = mount(WorkspaceLayout, {
+      attachTo: document.body,
+      props: { activeTab: "profile", items },
+      slots: {
+        default: '<p class="content">Body</p>',
+        "panel-stats": '<p class="glance">{{ params.collapsed }}</p>',
+      },
+    });
+
+    const stats = wrapper.get(".pane.stats");
+    expect(stats.isVisible()).toBe(true);
+    expect(stats.get(".glance").text()).toBe("false");
+
+    // The pane stays on the rail; the slot renders its folded form instead.
+    await wrapper.get(".panel-footer .panel-toggle").trigger("click");
+    expect(wrapper.get(".pane.stats").isVisible()).toBe(true);
+    expect(wrapper.get(".pane.stats .glance").text()).toBe("true");
+  });
+
+  it("titles the contents and stats panes, but not the collapse pane", async () => {
+    stubViewport(false);
+    const wrapper = mount(WorkspaceLayout, {
+      attachTo: document.body,
+      props: { activeTab: "profile", items },
+      slots: {
+        default: '<p class="content">Body</p>',
+        "panel-stats": '<p class="glance">MAP 320 W</p>',
+      },
+    });
+
+    expect(wrapper.get(".pane.toc .pane-title").text()).toBe("Contents");
+    expect(wrapper.get(".pane.stats .pane-title").text()).toBe("Key stats");
+    expect(wrapper.find(".pane.collapse .pane-title").exists()).toBe(false);
+
+    // The rail keeps icons only, so both titles drop out of the folded strip.
+    await wrapper.get(".panel-footer .panel-toggle").trigger("click");
+    expect(wrapper.get(".pane.toc .pane-title").isVisible()).toBe(false);
+  });
+
+  it("omits the stats pane when the caller gates the slot off", async () => {
+    stubViewport(false);
+    const Host = defineComponent({
+      components: { WorkspaceLayout },
+      setup() {
+        const showStats = ref(true);
+        return { items, showStats };
+      },
+      template: `
+        <WorkspaceLayout active-tab="profile" :items="items">
+          <template v-if="showStats" #panel-stats>
+            <p class="glance">MAP 320 W</p>
+          </template>
+          <p class="content">Body</p>
+        </WorkspaceLayout>
+      `,
+    });
+    const host = mount(Host, { attachTo: document.body });
+
+    expect(host.find(".pane.stats").exists()).toBe(true);
+    host.vm.showStats = false;
+    await nextTick();
+    expect(host.find(".pane.stats").exists()).toBe(false);
   });
 
   it("notifies responsive charts when the desktop panel width changes", async () => {

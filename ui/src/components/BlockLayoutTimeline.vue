@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, useSlots } from "vue";
 import type { TemplateGroup, BlockLayout, BlockLayoutNode } from "../lib/api";
 import {
   blockLayoutShade,
@@ -15,11 +15,16 @@ const props = defineProps<{
   group?: TemplateGroup | null;
   ftpWatts?: number | null;
   mapWatts?: number | null;
+  showTrailer?: boolean;
 }>();
 
 defineSlots<{
   node(props: { node: BlockLayoutNode; index: number }): unknown;
+  trailer(): unknown;
 }>();
+
+const slots = useSlots();
+const lastIndex = computed(() => props.blockLayout.nodes.length - 1);
 
 const color = computed(() => templateGroupColor(props.group) ?? "var(--color-brand)");
 
@@ -47,7 +52,7 @@ function powerSegments(node: BlockLayoutNode) {
 <template>
   <div class="timeline">
     <template v-for="(node, index) in blockLayout.nodes" :key="index">
-      <span class="power-profile" aria-hidden="true">
+      <span class="power-profile" :class="{ last: index === lastIndex }" aria-hidden="true">
         <span
           v-for="(segment, segmentIndex) in powerSegments(node)"
           :key="segmentIndex"
@@ -58,6 +63,12 @@ function powerSegments(node: BlockLayoutNode) {
         />
       </span>
       <slot name="node" :node="node" :index="index" />
+    </template>
+    <template v-if="showTrailer && slots.trailer">
+      <span class="power-profile trailer" aria-hidden="true">
+        <span class="power-bar free" />
+      </span>
+      <slot name="trailer" />
     </template>
   </div>
 </template>
@@ -80,12 +91,14 @@ function powerSegments(node: BlockLayoutNode) {
   flex-direction: column;
 }
 
-.power-profile:first-child {
+.power-profile:first-child,
+.power-profile.trailer {
   border-top-left-radius: var(--radius-sm);
   border-top-right-radius: var(--radius-sm);
 }
 
-.power-profile:nth-last-child(2) {
+.power-profile.last,
+.power-profile.trailer {
   border-bottom-left-radius: var(--radius-sm);
   border-bottom-right-radius: var(--radius-sm);
 }

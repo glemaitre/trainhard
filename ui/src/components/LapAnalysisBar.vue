@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { fmtNumber, fmtSecondsAsHMS, fmtWatts } from "../lib/format";
-import { fmtChartTime } from "../lib/metrics";
+import { fmtChartDistance, fmtChartTime } from "../lib/metrics";
 import { metricWindowStats } from "../lib/metricWindowStats";
+import { forwardFill, interpolateAt } from "../lib/track";
+import type { ChartXDomain } from "./ChartAxisToggle.vue";
 
 export type LapSource = "device" | "detected";
 export type LapAnalysisSegment = {
@@ -26,6 +28,9 @@ const props = withDefaults(
     detectedLaps: LapAnalysisSegment[];
     totalDuration: number;
     xs: number[];
+    /** Cumulative metres aligned with `xs`, used when `xDomain` is distance. */
+    distanceXs?: (number | null)[];
+    xDomain?: ChartXDomain;
     ys: (number | null)[];
     unit: string;
     metric: string;
@@ -41,6 +46,7 @@ const props = withDefaults(
     showNormalizedPower: false,
     fullNormalizedPower: null,
     axisInset: null,
+    xDomain: "distance",
   }
 );
 
@@ -104,15 +110,35 @@ const statsCaption = computed(() => {
   if (!range) return "Full ride";
   return `${fmtChartTime(range.start)} – ${fmtChartTime(range.end)}`;
 });
+const filledDistance = computed(() =>
+  props.distanceXs?.length === props.xs.length ? forwardFill(props.distanceXs) : []
+);
+const plottingDistance = computed(
+  () => props.xDomain === "distance" && (props.distanceXs ?? []).some((value) => value != null)
+);
+const axisSpan = computed(() =>
+  plottingDistance.value ? (filledDistance.value.at(-1) ?? 0) : props.totalDuration
+);
+const axisStartLabel = computed(() =>
+  plottingDistance.value ? fmtChartDistance(0) : fmtChartTime(0)
+);
+const axisEndLabel = computed(() =>
+  plottingDistance.value ? fmtChartDistance(axisSpan.value) : fmtChartTime(props.totalDuration)
+);
+
+function plotXAtTime(t: number): number {
+  if (!plottingDistance.value) return t;
+  return interpolateAt(props.xs, filledDistance.value, t) ?? 0;
+}
 
 function widthPct(lap: LapAnalysisSegment): number {
-  if (props.totalDuration <= 0) return 0;
-  return Math.max(0, ((lap.end - lap.start) / props.totalDuration) * 100);
+  if (axisSpan.value <= 0) return 0;
+  return Math.max(0, ((plotXAtTime(lap.end) - plotXAtTime(lap.start)) / axisSpan.value) * 100);
 }
 
 function leftPct(lap: LapAnalysisSegment): number {
-  if (props.totalDuration <= 0) return 0;
-  return Math.max(0, (lap.start / props.totalDuration) * 100);
+  if (axisSpan.value <= 0) return 0;
+  return Math.max(0, (plotXAtTime(lap.start) / axisSpan.value) * 100);
 }
 
 function toneClass(lap: LapAnalysisSegment): string {
@@ -179,9 +205,9 @@ function setSource(next: LapSource) {
             />
           </div>
           <p class="axis">
-            <span>{{ fmtChartTime(0) }}</span>
-            <span class="axis-name">Time</span>
-            <span>{{ fmtChartTime(totalDuration) }}</span>
+            <span>{{ axisStartLabel }}</span>
+            <span class="axis-name">{{ plottingDistance ? "Distance" : "Time" }}</span>
+            <span>{{ axisEndLabel }}</span>
           </p>
         </div>
       </template>

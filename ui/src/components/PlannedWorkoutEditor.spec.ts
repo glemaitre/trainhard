@@ -143,7 +143,7 @@ function factory(value = draft()) {
 
 function barShades(wrapper: ReturnType<typeof factory>): number[] {
   return wrapper
-    .findAll(".power-bar")
+    .findAll(".power-profile:not(.trailer) .power-bar")
     .map((bar) => Number.parseFloat((bar.element as HTMLElement).style.opacity));
 }
 
@@ -594,14 +594,15 @@ describe("PlannedWorkoutEditor", () => {
     const wrapper = factory(repeatWithSiblingDraft());
     await openLayout(wrapper);
 
-    const profiles = wrapper.findAll(".power-profile");
+    const profiles = wrapper.findAll(".power-profile:not(.trailer)");
     expect(profiles).toHaveLength(2);
     // The 3× repeat replays its two inner steps three times.
     expect(profiles[0].findAll(".power-bar")).toHaveLength(6);
     expect(profiles[1].findAll(".power-bar")).toHaveLength(1);
     expect(wrapper.findAll(".repeat-steps .power-bar")).toHaveLength(0);
+    expect(wrapper.find(".power-profile.trailer").exists()).toBe(true);
 
-    const bars = wrapper.findAll(".power-bar");
+    const bars = wrapper.findAll(".power-profile:not(.trailer) .power-bar");
     expect(bars[0].attributes("style")).toContain("var(--workout-group-endurance)");
     // Segment height follows the step durations, 300 s of work then 180 s of
     // recovery.
@@ -659,7 +660,32 @@ describe("PlannedWorkoutEditor", () => {
         energy_kj: 650,
       },
       completedTrack: {
-        points: [],
+        points: [
+          {
+            t: 0,
+            d: null,
+            lat: null,
+            lng: null,
+            alt: null,
+            speed: null,
+            power: 180,
+            hr: null,
+            cadence: null,
+            temp: null,
+          },
+          {
+            t: 120,
+            d: null,
+            lat: null,
+            lng: null,
+            alt: null,
+            speed: null,
+            power: 220,
+            hr: null,
+            cadence: null,
+            temp: null,
+          },
+        ],
         laps: [],
         has_gps: false,
         bounds: null,
@@ -675,7 +701,13 @@ describe("PlannedWorkoutEditor", () => {
     await openLayout(wrapper);
     expect(wrapper.text()).toContain("Map");
     expect(wrapper.text()).toContain("No GPS data for this activity.");
-    expect(wrapper.text()).toContain("Measurements");
+    const blockEditor = wrapper.getComponent({ name: "BlockLayoutEditor" });
+    expect(blockEditor.props("measurementDuration")).toBe(120);
+    expect(blockEditor.props("measurementMetrics")).toEqual(["power"]);
+    await wrapper.get('[aria-label="Add block"]').trigger("click");
+    expect(wrapper.findAll(".add-option").map((option) => option.text())).toContain(
+      "From measurement"
+    );
   });
 
   it("hides section editors when read-only", () => {

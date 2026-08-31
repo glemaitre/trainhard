@@ -419,6 +419,19 @@ class OpenEnd(BaseModel):
 StepEnd = Annotated[TimeEnd | DistanceEnd | OpenEnd, Field(discriminator="kind")]
 
 
+class MeasurementInterval(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    start_t: float = Field(ge=0)
+    end_t: float = Field(gt=0)
+
+    @model_validator(mode="after")
+    def validate_order(self) -> MeasurementInterval:
+        if self.end_t <= self.start_t:
+            raise ValueError("measurement interval end must follow its start")
+        return self
+
+
 class BlockLayoutStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -428,6 +441,7 @@ class BlockLayoutStep(BaseModel):
     power_end: PowerTarget | None = None
     cadence: CadenceTarget | None = None
     hr: HeartRateTarget | None = None
+    measurement_interval: MeasurementInterval | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -523,6 +537,7 @@ class ExpandedBlockLayoutStep(BaseModel):
     pct_ftp: float
     cadence: CadenceTarget | None = None
     hr: HeartRateTarget | None = None
+    measurement_interval: MeasurementInterval | None = None
 
 
 @dataclass(frozen=True)
@@ -714,6 +729,7 @@ def expand_block_layout(
                 pct_ftp=pct_ftp,
                 cadence=step.cadence,
                 hr=step.hr,
+                measurement_interval=step.measurement_interval,
             )
         )
     return expanded

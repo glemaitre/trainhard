@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import gzip
+import math
 from dataclasses import dataclass, field
 from datetime import datetime
 from io import BytesIO
@@ -168,7 +169,7 @@ def track_from_parsed(full: ParsedFit, *, max_points: int = 2000) -> ParsedTrack
     if not raw_records:
         return ParsedTrack()
 
-    stride = max(1, len(raw_records) // max_points) if max_points > 0 else 1
+    stride = max(1, math.ceil(len(raw_records) / max_points)) if max_points > 0 else 1
     sampled = raw_records[::stride]
     if sampled and sampled[-1] is not raw_records[-1]:
         sampled.append(raw_records[-1])  # always include final point

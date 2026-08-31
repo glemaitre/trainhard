@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import {
+  Comment,
   type ComponentPublicInstance,
+  Fragment,
+  Text,
+  type VNode,
   computed,
   nextTick,
   onBeforeUnmount,
   onMounted,
   ref,
   useId,
-  useSlots,
   watch,
 } from "vue";
 import Simplebar from "simplebar-vue";
@@ -31,6 +34,28 @@ export interface WorkspaceNavItem {
 
 const MOBILE_QUERY = "(max-width: 768px)";
 
+/** True when a named slot renders real nodes. `v-if` on the caller's
+ * `<template #slot>` still leaves `slots[name]` defined, so presence alone
+ * would keep an empty pane (e.g. Key stats on Settings). */
+function slotHasContent(nodes: unknown): boolean {
+  if (Array.isArray(nodes)) return nodes.some(vnodeHasContent);
+  return vnodeHasContent(nodes);
+}
+
+function vnodeHasContent(node: unknown): boolean {
+  if (node == null || typeof node === "boolean") return false;
+  if (typeof node === "string") return node.trim().length > 0;
+  if (typeof node === "number") return true;
+  if (Array.isArray(node)) return node.some(vnodeHasContent);
+  if (typeof node !== "object") return false;
+  const vnode = node as VNode;
+  if (vnode.type === Comment) return false;
+  if (vnode.type === Text || vnode.type === Fragment) {
+    return vnodeHasContent(vnode.children);
+  }
+  return true;
+}
+
 const props = defineProps<{
   activeTab: string;
   activeAnchor?: string | null;
@@ -48,7 +73,13 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ select: [key: string]; action: []; back: [] }>();
-const slots = useSlots();
+const slots = defineSlots<{
+  default?(): unknown;
+  heading?(): unknown;
+  detail?(): unknown;
+  /** Pinned pane above the collapse control; folds to icons on the rail. */
+  "panel-stats"?(props: { collapsed: boolean }): unknown;
+}>();
 const hasHeading = computed(() => Boolean(props.heading) || Boolean(slots.heading));
 const hasDetail = computed(() => Boolean(props.detail) || Boolean(slots.detail));
 
@@ -62,6 +93,7 @@ const drawerOpen = ref(false);
 const tablist = ref<HTMLElement | null>(null);
 const mainScroller = ref<ComponentPublicInstance | null>(null);
 const panelItems = ref<HTMLElement | null>(null);
+const panelStats = ref<HTMLElement | null>(null);
 const panelFooter = ref<HTMLElement | null>(null);
 const panelWidth = ref<number | null>(null);
 
@@ -101,6 +133,10 @@ const focusableTabKey = computed(
 
 function matchesMobile(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.(MOBILE_QUERY).matches === true;
+}
+
+function panelStatsFilled() {
+  return slotHasContent(slots["panel-stats"]?.({ collapsed: railCollapsed.value }));
 }
 
 function tabId(key: string): string {
@@ -174,13 +210,18 @@ function naturalWidth(element: HTMLElement | null): number {
 }
 
 // The submenu lives inside SimpleBar's absolutely positioned scroller, so the
-// panel can't size itself to its content. Measure both the entries and the
-// footer toggle so neither is ever the cramped one.
+// panel can't size itself to its content. Measure the TOC, optional stats pane,
+// and collapse toggle so none of them is the cramped one. Card chrome and the
+// left inset are added in CSS via --workspace-panel-chrome.
 async function measurePanel() {
   await nextTick();
   if (!panelVisible.value || railCollapsed.value) return;
   const width = Math.ceil(
-    Math.max(naturalWidth(panelItems.value), naturalWidth(panelFooter.value))
+    Math.max(
+      naturalWidth(panelItems.value),
+      naturalWidth(panelStats.value),
+      naturalWidth(panelFooter.value)
+    )
   );
   if (width > 0) panelWidth.value = width;
 }
@@ -332,44 +373,60 @@ defineExpose({
         :class="{ drawer: isMobile, collapsed: railCollapsed }"
         aria-label="Section contents"
       >
-        <Simplebar class="panel-scroller">
-          <div ref="panelItems" class="panel-items">
+        <div class="panel-card">
+          <div class="pane toc">
+            <p v-show="!railCollapsed" class="pane-title">
+              <i class="pane-title-icon fa-solid fa-list-ul" aria-hidden="true" />
+              <span>Contents</span>
+            </p>
+            <Simplebar class="panel-scroller">
+              <div ref="panelItems" class="panel-items">
+                <button
+                  v-for="{ item: child, nested } in children"
+                  :key="child.key"
+                  v-show="!nested || !railCollapsed"
+                  type="button"
+                  class="panel-item"
+                  :class="{ active: child.key === activeAnchor, nested }"
+                  :aria-current="child.key === activeAnchor ? 'true' : undefined"
+                  :disabled="child.disabled"
+                  :aria-label="railCollapsed ? child.label : undefined"
+                  :title="railCollapsed ? child.label : undefined"
+                  @click="selectChild(child)"
+                >
+                  <i
+                    v-if="child.icon && !nested"
+                    :class="['panel-icon', child.icon]"
+                    aria-hidden="true"
+                  />
+                  <span v-if="!railCollapsed">{{ child.label }}</span>
+                </button>
+              </div>
+            </Simplebar>
+          </div>
+
+          <div v-if="panelStatsFilled()" ref="panelStats" class="pane stats">
+            <p v-show="!railCollapsed" class="pane-title">
+              <i class="pane-title-icon fa-solid fa-chart-simple" aria-hidden="true" />
+              <span>Key stats</span>
+            </p>
+            <slot name="panel-stats" :collapsed="railCollapsed" />
+          </div>
+
+          <div ref="panelFooter" class="pane collapse panel-footer">
             <button
-              v-for="{ item: child, nested } in children"
-              :key="child.key"
-              v-show="!nested || !railCollapsed"
               type="button"
-              class="panel-item"
-              :class="{ active: child.key === activeAnchor, nested }"
-              :aria-current="child.key === activeAnchor ? 'true' : undefined"
-              :disabled="child.disabled"
-              :aria-label="railCollapsed ? child.label : undefined"
-              :title="railCollapsed ? child.label : undefined"
-              @click="selectChild(child)"
+              class="panel-toggle footer-toggle"
+              :aria-expanded="panelExpanded"
+              :aria-controls="panelId"
+              :aria-label="toggleLabel"
+              :title="toggleLabel"
+              @click="togglePanel"
             >
-              <i
-                v-if="child.icon && !nested"
-                :class="['panel-icon', child.icon]"
-                aria-hidden="true"
-              />
-              <span v-if="!railCollapsed">{{ child.label }}</span>
+              <i :class="['fa-solid', toggleIcon]" aria-hidden="true" />
+              <span v-if="!railCollapsed">{{ toggleLabel }}</span>
             </button>
           </div>
-        </Simplebar>
-
-        <div ref="panelFooter" class="panel-footer">
-          <button
-            type="button"
-            class="panel-toggle footer-toggle"
-            :aria-expanded="panelExpanded"
-            :aria-controls="panelId"
-            :aria-label="toggleLabel"
-            :title="toggleLabel"
-            @click="togglePanel"
-          >
-            <i :class="['fa-solid', toggleIcon]" aria-hidden="true" />
-            <span v-if="!railCollapsed">{{ toggleLabel }}</span>
-          </button>
         </div>
       </nav>
 
@@ -415,13 +472,20 @@ defineExpose({
   display: grid;
   padding: 0;
   gap: 0;
-  grid-template-columns: var(--workspace-panel-width) minmax(0, 1fr);
+  grid-template-columns:
+    calc(
+      max(var(--workspace-panel-width), var(--workspace-panel-min-width)) +
+        var(--workspace-panel-chrome)
+    )
+    minmax(0, 1fr);
   transition: grid-template-columns var(--workspace-collapse-duration)
     var(--workspace-collapse-easing);
 }
 
 .workspace-bar.aligned.panel-collapsed {
-  grid-template-columns: var(--workspace-panel-rail-width) minmax(0, 1fr);
+  grid-template-columns:
+    calc(var(--workspace-panel-rail-width) + var(--workspace-panel-chrome))
+    minmax(0, 1fr);
 }
 
 .panel-toggle {
@@ -652,26 +716,101 @@ defineExpose({
 }
 
 .workspace-body.with-panel {
-  grid-template-columns: var(--workspace-panel-width) minmax(0, 1fr);
+  grid-template-columns:
+    calc(
+      max(var(--workspace-panel-width), var(--workspace-panel-min-width)) +
+        var(--workspace-panel-chrome)
+    )
+    minmax(0, 1fr);
 }
 
 .workspace-body.with-panel.panel-collapsed {
-  grid-template-columns: var(--workspace-panel-rail-width) minmax(0, 1fr);
+  grid-template-columns:
+    calc(var(--workspace-panel-rail-width) + var(--workspace-panel-chrome))
+    minmax(0, 1fr);
 }
 
+/* Content-height card: it hugs its panes and only scrolls the TOC once the
+ * whole card would outgrow the body. */
 .workspace-panel {
   display: flex;
   width: 100%;
   min-height: 0;
+  max-height: 100%;
   flex-direction: column;
-  background: var(--background-secondary);
-  box-shadow: inset -1px 0 0 var(--border-primary);
+  align-self: start;
+  padding: var(--page-padding) 0 var(--page-padding) var(--page-padding);
   overflow-x: hidden;
   transition: width var(--workspace-collapse-duration) var(--workspace-collapse-easing);
 }
 
-/* This box and .panel-footer are measured at their content width and fed back
- * as the panel width, so entries and the toggle always fit on one line. */
+.panel-card {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 0 1 auto;
+  flex-direction: column;
+  padding: var(--numbers-4);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-lg);
+  background: var(--background-tertiary);
+  gap: var(--numbers-8);
+  overflow-x: hidden;
+}
+
+.pane {
+  min-width: 0;
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-lg);
+  background: var(--background-card);
+}
+
+.pane.toc {
+  display: flex;
+  min-height: 0;
+  flex: 0 1 auto;
+  flex-direction: column;
+  padding-top: var(--numbers-10);
+}
+
+.pane.stats {
+  max-width: var(--workspace-panel-max-width);
+  padding: var(--numbers-10) var(--numbers-12);
+}
+
+.pane.stats,
+.pane.collapse {
+  flex: 0 0 auto;
+}
+
+.pane-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+  gap: var(--numbers-6);
+  letter-spacing: var(--tracking-overline);
+  text-transform: uppercase;
+}
+
+.pane.toc .pane-title {
+  padding: 0 var(--numbers-18);
+}
+
+.pane.stats .pane-title {
+  margin-bottom: var(--numbers-8);
+}
+
+.pane-title-icon {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-tiny);
+}
+
+/* This box, the stats pane, and .panel-footer are measured at their content
+ * width and fed back as the panel width, so entries and the toggle always fit. */
 .panel-items {
   display: flex;
   max-width: var(--workspace-panel-max-width);
@@ -681,9 +820,8 @@ defineExpose({
 
 .panel-scroller {
   width: 100%;
-  height: 100%;
   min-height: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
 }
 
 .panel-item {
@@ -748,9 +886,7 @@ defineExpose({
 .panel-footer {
   display: flex;
   max-width: var(--workspace-panel-max-width);
-  flex: 0 0 auto;
   padding: var(--numbers-6) var(--numbers-8);
-  border-top: var(--stroke-width-md) solid var(--border-muted);
 }
 
 .footer-toggle {
@@ -761,6 +897,17 @@ defineExpose({
   font-size: var(--text-size-control);
   gap: var(--numbers-10);
   white-space: nowrap;
+}
+
+.workspace-panel.collapsed .pane.toc,
+.workspace-panel.collapsed .pane.stats {
+  padding: var(--numbers-4) 0;
+}
+
+/* Inset on every side: the toggle fills the pane, so without side padding its
+ * hover fill would spill past the pane's larger corner radius. */
+.workspace-panel.collapsed .pane.collapse {
+  padding: var(--numbers-4);
 }
 
 .workspace-panel.collapsed .footer-toggle {
@@ -791,8 +938,12 @@ defineExpose({
   top: 0;
   bottom: 0;
   left: 0;
-  width: var(--workspace-panel-width);
+  width: calc(
+    max(var(--workspace-panel-width), var(--workspace-panel-min-width)) +
+      var(--workspace-panel-chrome)
+  );
   max-width: 80vw;
+  background: var(--background-secondary);
   box-shadow: var(--shadow-large);
 }
 

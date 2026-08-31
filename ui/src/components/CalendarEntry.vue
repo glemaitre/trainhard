@@ -236,8 +236,9 @@ const removeLabel = computed(() =>
 
 .menu-trigger {
   flex-shrink: 0;
-  padding: 0;
+  padding: var(--numbers-2) var(--numbers-6);
   border: none;
+  border-radius: var(--numbers-1);
   background: transparent;
   color: var(--content-tertiary);
   cursor: pointer;
@@ -248,6 +249,7 @@ const removeLabel = computed(() =>
 
 .menu-trigger.open,
 .menu-trigger:hover {
+  background: var(--background-hover);
   color: var(--content-primary);
 }
 

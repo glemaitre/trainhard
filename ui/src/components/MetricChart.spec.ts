@@ -113,6 +113,58 @@ describe("MetricChart", () => {
     expect(cursors[1].attributes("style")).toContain("left: 50%");
   });
 
+  it("plots the planned overlay at the distance covered at each prescribed time", async () => {
+    const wrapper = mount(MetricChart, {
+      props: {
+        ...baseProps,
+        xs: [0, 10, 20],
+        ys: [100, 150, 120],
+        distanceXs: [0, 100, 400],
+        totalDuration: 20,
+        overlayXs: [5, 15],
+        overlayYs: [200, 200],
+      },
+    });
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await wrapper.findAll('[role="menuitemradio"]')[1].trigger("click");
+
+    const overlay = wrapper.findComponent({ name: "Line" }).props("data").datasets[2].data;
+    expect(overlay).toEqual([
+      { x: 50, y: 200 },
+      { x: 250, y: 200 },
+    ]);
+    expect(
+      wrapper.findComponent({ name: "Line" }).props("options").scales.x.ticks.callback(1000)
+    ).toBe("1.0 km");
+    expect(wrapper.findComponent({ name: "Line" }).props("data").datasets[1].data).toEqual([
+      { x: 0, y: 100 },
+      { x: 100, y: 150 },
+      { x: 400, y: 120 },
+    ]);
+  });
+
+  it("keeps range updates in seconds while the plot is distance", async () => {
+    const wrapper = mount(MetricChart, {
+      props: {
+        ...baseProps,
+        xs: [0, 1800, 3600],
+        ys: [100, 150, 120],
+        distanceXs: [0, 10000, 40000],
+        totalDuration: 3600,
+      },
+    });
+    stubOverlayWidth(wrapper);
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await wrapper.findAll('[role="menuitemradio"]')[1].trigger("click");
+
+    await wrapper.findAll(".x-cursor")[0].trigger("mousedown");
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 50 }));
+
+    expect(wrapper.emitted("update:range")?.[0]).toEqual([{ start: 1800, end: 3600 }]);
+    window.dispatchEvent(new MouseEvent("mouseup"));
+  });
+
   it("reports the plot area so a lap strip can line up with the x-axis", async () => {
     const wrapper = mount(MetricChart, { props: baseProps });
     const root = wrapper.element as HTMLElement;

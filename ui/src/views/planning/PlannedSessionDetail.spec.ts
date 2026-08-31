@@ -182,7 +182,7 @@ async function mountDetail(options: { embedded?: boolean; stubs?: Record<string,
     props: { athleteId: "a1", plannedId: 9, embedded: options.embedded },
     global: {
       plugins: [router],
-      stubs: { WorkoutView: true, CombinedChart: true, RouteMap: true, ...options.stubs },
+      stubs: { WorkoutView: true, RouteMap: true, ...options.stubs },
     },
   });
   wrappers.push(wrapper);
@@ -361,7 +361,6 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.findAll(".panel-item").map((item) => item.text())).toEqual([
       "Overview",
       "Map",
-      "Measurements",
       "Block layout",
       "Power",
       "Laps analysis",
@@ -395,13 +394,36 @@ describe("PlannedSessionDetail", () => {
       block_layout: null,
       block_layout_overridden: false,
     } as never);
+    vi.mocked(api.track).mockResolvedValue({
+      points: [
+        { t: 0, power: 180 },
+        { t: 120, power: 220 },
+      ].map((point) => ({
+        ...point,
+        d: null,
+        lat: null,
+        lng: null,
+        alt: null,
+        speed: null,
+        hr: null,
+        cadence: null,
+        temp: null,
+      })),
+      laps: [],
+      bounds: null,
+      has_gps: false,
+      available_metrics: ["power"],
+    });
     const { wrapper } = await mountDetail();
 
     await wrapper.get('[aria-label="Workout"] .more').trigger("click");
     await wrapper.get('[aria-label="Edit"]').trigger("click");
     await flushPromises();
     await wrapper.get('.block-layout [aria-label="Add block"]').trigger("click");
-    await wrapper.get(".block-layout .add-option").trigger("click");
+    await wrapper
+      .findAll(".block-layout .add-option")
+      .find((option) => option.text() === "From measurement")!
+      .trigger("click");
     await wrapper.get('[aria-label="Done editing"]').trigger("click");
     await flushPromises();
 
@@ -410,6 +432,11 @@ describe("PlannedSessionDetail", () => {
     const body = vi.mocked(api.patchWorkout).mock.calls[0]!;
     expect(body[0]).toBe(44);
     expect(body[1].block_layout!.nodes).toHaveLength(2);
+    expect(body[1].block_layout!.nodes[1]).toMatchObject({
+      end: { kind: "time", duration_s: 120 },
+      power: { basis: "watts", value: 200 },
+      measurement_interval: { start_t: 0, end_t: 120 },
+    });
   });
 
   it("saves matched description onto the plan", async () => {

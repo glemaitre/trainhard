@@ -5,6 +5,7 @@ import sys
 
 import numpy as np
 from trainhard_hub.domain.workouts.align import (
+    _watt_levels,
     rasterize_expanded_steps,
     step_group_ids,
     uses_elastic_alignment,
@@ -67,6 +68,14 @@ def test_uses_elastic_alignment_for_long_multi_level_blocks() -> None:
     assert uses_elastic_alignment([long_i2, long_i3, long_i4]) is True
     assert uses_elastic_alignment([long_i2, long_i2]) is False
     assert uses_elastic_alignment([short, _step(240, 150.0)]) is False
+
+
+def test_watt_levels_counts_ramp_ends_and_skips_free_power() -> None:
+    """A ramp has structure to correlate against even as a lone step."""
+    assert _watt_levels([_step(600, 200.0)]) == {200.0}
+    assert _watt_levels([_step(600, 200.0, watts_end=300.0)]) == {200.0, 300.0}
+    assert _watt_levels([_step(600, 200.0), _step(600, 200.0)]) == {200.0}
+    assert _watt_levels([_step(600, None)]) == set()
 
 
 def test_align_imports_before_planning_match() -> None:

@@ -1,6 +1,6 @@
 import { computed, onMounted, ref, toValue, watch, type MaybeRefOrGetter } from "vue";
 import { api, type Track, type TrackPoint } from "./api";
-import { nearestPointByT } from "./track";
+import { nearestPointByT, prepareTrackSeries } from "./track";
 
 /**
  * Load + manage the per-record track for a workout, including the brush range
@@ -66,6 +66,8 @@ export function useTrack(workoutId: MaybeRefOrGetter<number | null | undefined>)
     return nearestPointByT(track.value.points, hoverT.value);
   });
 
+  const series = computed(() => prepareTrackSeries(track.value?.points ?? []));
+
   return {
     track,
     loading,
@@ -76,5 +78,6 @@ export function useTrack(workoutId: MaybeRefOrGetter<number | null | undefined>)
     filteredPoints,
     xs,
     hoverPoint,
+    series,
   };
 }

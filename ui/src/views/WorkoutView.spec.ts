@@ -41,7 +41,6 @@ import {
   type WorkoutTemplate,
 } from "../lib/api";
 import { clearCrumb, setCrumb, useBreadcrumb } from "../composables/useBreadcrumb";
-import CombinedChart from "../components/CombinedChart.vue";
 import MetricChart from "../components/MetricChart.vue";
 import MetricDistribution from "../components/MetricDistribution.vue";
 import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable.vue";
@@ -432,7 +431,6 @@ describe("WorkoutView", () => {
     expect(wrapper.findAll(".panel-item").map((item) => item.text())).toEqual([
       "Overview",
       "Map",
-      "Measurements",
       "Block layout",
       "Power",
       "Laps analysis",
@@ -763,7 +761,81 @@ describe("WorkoutView", () => {
     expect(cadenceChart.props("overlayYs")).toEqual([100, 100, 70, 70]);
   });
 
-  it("keeps the tagged session block layout behind the overview toggle, below the measurements", async () => {
+  it("traces detected windows when interval times drift from the prescription", async () => {
+    const intervalsLayout: BlockLayout = {
+      nodes: [
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 60 },
+          power: { basis: "ftp", value: 1.0 },
+          cadence: { target: 100, min: null, max: null },
+        },
+        {
+          type: "step",
+          end: { kind: "time", duration_s: 60 },
+          power: { basis: "ftp", value: 0.5 },
+          cadence: { target: 70, min: null, max: null },
+        },
+      ],
+      duration_behavior: "fill",
+      default_power: { basis: "ftp", value: 0.6 },
+    };
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      template_id: "intervals-id",
+      template_name: "VO2",
+      template_group: "power_interval",
+      block_layout: intervalsLayout,
+    });
+    vi.mocked(api.workoutTemplates).mockResolvedValue([
+      {
+        id: "intervals-id",
+        template_id: "intervals-id",
+        name: "VO2",
+        group: "power_interval",
+        category: "VO2max",
+        environment: "unspecified",
+        description: "Short",
+        default_duration_s: 120,
+        default_distance_m: null,
+        block_layout: intervalsLayout,
+        archived_at: null,
+        created_at: "2026-08-01T00:00:00Z",
+        updated_at: "2026-08-01T00:00:00Z",
+        segments: [],
+        duration_h: 0.03,
+        intensity_factor: 0.8,
+        tss: 10,
+      },
+    ]);
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: { value: 200, source: "manual", effective_on: "2026-03-01" },
+      map: null,
+      hr_max: null,
+    });
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      layout_matched: true,
+      layout_offset_s: 20,
+      layout_match_score: 0.95,
+      layout_default_power_watts: 115,
+      detected_laps: [
+        { ...lap, lap_index: 0, start_t: 0, end_t: 20, step_group: null },
+        { ...lap, lap_index: 1, start_t: 20, end_t: 95, step_group: 0 },
+        { ...lap, lap_index: 2, start_t: 95, end_t: 140, step_group: 1 },
+      ],
+    });
+    const { wrapper } = await mountWorkout();
+    const powerChart = card(wrapper, "Power").findComponent(MetricChart);
+    const cadenceChart = card(wrapper, "Cadence").findComponent(MetricChart);
+
+    expect(powerChart.props("overlayXs")).toEqual([0, 20, 20, 95, 95, 140, 140, 3600]);
+    expect(powerChart.props("overlayYs")).toEqual([115, 115, 200, 200, 100, 100, 115, 115]);
+    expect(cadenceChart.props("overlayXs")).toEqual([20, 95, 95, 140]);
+    expect(cadenceChart.props("overlayYs")).toEqual([100, 100, 70, 70]);
+  });
+
+  it("keeps the tagged session block layout behind the overview toggle, below the map", async () => {
     vi.mocked(api.workout).mockResolvedValue({
       ...workoutDetail(7),
       template_id: "endurance-id",
@@ -778,10 +850,7 @@ describe("WorkoutView", () => {
 
     await overview.find(".more").trigger("click");
 
-    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual([
-      "Map",
-      "Measurements",
-    ]);
+    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual(["Map"]);
     expect(overview.get("#block-overview-layout h3").text()).toBe("Block layout");
     expect(overview.get("#block-overview-layout .step-card .title-text").text()).toContain(
       "Z3 · Tempo"
@@ -844,6 +913,44 @@ describe("WorkoutView", () => {
     const body = vi.mocked(api.patchWorkout).mock.calls[0]![1];
     expect(body.block_layout!.nodes).toHaveLength(2);
     expect(body.block_layout!.nodes[0]).toEqual(enduranceLayout.nodes[0]);
+  });
+
+  it("autosaves a block derived from the measurements outside the pen", async () => {
+    vi.useFakeTimers();
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      template_id: "endurance-id",
+      template_name: "Long ride",
+      template_group: "endurance",
+      block_layout: enduranceLayout,
+    });
+    try {
+      const { wrapper } = await mountWorkout();
+      const overview = card(wrapper, "Overview");
+      await overview.find(".more").trigger("click");
+
+      await overview.get('#block-overview-layout [aria-label="Add block"]').trigger("click");
+      await overview
+        .findAll("#block-overview-layout .add-option")
+        .find((option) => option.text() === "From measurement")!
+        .trigger("click");
+
+      await vi.advanceTimersByTimeAsync(500);
+
+      const body = vi.mocked(api.patchWorkout).mock.calls[0]![1];
+      expect(body.block_layout!.nodes.at(-1)).toMatchObject({
+        end: { kind: "time", duration_s: 3600 },
+        power: { basis: "watts", value: 200 },
+        measurement_interval: { start_t: 0, end_t: 3600 },
+      });
+      // Outside the pen the new block opens in edit so the measurement
+      // window can be adjusted, then saved with the floppy.
+      expect(overview.findAll("#block-overview-layout .step-card .recap")).toHaveLength(1);
+      expect(overview.find("#block-overview-layout .measurement-chart").exists()).toBe(true);
+      expect(overview.find('#block-overview-layout [aria-label="Save block"]').exists()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("leaves an untouched layout out of the patch", async () => {
@@ -993,7 +1100,7 @@ describe("WorkoutView", () => {
     expect(overview.find(".ride-table").text()).toContain("Heart Rate");
   });
 
-  it("keeps the map and the charts behind the overview toggle", async () => {
+  it("keeps the map behind the overview toggle", async () => {
     const { wrapper } = await mountWorkout();
     const overview = card(wrapper, "Overview");
 
@@ -1003,15 +1110,8 @@ describe("WorkoutView", () => {
     await overview.find(".more").trigger("click");
 
     expect(overview.find(".map-block").exists()).toBe(true);
-    expect(overview.findComponent(CombinedChart).exists()).toBe(true);
-    expect(overview.get('[role="separator"]').attributes("aria-label")).toBe(
-      "Resize measurements height"
-    );
-    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual([
-      "Map",
-      "Measurements",
-    ]);
-    expect(overview.get("[data-dropdown-trigger]").text()).toContain("Measurements");
+    expect(overview.find("#block-overview-analysis").exists()).toBe(false);
+    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual(["Map"]);
     expect(overview.text()).not.toContain("Click a legend entry");
     expect(overview.text()).not.toContain("Single chart");
     expect(overview.text()).not.toContain("Multiple charts");

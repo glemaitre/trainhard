@@ -25,11 +25,9 @@ import ExpandableCard from "./ExpandableCard.vue";
 import MenuSelect, { type MenuSelectOption } from "./MenuSelect.vue";
 import NumericInput from "./NumericInput.vue";
 import BlockLayoutEditor from "./BlockLayoutEditor.vue";
-import CombinedChart from "./CombinedChart.vue";
 import MarkdownNote from "./MarkdownNote.vue";
 import MetricHint from "./MetricHint.vue";
 import PowerTargetFields from "./PowerTargetFields.vue";
-import ResizablePlot from "./ResizablePlot.vue";
 import RideOverviewStats from "./RideOverviewStats.vue";
 import RouteMap from "./RouteMap.vue";
 import TemplateSessionSelect from "./TemplateSessionSelect.vue";
@@ -83,7 +81,6 @@ const emit = defineEmits<{
   "update:group": [value: TemplateGroup];
   "update:editing": [value: boolean];
   "update:templateId": [value: string | null];
-  hover: [t: number | null];
   "reset-layout": [];
 }>();
 
@@ -100,6 +97,14 @@ const showExpandable = computed(
 const editingTitle = computed(() => editing.value && canEditTitle.value);
 const editingLayout = computed(() => editing.value && canEditLayout.value);
 const editingEstimates = computed(() => editingLayout.value && !hasCompletedRide.value);
+const completedTrackDuration = computed(() =>
+  Math.max(
+    0,
+    ...(props.completedTrack?.points
+      .map((point) => point.t)
+      .filter((value): value is number => value != null && Number.isFinite(value)) ?? [])
+  )
+);
 
 const groupOptions = computed<MenuSelectOption[]>(() =>
   TEMPLATE_GROUPS.map((item) => ({ value: item.value, label: item.label }))
@@ -218,7 +223,7 @@ defineExpose({
           :title="editing ? 'Done' : 'Edit'"
           @click="editing = !editing"
         >
-          <i :class="editing ? 'fa-solid fa-check' : 'fa-solid fa-pen'" aria-hidden="true" />
+          <i :class="editing ? 'fa-solid fa-floppy-disk' : 'fa-solid fa-pen'" aria-hidden="true" />
         </button>
       </template>
 
@@ -420,23 +425,6 @@ defineExpose({
               <p v-else class="map-state">No GPS data for this activity.</p>
             </div>
           </section>
-          <section
-            v-if="completedTrack"
-            id="block-overview-analysis"
-            class="overview-section plots"
-          >
-            <h2>Measurements</h2>
-            <ResizablePlot
-              storage-key="workout-overview-measurements"
-              label="Resize measurements height"
-            >
-              <CombinedChart
-                :points="completedTrack.points"
-                :available-metrics="completedTrack.available_metrics"
-                @hover="emit('hover', $event)"
-              />
-            </ResizablePlot>
-          </section>
           <section v-if="hasLayout" id="block-overview-layout" class="overview-section">
             <BlockLayoutEditor
               :model-value="blockLayout"
@@ -445,6 +433,9 @@ defineExpose({
               :map-watts="mapWatts"
               :editable="canEditLayout"
               :editing-metrics="editingLayout"
+              :measurement-points="completedTrack?.points ?? []"
+              :measurement-metrics="completedTrack?.available_metrics ?? []"
+              :measurement-duration="completedTrackDuration"
               @update:model-value="commitBlockLayout"
             >
               <template #actions>
@@ -788,12 +779,6 @@ button {
   margin: 0;
   background: var(--background-tertiary);
   color: var(--content-tertiary);
-}
-
-.plots {
-  display: flex;
-  flex-direction: column;
-  gap: var(--numbers-14);
 }
 
 .add-option {

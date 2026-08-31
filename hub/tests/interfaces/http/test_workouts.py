@@ -922,3 +922,118 @@ def test_track_elastic_aligns_drifted_endurance_blocks(
     assert [row["total_elapsed_time_s"] for row in prescribed] == [360.0, 240.0, 360.0]
     assert [row["avg_power"] for row in prescribed] == [180.0, 220.0, 260.0]
     assert [row["step_group"] for row in detected] == [None, 0, 1, 2, None]
+
+
+def test_track_falls_back_to_rigid_when_elastic_scores_lower(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    """Elastic is a candidate, not a commitment: the better score wins.
+
+    The blocks below are executed at their prescribed lengths, which the rigid
+    clock reproduces exactly while elastic's smoothing blurs the edges. A poor
+    elastic fit must never cost the ride its detected intervals.
+    """
+    headers = _headers(registered_user)
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    today = date.today().isoformat()
+    thresholds = client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={
+            "ftp_watts": 200,
+            "map_watts": 300,
+            "ftp_source": "manual",
+            "map_source": "manual",
+            "threshold_effective_on": today,
+        },
+    )
+    assert thresholds.status_code == 200, thresholds.text
+    planned = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={
+            "planned_day": today,
+            "name": "Executed to the second",
+            "block_layout": _endurance_layout(),
+            "total_duration_s": 900,
+        },
+    )
+    assert planned.status_code == 200, planned.text
+    offset = 20
+    samples = [100.0] * offset + [180.0] * 300 + [220.0] * 300 + [260.0] * 300 + [100.0] * 15
+    workout_id = _seed_gpx_workout(athlete_id, samples)
+    linked = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned.json()['id']}/link",
+        headers=headers,
+        json={"workout_id": workout_id},
+    )
+    assert linked.status_code == 200, linked.text
+
+    body = client.get(f"/api/workouts/{workout_id}/track", headers=headers).json()
+    assert body["layout_matched"] is True
+    assert body["layout_offset_s"] == offset
+    prescribed = [row for row in body["detected_laps"] if row["step_group"] is not None]
+    assert [(row["start_t"], row["end_t"]) for row in prescribed] == [
+        (20.0, 320.0),
+        (320.0, 620.0),
+        (620.0, 920.0),
+    ]
+    assert [row["avg_power"] for row in prescribed] == [180.0, 220.0, 260.0]
+
+
+def test_track_matches_single_level_layout_without_correlation(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    """One steady block rasterizes to a constant, so there is no lag to find."""
+    headers = _headers(registered_user)
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    today = date.today().isoformat()
+    thresholds = client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={
+            "ftp_watts": 200,
+            "map_watts": 300,
+            "ftp_source": "manual",
+            "map_source": "manual",
+            "threshold_effective_on": today,
+        },
+    )
+    assert thresholds.status_code == 200, thresholds.text
+    planned = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={
+            "planned_day": today,
+            "name": "Steady endurance",
+            "block_layout": {
+                "nodes": [
+                    {
+                        "type": "step",
+                        "end": {"kind": "time", "duration_s": 600},
+                        "power": {"basis": "watts", "value": 200.0},
+                        "cadence": None,
+                    }
+                ],
+                "duration_behavior": "fill",
+                "default_power": {"basis": "watts", "value": 200.0},
+            },
+            "total_duration_s": 600,
+        },
+    )
+    assert planned.status_code == 200, planned.text
+    workout_id = _seed_gpx_workout(athlete_id, [200.0] * 700)
+    linked = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned.json()['id']}/link",
+        headers=headers,
+        json={"workout_id": workout_id},
+    )
+    assert linked.status_code == 200, linked.text
+
+    body = client.get(f"/api/workouts/{workout_id}/track", headers=headers).json()
+    assert body["layout_matched"] is True
+    assert body["layout_offset_s"] == 0
+    assert body["layout_match_score"] is None
+    prescribed = [row for row in body["detected_laps"] if row["step_group"] is not None]
+    assert [(row["start_t"], row["end_t"]) for row in prescribed] == [(0.0, 600.0)]
+    assert [row["avg_power"] for row in prescribed] == [200.0]

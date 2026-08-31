@@ -177,6 +177,16 @@ def structured_steps_for_workout(
     return steps[: min(count, len(steps))]
 
 
+def _watt_levels(steps: list[ExpandedBlockLayoutStep]) -> set[float]:
+    """Distinct resolved watt levels, counting both ends of a ramp."""
+    levels: set[float] = set()
+    for step in steps:
+        for watts in (step.resolved_watts, step.resolved_watts_end):
+            if watts is not None and math.isfinite(watts):
+                levels.add(round(watts, 1))
+    return levels
+
+
 def uses_elastic_alignment(steps: list[ExpandedBlockLayoutStep]) -> bool:
     """True for long multi-level blocks (critical / supra-critical / rhythm)."""
     if len(steps) < 2:
@@ -221,23 +231,27 @@ def align_workout_layout(
     if length == 0:
         return unmatched
     power = _pad_nan(observed_power, length)
+    if len(_watt_levels(steps)) == 1:
+        # A single-level prescription rasterizes to a constant, and correlation
+        # against a constant is undefined. There is no lag to search for, so the
+        # steps simply start with the ride.
+        return LayoutMatch(offset=0, score=float("nan"), matched=True, mode="rigid")
+
+    candidates = [_rigid_match(steps, power, observed_cadence, length)]
     if uses_elastic_alignment(structured):
-        durations = [step.duration_s for step in structured]
-        targets = [
-            step.resolved_watts if step.resolved_watts is not None else np.nan
-            for step in structured
-        ]
         _, _, map_watts = source_layout_for_workout(session, workout)
-        sigma = SIGMA_OVER_MAP * map_watts if map_watts else None
-        fit = align_elastic_segments(power, durations, targets, sigma=sigma)
-        bounds = tuple(int(v) for v in fit.bounds.tolist()) if fit.matched else None
-        return LayoutMatch(
-            offset=fit.offset,
-            score=fit.score,
-            matched=fit.matched,
-            mode="elastic",
-            bounds=bounds,
-        )
+        candidates.append(_elastic_match(structured, power, map_watts))
+    # Both modes are gated on the same minimum correlation, so the higher score
+    # is also the one that matched whenever either did.
+    return max(candidates, key=lambda fit: fit.score if math.isfinite(fit.score) else -math.inf)
+
+
+def _rigid_match(
+    steps: list[ExpandedBlockLayoutStep],
+    power: np.ndarray,
+    observed_cadence: np.ndarray,
+    length: int,
+) -> LayoutMatch:
     expected_power, expected_cadence = rasterize_expanded_steps(steps)
     fit = align_series(
         power,
@@ -250,6 +264,26 @@ def align_workout_layout(
         score=fit.score,
         matched=fit.matched,
         mode="rigid",
+    )
+
+
+def _elastic_match(
+    structured: list[ExpandedBlockLayoutStep],
+    power: np.ndarray,
+    map_watts: float | None,
+) -> LayoutMatch:
+    durations = [step.duration_s for step in structured]
+    targets = [
+        step.resolved_watts if step.resolved_watts is not None else np.nan for step in structured
+    ]
+    sigma = SIGMA_OVER_MAP * map_watts if map_watts else None
+    fit = align_elastic_segments(power, durations, targets, sigma=sigma)
+    return LayoutMatch(
+        offset=fit.offset,
+        score=fit.score,
+        matched=fit.matched,
+        mode="elastic",
+        bounds=tuple(int(v) for v in fit.bounds.tolist()) if fit.matched else None,
     )
 
 
@@ -373,7 +407,9 @@ def persist_detected_intervals(
     ride.layout_fingerprint = fingerprint
     ride.layout_matched = alignment.matched
     ride.layout_offset_s = alignment.offset if alignment.matched else 0
-    ride.layout_match_score = score if alignment.matched else None
+    # Kept even when unmatched so a weak fit is distinguishable from a layout
+    # that was never aligned.
+    ride.layout_match_score = score
     ride.layout_default_power_watts = default_power if alignment.matched else None
     ride.detected_laps.clear()
     # The unit of work inserts before it deletes, so the replacement rows would

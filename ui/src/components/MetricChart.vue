@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { Line } from "vue-chartjs";
 import {
   CategoryScale,
@@ -15,8 +15,10 @@ import {
   type TooltipItem,
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
-import { fmtChartTime } from "../lib/metrics";
+import { fmtChartDistance, fmtChartTime } from "../lib/metrics";
 import { readThemeToken, type ThemeToken } from "../lib/theme";
+import { forwardFill, interpolateAt } from "../lib/track";
+import ChartAxisToggle, { type ChartXDomain } from "./ChartAxisToggle.vue";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import { CHART_SELECTOR_BAR_GAP, CHART_SELECTOR_BAR_PADDING } from "./ChartSelectorBar.vue";
 import ChartSelectorBar from "./ChartSelectorBar.vue";
@@ -34,6 +36,8 @@ const props = withDefaults(
     fillColorToken: ThemeToken;
     unit?: string;
     xs: number[];
+    /** Cumulative metres, aligned with `xs`. Overlay and range stay in seconds. */
+    distanceXs?: (number | null)[];
     ys: (number | null)[];
     totalDuration: number;
     range: { start: number; end: number } | null;
@@ -61,6 +65,8 @@ const emit = defineEmits<{
   "plot-area": [insets: { left: number; right: number }];
 }>();
 
+const xDomain = defineModel<ChartXDomain>("xDomain", { default: "distance" });
+
 const { resolved } = useTheme();
 
 const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
@@ -74,6 +80,15 @@ const dragging = ref<"start" | "end" | null>(null);
 const visibleSeries = ref(["measured", "planned"]);
 
 const effectiveRange = computed(() => props.range ?? { start: 0, end: props.totalDuration });
+const filledDistance = computed(() =>
+  props.distanceXs?.length === props.xs.length ? forwardFill(props.distanceXs) : []
+);
+const hasDistance = computed(() => (props.distanceXs ?? []).some((value) => value != null));
+const plottingDistance = computed(() => xDomain.value === "distance" && hasDistance.value);
+const totalDistance = computed(() => filledDistance.value.at(-1) ?? 0);
+const axisSpan = computed(() =>
+  plottingDistance.value ? totalDistance.value : props.totalDuration
+);
 const hasOverlay = computed(() => Boolean(props.overlayXs?.length && props.overlayYs?.length));
 const legendItems = computed<ChartSeriesToggleItem[]>(() => [
   {
@@ -112,6 +127,24 @@ const chartTheme = computed(() => {
   };
 });
 
+function plotXAtTime(t: number): number {
+  if (!plottingDistance.value) return t;
+  return interpolateAt(props.xs, filledDistance.value, t) ?? 0;
+}
+
+function timeAtPlotX(x: number): number {
+  if (!plottingDistance.value) return x;
+  return interpolateAt(filledDistance.value, props.xs, x) ?? 0;
+}
+
+function samplePlotX(index: number): number {
+  return plottingDistance.value ? filledDistance.value[index] : props.xs[index];
+}
+
+function formatAxis(value: number | string): string {
+  return plottingDistance.value ? fmtChartDistance(value) : fmtChartTime(value);
+}
+
 /** Value of the curve between two samples, so a filled area ends on the cursor. */
 function valueAt(t: number): number | null {
   for (let i = 0; i < props.xs.length - 1; i++) {
@@ -130,9 +163,14 @@ const selectedArea = computed(() => {
   if (!props.range) return [];
   const { start, end } = props.range;
   const inside = props.xs
-    .map((x, i) => ({ x, y: props.ys[i] }))
-    .filter((point) => point.x > start && point.x < end);
-  return [{ x: start, y: valueAt(start) }, ...inside, { x: end, y: valueAt(end) }];
+    .map((t, i) => ({ x: samplePlotX(i), y: props.ys[i], t }))
+    .filter((point) => point.t > start && point.t < end)
+    .map(({ x, y }) => ({ x, y }));
+  return [
+    { x: plotXAtTime(start), y: valueAt(start) },
+    ...inside,
+    { x: plotXAtTime(end), y: valueAt(end) },
+  ];
 });
 
 const chartData = computed(() => ({
@@ -150,7 +188,7 @@ const chartData = computed(() => ({
     },
     {
       label: props.title,
-      data: props.xs.map((x, i) => ({ x, y: props.ys[i] })),
+      data: props.xs.map((_, i) => ({ x: samplePlotX(i), y: props.ys[i] })),
       borderColor: chartTheme.value.color,
       backgroundColor: props.fill ? chartTheme.value.fill : "transparent",
       fill: props.fill,
@@ -164,7 +202,10 @@ const chartData = computed(() => ({
       ? [
           {
             label: props.overlayLabel,
-            data: props.overlayXs.map((x, i) => ({ x, y: props.overlayYs![i] })),
+            data: props.overlayXs.map((t, i) => ({
+              x: plotXAtTime(t),
+              y: props.overlayYs![i],
+            })),
             borderColor: chartTheme.value.overlay,
             backgroundColor: "transparent",
             fill: false,
@@ -201,7 +242,7 @@ const options = computed(() => ({
     legend: { display: false },
     tooltip: {
       callbacks: {
-        title: (items: TooltipItem<"line">[]) => fmtChartTime(items[0].parsed.x ?? 0),
+        title: (items: TooltipItem<"line">[]) => formatAxis(items[0].parsed.x ?? 0),
         label: (ctx: TooltipItem<"line">) => {
           const label = ctx.datasetIndex === 2 ? props.overlayLabel : props.title;
           return ctx.parsed.y == null
@@ -219,7 +260,7 @@ const options = computed(() => ({
       title: { display: false },
       grid: { color: chartTheme.value.gridSubtle },
       ticks: {
-        callback: (v: number | string) => fmtChartTime(v),
+        callback: (v: number | string) => formatAxis(v),
         maxTicksLimit: 8,
       },
     },
@@ -259,8 +300,8 @@ function reportPlotArea(chart: ChartType<"line">) {
 }
 
 function pct(time: number): number {
-  if (props.totalDuration <= 0) return 0;
-  return Math.max(0, Math.min(100, (time / props.totalDuration) * 100));
+  if (axisSpan.value <= 0) return 0;
+  return Math.max(0, Math.min(100, (plotXAtTime(time) / axisSpan.value) * 100));
 }
 
 function emitRange(start: number, end: number) {
@@ -294,7 +335,7 @@ function onDrag(event: MouseEvent) {
   const rect = overlay.value.getBoundingClientRect();
   if (rect.width <= 0) return;
   const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-  moveCursor(dragging.value, ratio * props.totalDuration);
+  moveCursor(dragging.value, timeAtPlotX(ratio * axisSpan.value));
 }
 
 function onCursorKey(which: "start" | "end", event: KeyboardEvent) {
@@ -317,6 +358,14 @@ function endDrag() {
 }
 
 onBeforeUnmount(endDrag);
+
+watch(
+  hasDistance,
+  (ok) => {
+    if (!ok && xDomain.value === "distance") xDomain.value = "time";
+  },
+  { immediate: true }
+);
 </script>
 
 <template>
@@ -342,6 +391,7 @@ onBeforeUnmount(endDrag);
             </template>
           </FloatingTooltip>
         </template>
+        <ChartAxisToggle v-model="xDomain" :distance-disabled="!hasDistance" />
         <ChartSeriesToggle v-model="visibleSeries" :items="legendItems" />
       </ChartLegendSelect>
     </ChartSelectorBar>

@@ -232,6 +232,38 @@ def test_parse_block_layout_drops_legacy_step_labels() -> None:
     assert "label" not in parsed.model_dump(mode="json")["nodes"][0]
 
 
+def test_measurement_interval_round_trips_through_expansion() -> None:
+    parsed = parse_block_layout(
+        {
+            "nodes": [
+                {
+                    "type": "step",
+                    "end": {"kind": "time", "duration_s": 60},
+                    "power": {"basis": "watts", "value": 250},
+                    "measurement_interval": {"start_t": 120.5, "end_t": 180.5},
+                }
+            ],
+            "default_power": {"basis": "map", "value": 0.575},
+        }
+    )
+
+    assert parsed.model_dump(mode="json")["nodes"][0]["measurement_interval"] == {
+        "start_t": 120.5,
+        "end_t": 180.5,
+    }
+    expanded = expand_block_layout(parsed, ftp_watts=250)
+    assert expanded[0].measurement_interval == parsed.nodes[0].measurement_interval
+
+
+def test_measurement_interval_requires_an_ordered_positive_range() -> None:
+    with pytest.raises(ValueError, match="measurement interval end must follow its start"):
+        BlockLayoutStep(
+            end=TimeEnd(duration_s=60),
+            power=PowerTarget(basis="watts", value=250),
+            measurement_interval={"start_t": 180, "end_t": 120},
+        )
+
+
 def test_parse_block_layout_removes_legacy_free_power_blocks() -> None:
     parsed = parse_block_layout(
         {

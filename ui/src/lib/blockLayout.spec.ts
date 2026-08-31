@@ -10,6 +10,8 @@ import {
   blockLayoutOverlay,
   blockLayoutOverlayFromLaps,
   blockLayoutShade,
+  movedLayoutIndex,
+  moveLayoutNode,
   normalizePowerTarget,
   timeStep,
   powerTargetLabel,
@@ -466,5 +468,32 @@ describe("blockLayoutCompliance", () => {
       600
     );
     expect(hit).toBe(1);
+  });
+});
+
+describe("moveLayoutNode", () => {
+  it("moves a middle item before the first", () => {
+    expect(moveLayoutNode(["a", "b", "c"], 1, 0)).toEqual(["b", "a", "c"]);
+  });
+
+  it("moves the first item to the end", () => {
+    expect(moveLayoutNode(["a", "b", "c"], 0, 3)).toEqual(["b", "c", "a"]);
+  });
+
+  it("is a no-op when the insertion index is the item or the next slot", () => {
+    const nodes = ["a", "b", "c"];
+    expect(moveLayoutNode(nodes, 1, 1)).toBe(nodes);
+    expect(moveLayoutNode(nodes, 1, 2)).toBe(nodes);
+  });
+
+  it("clamps an out-of-range insertion index", () => {
+    expect(moveLayoutNode(["a", "b"], 0, 99)).toEqual(["b", "a"]);
+    expect(moveLayoutNode(["a", "b"], 1, -3)).toEqual(["b", "a"]);
+  });
+
+  it("maps a tracked index through the same move", () => {
+    expect(movedLayoutIndex(2, 2, 0, 3)).toBe(0);
+    expect(movedLayoutIndex(0, 2, 0, 3)).toBe(1);
+    expect(movedLayoutIndex(1, 0, 3, 3)).toBe(0);
   });
 });

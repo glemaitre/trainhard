@@ -1,7 +1,15 @@
 import { DOMWrapper, mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { BlockLayoutStep } from "../lib/api";
 import BlockLayoutStepCard from "./BlockLayoutStepCard.vue";
+
+vi.mock("vue-chartjs", () => ({
+  Line: {
+    name: "Line",
+    props: ["data", "options", "plugins"],
+    template: '<div class="line-chart-stub" />',
+  },
+}));
 
 function step(): BlockLayoutStep {
   return {
@@ -34,7 +42,7 @@ describe("BlockLayoutStepCard", () => {
     expect(wrapper.find(".more").exists()).toBe(false);
   });
 
-  it("swaps the recap for the fields while editing, and the pen for a tick", async () => {
+  it("swaps the recap for the fields while editing, and the pen for a floppy", async () => {
     const wrapper = factory();
 
     await chooseAction(wrapper, "Edit");
@@ -47,6 +55,9 @@ describe("BlockLayoutStepCard", () => {
     );
     expect(wrapper.find('[aria-label="Edit Z2 · Endurance"]').exists()).toBe(false);
     expect(wrapper.get('[aria-label="Remove Z2 · Endurance"]').element).toBeTruthy();
+    expect(
+      wrapper.find('[aria-label="Done editing Z2 · Endurance"] .fa-floppy-disk').exists()
+    ).toBe(true);
 
     await wrapper.get('[aria-label="Done editing Z2 · Endurance"]').trigger("click");
     expect(wrapper.find(".block-fields").exists()).toBe(false);
@@ -147,6 +158,18 @@ describe("BlockLayoutStepCard", () => {
     expect(wrapper.get('[aria-label="Remove Z2 · Endurance"]').element).toBeTruthy();
   });
 
+  it("emits confirm from a floppy when the parent is saving a new block", async () => {
+    const wrapper = factory();
+    await wrapper.setProps({ editing: true, confirmIcon: "floppy-disk" });
+
+    expect(wrapper.find(".recap").exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Save block"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Done editing Z2 · Endurance"]').exists()).toBe(false);
+
+    await wrapper.get('[aria-label="Save block"]').trigger("click");
+    expect(wrapper.emitted("confirm")).toHaveLength(1);
+  });
+
   it("offers conversion when enabled", async () => {
     const wrapper = factory();
     await wrapper.setProps({ convertible: true });
@@ -165,5 +188,65 @@ describe("BlockLayoutStepCard", () => {
     expect(wrapper.get(".title-text").text()).toContain("I2 · Fundamental Endurance");
     expect(wrapper.get(".title-text").text()).not.toContain("240 W");
     expect(wrapper.get(".recap").text()).toContain("240 W");
+  });
+
+  it("shows a measurement selector only while editing and derives duration and watts", async () => {
+    const measurementStep: BlockLayoutStep = {
+      ...step(),
+      power: { basis: "watts", value: 200 },
+      measurement_interval: { start_t: 0, end_t: 120 },
+    };
+    const wrapper = mount(BlockLayoutStepCard, {
+      props: {
+        step: measurementStep,
+        editing: false,
+        measurementPoints: [
+          { t: 0, power: 100 },
+          { t: 60, power: 200 },
+          { t: 120, power: 300 },
+        ].map((point) => ({
+          ...point,
+          d: null,
+          lat: null,
+          lng: null,
+          alt: 100,
+          speed: null,
+          hr: null,
+          cadence: null,
+          temp: null,
+        })),
+        measurementMetrics: ["power", "alt", "hr"],
+        measurementDuration: 120,
+      },
+    });
+
+    expect(wrapper.find(".measurement-chart").exists()).toBe(false);
+    await wrapper.setProps({ editing: true });
+    const chart = wrapper.getComponent({ name: "CombinedChart" });
+    expect(chart.props("defaultSelectedMetrics")).toEqual(["power", "alt"]);
+    expect(wrapper.find(".resize-handle").exists()).toBe(true);
+
+    chart.vm.$emit("update:range", { start: 60, end: 120 });
+    expect(wrapper.emitted("patch")?.at(-1)).toEqual([
+      {
+        end: { kind: "time", duration_s: 60 },
+        power: { basis: "watts", value: 250 },
+        power_end: null,
+        measurement_interval: { start_t: 60, end_t: 120 },
+      },
+    ]);
+
+    await wrapper.setProps({ editing: false });
+    expect(wrapper.find(".measurement-chart").exists()).toBe(false);
+    expect(wrapper.find(".recap").exists()).toBe(true);
+  });
+
+  it("shows a reorder grip even when other actions are hidden", () => {
+    const wrapper = mount(BlockLayoutStepCard, {
+      props: { step: step(), hideActions: true, reorderable: true },
+    });
+
+    expect(wrapper.find('[aria-label="Reorder Z2 · Endurance"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Edit Z2 · Endurance"]').exists()).toBe(false);
   });
 });

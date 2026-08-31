@@ -43,8 +43,8 @@ import LapAnalysisBar, {
 } from "../components/LapAnalysisBar.vue";
 import RouteMap from "../components/RouteMap.vue";
 import MetricChart from "../components/MetricChart.vue";
+import type { ChartXDomain } from "../components/ChartAxisToggle.vue";
 import MetricDistribution from "../components/MetricDistribution.vue";
-import CombinedChart from "../components/CombinedChart.vue";
 import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
 import RangeSelectionBadge from "../components/RangeSelectionBadge.vue";
@@ -110,6 +110,9 @@ type PlotArea = { left: number; right: number } | null;
 const powerPlotArea = ref<PlotArea>(null);
 const heartRatePlotArea = ref<PlotArea>(null);
 const cadencePlotArea = ref<PlotArea>(null);
+const powerXDomain = ref<ChartXDomain>("distance");
+const heartRateXDomain = ref<ChartXDomain>("distance");
+const cadenceXDomain = ref<ChartXDomain>("distance");
 const activeCard = ref<string | null>(null);
 const ridePc = ref<RidePowerCurve | null>(null);
 const pcLoading = ref(false);
@@ -232,7 +235,12 @@ const powerSpec = METRIC_SPECS.find((spec) => spec.key === "power")!;
 const heartRateSpec = METRIC_SPECS.find((spec) => spec.key === "hr")!;
 const cadenceSpec = METRIC_SPECS.find((spec) => spec.key === "cadence")!;
 const fullTrackPoints = computed(() => tt.track.value?.points ?? []);
-const analysisXs = computed(() => fullTrackPoints.value.map((point) => point.t ?? 0));
+const trackSeries = computed(() => tt.series.value);
+const analysisXs = computed(() => trackSeries.value.times);
+const analysisDistanceXs = computed(() => trackSeries.value.distanceSamples);
+const powerYs = computed(() => trackSeries.value.power);
+const heartRateYs = computed(() => trackSeries.value.hr);
+const cadenceYs = computed(() => trackSeries.value.cadence);
 const hasPower = computed(() => tt.track.value?.available_metrics.includes("power") ?? false);
 const hasHeartRate = computed(() => tt.track.value?.available_metrics.includes("hr") ?? false);
 const hasCadence = computed(() => tt.track.value?.available_metrics.includes("cadence") ?? false);
@@ -447,9 +455,11 @@ const layoutOffsetS = computed(() =>
   layoutMatched.value ? (tt.track.value?.layout_offset_s ?? 0) : 0
 );
 const prescribedDetectedLaps = computed(() =>
-  detectedLaps.value.filter(
-    (lap) => lap.step_group != null && lap.start_t != null && lap.end_t != null && lap.end_t > lap.start_t
-  )
+  detectedLaps.value.filter((lap) => {
+    const start = lap.start_t;
+    const end = lap.end_t;
+    return lap.step_group != null && start != null && end != null && end > start;
+  })
 );
 
 /** A planned-session host owns the overlay (and reports compliance itself). */
@@ -546,12 +556,6 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       label: "Map",
       parentKey: "overview",
       disabled: props.omitOverview || !workout.value,
-    },
-    {
-      key: "overview-analysis",
-      label: "Measurements",
-      parentKey: "overview",
-      disabled: props.omitOverview || !tt.track.value,
     },
     {
       key: "overview-layout",
@@ -1017,7 +1021,10 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               :disabled="saving"
               @click="onEditToggle"
             >
-              <i :class="editing ? 'fa-solid fa-check' : 'fa-solid fa-pen'" aria-hidden="true" />
+              <i
+                :class="editing ? 'fa-solid fa-floppy-disk' : 'fa-solid fa-pen'"
+                aria-hidden="true"
+              />
             </button>
           </template>
           <div class="overview-main">
@@ -1058,24 +1065,6 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 </div>
               </section>
 
-              <section
-                v-if="tt.track.value"
-                id="block-overview-analysis"
-                class="overview-section plots"
-              >
-                <h2>Measurements</h2>
-                <ResizablePlot
-                  storage-key="workout-overview-measurements"
-                  label="Resize measurements height"
-                >
-                  <CombinedChart
-                    :points="tt.track.value.points"
-                    :available-metrics="tt.track.value.available_metrics"
-                    @hover="onChartHover"
-                  />
-                </ResizablePlot>
-              </section>
-
               <section v-if="layoutVisible" id="block-overview-layout" class="overview-section">
                 <BlockLayoutEditor
                   v-if="editedLayout"
@@ -1085,6 +1074,9 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   :map-watts="effectiveThresholds?.map?.value"
                   editable
                   :editing-metrics="editing"
+                  :measurement-points="fullTrackPoints"
+                  :measurement-metrics="tt.track.value?.available_metrics ?? []"
+                  :measurement-duration="tt.totalDuration.value"
                   @update:model-value="onLayoutChange"
                 >
                   <template #actions>
@@ -1176,8 +1168,9 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   :color-token="powerSpec.colorToken"
                   :fill-color-token="powerSpec.fillToken"
                   :unit="powerSpec.unit"
-                  :xs="fullTrackPoints.map((point) => point.t ?? 0)"
-                  :ys="fullTrackPoints.map(powerSpec.accessor)"
+                  :xs="analysisXs"
+                  :distance-xs="analysisDistanceXs"
+                  :ys="powerYs"
                   :overlay-xs="powerOverlay?.xs"
                   :overlay-ys="powerOverlay?.ys"
                   overlay-label="Planned block layout"
@@ -1185,6 +1178,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   :total-duration="tt.totalDuration.value"
                   :range="powerRange"
                   :height="METRIC_CHART_HEIGHT"
+                  v-model:x-domain="powerXDomain"
                   @hover="onChartHover"
                   @update:range="powerLap.onRange"
                   @plot-area="powerPlotArea = $event"
@@ -1248,7 +1242,9 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 :detected-laps="detectedAnalysisLaps"
                 :total-duration="tt.totalDuration.value"
                 :xs="analysisXs"
-                :ys="fullTrackPoints.map(powerSpec.accessor)"
+                :distance-xs="analysisDistanceXs"
+                :x-domain="powerXDomain"
+                :ys="powerYs"
                 :unit="powerSpec.unit"
                 metric="Power"
                 show-normalized-power
@@ -1318,11 +1314,13 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               :color-token="heartRateSpec.colorToken"
               :fill-color-token="heartRateSpec.fillToken"
               :unit="heartRateSpec.unit"
-              :xs="fullTrackPoints.map((point) => point.t ?? 0)"
-              :ys="fullTrackPoints.map(heartRateSpec.accessor)"
+              :xs="analysisXs"
+              :distance-xs="analysisDistanceXs"
+              :ys="heartRateYs"
               :total-duration="tt.totalDuration.value"
               :range="heartRateRange"
               :height="METRIC_CHART_HEIGHT"
+              v-model:x-domain="heartRateXDomain"
               @hover="onChartHover"
               @update:range="heartRateLap.onRange"
               @plot-area="heartRatePlotArea = $event"
@@ -1381,7 +1379,9 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 :detected-laps="detectedAnalysisLaps"
                 :total-duration="tt.totalDuration.value"
                 :xs="analysisXs"
-                :ys="fullTrackPoints.map(heartRateSpec.accessor)"
+                :distance-xs="analysisDistanceXs"
+                :x-domain="heartRateXDomain"
+                :ys="heartRateYs"
                 :unit="heartRateSpec.unit"
                 metric="Heart rate"
                 :axis-inset="heartRatePlotArea"
@@ -1439,8 +1439,9 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               :color-token="cadenceSpec.colorToken"
               :fill-color-token="cadenceSpec.fillToken"
               :unit="cadenceSpec.unit"
-              :xs="fullTrackPoints.map((point) => point.t ?? 0)"
-              :ys="fullTrackPoints.map(cadenceSpec.accessor)"
+              :xs="analysisXs"
+              :distance-xs="analysisDistanceXs"
+              :ys="cadenceYs"
               :overlay-xs="cadenceOverlay?.xs"
               :overlay-ys="cadenceOverlay?.ys"
               overlay-label="Planned block layout"
@@ -1448,6 +1449,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               :total-duration="tt.totalDuration.value"
               :range="cadenceRange"
               :height="METRIC_CHART_HEIGHT"
+              v-model:x-domain="cadenceXDomain"
               @hover="onChartHover"
               @update:range="cadenceLap.onRange"
               @plot-area="cadencePlotArea = $event"
@@ -1484,7 +1486,9 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 :detected-laps="detectedAnalysisLaps"
                 :total-duration="tt.totalDuration.value"
                 :xs="analysisXs"
-                :ys="fullTrackPoints.map(cadenceSpec.accessor)"
+                :distance-xs="analysisDistanceXs"
+                :x-domain="cadenceXDomain"
+                :ys="cadenceYs"
                 :unit="cadenceSpec.unit"
                 metric="Cadence"
                 :axis-inset="cadencePlotArea"
@@ -1665,13 +1669,6 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
   justify-content: center;
   margin: 0;
   background: var(--background-tertiary);
-}
-
-/* ---- Analysis plots ---- */
-.plots {
-  display: flex;
-  flex-direction: column;
-  gap: var(--numbers-14);
 }
 
 .segmented {

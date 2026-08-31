@@ -172,6 +172,29 @@ describe("LapAnalysisBar", () => {
     ]);
   });
 
+  it("places laps by distance when the chart above is in distance mode", () => {
+    const wrapper = mountBar({
+      xDomain: "distance",
+      xs: [0, 60, 120],
+      distanceXs: [0, 10000, 40000],
+      detectedLaps: [
+        { start: 0, end: 60, group: 0 },
+        { start: 60, end: 120, group: 1 },
+      ],
+    });
+
+    const segs = wrapper.findAll(".seg");
+    expect(segs[0].attributes("style")).toContain("left: 0%");
+    expect(segs[0].attributes("style")).toContain("width: 25%");
+    expect(segs[1].attributes("style")).toContain("left: 25%");
+    expect(segs[1].attributes("style")).toContain("width: 75%");
+    expect(wrapper.findAll(".axis span").map((cell) => cell.text())).toEqual([
+      "0.0 km",
+      "Distance",
+      "40 km",
+    ]);
+  });
+
   it("keeps the source toggle and disables the missing set", () => {
     const wrapper = mountBar({ detectedLaps: [] });
 

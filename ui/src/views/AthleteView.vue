@@ -30,6 +30,7 @@ import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "../components/PmcChart.vue
 import ExpandableCard from "../components/ExpandableCard.vue";
 import ProfileHrCard from "../components/ProfileHrCard.vue";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
+import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
 import ChartLegendSelect from "../components/ChartLegendSelect.vue";
 import FloatingTooltip from "../components/FloatingTooltip.vue";
@@ -163,6 +164,19 @@ const profilePmcSeries = ref<string[]>([...PMC_SERIES_ALL]);
 const profilePmcData = ref<AthletePmc | null>(null);
 const profilePmcLoading = ref(false);
 const profilePmcError = ref<string | null>(null);
+
+const glancePmc = computed(() => {
+  const points = profilePmcData.value?.points;
+  if (!points?.length) return null;
+  const today = todayIso();
+  for (let i = points.length - 1; i >= 0; i--) {
+    if (points[i].day <= today) return points[i];
+  }
+  return null;
+});
+const showGlanceStats = computed(
+  () => activeSection.value === "profile" || activeSection.value === "planning"
+);
 
 async function loadProfilePmc() {
   if (!athlete.value) return;
@@ -660,13 +674,19 @@ async function load() {
   loading.value = true;
   error.value = null;
   athlete.value = null;
+  profilePmcData.value = null;
   syncRouteState();
   try {
     athlete.value = await api.athlete(props.athleteId);
     if (athlete.value?.hr_source) {
       profileHrEstimateWindow.value = hrEstimateWindowFromSource(athlete.value.hr_source);
     }
-    await Promise.all([ftpHistory.load(1), mapHistory.load(1), hrHistory.load(1)]);
+    await Promise.all([
+      ftpHistory.load(1),
+      mapHistory.load(1),
+      hrHistory.load(1),
+      loadProfilePmc(),
+    ]);
     if (isOwnProfile.value) await loadInvites();
   } catch (e) {
     error.value = (e as Error).message;
@@ -1088,6 +1108,17 @@ async function onSelect(key: string) {
     @select="onSelect"
     @action="syncActivities"
   >
+    <template v-if="showGlanceStats" #panel-stats="{ collapsed }">
+      <WorkspaceStatsPane
+        :map-watts="athlete.map_watts"
+        :ftp-watts="athlete.ftp_watts"
+        :hr-max-bpm="athlete.hr_max_bpm"
+        :ctl="glancePmc?.ctl ?? null"
+        :atl="glancePmc?.atl ?? null"
+        :tsb="glancePmc?.tsb ?? null"
+        :collapsed="collapsed"
+      />
+    </template>
     <SyncProgressLog
       :open="syncLogOpen"
       :running="syncLogRunning"

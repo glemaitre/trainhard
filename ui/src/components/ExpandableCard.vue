@@ -160,6 +160,34 @@ defineExpose({ expand, collapse });
   gap: var(--numbers-8);
 }
 
+.actions :deep(.drag-grip) {
+  display: inline-flex;
+  width: var(--numbers-32);
+  height: var(--numbers-32);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--content-tertiary);
+  cursor: grab;
+  font: inherit;
+  touch-action: none;
+}
+
+.actions :deep(.drag-grip:hover),
+.actions :deep(.drag-grip:focus-visible) {
+  color: var(--color-brand);
+  outline: none;
+}
+
+.actions :deep(.drag-grip:active),
+.actions :deep(.drag-grip[aria-grabbed="true"]) {
+  cursor: grabbing;
+}
+
 .pane {
   min-height: 0;
   flex: 1 1 auto;

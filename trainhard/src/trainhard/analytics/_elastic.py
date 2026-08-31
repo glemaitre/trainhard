@@ -18,6 +18,11 @@ from trainhard.analytics._align import MIN_ALIGN_SCORE, _as_1d
 DURATION_LAMBDA: float = 0.35
 EDGE_LAMBDA: float = 4.0
 EDGE_S: int = 30
+# Edge scores measure how much better a boundary explains its two sides, so a
+# deep dropout beside a spike scores arbitrarily high even when neither side is
+# near the target. Saturating keeps the term monotone near a boundary without
+# letting 30 s of data outweigh the whole body fit.
+EDGE_SATURATION: float = 12.0
 GRID_S: int = 10
 MAX_SLACK_S: int = 480
 MIN_SLACK_S: int = 120
@@ -291,6 +296,10 @@ def _mse_windows(
     return mse
 
 
+def _saturate(values: np.ndarray) -> np.ndarray:
+    return EDGE_SATURATION * np.tanh(values / EDGE_SATURATION)
+
+
 def _start_edge_scores(
     starts: np.ndarray,
     mu_prev: float,
@@ -309,13 +318,13 @@ def _start_edge_scores(
     enter = (left - right) / sigma2
     enter[~np.isfinite(enter)] = 0.0
     if not np.isfinite(mu_prev):
-        return enter
+        return _saturate(enter)
     leave = (
         _mse_windows(starts, starts + edge_s, mu_prev, pref_n, pref_x, pref_xx, n_obs)
         - _mse_windows(starts - edge_s, starts, mu_prev, pref_n, pref_x, pref_xx, n_obs)
     ) / sigma2
     leave[~np.isfinite(leave)] = 0.0
-    return enter + leave
+    return _saturate(enter) + _saturate(leave)
 
 
 def _leave_edge_scores(
@@ -334,7 +343,7 @@ def _leave_edge_scores(
     right = _mse_windows(ends, ends + edge_s, mu, pref_n, pref_x, pref_xx, n_obs)
     leave = (right - left) / sigma2
     leave[~np.isfinite(leave)] = 0.0
-    return leave
+    return _saturate(leave)
 
 
 def _warped_template(bounds: np.ndarray, targets: np.ndarray) -> np.ndarray:

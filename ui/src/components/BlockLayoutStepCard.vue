@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { BlockLayoutStep } from "../lib/api";
+import type { BlockLayoutStep, TrackPoint } from "../lib/api";
 import { fmtNumber, fmtSecondsAsHMS } from "../lib/format";
 import { formatPowerTarget, powerTargetLabel, stepDurationS } from "../lib/blockLayout";
+import { metricWindowStats } from "../lib/metricWindowStats";
+import CombinedChart from "./CombinedChart.vue";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import DurationInput from "./DurationInput.vue";
 import ExpandableCard from "./ExpandableCard.vue";
 import NumericInput from "./NumericInput.vue";
 import PowerTargetFields from "./PowerTargetFields.vue";
+import ResizablePlot from "./ResizablePlot.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -18,6 +21,12 @@ const props = withDefaults(
     editing?: boolean | null;
     hideActions?: boolean;
     convertible?: boolean;
+    confirmIcon?: "check" | "floppy-disk";
+    measurementPoints?: TrackPoint[];
+    measurementMetrics?: string[];
+    measurementDuration?: number;
+    reorderable?: boolean;
+    reordering?: boolean;
   }>(),
   {
     ftpWatts: null,
@@ -26,12 +35,21 @@ const props = withDefaults(
     editing: null,
     hideActions: false,
     convertible: false,
+    confirmIcon: "check",
+    measurementPoints: () => [],
+    measurementMetrics: () => [],
+    measurementDuration: 0,
+    reorderable: false,
+    reordering: false,
   }
 );
 const emit = defineEmits<{
   patch: [Partial<BlockLayoutStep>];
   remove: [];
   convert: [];
+  confirm: [];
+  reorderstart: [event: PointerEvent];
+  reorderstep: [direction: -1 | 1];
 }>();
 
 const localEditing = ref(false);
@@ -57,6 +75,26 @@ function changeCadence(value: number | null) {
     hr: null,
   });
 }
+
+function changeMeasurementRange(range: { start: number; end: number }) {
+  const xs = props.measurementPoints.map((point) => point.t ?? 0);
+  const ys = props.measurementPoints.map((point) => point.power);
+  const mean = metricWindowStats(xs, ys, range).mean;
+  if (mean == null) return;
+  emit("patch", {
+    end: { kind: "time", duration_s: Math.max(1, Math.round(range.end - range.start)) },
+    power: { basis: "watts", value: Math.round(mean) },
+    power_end: null,
+    measurement_interval: { start_t: range.start, end_t: range.end },
+  });
+}
+
+function onGripKey(event: KeyboardEvent) {
+  const direction = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
+  if (direction === 0) return;
+  event.preventDefault();
+  emit("reorderstep", direction);
+}
 </script>
 
 <template>
@@ -67,46 +105,70 @@ function changeCadence(value: number | null) {
     :is-expandable="false"
     :aria-label="label"
   >
-    <template v-if="!hideActions" #actions>
+    <template v-if="!hideActions || reorderable" #actions>
+      <template v-if="!hideActions">
+        <button
+          v-if="isEditing && editing == null"
+          type="button"
+          class="icon-action"
+          :aria-label="`Done editing ${label}`"
+          title="Done"
+          @click="localEditing = false"
+        >
+          <i class="fa-solid fa-floppy-disk" aria-hidden="true" />
+        </button>
+        <button
+          v-else-if="isEditing && confirmIcon === 'floppy-disk'"
+          type="button"
+          class="icon-action"
+          aria-label="Save block"
+          title="Save"
+          @click="emit('confirm')"
+        >
+          <i class="fa-solid fa-floppy-disk" aria-hidden="true" />
+        </button>
+        <button
+          v-else-if="editing !== true"
+          type="button"
+          class="icon-action"
+          :aria-label="`Edit ${label}`"
+          title="Edit"
+          @click="localEditing = true"
+        >
+          <i class="fa-solid fa-pen" aria-hidden="true" />
+        </button>
+        <button
+          v-if="convertible"
+          type="button"
+          class="icon-action"
+          :aria-label="`Convert ${label} to repeated block`"
+          title="Convert to repeated block"
+          @click="emit('convert')"
+        >
+          <i class="fa-solid fa-repeat" aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          class="icon-action danger"
+          :aria-label="`Remove ${label}`"
+          title="Remove"
+          :disabled="!removable"
+          @click="removable && (confirmingRemove = true)"
+        >
+          <i class="fa-solid fa-trash" aria-hidden="true" />
+        </button>
+      </template>
       <button
-        v-if="isEditing && editing == null"
+        v-if="reorderable"
         type="button"
-        class="icon-action"
-        :aria-label="`Done editing ${label}`"
-        title="Done"
-        @click="localEditing = false"
+        class="drag-grip"
+        :aria-label="`Reorder ${label}`"
+        :aria-grabbed="reordering"
+        title="Drag to reorder"
+        @pointerdown="emit('reorderstart', $event)"
+        @keydown="onGripKey"
       >
-        <i class="fa-solid fa-check" aria-hidden="true" />
-      </button>
-      <button
-        v-else-if="editing !== true"
-        type="button"
-        class="icon-action"
-        :aria-label="`Edit ${label}`"
-        title="Edit"
-        @click="localEditing = true"
-      >
-        <i class="fa-solid fa-pen" aria-hidden="true" />
-      </button>
-      <button
-        v-if="convertible"
-        type="button"
-        class="icon-action"
-        :aria-label="`Convert ${label} to repeated block`"
-        title="Convert to repeated block"
-        @click="emit('convert')"
-      >
-        <i class="fa-solid fa-repeat" aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        class="icon-action danger"
-        :aria-label="`Remove ${label}`"
-        title="Remove"
-        :disabled="!removable"
-        @click="removable && (confirmingRemove = true)"
-      >
-        <i class="fa-solid fa-trash" aria-hidden="true" />
+        <i class="fa-solid fa-grip-vertical" aria-hidden="true" />
       </button>
     </template>
 
@@ -148,51 +210,73 @@ function changeCadence(value: number | null) {
       </div>
     </div>
 
-    <div v-else class="block-fields">
-      <label>
-        <span class="caption">
-          <i class="fa-solid fa-clock" aria-hidden="true" />
-          Duration
-        </span>
-        <DurationInput
-          aria-label="Step duration"
-          :min="60"
-          :model-value="stepDurationS(step)"
-          @update:model-value="
-            (value) => value != null && emit('patch', { end: { kind: 'time', duration_s: value } })
-          "
+    <div v-else class="editing-content">
+      <ResizablePlot
+        v-if="step.measurement_interval && measurementPoints.length"
+        storage-key="block-layout-measurement"
+        label="Resize measurement plot height"
+      >
+        <CombinedChart
+          class="measurement-chart"
+          :points="measurementPoints"
+          :available-metrics="measurementMetrics"
+          :default-selected-metrics="['power', 'alt']"
+          selectable
+          :total-duration="measurementDuration"
+          :range="{
+            start: step.measurement_interval.start_t,
+            end: step.measurement_interval.end_t,
+          }"
+          @update:range="changeMeasurementRange"
         />
-      </label>
-      <div class="field">
-        <span class="caption">
-          <i class="fa-solid fa-bolt" aria-hidden="true" />
-          Power
-        </span>
-        <PowerTargetFields
-          :model-value="step.power"
-          @update:model-value="(power) => emit('patch', { power })"
-        />
-      </div>
-      <label>
-        <span class="caption">
-          <i class="fa-solid fa-rotate" aria-hidden="true" />
-          Cadence
-        </span>
-        <span class="input-unit">
-          <NumericInput
-            class="cadence-value"
-            aria-label="Cadence"
-            integer
-            :min="0"
-            :max="999"
-            size="3"
-            maxlength="3"
-            :model-value="cadenceValue"
-            @update:model-value="changeCadence"
+      </ResizablePlot>
+      <div class="block-fields">
+        <label>
+          <span class="caption">
+            <i class="fa-solid fa-clock" aria-hidden="true" />
+            Duration
+          </span>
+          <DurationInput
+            aria-label="Step duration"
+            :min="60"
+            :model-value="stepDurationS(step)"
+            @update:model-value="
+              (value) =>
+                value != null && emit('patch', { end: { kind: 'time', duration_s: value } })
+            "
           />
-          rpm
-        </span>
-      </label>
+        </label>
+        <div class="field">
+          <span class="caption">
+            <i class="fa-solid fa-bolt" aria-hidden="true" />
+            Power
+          </span>
+          <PowerTargetFields
+            :model-value="step.power"
+            @update:model-value="(power) => emit('patch', { power })"
+          />
+        </div>
+        <label>
+          <span class="caption">
+            <i class="fa-solid fa-rotate" aria-hidden="true" />
+            Cadence
+          </span>
+          <span class="input-unit">
+            <NumericInput
+              class="cadence-value"
+              aria-label="Cadence"
+              integer
+              :min="0"
+              :max="999"
+              size="3"
+              maxlength="3"
+              :model-value="cadenceValue"
+              @update:model-value="changeCadence"
+            />
+            rpm
+          </span>
+        </label>
+      </div>
     </div>
   </ExpandableCard>
 </template>
@@ -232,6 +316,11 @@ function changeCadence(value: number | null) {
     display: grid;
     gap: var(--numbers-10);
     grid-template-columns: repeat(auto-fit, minmax(var(--numbers-128), 1fr));
+  }
+
+  .editing-content {
+    display: grid;
+    gap: var(--numbers-12);
   }
 
   .recap > div {

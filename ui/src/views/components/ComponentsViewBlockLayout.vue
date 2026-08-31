@@ -5,7 +5,7 @@ import BlockLayoutStepCard from "../../components/BlockLayoutStepCard.vue";
 import WorkoutBlockLayoutProfile from "../../components/WorkoutBlockLayoutProfile.vue";
 import BlockLayoutEditor from "../../components/BlockLayoutEditor.vue";
 import type { PlannedWorkoutPatch, BlockLayoutStep, WorkoutTemplateCreate } from "../../lib/api";
-import { timeStep } from "../../lib/blockLayout";
+import { fallbackBlockLayout, timeStep } from "../../lib/blockLayout";
 
 const draft = ref<WorkoutTemplateCreate>({
   id: "playground",
@@ -44,6 +44,9 @@ const block = ref<BlockLayoutStep>({
   cadence: { target: null, min: 85, max: 95 },
 });
 
+const emptyLayout = ref(fallbackBlockLayout());
+const editableLayout = ref(structuredClone(toRaw(draft.value.block_layout)));
+
 function patchBlock(patch: Partial<BlockLayoutStep>) {
   block.value = { ...block.value, ...patch };
 }
@@ -67,6 +70,22 @@ function patchBlock(patch: Partial<BlockLayoutStep>) {
       :ftp-watts="280"
       :map-watts="360"
       :title="null"
+    />
+    <h3>Empty layout</h3>
+    <BlockLayoutEditor
+      v-model="emptyLayout"
+      :group="draft.group"
+      :ftp-watts="280"
+      :map-watts="360"
+      editable
+    />
+    <h3>Editable layout</h3>
+    <BlockLayoutEditor
+      v-model="editableLayout"
+      :group="draft.group"
+      :ftp-watts="280"
+      :map-watts="360"
+      editable
     />
     <h3>Single block</h3>
     <BlockLayoutStepCard

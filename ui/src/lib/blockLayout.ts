@@ -94,7 +94,29 @@ export function timeStep(
     power_end: extra.power_end ?? null,
     cadence: extra.cadence ?? null,
     hr: extra.hr ?? null,
+    measurement_interval: extra.measurement_interval ?? null,
   };
+}
+
+/** Move `from` so it lands at insertion index `to` in the pre-move list. */
+export function moveLayoutNode<T>(nodes: T[], from: number, to: number): T[] {
+  if (!Number.isInteger(from) || from < 0 || from >= nodes.length) return nodes;
+  const clampedTo = Math.max(0, Math.min(nodes.length, Math.round(to)));
+  if (from === clampedTo || from === clampedTo - 1) return nodes;
+  const next = nodes.slice();
+  const [item] = next.splice(from, 1);
+  next.splice(from < clampedTo ? clampedTo - 1 : clampedTo, 0, item);
+  return next;
+}
+
+/** Where `index` sits after `moveLayoutNode(..., from, to)`. */
+export function movedLayoutIndex(index: number, from: number, to: number, length: number): number {
+  if (index < 0 || index >= length) return index;
+  return moveLayoutNode(
+    Array.from({ length }, (_, i) => i),
+    from,
+    to
+  ).indexOf(index);
 }
 
 export function powerMidpoint(target: PowerTarget): number | null {

@@ -138,12 +138,6 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       parentKey: "overview",
       disabled: completedWorkout.value == null,
     },
-    {
-      key: "overview-analysis",
-      label: "Measurements",
-      parentKey: "overview",
-      disabled: !tt.track.value,
-    },
     layoutItem,
     {
       key: "power",
@@ -530,7 +524,6 @@ defineExpose({ save, setTitle, setDay, beginEdit });
         :layout-overridden="completedWorkout?.block_layout_overridden === true"
         @update:editing="onEditorEditing"
         @update:template-id="applyTemplate"
-        @hover="tt.hoverT.value = $event"
         @reset-layout="resetRideLayout"
       />
       <p v-if="saveError" class="state error" role="alert">{{ saveError }}</p>

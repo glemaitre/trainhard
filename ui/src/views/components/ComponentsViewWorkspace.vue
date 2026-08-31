@@ -3,6 +3,7 @@ import { computed, ref } from "vue";
 import ExpandableCard from "../../components/ExpandableCard.vue";
 import SyncProgressLog from "../../components/SyncProgressLog.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../../components/WorkspaceLayout.vue";
+import WorkspaceStatsPane from "../../components/WorkspaceStatsPane.vue";
 
 const refreshing = ref(false);
 
@@ -75,6 +76,17 @@ function onSelect(key: string) {
         @select="onSelect"
         @action="onAction"
       >
+        <template #panel-stats="{ collapsed }">
+          <WorkspaceStatsPane
+            :map-watts="320"
+            :ftp-watts="250"
+            :hr-max-bpm="188"
+            :ctl="50.2"
+            :atl="54.3"
+            :tsb="-4.1"
+            :collapsed="collapsed"
+          />
+        </template>
         <SyncProgressLog
           :open="refreshing"
           :running="refreshing"

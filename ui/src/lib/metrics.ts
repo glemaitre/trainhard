@@ -57,3 +57,12 @@ export function fmtChartTime(secs: number | string): string {
   if (h > 0) return `${h}:${String(m).padStart(2, "0")}`;
   return `${m}m`;
 }
+
+/** Compact km labels for a distance x-axis (metres in, km out). */
+export function fmtChartDistance(metres: number | string): string {
+  const m = Number(metres);
+  if (!Number.isFinite(m)) return "—";
+  const km = m / 1000;
+  if (Math.abs(km) >= 10) return `${km.toFixed(0)} km`;
+  return `${km.toFixed(1)} km`;
+}
