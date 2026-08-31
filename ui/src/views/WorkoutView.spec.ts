@@ -8,6 +8,7 @@ vi.mock("../lib/api", () => ({
     patchWorkout: vi.fn(),
     workoutTemplates: vi.fn(),
     athlete: vi.fn(),
+    athletePmc: vi.fn(),
     effectiveThresholds: vi.fn(),
     track: vi.fn(),
     ridePowerCurve: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock("vue-chartjs", () => ({
 import {
   api,
   type AthleteDetail,
+  type AthletePmc,
   type AthletePowerCurve,
   type BlockLayout,
   type Lap,
@@ -41,7 +43,10 @@ import {
   type WorkoutTemplate,
 } from "../lib/api";
 import { clearCrumb, setCrumb, useBreadcrumb } from "../composables/useBreadcrumb";
+import { todayIso } from "../lib/timeWindow";
 import MetricChart from "../components/MetricChart.vue";
+import MetricHint from "../components/MetricHint.vue";
+import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import MetricDistribution from "../components/MetricDistribution.vue";
 import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
@@ -231,6 +236,19 @@ function athleteWithZones(): AthleteDetail {
   };
 }
 
+const athletePmc: AthletePmc = {
+  athlete_id: "a1",
+  start: null,
+  end: null,
+  period: "3m",
+  tau_ctl: 42,
+  tau_atl: 7,
+  ride_count: 4,
+  forecast_start: null,
+  forecast_days: 0,
+  points: [{ day: "2020-01-01", tss: 60, ctl: 48.4, atl: 55.1, tsb: -6.7 }],
+};
+
 const athletePowerCurve: AthletePowerCurve = {
   athlete_id: "a1",
   start: null,
@@ -335,6 +353,7 @@ beforeEach(() => {
   );
   vi.mocked(api.workoutTemplates).mockResolvedValue([enduranceTemplate]);
   vi.mocked(api.athlete).mockRejectedValue(new Error("no athlete"));
+  vi.mocked(api.athletePmc).mockResolvedValue(athletePmc);
   vi.mocked(api.effectiveThresholds).mockResolvedValue({
     ftp: null,
     map: null,
@@ -524,6 +543,58 @@ describe("WorkoutView", () => {
     expect(wrapper.find(".bar-heading").exists()).toBe(false);
     expect(wrapper.text()).not.toContain("Sweet spot 7");
     expect(cardTitles(wrapper)).toEqual(["Overview", "Power", "Heart rate", "Cadence", "Laps"]);
+  });
+
+  it("shows the athlete key stats in the workspace panel", async () => {
+    vi.mocked(api.athlete).mockResolvedValue(athleteWithZones());
+    const { wrapper } = await mountWorkout();
+
+    const stats = wrapper.get(".pane.stats");
+    expect(stats.get(".pane-title").text()).toBe("Key stats");
+    expect(stats.findAll(".row dt").map((row) => row.text())).toEqual([
+      "MAP",
+      "FTP",
+      "HRmax",
+      "Fitness",
+      "Fatigue",
+      "Form",
+    ]);
+    expect(stats.findAll(".row dd .value").map((row) => row.text())).toEqual([
+      "—",
+      "250 W",
+      "180 bpm",
+      "48.4",
+      "55.1",
+      "-6.7",
+    ]);
+  });
+
+  it("dates the key stats from the thresholds in force today", async () => {
+    vi.mocked(api.athlete).mockResolvedValue(athleteWithZones());
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: { value: 250, source: "manual", effective_on: "2026-02-01" },
+      map: null,
+      hr_max: { value: 180, source: "observed", effective_on: "2026-02-05" },
+    });
+    const { wrapper } = await mountWorkout();
+
+    expect(api.effectiveThresholds).toHaveBeenCalledWith("a1", todayIso());
+    const notes = wrapper
+      .findComponent(WorkspaceStatsPane)
+      .findAllComponents(MetricHint)
+      .map((hint) => hint.props("note"));
+    expect(notes[1]).toBe("Set on Feb 1, 2026");
+    expect(notes[2]).toBe("Set on Feb 5, 2026");
+    expect(notes[3]).toBe("As of Jan 1, 2020");
+  });
+
+  it("skips the key stats pane and its panel fetches when embedded", async () => {
+    vi.mocked(api.athlete).mockResolvedValue(athleteWithZones());
+    const { wrapper } = await mountWorkout({ embedded: true });
+
+    expect(wrapper.find(".pane.stats").exists()).toBe(false);
+    expect(api.athletePmc).not.toHaveBeenCalled();
+    expect(api.effectiveThresholds).not.toHaveBeenCalledWith("a1", todayIso());
   });
 
   it("shows the notes column and the summary stats in the overview body", async () => {

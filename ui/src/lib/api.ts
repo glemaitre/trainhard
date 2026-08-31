@@ -1,6 +1,9 @@
 // Thin fetch wrappers around the FastAPI backend.
 
 import { fetchAuthed } from "./auth";
+import type { PlannedRoute } from "./plannedRoute";
+
+export type { PlannedRoute, PlannedRoutePoint, PlannedRouteWaypoint } from "./plannedRoute";
 
 export interface Athlete {
   athlete_id: string;
@@ -396,6 +399,7 @@ export interface PlannedWorkout {
   snapshot_source_block_layout: BlockLayout | null;
   snapshot_block_layout: ExpandedBlockLayoutStep[] | null;
   snapshot_metadata: Record<string, unknown> | null;
+  planned_route?: PlannedRoute | null;
 }
 
 export interface PlannedWorkoutCreate {
@@ -407,6 +411,7 @@ export interface PlannedWorkoutCreate {
   distance_m?: number;
   block_layout?: BlockLayout;
   notes?: string | null;
+  planned_route?: PlannedRoute | null;
 }
 
 export interface PlannedWorkoutPatch {
@@ -417,6 +422,7 @@ export interface PlannedWorkoutPatch {
   distance_m?: number;
   block_layout?: BlockLayout;
   notes?: string | null;
+  planned_route?: PlannedRoute | null;
 }
 
 export interface MatchCandidate {

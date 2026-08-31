@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { fmtBpm, fmtWatts } from "../lib/format";
+import { formatIsoDay } from "../lib/timeWindow";
 import FloatingTooltip from "./FloatingTooltip.vue";
 import MetricHint from "./MetricHint.vue";
 
@@ -11,18 +12,25 @@ const props = defineProps<{
   ctl: number | null;
   atl: number | null;
   tsb: number | null;
+  /** Effective day of each stored threshold, shown in its tooltip. */
+  mapSetOn: string | null;
+  ftpSetOn: string | null;
+  hrMaxSetOn: string | null;
+  /** Day the fitness, fatigue and form values were computed for. */
+  pmcDay: string | null;
   /** Folded to icons only, with the label and value moved into a tooltip. */
   collapsed?: boolean;
 }>();
 
-type HintMetric = "map" | "ftp" | "fitness" | "fatigue" | "form";
+type HintMetric = "map" | "ftp" | "hrmax" | "fitness" | "fatigue" | "form";
 
 interface StatRow {
   key: string;
   icon: string;
   label: string;
-  hint?: HintMetric;
+  hint: HintMetric;
   value: string;
+  note: string | null;
   muted: boolean;
 }
 
@@ -36,6 +44,16 @@ function fmtSigned(value: number | null): string {
   return value >= 0 ? `+${formatted}` : formatted;
 }
 
+/** Thresholds carry the day they took effect; an unset one has nothing to date. */
+function setOn(value: number | null, day: string | null): string | null {
+  return value == null || day == null ? null : `Set on ${formatIsoDay(day)}`;
+}
+
+/** Training load is recomputed daily rather than set, so it is dated "as of". */
+function asOf(value: number | null, day: string | null): string | null {
+  return value == null || day == null ? null : `As of ${formatIsoDay(day)}`;
+}
+
 const rows = computed<StatRow[]>(() => [
   {
     key: "map",
@@ -43,6 +61,7 @@ const rows = computed<StatRow[]>(() => [
     label: "MAP",
     hint: "map",
     value: fmtWatts(props.mapWatts),
+    note: setOn(props.mapWatts, props.mapSetOn),
     muted: props.mapWatts == null,
   },
   {
@@ -51,13 +70,16 @@ const rows = computed<StatRow[]>(() => [
     label: "FTP",
     hint: "ftp",
     value: fmtWatts(props.ftpWatts),
+    note: setOn(props.ftpWatts, props.ftpSetOn),
     muted: props.ftpWatts == null,
   },
   {
     key: "hr-max",
     icon: "fa-solid fa-heart-pulse",
     label: "HRmax",
+    hint: "hrmax",
     value: fmtBpm(props.hrMaxBpm),
+    note: setOn(props.hrMaxBpm, props.hrMaxSetOn),
     muted: props.hrMaxBpm == null,
   },
   {
@@ -66,6 +88,7 @@ const rows = computed<StatRow[]>(() => [
     label: "Fitness",
     hint: "fitness",
     value: fmtDecimal(props.ctl),
+    note: asOf(props.ctl, props.pmcDay),
     muted: props.ctl == null,
   },
   {
@@ -74,6 +97,7 @@ const rows = computed<StatRow[]>(() => [
     label: "Fatigue",
     hint: "fatigue",
     value: fmtDecimal(props.atl),
+    note: asOf(props.atl, props.pmcDay),
     muted: props.atl == null,
   },
   {
@@ -82,6 +106,7 @@ const rows = computed<StatRow[]>(() => [
     label: "Form",
     hint: "form",
     value: fmtSigned(props.tsb),
+    note: asOf(props.tsb, props.pmcDay),
     muted: props.tsb == null,
   },
 ]);
@@ -92,7 +117,7 @@ const rows = computed<StatRow[]>(() => [
     <FloatingTooltip
       v-for="row in rows"
       :key="row.key"
-      :text="`${row.label} — ${row.value}`"
+      :text="`${row.label} — ${row.value}${row.note ? ` · ${row.note}` : ''}`"
       placement="right"
     >
       <span class="badge" role="img" :aria-label="`${row.label} ${row.value}`" tabindex="0">
@@ -106,9 +131,11 @@ const rows = computed<StatRow[]>(() => [
       <dt>
         <i :class="['stat-icon', row.icon]" aria-hidden="true" />
         <span>{{ row.label }}</span>
-        <MetricHint v-if="row.hint" :metric="row.hint" />
       </dt>
-      <dd :class="{ muted: row.muted }">{{ row.value }}</dd>
+      <dd :class="{ muted: row.muted }">
+        <span class="value">{{ row.value }}</span>
+        <MetricHint :metric="row.hint" :note="row.note" />
+      </dd>
     </div>
   </dl>
 </template>
@@ -152,17 +179,25 @@ dt {
 }
 
 dd {
+  display: inline-flex;
+  align-items: center;
   margin: 0;
   color: var(--content-primary);
   font-size: var(--text-size-supporting);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-semibold);
+  gap: var(--numbers-6);
   white-space: nowrap;
 }
 
 dd.muted {
   color: var(--content-muted);
   font-weight: var(--font-weight-medium);
+}
+
+/* Pins the hints into a column flush with the pane's right edge. */
+dd .metric-hint {
+  font-size: var(--text-size-tiny);
 }
 
 .stat-icon.muted {

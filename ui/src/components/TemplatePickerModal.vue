@@ -7,6 +7,12 @@ import type {
   WorkoutTemplate,
   BlockLayout,
 } from "../lib/api";
+import type {
+  PlannedRoute,
+  PlannedRouteWaypoint,
+  RouteElevation,
+  RouteLeg,
+} from "../lib/plannedRoute";
 import type { CalendarDraftPrefill } from "../lib/calendarDraft";
 import { fmtActivityWhen } from "../lib/format";
 import {
@@ -19,6 +25,7 @@ import { addDaysIso } from "../lib/timeWindow";
 import DateInput from "./DateInput.vue";
 import DrawerToolbar from "./DrawerToolbar.vue";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
+import PlannedRouteCard from "./PlannedRouteCard.vue";
 import SideDrawer from "./SideDrawer.vue";
 import TemplateSessionSelect from "./TemplateSessionSelect.vue";
 
@@ -31,8 +38,14 @@ const props = withDefaults(
     ftpWatts?: number | null;
     mapWatts?: number | null;
     prefill?: CalendarDraftPrefill | null;
+    routeLeg?: RouteLeg;
+    routeElevation?: RouteElevation;
   }>(),
-  { prefill: null }
+  {
+    prefill: null,
+    routeLeg: (start, end) => Promise.resolve([start, end]),
+    routeElevation: (points: PlannedRouteWaypoint[]) => Promise.resolve(points.map(() => null)),
+  }
 );
 const emit = defineEmits<{ cancel: []; created: [] }>();
 
@@ -132,6 +145,14 @@ function updateOverrides(value: PlannedWorkoutPatch) {
   };
 }
 
+function updateRoute(value: PlannedRoute | null) {
+  overrides.value = {
+    ...overrides.value,
+    planned_route: value,
+    ...(value?.distance_m ? { distance_m: value.distance_m } : {}),
+  };
+}
+
 async function save() {
   if (!overrides.value.name) return;
   saving.value = true;
@@ -174,9 +195,14 @@ watch(selected, (template) => {
   sessionGroup.value = template.group;
   const block_layout = JSON.parse(JSON.stringify(template.block_layout)) as BlockLayout;
   overrides.value = {
+    ...overrides.value,
     name: template.name,
     total_duration_s: template.default_duration_s ?? blockLayoutDuration(template.block_layout),
-    ...(template.default_distance_m == null ? {} : { distance_m: template.default_distance_m }),
+    ...(overrides.value.planned_route?.distance_m
+      ? { distance_m: overrides.value.planned_route.distance_m }
+      : template.default_distance_m == null
+        ? {}
+        : { distance_m: template.default_distance_m }),
     block_layout,
     notes: describeBlockLayout(block_layout, layoutThresholds()).markdown,
   };
@@ -255,6 +281,14 @@ watch(selected, (template) => {
           "
           data-testid="planned-workout-editor"
           @update:model-value="updateOverrides"
+        />
+        <PlannedRouteCard
+          :model-value="overrides.planned_route ?? null"
+          :name="overrides.name"
+          :route-leg="routeLeg"
+          :route-elevation="routeElevation"
+          initially-editable
+          @update:model-value="updateRoute"
         />
       </template>
       <p v-if="saveError" class="state-line error" role="alert">{{ saveError }}</p>

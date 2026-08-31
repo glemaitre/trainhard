@@ -84,6 +84,10 @@ function onSelect(key: string) {
             :ctl="50.2"
             :atl="54.3"
             :tsb="-4.1"
+            map-set-on="2026-07-01"
+            ftp-set-on="2026-07-01"
+            hr-max-set-on="2026-05-18"
+            pmc-day="2026-08-30"
             :collapsed="collapsed"
           />
         </template>

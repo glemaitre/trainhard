@@ -37,17 +37,27 @@ describe("CalendarEntry", () => {
     );
   });
 
-  it("shows planned TSS struck through when the completed TSS differs", () => {
+  it("keeps the full name in a tooltip when the title is truncated", async () => {
+    const label = "Over-unders 4x8min at 105 percent of threshold";
+    const wrapper = mountEntry({ kind: "planned", label });
+
+    await wrapper.get(".title-tooltip").trigger("mouseenter");
+
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe(label);
+    expect(wrapper.get(".title").attributes("aria-describedby")).toBe(
+      document.body.querySelector('[role="tooltip"]')?.id
+    );
+  });
+
+  it("shows only the completed TSS on a matched plan", () => {
     const wrapper = mountEntry({
       kind: "matched",
       label: "Sweet spot 2x20",
       tss: 92,
-      plannedTss: 80,
     });
 
-    expect(wrapper.get(".stats").text()).toContain("80");
     expect(wrapper.get(".stats").text()).toContain("92");
-    expect(wrapper.get("s").text()).toBe("80");
+    expect(wrapper.find("s").exists()).toBe(false);
   });
 
   it("opens a matched plan from pointer and keyboard", async () => {

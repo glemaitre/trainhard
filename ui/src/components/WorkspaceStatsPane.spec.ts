@@ -1,6 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import FloatingTooltip from "./FloatingTooltip.vue";
+import MetricHint from "./MetricHint.vue";
 import WorkspaceStatsPane from "./WorkspaceStatsPane.vue";
 
 function mountPane(
@@ -11,6 +12,10 @@ function mountPane(
     ctl: number | null;
     atl: number | null;
     tsb: number | null;
+    mapSetOn: string | null;
+    ftpSetOn: string | null;
+    hrMaxSetOn: string | null;
+    pmcDay: string | null;
     collapsed: boolean;
   }> = {}
 ) {
@@ -22,6 +27,10 @@ function mountPane(
       ctl: 50.2,
       atl: 54.3,
       tsb: -4.1,
+      mapSetOn: "2026-07-01",
+      ftpSetOn: "2026-07-01",
+      hrMaxSetOn: "2026-05-18",
+      pmcDay: "2026-08-30",
       ...props,
     },
   });
@@ -58,7 +67,47 @@ describe("WorkspaceStatsPane", () => {
     expect(mountPane({ tsb: 6 }).text()).toContain("+6.0");
   });
 
-  it("folds to icon badges carrying the label and value in a tooltip", () => {
+  it("puts every hint after the value rather than beside the label", () => {
+    const wrapper = mountPane();
+
+    expect(wrapper.findAll("dt .metric-hint")).toHaveLength(0);
+    const hints = wrapper.findAllComponents(MetricHint);
+    expect(hints).toHaveLength(6);
+    expect(hints.map((hint) => hint.props("metric"))).toEqual([
+      "map",
+      "ftp",
+      "hrmax",
+      "fitness",
+      "fatigue",
+      "form",
+    ]);
+    expect(wrapper.findAll("dd").every((value) => value.find(".metric-hint").exists())).toBe(true);
+  });
+
+  it("dates thresholds as set and training load as of the day it was computed", () => {
+    const notes = mountPane()
+      .findAllComponents(MetricHint)
+      .map((hint) => hint.props("note"));
+
+    expect(notes).toEqual([
+      "Set on Jul 1, 2026",
+      "Set on Jul 1, 2026",
+      "Set on May 18, 2026",
+      "As of Aug 30, 2026",
+      "As of Aug 30, 2026",
+      "As of Aug 30, 2026",
+    ]);
+  });
+
+  it("drops the date when the value or the day is missing", () => {
+    const notes = mountPane({ mapWatts: null, pmcDay: null })
+      .findAllComponents(MetricHint)
+      .map((hint) => hint.props("note"));
+
+    expect(notes).toEqual([null, "Set on Jul 1, 2026", "Set on May 18, 2026", null, null, null]);
+  });
+
+  it("folds to icon badges carrying the label, value and date in a tooltip", () => {
     const wrapper = mountPane({ collapsed: true });
 
     expect(wrapper.find("dl").exists()).toBe(false);
@@ -66,7 +115,9 @@ describe("WorkspaceStatsPane", () => {
     expect(badges).toHaveLength(6);
     expect(badges[0].attributes("aria-label")).toBe("MAP 320 W");
     expect(badges[0].get(".stat-icon").classes()).toContain("fa-bolt");
-    expect(wrapper.findAllComponents(FloatingTooltip)[0].props("text")).toBe("MAP — 320 W");
+    expect(wrapper.findAllComponents(FloatingTooltip)[0].props("text")).toBe(
+      "MAP — 320 W · Set on Jul 1, 2026"
+    );
   });
 
   it("renders a muted dash when a value is unset", () => {
@@ -79,8 +130,8 @@ describe("WorkspaceStatsPane", () => {
       tsb: null,
     });
 
-    const values = wrapper.findAll("dd");
+    const values = wrapper.findAll("dd .value");
     expect(values.map((item) => item.text())).toEqual(["—", "—", "—", "—", "—", "—"]);
-    expect(values.every((item) => item.classes().includes("muted"))).toBe(true);
+    expect(wrapper.findAll("dd").every((item) => item.classes().includes("muted"))).toBe(true);
   });
 });

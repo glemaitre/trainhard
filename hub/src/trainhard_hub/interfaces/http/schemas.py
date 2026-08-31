@@ -13,6 +13,7 @@ from trainhard_hub.domain.identity.service import (
     athlete_display_name,
     require_athlete_access,
 )
+from trainhard_hub.domain.planning.route import PlannedRoute
 from trainhard_hub.domain.workouts.templates import (
     BlockLayout,
     SessionEnvironment,
@@ -475,6 +476,7 @@ class PlannedWorkoutCreateIn(BaseModel):
     distance_m: float | None = Field(default=None, gt=0)
     block_layout: BlockLayout | None = None
     notes: str | None = None
+    planned_route: PlannedRoute | None = None
 
 
 class PlannedWorkoutPatchIn(BaseModel):
@@ -487,9 +489,10 @@ class PlannedWorkoutPatchIn(BaseModel):
     distance_m: float | None = Field(default=None, gt=0)
     block_layout: BlockLayout | None = None
     notes: str | None = None
+    planned_route: PlannedRoute | None = None
 
 
-class PlannedWorkoutOut(BaseModel):
+class PlannedWorkoutListOut(BaseModel):
     id: int
     athlete_id: uuid.UUID
     planned_day: date
@@ -510,6 +513,10 @@ class PlannedWorkoutOut(BaseModel):
     snapshot_source_block_layout: BlockLayout | None = None
     snapshot_block_layout: list[dict[str, Any]] | None = None
     snapshot_metadata: dict[str, Any] | None = None
+
+
+class PlannedWorkoutOut(PlannedWorkoutListOut):
+    planned_route: PlannedRoute | None = None
 
 
 class PlannedWorkoutLinkIn(BaseModel):

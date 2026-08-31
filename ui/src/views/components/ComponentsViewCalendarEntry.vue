@@ -14,7 +14,6 @@ const busyDay = [
     distanceM: 52000,
     durationH: 1.75,
     tss: 92,
-    plannedTss: 80,
   },
   {
     kind: "planned" as const,
@@ -121,7 +120,6 @@ function moveDrawer(offset: number) {
           :distance-m="entry.distanceM"
           :duration-h="entry.durationH"
           :tss="entry.tss"
-          :planned-tss="entry.plannedTss"
           @open="openDrawer(busyDay.indexOf(entry))"
           @duplicate="duplicated.push(entry.label)"
           @remove="removed.push(entry.label)"

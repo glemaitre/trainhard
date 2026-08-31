@@ -14,6 +14,7 @@ import {
   IF_DEFINITION,
   TSS_DEFINITION,
 } from "../lib/trainingLoad";
+import { HR_MAX_DEFINITION } from "../lib/heartRate";
 import FloatingTooltip from "./FloatingTooltip.vue";
 
 const HINTS = {
@@ -24,12 +25,17 @@ const HINTS = {
   form: { label: "Form", hint: FORM_DEFINITION },
   ftp: { label: "FTP", hint: FTP_DEFINITION },
   map: { label: "MAP", hint: MAP_DEFINITION },
+  hrmax: { label: "HRmax", hint: HR_MAX_DEFINITION },
   cp: { label: "CP", hint: CP_DEFINITION },
   wprime: { label: "W′", hint: W_PRIME_DEFINITION },
   k: { label: "k", hint: K_DEFINITION },
 } as const;
 
-const { metric } = defineProps<{ metric: keyof typeof HINTS }>();
+const { metric, note } = defineProps<{
+  metric: keyof typeof HINTS;
+  /** Extra line under the definition, such as when the value was set. */
+  note?: string | null;
+}>();
 
 const label = computed(() => HINTS[metric].label);
 const hint = computed(() => HINTS[metric].hint);
@@ -47,6 +53,10 @@ const hint = computed(() => HINTS[metric].hint);
         <i class="fa-solid fa-circle-info" aria-hidden="true" />
       </button>
     </template>
+    <template v-if="note" #tooltipContent>
+      <p class="definition">{{ hint }}</p>
+      <p class="note">{{ note }}</p>
+    </template>
   </FloatingTooltip>
 </template>
 
@@ -54,6 +64,17 @@ const hint = computed(() => HINTS[metric].hint);
 .metric-hint {
   align-items: center;
   justify-content: center;
+}
+
+.definition,
+.note {
+  margin: 0;
+}
+
+.note {
+  margin-top: var(--numbers-6);
+  color: var(--content-tertiary);
+  font-size: var(--text-size-tiny-md);
 }
 
 .info {

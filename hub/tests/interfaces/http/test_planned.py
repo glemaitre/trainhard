@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
 from trainhard_hub.domain.workouts.templates import FTP_OVER_MAP
-from trainhard_hub.infrastructure.database.models import Workout
+from trainhard_hub.infrastructure.database.models import PlannedWorkout, Workout
 
 
 def test_planned_workout_crud(
@@ -636,3 +636,134 @@ def test_unlink_and_delete_linked_plan(
         headers=headers,
     )
     assert deleted.status_code == 204
+
+
+def test_planned_route_persistence_and_link_visibility(
+    client: TestClient, registered_user: dict[str, str], session: Session
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    today = date.today().isoformat()
+    thresholds = client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={
+            "ftp_watts": 250,
+            "ftp_source": "manual",
+            "threshold_effective_on": today,
+        },
+    )
+    assert thresholds.status_code == 200, thresholds.text
+    template_id = client.get("/api/workout-templates", headers=headers).json()[0]["template_id"]
+    planned_route = {
+        "version": 1,
+        "waypoints": [
+            {"lat": 45.0, "lng": 6.0},
+            {"lat": 45.1, "lng": 6.1},
+        ],
+        "points": [
+            {"lat": 45.0, "lng": 6.0, "elevation_m": 500, "distance_m": 0},
+            {"lat": 45.1, "lng": 6.1, "elevation_m": 550, "distance_m": 1000},
+        ],
+        "distance_m": 1000,
+        "ascent_m": 50,
+        "descent_m": 0,
+    }
+    created = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={
+            "template_id": template_id,
+            "planned_day": today,
+            "planned_route": planned_route,
+        },
+    )
+    assert created.status_code == 200, created.text
+    plan = created.json()
+    planned_id = plan["id"]
+    assert plan["planned_route"] == planned_route
+
+    listed = client.get(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+    )
+    listed_plan = next(item for item in listed.json() if item["id"] == planned_id)
+    assert "planned_route" not in listed_plan
+
+    changed_threshold = client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={
+            "ftp_watts": 400,
+            "ftp_source": "manual",
+            "threshold_effective_on": today,
+        },
+    )
+    assert changed_threshold.status_code == 200, changed_threshold.text
+    edited_route = planned_route | {
+        "waypoints": [
+            {"lat": 45.01, "lng": 6.01},
+            planned_route["waypoints"][1],
+        ]
+    }
+    route_only = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}",
+        headers=headers,
+        json={"planned_route": edited_route},
+    )
+    assert route_only.status_code == 200, route_only.text
+    assert route_only.json()["planned_route"] == edited_route
+    assert route_only.json()["ftp_used"] == plan["ftp_used"]
+    assert route_only.json()["estimated_tss"] == plan["estimated_tss"]
+
+    rebuilt = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}",
+        headers=headers,
+        json={"total_duration_s": 600},
+    )
+    assert rebuilt.status_code == 200, rebuilt.text
+    assert rebuilt.json()["planned_route"] == edited_route
+
+    workout_id = 9_000_000_000 + int(uuid.uuid4().hex[:6], 16)
+    session.add(
+        Workout(
+            workout_id=workout_id,
+            athlete_id=uuid.UUID(athlete_id),
+            workout_day=date.today(),
+            completed=True,
+        )
+    )
+    session.commit()
+    linked = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}/link",
+        headers=headers,
+        json={"workout_id": workout_id},
+    )
+    assert linked.status_code == 200, linked.text
+    assert linked.json()["planned_route"] is None
+    session.expire_all()
+    stored = session.get(PlannedWorkout, planned_id)
+    assert stored is not None
+    assert stored.planned_route == edited_route
+
+    blocked = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}",
+        headers=headers,
+        json={"planned_route": planned_route},
+    )
+    assert blocked.status_code == 409
+
+    unlinked = client.delete(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}/link",
+        headers=headers,
+    )
+    assert unlinked.status_code == 200, unlinked.text
+    assert unlinked.json()["planned_route"] == edited_route
+
+    cleared = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}",
+        headers=headers,
+        json={"planned_route": None},
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert cleared.json()["planned_route"] is None

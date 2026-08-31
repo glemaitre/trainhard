@@ -2,10 +2,15 @@
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import DateInput from "../../components/DateInput.vue";
+import PlannedRouteCard from "../../components/PlannedRouteCard.vue";
 import PlannedWorkoutEditor from "../../components/PlannedWorkoutEditor.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../../components/WorkspaceLayout.vue";
+import WorkspaceStatsPane from "../../components/WorkspaceStatsPane.vue";
 import {
   api,
+  type AthleteDetail,
+  type AthletePmc,
+  type EffectiveThresholds,
   type PlannedWorkout,
   type PlannedWorkoutPatch,
   type TemplateGroup,
@@ -20,6 +25,10 @@ import {
   normalizeBlockLayout,
 } from "../../lib/blockLayout";
 import { fmtActivityWhen } from "../../lib/format";
+import { currentPmcPoint } from "../../lib/pmc";
+import { todayIso } from "../../lib/timeWindow";
+import type { PlannedRoute } from "../../lib/plannedRoute";
+import { fetchRouteElevations, fetchRouteLeg } from "../../lib/routeServices";
 import { useTrack } from "../../lib/useTrack";
 import { workoutOverviewStats } from "../../lib/workoutOverviewStats";
 import WorkoutView from "../WorkoutView.vue";
@@ -53,6 +62,9 @@ const saveError = ref<string | null>(null);
 const draft = ref<PlannedWorkoutPatch>({});
 const baseline = ref<PlannedWorkoutPatch>({});
 const completedWorkout = ref<WorkoutDetail | null>(null);
+const athleteDetail = ref<AthleteDetail | null>(null);
+const glancePmcData = ref<AthletePmc | null>(null);
+const currentThresholds = ref<EffectiveThresholds | null>(null);
 const editorEpoch = ref(0);
 const completedEpoch = ref(0);
 const editingTitle = ref(false);
@@ -62,6 +74,7 @@ let loadToken = 0;
 
 const cards = ref<HTMLElement | null>(null);
 const editor = ref<{ expand: () => void; setEditing: (value: boolean) => void } | null>(null);
+const routeCard = ref<{ expand: () => void } | null>(null);
 const completedView = ref<{ expandCard: (key: string) => void | Promise<void> } | null>(null);
 
 const overlay = computed(() =>
@@ -96,6 +109,7 @@ const overlayFromPlan = computed(() => completedWorkout.value?.block_layout_over
 const completedStats = computed(() =>
   completedWorkout.value ? workoutOverviewStats(completedWorkout.value) : null
 );
+const glancePmc = computed(() => currentPmcPoint(glancePmcData.value?.points));
 const hasCompletedRide = computed(() => Boolean(completedWorkout.value?.ride));
 const hasCadence = computed(() => tt.track.value?.available_metrics.includes("cadence") ?? false);
 const group = computed<TemplateGroup>(
@@ -123,13 +137,19 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       disabled: planned.value == null,
     },
   ];
+  const routeItem: WorkspaceNavItem = {
+    key: "route",
+    label: "Route",
+    icon: "fa-solid fa-route",
+    parentKey: WORKSPACE_TAB,
+  };
   const layoutItem: WorkspaceNavItem = {
     key: "overview-layout",
     label: "Block layout",
     parentKey: "overview",
     disabled: draft.value.block_layout == null,
   };
-  if (!matched) return [...items, layoutItem];
+  if (!matched) return [...items, routeItem, layoutItem];
   return [
     ...items,
     {
@@ -218,6 +238,12 @@ function goBack() {
 async function onCardSelect(key: string) {
   if (key === WORKSPACE_TAB) return;
   activeCard.value = key;
+  if (key === "route") {
+    routeCard.value?.expand();
+    await nextTick();
+    scrollTo(cards.value?.querySelector<HTMLElement>("#card-route"));
+    return;
+  }
   if (key === "overview" || key.startsWith("overview-")) {
     editor.value?.expand();
     await nextTick();
@@ -267,6 +293,7 @@ function draftFrom(row: PlannedWorkout): PlannedWorkoutPatch {
     ...(row.estimated_distance_m == null ? {} : { distance_m: row.estimated_distance_m }),
     ...(layout ? { block_layout: layout } : {}),
     notes: row.notes,
+    planned_route: row.planned_route,
   };
 }
 
@@ -289,10 +316,27 @@ function syncToolbar() {
   emit("update:dirty", dirty.value);
 }
 
+/** Feeds the workspace panel, which only the full-page shell renders. */
+async function loadGlanceStats(token: number) {
+  const [athleteResult, pmcResult, thresholdResult] = await Promise.allSettled([
+    api.athlete(props.athleteId),
+    api.athletePmc(props.athleteId, { period: "3m", forecastDays: 0 }),
+    api.effectiveThresholds(props.athleteId, todayIso()),
+  ]);
+  if (token !== loadToken) return;
+  athleteDetail.value = athleteResult.status === "fulfilled" ? athleteResult.value : null;
+  glancePmcData.value = pmcResult.status === "fulfilled" ? pmcResult.value : null;
+  currentThresholds.value = thresholdResult.status === "fulfilled" ? thresholdResult.value : null;
+}
+
 async function load() {
   const token = ++loadToken;
   loading.value = true;
   error.value = null;
+  athleteDetail.value = null;
+  glancePmcData.value = null;
+  currentThresholds.value = null;
+  if (!props.embedded) void loadGlanceStats(token);
   try {
     const next = await api.plannedWorkout(props.athleteId, Number(props.plannedId));
     if (token !== loadToken) return;
@@ -385,12 +429,23 @@ function planFieldsChanged(): boolean {
     draft.value.name !== baseline.value.name ||
     draft.value.template_id !== baseline.value.template_id ||
     draft.value.total_duration_s !== baseline.value.total_duration_s ||
-    draft.value.distance_m !== baseline.value.distance_m
+    draft.value.distance_m !== baseline.value.distance_m ||
+    JSON.stringify(draft.value.planned_route) !== JSON.stringify(baseline.value.planned_route)
   );
 }
 
 function layoutChanged(): boolean {
   return JSON.stringify(draft.value.block_layout) !== JSON.stringify(baseline.value.block_layout);
+}
+
+async function updateRoute(value: PlannedRoute | null) {
+  draft.value = {
+    ...draft.value,
+    planned_route: value,
+    ...(value?.distance_m ? { distance_m: value.distance_m } : {}),
+  };
+  await nextTick();
+  await save();
 }
 
 function matchedPlanPatch(): PlannedWorkoutPatch {
@@ -406,6 +461,9 @@ function matchedPlanPatch(): PlannedWorkoutPatch {
     body.total_duration_s = draft.value.total_duration_s;
     body.distance_m = draft.value.distance_m;
     body.block_layout = draft.value.block_layout;
+  }
+  if (JSON.stringify(draft.value.planned_route) !== JSON.stringify(baseline.value.planned_route)) {
+    body.planned_route = draft.value.planned_route ?? null;
   }
   return body;
 }
@@ -441,9 +499,13 @@ async function save() {
         JSON.stringify(draft.value.block_layout) !== JSON.stringify(baseline.value.block_layout)) ||
       draft.value.total_duration_s !== baseline.value.total_duration_s ||
       draft.value.distance_m !== baseline.value.distance_m;
+    const routeChanged =
+      JSON.stringify(draft.value.planned_route) !== JSON.stringify(baseline.value.planned_route);
     const body: PlannedWorkoutPatch = structuralChanged
       ? draft.value
-      : { name: draft.value.name, notes: draft.value.notes };
+      : routeChanged
+        ? { planned_route: draft.value.planned_route ?? null, distance_m: draft.value.distance_m }
+        : { name: draft.value.name, notes: draft.value.notes };
     const updated = await api.patchPlannedWorkout(props.athleteId, Number(props.plannedId), body);
     planned.value = updated;
     applyDraft(updated);
@@ -496,6 +558,21 @@ defineExpose({ save, setTitle, setDay, beginEdit });
         @update:model-value="setDay"
       />
     </template>
+    <template v-if="!embedded && athleteDetail" #panel-stats="{ collapsed }">
+      <WorkspaceStatsPane
+        :map-watts="athleteDetail.map_watts"
+        :ftp-watts="athleteDetail.ftp_watts"
+        :hr-max-bpm="athleteDetail.hr_max_bpm"
+        :ctl="glancePmc?.ctl ?? null"
+        :atl="glancePmc?.atl ?? null"
+        :tsb="glancePmc?.tsb ?? null"
+        :map-set-on="currentThresholds?.map?.effective_on ?? null"
+        :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
+        :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
+        :pmc-day="glancePmc?.day ?? null"
+        :collapsed="collapsed"
+      />
+    </template>
 
     <p v-if="loading" class="state">Loading workout…</p>
     <p v-else-if="error" class="state error">{{ error }}</p>
@@ -525,6 +602,16 @@ defineExpose({ save, setTitle, setDay, beginEdit });
         @update:editing="onEditorEditing"
         @update:template-id="applyTemplate"
         @reset-layout="resetRideLayout"
+      />
+      <PlannedRouteCard
+        v-if="dayEditable"
+        id="card-route"
+        ref="routeCard"
+        :model-value="draft.planned_route ?? null"
+        :name="draft.name"
+        :route-leg="fetchRouteLeg"
+        :route-elevation="fetchRouteElevations"
+        @update:model-value="updateRoute"
       />
       <p v-if="saveError" class="state error" role="alert">{{ saveError }}</p>
 

@@ -8,11 +8,12 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from trainhard_hub.domain.athletes.service import threshold_event_effective_on
 from trainhard_hub.domain.exceptions import ConflictError, DomainError, NotFoundError
 from trainhard_hub.domain.identity.service import require_athlete_access
+from trainhard_hub.domain.planning.route import parse_planned_route
 from trainhard_hub.domain.planning.snapshot import (
     build_snapshot,
     patch_requires_rebuild,
@@ -40,6 +41,7 @@ from trainhard_hub.interfaces.http.deps import get_current_active_user, get_sess
 from trainhard_hub.interfaces.http.schemas import (
     PlannedWorkoutCreateIn,
     PlannedWorkoutLinkIn,
+    PlannedWorkoutListOut,
     PlannedWorkoutOut,
     PlannedWorkoutPatchIn,
     TemplateSegmentOut,
@@ -208,38 +210,52 @@ def archive_workout_template(
     return _template_to_out(row)
 
 
-def _planned_to_out(row: PlannedWorkout, session: Session) -> PlannedWorkoutOut:
+def _planned_out_values(row: PlannedWorkout, session: Session) -> dict[str, object]:
     catalog = session.get(WorkoutSessionTemplate, row.template_id) if row.template_id else None
     legacy = get_template(row.template_id) if row.template_id else None
     snapshot = snapshot_dict(row.params)
     metadata = snapshot.get("metadata") or {}
-    return PlannedWorkoutOut(
-        id=row.id,
-        athlete_id=row.athlete_id,
-        planned_day=row.planned_day,
-        template_id=row.template_id,
-        completed_workout_id=row.completed_workout_id,
-        estimated_tss=row.estimated_tss,
-        estimated_duration_h=row.estimated_duration_h,
-        estimated_distance_m=row.estimated_distance_m,
-        estimated_if=row.estimated_if,
-        ftp_used=row.ftp_used,
-        map_used=row.map_used,
-        notes=row.notes,
-        created_at=row.created_at,
-        template_name=catalog.name if catalog is not None else legacy.name if legacy else None,
-        template_category=(
+    return {
+        "id": row.id,
+        "athlete_id": row.athlete_id,
+        "planned_day": row.planned_day,
+        "template_id": row.template_id,
+        "completed_workout_id": row.completed_workout_id,
+        "estimated_tss": row.estimated_tss,
+        "estimated_duration_h": row.estimated_duration_h,
+        "estimated_distance_m": row.estimated_distance_m,
+        "estimated_if": row.estimated_if,
+        "ftp_used": row.ftp_used,
+        "map_used": row.map_used,
+        "notes": row.notes,
+        "created_at": row.created_at,
+        "template_name": (catalog.name if catalog is not None else legacy.name if legacy else None),
+        "template_category": (
             _legacy_category(catalog)
             if catalog is not None
             else legacy.category
             if legacy is not None
             else None
         ),
-        template_group=metadata.get("group") or (catalog.group if catalog is not None else None),
-        snapshot_name=snapshot.get("name"),
-        snapshot_source_block_layout=snapshot.get("source_block_layout"),
-        snapshot_block_layout=snapshot.get("block_layout"),
-        snapshot_metadata=metadata or None,
+        "template_group": metadata.get("group") or (catalog.group if catalog is not None else None),
+        "snapshot_name": snapshot.get("name"),
+        "snapshot_source_block_layout": snapshot.get("source_block_layout"),
+        "snapshot_block_layout": snapshot.get("block_layout"),
+        "snapshot_metadata": metadata or None,
+    }
+
+
+def _planned_to_list_out(row: PlannedWorkout, session: Session) -> PlannedWorkoutListOut:
+    return PlannedWorkoutListOut(**_planned_out_values(row, session))
+
+
+def _planned_to_out(row: PlannedWorkout, session: Session) -> PlannedWorkoutOut:
+    planned_route = (
+        parse_planned_route(row.planned_route) if row.completed_workout_id is None else None
+    )
+    return PlannedWorkoutOut(
+        **_planned_out_values(row, session),
+        planned_route=planned_route,
     )
 
 
@@ -292,7 +308,7 @@ def _apply_snapshot(
 
 @router.get(
     "/api/athletes/{athlete_id}/planned-workouts",
-    response_model=list[PlannedWorkoutOut],
+    response_model=list[PlannedWorkoutListOut],
 )
 def list_planned_workouts(
     athlete_id: uuid.UUID,
@@ -300,11 +316,12 @@ def list_planned_workouts(
     session: Annotated[Session, Depends(get_session)],
     start: date | None = None,
     end: date | None = None,
-) -> list[PlannedWorkoutOut]:
+) -> list[PlannedWorkoutListOut]:
     require_athlete_access(session, athlete_id, current_user)
     stmt = (
         select(PlannedWorkout)
         .where(PlannedWorkout.athlete_id == athlete_id)
+        .options(defer(PlannedWorkout.planned_route))
         .order_by(PlannedWorkout.planned_day, PlannedWorkout.id)
     )
     if start is not None:
@@ -312,7 +329,7 @@ def list_planned_workouts(
     if end is not None:
         stmt = stmt.where(PlannedWorkout.planned_day <= end)
     rows = session.scalars(stmt).all()
-    return [_planned_to_out(r, session) for r in rows]
+    return [_planned_to_list_out(r, session) for r in rows]
 
 
 @router.get(
@@ -395,6 +412,11 @@ def create_planned_workout(
         planned_day=body.planned_day,
         template_id=template_id,
         params=params,
+        planned_route=(
+            body.planned_route.model_dump(mode="json", exclude_none=True)
+            if body.planned_route is not None
+            else None
+        ),
         estimated_tss=tss,
         estimated_duration_h=duration_h,
         estimated_distance_m=distance_m,
@@ -425,9 +447,17 @@ def patch_planned_workout(
         raise NotFoundError("Planned workout not found")
     if row.completed_workout_id is not None and "planned_day" in body.model_fields_set:
         raise ConflictError("Linked planned workouts cannot change day")
+    if row.completed_workout_id is not None and "planned_route" in body.model_fields_set:
+        raise ConflictError("Linked planned workouts cannot change route")
 
     if "notes" in body.model_fields_set:
         row.notes = body.notes
+    if "planned_route" in body.model_fields_set:
+        row.planned_route = (
+            body.planned_route.model_dump(mode="json", exclude_none=True)
+            if body.planned_route is not None
+            else None
+        )
     if not patch_requires_rebuild(body.model_fields_set):
         session.flush()
         return _planned_to_out(row, session)

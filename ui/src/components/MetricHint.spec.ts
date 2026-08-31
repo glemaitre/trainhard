@@ -14,6 +14,7 @@ import {
   IF_DEFINITION,
   TSS_DEFINITION,
 } from "../lib/trainingLoad";
+import { HR_MAX_DEFINITION } from "../lib/heartRate";
 import MetricHint from "./MetricHint.vue";
 
 afterEach(() => {
@@ -32,6 +33,7 @@ describe("MetricHint", () => {
       { metric: "form" as const, label: "Form definition", hint: FORM_DEFINITION },
       { metric: "ftp" as const, label: "FTP definition", hint: FTP_DEFINITION },
       { metric: "map" as const, label: "MAP definition", hint: MAP_DEFINITION },
+      { metric: "hrmax" as const, label: "HRmax definition", hint: HR_MAX_DEFINITION },
       { metric: "cp" as const, label: "CP definition", hint: CP_DEFINITION },
       { metric: "wprime" as const, label: "W′ definition", hint: W_PRIME_DEFINITION },
       { metric: "k" as const, label: "k definition", hint: K_DEFINITION },
@@ -44,5 +46,27 @@ describe("MetricHint", () => {
       expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe(hint);
       wrapper.unmount();
     }
+  });
+
+  it("adds a note under the definition when one is given", async () => {
+    const wrapper = mount(MetricHint, {
+      props: { metric: "ftp", note: "Set on Jul 1, 2026" },
+    });
+
+    await wrapper.get(".floating-tooltip").trigger("mouseenter");
+
+    const tooltip = document.body.querySelector('[role="tooltip"]');
+    expect(tooltip?.querySelector(".definition")?.textContent).toBe(FTP_DEFINITION);
+    expect(tooltip?.querySelector(".note")?.textContent).toBe("Set on Jul 1, 2026");
+  });
+
+  it("keeps the plain definition when no note is given", async () => {
+    const wrapper = mount(MetricHint, { props: { metric: "ftp" } });
+
+    await wrapper.get(".floating-tooltip").trigger("mouseenter");
+
+    const tooltip = document.body.querySelector('[role="tooltip"]');
+    expect(tooltip?.querySelector(".note")).toBeNull();
+    expect(tooltip?.textContent).toBe(FTP_DEFINITION);
   });
 });

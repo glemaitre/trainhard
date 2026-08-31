@@ -5,6 +5,7 @@ import {
   api,
   type AthleteDetail,
   type AthleteHrCurve,
+  type AthletePmc,
   type BlockLayout,
   type WorkoutDetail,
   type RidePowerCurve,
@@ -29,7 +30,8 @@ import {
   windowIdentity,
   type PowerCurveWindow,
 } from "../lib/powerCurveWindows";
-import { formatIsoDay, timeWindowParams } from "../lib/timeWindow";
+import { formatIsoDay, timeWindowParams, todayIso } from "../lib/timeWindow";
+import { currentPmcPoint } from "../lib/pmc";
 import { fmtActivityWhen } from "../lib/format";
 import { workoutOverviewStats } from "../lib/workoutOverviewStats";
 import { METRIC_SPECS, fmtChartTime } from "../lib/metrics";
@@ -54,6 +56,7 @@ import BlockLayoutEditor from "../components/BlockLayoutEditor.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
 import WorkoutOverviewNotes from "../components/WorkoutOverviewNotes.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
+import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import { clearCrumb, setCrumb } from "../composables/useBreadcrumb";
 import { currentUser, resolveViewMode, viewMode } from "../lib/auth";
 
@@ -85,6 +88,9 @@ const tt = useTrack(() => Number(props.workoutId));
 
 const workout = ref<WorkoutDetail | null>(null);
 const athleteDetail = ref<AthleteDetail | null>(null);
+const glancePmcData = ref<AthletePmc | null>(null);
+/** Thresholds in force today, dating the stored values in the workspace panel. */
+const currentThresholds = ref<EffectiveThresholds | null>(null);
 const effectiveThresholds = ref<EffectiveThresholds | null>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -541,6 +547,8 @@ const hrZoneTimeDistribution = computed(() =>
   computeHrZoneTimes(heartRatePoints.value, hrZonesRows.value)
 );
 
+const glancePmc = computed(() => currentPmcPoint(glancePmcData.value?.points));
+
 const workspaceItems = computed<WorkspaceNavItem[]>(() => {
   const hasRide = Boolean(workout.value?.ride);
   return [
@@ -906,6 +914,8 @@ async function load() {
   error.value = null;
   workout.value = null;
   athleteDetail.value = null;
+  glancePmcData.value = null;
+  currentThresholds.value = null;
   effectiveThresholds.value = null;
   ridePc.value = null;
   editing.value = false;
@@ -938,20 +948,33 @@ async function load() {
       void loadTemplates();
       if (nextWorkout.ride) void loadPowerCurves();
       try {
-        const [athleteResult, thresholdResult] = await Promise.allSettled([
-          api.athlete(nextWorkout.athlete_id),
-          nextWorkout.workout_day
-            ? api.effectiveThresholds(nextWorkout.athlete_id, nextWorkout.workout_day)
-            : Promise.resolve(null),
-        ]);
+        // The last two only feed the workspace panel, which embedded hosts drop.
+        const [athleteResult, thresholdResult, pmcResult, currentThresholdResult] =
+          await Promise.allSettled([
+            api.athlete(nextWorkout.athlete_id),
+            nextWorkout.workout_day
+              ? api.effectiveThresholds(nextWorkout.athlete_id, nextWorkout.workout_day)
+              : Promise.resolve(null),
+            props.embedded
+              ? Promise.resolve(null)
+              : api.athletePmc(nextWorkout.athlete_id, { period: "3m", forecastDays: 0 }),
+            props.embedded
+              ? Promise.resolve(null)
+              : api.effectiveThresholds(nextWorkout.athlete_id, todayIso()),
+          ]);
         if (token !== loadToken) return;
         athleteDetail.value = athleteResult.status === "fulfilled" ? athleteResult.value : null;
         effectiveThresholds.value =
           thresholdResult.status === "fulfilled" ? thresholdResult.value : null;
+        glancePmcData.value = pmcResult.status === "fulfilled" ? pmcResult.value : null;
+        currentThresholds.value =
+          currentThresholdResult.status === "fulfilled" ? currentThresholdResult.value : null;
       } catch {
         if (token !== loadToken) return;
         athleteDetail.value = null;
         effectiveThresholds.value = null;
+        glancePmcData.value = null;
+        currentThresholds.value = null;
       }
     }
   } catch (e) {
@@ -999,6 +1022,21 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
         @input="setTitle(($event.target as HTMLInputElement).value)"
       />
       <span v-else :class="{ 'heading-title': titleEditable }">{{ headline }}</span>
+    </template>
+    <template v-if="!embedded && athleteDetail" #panel-stats="{ collapsed }">
+      <WorkspaceStatsPane
+        :map-watts="athleteDetail.map_watts"
+        :ftp-watts="athleteDetail.ftp_watts"
+        :hr-max-bpm="athleteDetail.hr_max_bpm"
+        :ctl="glancePmc?.ctl ?? null"
+        :atl="glancePmc?.atl ?? null"
+        :tsb="glancePmc?.tsb ?? null"
+        :map-set-on="currentThresholds?.map?.effective_on ?? null"
+        :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
+        :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
+        :pmc-day="glancePmc?.day ?? null"
+        :collapsed="collapsed"
+      />
     </template>
     <div class="workout" :class="{ page: !embedded }">
       <p v-if="loading" class="state">Loading…</p>

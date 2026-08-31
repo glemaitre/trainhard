@@ -39,7 +39,7 @@ def run_migrations_online() -> None:
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
-    with connectable.connect() as connection:
+    with connectable.begin() as connection:
         abort_if_pending_upgrade_empty(config, connection)
         context.configure(connection=connection, target_metadata=target_metadata)
         with context.begin_transaction():

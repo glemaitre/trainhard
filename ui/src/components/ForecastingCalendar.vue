@@ -8,6 +8,7 @@ import type {
 } from "../lib/api";
 import { workoutTss, type ActivityDescriptor } from "../lib/activity";
 import { plannedToDraft, workoutToDraft, type CalendarDraftPrefill } from "../lib/calendarDraft";
+import type { RouteElevation, RouteLeg } from "../lib/plannedRoute";
 import CalendarEntry from "./CalendarEntry.vue";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import ResizablePlot from "./ResizablePlot.vue";
@@ -22,6 +23,8 @@ const props = defineProps<{
   deleteWorkout: (id: number) => Promise<void>;
   unlinkPlanned: (id: number) => Promise<void>;
   createPlanned: (body: PlannedWorkoutCreate) => Promise<void>;
+  routeLeg?: RouteLeg;
+  routeElevation?: RouteElevation;
   ftpWatts?: number | null;
   mapWatts?: number | null;
 }>();
@@ -432,7 +435,6 @@ function matchedMetrics(p: PlannedWorkout) {
     distanceM: rideDistance(ride) ?? p.estimated_distance_m,
     durationH: rideDuration(ride) ?? p.estimated_duration_h,
     tss: rideTss(ride) ?? p.estimated_tss,
-    plannedTss: p.estimated_tss,
   };
 }
 
@@ -569,7 +571,6 @@ defineExpose({ reload: reloadSpan });
                 :distance-m="matchedMetrics(p).distanceM"
                 :duration-h="matchedMetrics(p).durationH"
                 :tss="matchedMetrics(p).tss"
-                :planned-tss="p.estimated_tss"
                 :group="p.template_group"
                 @open="openActivity(plannedActivity(p))"
                 @duplicate="requestDuplicatePlanned(p)"
@@ -621,6 +622,8 @@ defineExpose({ reload: reloadSpan });
       :prefill="pickerPrefill"
       :load-templates="loadTemplates"
       :create-planned="createPlanned"
+      :route-leg="routeLeg"
+      :route-elevation="routeElevation"
       :ftp-watts="ftpWatts"
       :map-watts="mapWatts"
       @cancel="closePicker"
@@ -693,7 +696,7 @@ defineExpose({ reload: reloadSpan });
  * and the layout cannot drift apart. */
 .grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 
 .grid-head {
@@ -768,11 +771,11 @@ defineExpose({ reload: reloadSpan });
  * the add slot sits outside this box so it stays reachable while scrolling. */
 .chips {
   display: flex;
+  overflow: hidden auto;
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
   gap: var(--numbers-1);
-  overflow-y: auto;
 }
 
 /* Native scrollbars, tinted to match the SimpleBar ones elsewhere. */

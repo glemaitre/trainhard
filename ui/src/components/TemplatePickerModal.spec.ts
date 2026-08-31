@@ -2,6 +2,8 @@ import { DOMWrapper, flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TemplateGroup, WorkoutTemplate } from "../lib/api";
 import { timeStep } from "../lib/blockLayout";
+import type { PlannedRoute } from "../lib/plannedRoute";
+import PlannedRouteCard from "./PlannedRouteCard.vue";
 import PlannedWorkoutEditor from "./PlannedWorkoutEditor.vue";
 import TemplatePickerModal from "./TemplatePickerModal.vue";
 
@@ -44,6 +46,21 @@ const templates = [
   template("power_interval", "VO2 set"),
   template("cadence_force", "High cadence"),
 ];
+
+const plannedRoute: PlannedRoute = {
+  version: 1,
+  waypoints: [
+    { lat: 46, lng: 7 },
+    { lat: 46.1, lng: 7.1 },
+  ],
+  points: [
+    { lat: 46, lng: 7, distance_m: 0, elevation_m: 500 },
+    { lat: 46.1, lng: 7.1, distance_m: 15000, elevation_m: 550 },
+  ],
+  distance_m: 15000,
+  ascent_m: 50,
+  descent_m: 0,
+};
 
 const wrappers: ReturnType<typeof mount>[] = [];
 
@@ -193,7 +210,7 @@ describe("TemplatePickerModal", () => {
   });
 
   it("starts with an empty form and creates a session without a template", async () => {
-    const { createPlanned } = await mountPicker();
+    const { wrapper, createPlanned } = await mountPicker();
 
     const workout = document.body.querySelector('[aria-label="Workout"]')!;
     const summary = document.body.querySelector('[aria-label="Workout summary"]')!;
@@ -203,6 +220,7 @@ describe("TemplatePickerModal", () => {
     expect(getComputedStyle(idleTitle).textDecorationLine).not.toBe("underline");
     expect(workout.querySelector(".ride-type .picker-list")).toBeNull();
     expect(workout.querySelector(".ride-type")?.textContent).toContain("Endurance");
+    expect(document.body.querySelector('[aria-label="Done editing route"]')).not.toBeNull();
     expect(summary.textContent).toContain("Endurance");
     expect(summary.textContent).toContain("1h00");
     expect(summary.querySelector(".block-layout")).toBeNull();
@@ -227,6 +245,8 @@ describe("TemplatePickerModal", () => {
     await new DOMWrapper(document.body.querySelector('[aria-label="Title"]')!).setValue(
       "Solo ride"
     );
+    wrapper.findComponent(PlannedRouteCard).vm.$emit("update:modelValue", plannedRoute);
+    await flushPromises();
 
     document.body.querySelector<HTMLButtonElement>('[data-testid="add-to-calendar"]')?.click();
     await flushPromises();
@@ -237,6 +257,8 @@ describe("TemplatePickerModal", () => {
         group: "sprint",
         name: "Solo ride",
         notes: "- **Default power** — 57.5% MAP",
+        planned_route: plannedRoute,
+        distance_m: 15000,
         block_layout: expect.objectContaining({
           nodes: [],
           default_power: { basis: "map", value: 0.575 },

@@ -4,6 +4,7 @@ import type { TemplateGroup } from "../lib/api";
 import { fmtDuration, fmtNumber } from "../lib/format";
 import { templateGroupColor } from "../lib/templateGroups";
 import DropdownMenu from "./DropdownMenu.vue";
+import FloatingTooltip from "./FloatingTooltip.vue";
 
 /** Kilometres without the unit — the route icon already says what the number is. */
 function fmtKmValue(metres: number | null | undefined): string {
@@ -22,7 +23,6 @@ const {
   distanceM = null,
   durationH = null,
   tss = null,
-  plannedTss = null,
   group = null,
 } = defineProps<{
   kind: "planned" | "matched" | "actual";
@@ -33,7 +33,6 @@ const {
   durationH?: number | null;
   /** Estimated TSS on a plan, reported TSS on a ride. */
   tss?: number | null;
-  plannedTss?: number | null;
   group?: TemplateGroup | null;
 }>();
 
@@ -78,7 +77,11 @@ const removeLabel = computed(() =>
         :title="status.label"
         :aria-label="status.label"
       />
-      <span class="title">{{ label }}</span>
+      <FloatingTooltip :text="label" placement="top" class="title-tooltip">
+        <template #default="{ tooltipId }">
+          <span class="title" :aria-describedby="tooltipId">{{ label }}</span>
+        </template>
+      </FloatingTooltip>
       <DropdownMenu align="right" :scrollable="false" @click.stop>
         <template #trigger="{ open, toggle, triggerAttrs }">
           <button
@@ -130,31 +133,9 @@ const removeLabel = computed(() =>
         <i class="fa-solid fa-clock" aria-hidden="true" />
         <span class="value">{{ fmtDuration(durationH) }}</span>
       </span>
-      <span
-        class="stat"
-        :title="
-          kind === 'matched' &&
-          plannedTss != null &&
-          tss != null &&
-          Math.round(plannedTss) !== Math.round(tss)
-            ? `TSS ${fmtNumber(plannedTss)} planned, ${fmtNumber(tss)} completed`
-            : `TSS ${fmtNumber(tss)}`
-        "
-      >
+      <span class="stat" :title="`TSS ${fmtNumber(tss)}`">
         <i class="fa-solid fa-bolt" aria-hidden="true" />
-        <span
-          v-if="
-            kind === 'matched' &&
-            plannedTss != null &&
-            tss != null &&
-            Math.round(plannedTss) !== Math.round(tss)
-          "
-          class="value"
-        >
-          <s>{{ fmtNumber(plannedTss) }}</s>
-          {{ fmtNumber(tss) }}
-        </span>
-        <span v-else class="value">{{ fmtNumber(tss) }}</span>
+        <span class="value">{{ fmtNumber(tss) }}</span>
       </span>
     </div>
   </div>
@@ -164,6 +145,7 @@ const removeLabel = computed(() =>
 .entry {
   display: flex;
   min-width: 0;
+  max-width: 100%;
   flex-direction: column;
   padding: var(--numbers-4) var(--numbers-4);
   border-radius: var(--numbers-1);
@@ -193,9 +175,14 @@ const removeLabel = computed(() =>
   font-size: var(--text-size-caption);
 }
 
+.title-tooltip {
+  min-width: 0;
+  flex: 1;
+}
+
 .title {
   overflow: hidden;
-  flex: 1;
+  min-width: 0;
   font-size: var(--text-size-table-heading);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-chip);

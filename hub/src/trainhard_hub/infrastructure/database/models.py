@@ -545,6 +545,7 @@ class PlannedWorkout(Base):
     # Frozen prescription for this calendar day (name, source/expanded
     # block_layout, metadata). Catalog edits do not rewrite existing rows.
     params: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    planned_route: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
     estimated_tss: Mapped[float] = mapped_column(Float)
     estimated_duration_h: Mapped[float] = mapped_column(Float)

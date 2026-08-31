@@ -10,10 +10,25 @@ vi.mock("../../lib/api", () => ({
     workout: vi.fn(),
     patchWorkout: vi.fn(),
     track: vi.fn(),
+    athlete: vi.fn(),
+    athletePmc: vi.fn(),
+    effectiveThresholds: vi.fn(),
   },
 }));
 
-import { api, type PlannedWorkout, type WorkoutDetail, type WorkoutTemplate } from "../../lib/api";
+import {
+  api,
+  type AthleteDetail,
+  type AthletePmc,
+  type PlannedWorkout,
+  type WorkoutDetail,
+  type WorkoutTemplate,
+} from "../../lib/api";
+import MetricHint from "../../components/MetricHint.vue";
+import WorkspaceStatsPane from "../../components/WorkspaceStatsPane.vue";
+import PlannedRouteCard from "../../components/PlannedRouteCard.vue";
+import type { PlannedRoute } from "../../lib/plannedRoute";
+import { todayIso } from "../../lib/timeWindow";
 import PlannedSessionDetail from "./PlannedSessionDetail.vue";
 
 function completedRide(overrides: Partial<WorkoutDetail> = {}): WorkoutDetail {
@@ -96,6 +111,54 @@ const planned: PlannedWorkout = {
   snapshot_source_block_layout: null,
   snapshot_block_layout: null,
   snapshot_metadata: null,
+  planned_route: null,
+};
+
+const athlete: AthleteDetail = {
+  athlete_id: "a1",
+  tp_athlete_id: null,
+  first_name: "Ada",
+  last_name: "Lovelace",
+  email: null,
+  workout_count: 1,
+  settings: null,
+  settings_synced_at: null,
+  last_workout_synced_at: null,
+  ftp_watts: 250,
+  map_watts: 320,
+  ftp_source: null,
+  map_source: null,
+  hr_max_bpm: 188,
+  hr_source: null,
+  thresholds_updated_at: null,
+};
+
+const athletePmc: AthletePmc = {
+  athlete_id: "a1",
+  start: null,
+  end: null,
+  period: "3m",
+  tau_ctl: 42,
+  tau_atl: 7,
+  ride_count: 4,
+  forecast_start: null,
+  forecast_days: 0,
+  points: [{ day: "2020-01-01", tss: 60, ctl: 48.4, atl: 55.1, tsb: -6.7 }],
+};
+
+const plannedRoute: PlannedRoute = {
+  version: 1,
+  waypoints: [
+    { lat: 46.8, lng: 8.2 },
+    { lat: 46.9, lng: 8.3 },
+  ],
+  points: [
+    { lat: 46.8, lng: 8.2, distance_m: 0, elevation_m: 500 },
+    { lat: 46.9, lng: 8.3, distance_m: 15000, elevation_m: 650 },
+  ],
+  distance_m: 15000,
+  ascent_m: 150,
+  descent_m: 0,
 };
 
 const catalog: WorkoutTemplate[] = [
@@ -201,6 +264,13 @@ beforeEach(() => {
   vi.mocked(api.workoutTemplates).mockResolvedValue(catalog);
   vi.mocked(api.workout).mockResolvedValue(completedRide());
   vi.mocked(api.patchWorkout).mockResolvedValue(completedRide());
+  vi.mocked(api.athlete).mockResolvedValue(athlete);
+  vi.mocked(api.athletePmc).mockResolvedValue(athletePmc);
+  vi.mocked(api.effectiveThresholds).mockResolvedValue({
+    ftp: { value: 250, source: "manual", effective_on: "2026-02-01" },
+    map: { value: 320, source: "estimate", effective_on: "2026-02-01" },
+    hr_max: { value: 188, source: "observed", effective_on: "2026-02-05" },
+  });
   vi.mocked(api.track).mockResolvedValue({
     points: [],
     laps: [],
@@ -228,6 +298,9 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.text()).toContain("Keep it steady.");
     expect(wrapper.get(".description .prose").html()).toContain("<strong>it</strong>");
     expect(wrapper.findComponent({ name: "WorkoutView" }).exists()).toBe(false);
+    expect(wrapper.findComponent(PlannedRouteCard).exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Edit route"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Undo route change"]').exists()).toBe(false);
     expect(wrapper.find('[aria-label="Workout"] .title-section').exists()).toBe(false);
     expect(wrapper.find('[aria-label="Save"]').exists()).toBe(false);
   });
@@ -243,8 +316,59 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.findAll(".panel-item").map((item) => item.text())).toEqual([
       "Overview",
       "Block layout",
+      "Route",
     ]);
     expect(panelItem(wrapper, "Block layout").attributes("disabled")).toBeDefined();
+  });
+
+  it("shows the athlete key stats in the workspace panel", async () => {
+    const { wrapper } = await mountDetail();
+
+    const stats = wrapper.get(".pane.stats");
+    expect(stats.get(".pane-title").text()).toBe("Key stats");
+    expect(stats.findAll(".row dt").map((row) => row.text())).toEqual([
+      "MAP",
+      "FTP",
+      "HRmax",
+      "Fitness",
+      "Fatigue",
+      "Form",
+    ]);
+    expect(stats.findAll(".row dd .value").map((row) => row.text())).toEqual([
+      "320 W",
+      "250 W",
+      "188 bpm",
+      "48.4",
+      "55.1",
+      "-6.7",
+    ]);
+  });
+
+  it("dates the key stats from the thresholds in force today", async () => {
+    const { wrapper } = await mountDetail();
+
+    expect(api.effectiveThresholds).toHaveBeenCalledWith("a1", todayIso());
+    const notes = wrapper
+      .findComponent(WorkspaceStatsPane)
+      .findAllComponents(MetricHint)
+      .map((hint) => hint.props("note"));
+    expect(notes).toEqual([
+      "Set on Feb 1, 2026",
+      "Set on Feb 1, 2026",
+      "Set on Feb 5, 2026",
+      "As of Jan 1, 2020",
+      "As of Jan 1, 2020",
+      "As of Jan 1, 2020",
+    ]);
+  });
+
+  it("skips the key stats pane and its fetches when embedded", async () => {
+    const { wrapper } = await mountDetail({ embedded: true });
+
+    expect(wrapper.find(".pane.stats").exists()).toBe(false);
+    expect(api.athlete).not.toHaveBeenCalled();
+    expect(api.athletePmc).not.toHaveBeenCalled();
+    expect(api.effectiveThresholds).not.toHaveBeenCalled();
   });
 
   it("keeps Save off the workspace bar and the Overview card", async () => {
@@ -358,6 +482,7 @@ describe("PlannedSessionDetail", () => {
     expect(wrapper.find('[aria-label="Save"]').exists()).toBe(false);
     expect(wrapper.find(".bar-detail .date-trigger").exists()).toBe(false);
     expect(wrapper.get(".bar-detail .readonly").text()).toContain("Aug");
+    expect(wrapper.findComponent(PlannedRouteCard).exists()).toBe(false);
     expect(wrapper.findAll(".panel-item").map((item) => item.text())).toEqual([
       "Overview",
       "Map",
@@ -370,6 +495,30 @@ describe("PlannedSessionDetail", () => {
       "Laps analysis",
       "Laps",
     ]);
+  });
+
+  it("saves a planned route and synchronizes its distance", async () => {
+    vi.mocked(api.patchPlannedWorkout).mockResolvedValue({
+      ...planned,
+      planned_route: plannedRoute,
+      estimated_distance_m: plannedRoute.distance_m,
+    });
+    const { wrapper } = await mountDetail();
+
+    wrapper.findComponent(PlannedRouteCard).vm.$emit("update:modelValue", plannedRoute);
+    await flushPromises();
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
+    await wrapper.get('[aria-label="Done editing"]').trigger("click");
+    await flushPromises();
+
+    expect(api.patchPlannedWorkout).toHaveBeenCalledWith(
+      "a1",
+      9,
+      expect.objectContaining({
+        planned_route: plannedRoute,
+        distance_m: plannedRoute.distance_m,
+      })
+    );
   });
 
   it("saves a completed session's layout onto the ride, not the plan", async () => {

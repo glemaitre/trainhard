@@ -10,6 +10,7 @@ import {
   type AthleteMap,
   type AthletePmc,
   type AthletePowerCurve,
+  type EffectiveThresholds,
   type FtpSource,
   type HrSource,
   type MapSource,
@@ -49,6 +50,7 @@ import {
   todayIso,
   type TimeWindow,
 } from "../lib/timeWindow";
+import { currentPmcPoint } from "../lib/pmc";
 import {
   cssVar,
   defaultPowerCurveWindows,
@@ -56,6 +58,7 @@ import {
   type PowerCurveWindow,
 } from "../lib/powerCurveWindows";
 import { defaultGroup } from "../lib/zones";
+import { fetchRouteElevations, fetchRouteLeg } from "../lib/routeServices";
 import { clearCrumb, setCrumb, workspaceCrumbSelects } from "../composables/useBreadcrumb";
 import { getViewMode, resolveViewMode, currentUser, viewMode, patchRoles } from "../lib/auth";
 import type { ActivityDescriptor } from "../lib/activity";
@@ -165,18 +168,21 @@ const profilePmcData = ref<AthletePmc | null>(null);
 const profilePmcLoading = ref(false);
 const profilePmcError = ref<string | null>(null);
 
-const glancePmc = computed(() => {
-  const points = profilePmcData.value?.points;
-  if (!points?.length) return null;
-  const today = todayIso();
-  for (let i = points.length - 1; i >= 0; i--) {
-    if (points[i].day <= today) return points[i];
-  }
-  return null;
-});
+const glancePmc = computed(() => currentPmcPoint(profilePmcData.value?.points));
 const showGlanceStats = computed(
   () => activeSection.value === "profile" || activeSection.value === "planning"
 );
+
+/** Dates the stored thresholds took effect, shown in the glance tooltips. */
+const currentThresholds = ref<EffectiveThresholds | null>(null);
+
+async function loadCurrentThresholds() {
+  try {
+    currentThresholds.value = await api.effectiveThresholds(props.athleteId, todayIso());
+  } catch {
+    currentThresholds.value = null;
+  }
+}
 
 async function loadProfilePmc() {
   if (!athlete.value) return;
@@ -592,7 +598,7 @@ async function saveThresholds(body: {
   thresholdsSaving.value = true;
   try {
     athlete.value = await api.editAthlete(props.athleteId, body);
-    await Promise.all([ftpHistory.load(1), mapHistory.load(1)]);
+    await Promise.all([ftpHistory.load(1), mapHistory.load(1), loadCurrentThresholds()]);
   } finally {
     thresholdsSaving.value = false;
   }
@@ -606,7 +612,7 @@ async function saveHrMax(body: {
   thresholdsSaving.value = true;
   try {
     athlete.value = await api.editAthlete(props.athleteId, body);
-    await hrHistory.load(1);
+    await Promise.all([hrHistory.load(1), loadCurrentThresholds()]);
   } finally {
     thresholdsSaving.value = false;
   }
@@ -622,9 +628,12 @@ async function deleteThresholdHistory(event: ThresholdEvent) {
     await api.deleteThresholdEvent(props.athleteId, event.id);
     athlete.value = await api.athlete(props.athleteId);
     const current = history.page;
-    await history.load(
-      current.items.length === 1 && current.page > 1 ? current.page - 1 : current.page
-    );
+    await Promise.all([
+      history.load(
+        current.items.length === 1 && current.page > 1 ? current.page - 1 : current.page
+      ),
+      loadCurrentThresholds(),
+    ]);
   } finally {
     deletingHistoryId.value = null;
   }
@@ -686,6 +695,7 @@ async function load() {
       mapHistory.load(1),
       hrHistory.load(1),
       loadProfilePmc(),
+      loadCurrentThresholds(),
     ]);
     if (isOwnProfile.value) await loadInvites();
   } catch (e) {
@@ -1116,6 +1126,10 @@ async function onSelect(key: string) {
         :ctl="glancePmc?.ctl ?? null"
         :atl="glancePmc?.atl ?? null"
         :tsb="glancePmc?.tsb ?? null"
+        :map-set-on="currentThresholds?.map?.effective_on ?? null"
+        :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
+        :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
+        :pmc-day="glancePmc?.day ?? null"
         :collapsed="collapsed"
       />
     </template>
@@ -1312,6 +1326,8 @@ async function onSelect(key: string) {
             :delete-workout="deleteWorkout"
             :unlink-planned="unlinkPlanned"
             :create-planned="createPlanned"
+            :route-leg="fetchRouteLeg"
+            :route-elevation="fetchRouteElevations"
             :ftp-watts="athlete.ftp_watts"
             :map-watts="athlete.map_watts"
             @open-activity="openActivityDrawer"
