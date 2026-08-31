@@ -68,6 +68,27 @@ describe("plannedToDraft", () => {
     expect(draft.patch.block_layout).not.toBe(planned.snapshot_source_block_layout);
   });
 
+  it("copies a planned route instead of dropping it", () => {
+    const planned_route = {
+      version: 1 as const,
+      waypoints: [
+        { lat: 46, lng: 7 },
+        { lat: 46.1, lng: 7.1 },
+      ],
+      points: [
+        { lat: 46, lng: 7, distance_m: 0, elevation_m: 500 },
+        { lat: 46.1, lng: 7.1, distance_m: 15000, elevation_m: 550 },
+      ],
+      distance_m: 15000,
+      ascent_m: 50,
+      descent_m: 0,
+    };
+    const draft = plannedToDraft({ ...planned, planned_route });
+
+    expect(draft.patch.planned_route).toEqual(planned_route);
+    expect(draft.patch.planned_route).not.toBe(planned_route);
+  });
+
   it("falls back to an empty layout and endurance when the snapshot is thin", () => {
     const draft = plannedToDraft({
       ...planned,

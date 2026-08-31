@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -225,7 +225,7 @@ def workout_track(
     workout_id: int,
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
-    max_points: int = 2000,
+    max_points: Annotated[int, Query(ge=1, le=10_000)] = 2000,
 ) -> TrackOut:
     from trainhard.io import parse_activity_from_bytes, track_from_parsed
 

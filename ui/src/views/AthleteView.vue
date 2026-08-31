@@ -836,6 +836,9 @@ function loadPmcRange(start: string, end: string) {
 function loadPlanned(start: string, end: string) {
   return api.plannedWorkouts(props.athleteId, { start, end });
 }
+function loadPlannedDetail(id: number) {
+  return api.plannedWorkout(props.athleteId, id);
+}
 function deletePlanned(id: number) {
   return api.deletePlannedWorkout(props.athleteId, id);
 }
@@ -1320,6 +1323,7 @@ async function onSelect(key: string) {
             ref="forecastingCalendar"
             :athlete-id="props.athleteId"
             :load-planned="loadPlanned"
+            :load-planned-detail="loadPlannedDetail"
             :load-workouts="loadWorkouts"
             :load-templates="loadTemplates"
             :delete-planned="deletePlanned"

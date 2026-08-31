@@ -591,6 +591,104 @@ def test_linked_plan_can_switch_template(
     assert switched.json()["template_name"] != original_name
 
 
+def test_link_rejects_replacing_an_existing_link(
+    client: TestClient, registered_user: dict[str, str], session: Session
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    templates = client.get("/api/workout-templates", headers=headers).json()
+    planned = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={"template_id": templates[0]["template_id"], "planned_day": date.today().isoformat()},
+    )
+    assert planned.status_code == 200, planned.text
+    planned_id = planned.json()["id"]
+    first_id = 9_000_000_000 + int(uuid.uuid4().hex[:6], 16)
+    second_id = first_id + 1
+    session.add(
+        Workout(
+            workout_id=first_id,
+            athlete_id=uuid.UUID(athlete_id),
+            workout_day=date.today(),
+            completed=True,
+        )
+    )
+    session.add(
+        Workout(
+            workout_id=second_id,
+            athlete_id=uuid.UUID(athlete_id),
+            workout_day=date.today(),
+            completed=True,
+        )
+    )
+    session.commit()
+    linked = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}/link",
+        headers=headers,
+        json={"workout_id": first_id},
+    )
+    assert linked.status_code == 200, linked.text
+    replaced = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}/link",
+        headers=headers,
+        json={"workout_id": second_id},
+    )
+    assert replaced.status_code == 409
+    kept = client.get(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned_id}",
+        headers=headers,
+    )
+    assert kept.json()["completed_workout_id"] == first_id
+
+
+def test_prescription_patch_survives_archived_template(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    template_id = f"test-archive-{uuid.uuid4().hex[:8]}"
+    created = client.post(
+        "/api/workout-templates",
+        headers=headers,
+        json={
+            "id": template_id,
+            "name": "Archive after plan",
+            "group": "endurance",
+            "description": "Temporary",
+            "default_duration_s": 1800,
+            "block_layout": {
+                "nodes": [
+                    {
+                        "type": "step",
+                        "duration_s": 1800,
+                        "label": "Steady",
+                        "power": {"basis": "ftp", "value": 0.65},
+                    }
+                ],
+                "duration_behavior": "fill",
+                "default_power": {"basis": "ftp", "value": 0.65},
+            },
+        },
+    )
+    assert created.status_code == 200, created.text
+    planned = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={"template_id": template_id, "planned_day": date.today().isoformat()},
+    )
+    assert planned.status_code == 200, planned.text
+    archived = client.delete(f"/api/workout-templates/{template_id}", headers=headers)
+    assert archived.status_code == 200, archived.text
+    patched = client.patch(
+        f"/api/athletes/{athlete_id}/planned-workouts/{planned.json()['id']}",
+        headers=headers,
+        json={"total_duration_s": 3600},
+    )
+    assert patched.status_code == 200, patched.text
+    assert patched.json()["estimated_duration_h"] == 1
+
+
 def test_unlink_and_delete_linked_plan(
     client: TestClient, registered_user: dict[str, str], session: Session
 ) -> None:
@@ -767,3 +865,44 @@ def test_planned_route_persistence_and_link_visibility(
     )
     assert cleared.status_code == 200, cleared.text
     assert cleared.json()["planned_route"] is None
+
+
+def test_planned_route_roundtrip_without_elevation(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    today = date.today().isoformat()
+    template_id = client.get("/api/workout-templates", headers=headers).json()[0]["template_id"]
+    planned_route = {
+        "version": 1,
+        "waypoints": [
+            {"lat": 45.0, "lng": 6.0},
+            {"lat": 45.1, "lng": 6.1},
+        ],
+        "points": [
+            {"lat": 45.0, "lng": 6.0, "distance_m": 0, "elevation_m": None},
+            {"lat": 45.1, "lng": 6.1, "distance_m": 1000, "elevation_m": None},
+        ],
+        "distance_m": 1000,
+        "ascent_m": 0,
+        "descent_m": 0,
+    }
+    created = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=headers,
+        json={
+            "template_id": template_id,
+            "planned_day": today,
+            "planned_route": planned_route,
+        },
+    )
+    assert created.status_code == 200, created.text
+    assert created.json()["planned_route"] == planned_route
+
+    fetched = client.get(
+        f"/api/athletes/{athlete_id}/planned-workouts/{created.json()['id']}",
+        headers=headers,
+    )
+    assert fetched.status_code == 200, fetched.text
+    assert fetched.json()["planned_route"] == planned_route

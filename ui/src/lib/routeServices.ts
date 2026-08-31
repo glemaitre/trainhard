@@ -27,6 +27,10 @@ export const fetchRouteLeg: RouteLeg = async (start, end, signal) => {
 
 function wait(delay: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException("Aborted", "AbortError"));
+      return;
+    }
     const timer = window.setTimeout(resolve, delay);
     signal?.addEventListener(
       "abort",

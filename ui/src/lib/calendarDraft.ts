@@ -26,6 +26,9 @@ export function plannedToDraft(planned: PlannedWorkout): CalendarDraftPrefill {
       name,
       ...(total_duration_s == null ? {} : { total_duration_s }),
       ...(planned.estimated_distance_m == null ? {} : { distance_m: planned.estimated_distance_m }),
+      ...(planned.planned_route == null
+        ? {}
+        : { planned_route: JSON.parse(JSON.stringify(planned.planned_route)) }),
       block_layout,
       notes: planned.notes,
     },

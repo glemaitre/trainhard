@@ -149,7 +149,8 @@ function updateRoute(value: PlannedRoute | null) {
   overrides.value = {
     ...overrides.value,
     planned_route: value,
-    ...(value?.distance_m ? { distance_m: value.distance_m } : {}),
+    distance_m:
+      value != null ? value.distance_m : (selected.value?.default_distance_m ?? undefined),
   };
 }
 

@@ -19,6 +19,7 @@ const props = defineProps<{
   loadPlanned: (start: string, end: string) => Promise<PlannedWorkout[]>;
   loadWorkouts: (start: string, end: string) => Promise<WorkoutSummary[]>;
   loadTemplates: () => Promise<WorkoutTemplate[]>;
+  loadPlannedDetail?: (id: number) => Promise<PlannedWorkout>;
   deletePlanned: (id: number) => Promise<void>;
   deleteWorkout: (id: number) => Promise<void>;
   unlinkPlanned: (id: number) => Promise<void>;
@@ -473,8 +474,9 @@ function closePicker() {
   pickerPrefill.value = null;
 }
 
-function requestDuplicatePlanned(p: PlannedWorkout) {
-  pickerPrefill.value = plannedToDraft(p);
+async function requestDuplicatePlanned(p: PlannedWorkout) {
+  const full = props.loadPlannedDetail ? await props.loadPlannedDetail(p.id) : p;
+  pickerPrefill.value = plannedToDraft(full);
   pickerDay.value = p.planned_day;
 }
 

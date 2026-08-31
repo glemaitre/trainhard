@@ -73,4 +73,24 @@ describe("route services", () => {
     expect(elevations).toHaveLength(2_001);
     expect(elevations[0]).toBeNull();
   });
+
+  it("does not wait out a retry after the lookup was already aborted", async () => {
+    const controller = new AbortController();
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        controller.abort();
+        return Promise.reject(new Error("Elevation service returned 503."));
+      })
+      .mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve({ results: [{ elevation: 500 }] }),
+      });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      fetchRouteElevations([{ lat: 46, lng: 7 }], controller.signal)
+    ).rejects.toMatchObject({ name: "AbortError" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });

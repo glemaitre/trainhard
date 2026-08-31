@@ -15,6 +15,14 @@ def _headers(user: dict[str, str]) -> dict[str, str]:
     return {"Authorization": f"Bearer {user['token']}"}
 
 
+def test_track_rejects_unbounded_max_points(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = _headers(registered_user)
+    rejected = client.get("/api/workouts/1/track?max_points=10000000", headers=headers)
+    assert rejected.status_code == 422
+
+
 def test_patch_workout_description_and_template(
     client: TestClient, registered_user: dict[str, str]
 ) -> None:

@@ -22,7 +22,7 @@ class PlannedRoutePoint(BaseModel):
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
     distance_m: float = Field(ge=0)
-    elevation_m: float | None = Field(ge=-500, le=9000)
+    elevation_m: float | None = Field(default=None, ge=-500, le=9000)
 
 
 class PlannedRoute(BaseModel):

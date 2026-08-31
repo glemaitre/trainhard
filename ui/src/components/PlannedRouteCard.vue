@@ -451,6 +451,9 @@ watch(
   (value) => {
     const next = value ? clonePlannedRoute(value) : emptyPlannedRoute();
     if (sameRoute(next, route.value)) return;
+    // Incomplete drafts emit null so they are not persisted; keep the first
+    // waypoint on the map instead of treating that as "clear the route".
+    if (!value && route.value.waypoints.length === 1) return;
     route.value = next;
     history.value = [clonePlannedRoute(next)];
     historyIndex.value = 0;

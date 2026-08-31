@@ -521,6 +521,72 @@ describe("PlannedSessionDetail", () => {
     );
   });
 
+  it("keeps the latest route when saves overlap", async () => {
+    const laterRoute: PlannedRoute = {
+      ...plannedRoute,
+      distance_m: 20000,
+      points: [plannedRoute.points[0], { ...plannedRoute.points[1], distance_m: 20000 }],
+    };
+    let resolveFirst!: (value: PlannedWorkout) => void;
+    vi.mocked(api.patchPlannedWorkout)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveFirst = resolve;
+          })
+      )
+      .mockResolvedValue({
+        ...planned,
+        planned_route: laterRoute,
+        estimated_distance_m: laterRoute.distance_m,
+      });
+    const { wrapper } = await mountDetail();
+
+    wrapper.findComponent(PlannedRouteCard).vm.$emit("update:modelValue", plannedRoute);
+    await flushPromises();
+    wrapper.findComponent(PlannedRouteCard).vm.$emit("update:modelValue", laterRoute);
+    resolveFirst({
+      ...planned,
+      planned_route: plannedRoute,
+      estimated_distance_m: plannedRoute.distance_m,
+    });
+    await flushPromises();
+
+    expect(vi.mocked(api.patchPlannedWorkout).mock.calls.at(-1)).toEqual([
+      "a1",
+      9,
+      expect.objectContaining({ planned_route: laterRoute }),
+    ]);
+  });
+
+  it("clears route-derived distance when the route is removed", async () => {
+    vi.mocked(api.plannedWorkout).mockResolvedValue({
+      ...planned,
+      template_id: "endurance-id",
+      planned_route: plannedRoute,
+      estimated_distance_m: plannedRoute.distance_m,
+    });
+    vi.mocked(api.patchPlannedWorkout).mockResolvedValue({
+      ...planned,
+      template_id: "endurance-id",
+      planned_route: null,
+      estimated_distance_m: 30000,
+    });
+    const { wrapper } = await mountDetail();
+
+    wrapper.findComponent(PlannedRouteCard).vm.$emit("update:modelValue", null);
+    await flushPromises();
+
+    expect(api.patchPlannedWorkout).toHaveBeenCalledWith(
+      "a1",
+      9,
+      expect.objectContaining({
+        planned_route: null,
+        distance_m: 30000,
+      })
+    );
+  });
+
   it("saves a completed session's layout onto the ride, not the plan", async () => {
     vi.mocked(api.plannedWorkout).mockResolvedValue({
       ...planned,

@@ -8,6 +8,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
 from trainhard_hub.domain.athletes.service import threshold_event_effective_on
@@ -464,17 +465,17 @@ def patch_planned_workout(
 
     template_id = body.template_id if "template_id" in body.model_fields_set else row.template_id
     template: WorkoutSessionTemplate | None = None
-    if template_id is not None:
-        template = session.get(WorkoutSessionTemplate, template_id)
-        if template is None or template.archived_at is not None:
-            raise DomainError(f"Unknown template_id {template_id!r}")
-
-    previous = snapshot_dict(row.params)
     switching_catalog = (
         "template_id" in body.model_fields_set
         and template_id != row.template_id
         and template_id is not None
     )
+    if template_id is not None:
+        template = session.get(WorkoutSessionTemplate, template_id)
+        if template is None or (template.archived_at is not None and switching_catalog):
+            raise DomainError(f"Unknown template_id {template_id!r}")
+
+    previous = snapshot_dict(row.params)
     block_layout = source_layout_for_patch(
         body_layout=body.block_layout,
         previous_source=previous.get("source_block_layout"),
@@ -555,6 +556,10 @@ def link_planned_workout(
         raise DomainError("Workout not found")
     if workout.workout_day != row.planned_day:
         raise DomainError("Workout and planned session must be on the same calendar day")
+    if row.completed_workout_id is not None and row.completed_workout_id != body.workout_id:
+        raise ConflictError("Unlink the completed workout before linking another")
+    if row.completed_workout_id == body.workout_id:
+        return _planned_to_out(row, session)
     taken = session.scalar(
         select(PlannedWorkout.id).where(
             PlannedWorkout.completed_workout_id == body.workout_id,
@@ -564,7 +569,10 @@ def link_planned_workout(
     if taken is not None:
         raise ConflictError("Workout is already linked to a plan")
     row.completed_workout_id = body.workout_id
-    session.flush()
+    try:
+        session.flush()
+    except IntegrityError as exc:
+        raise ConflictError("Workout is already linked to a plan") from exc
     session.expire(workout, ["fulfilling_plan"])
     persist_detected_intervals_from_file(session, workout)
     return _planned_to_out(row, session)

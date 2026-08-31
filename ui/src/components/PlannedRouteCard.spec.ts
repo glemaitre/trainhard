@@ -55,6 +55,28 @@ describe("PlannedRouteCard", () => {
     expect(updated.waypoints).toEqual([route.waypoints[0], route.waypoints[2]]);
   });
 
+  it("keeps a single in-progress waypoint when the parent clears the persisted route", async () => {
+    const wrapper = mount(PlannedRouteCard, {
+      props: {
+        modelValue: route,
+        initiallyEditable: true,
+        routeLeg: (start, end) => Promise.resolve([start, end]),
+      },
+    });
+    wrappers.push(wrapper);
+
+    wrapper.vm.removeWaypoint(2);
+    await flushPromises();
+    wrapper.vm.removeWaypoint(1);
+    await flushPromises();
+
+    expect(wrapper.emitted("update:modelValue")?.at(-1)?.[0]).toBeNull();
+    await wrapper.setProps({ modelValue: null });
+    await flushPromises();
+
+    expect(wrapper.findAll(".planned-route-waypoint")).toHaveLength(1);
+  });
+
   it("undoes and redoes a waypoint change", async () => {
     const wrapper = mount(PlannedRouteCard, {
       props: {

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 from trainhard_hub.domain.planning import route as route_module
-from trainhard_hub.domain.planning.route import PlannedRoute
+from trainhard_hub.domain.planning.route import PlannedRoute, parse_planned_route
 
 
 def _route(**overrides: object) -> dict:
@@ -48,6 +48,18 @@ def test_planned_route_accepts_valid_versioned_geometry() -> None:
 def test_planned_route_rejects_invalid_geometry(overrides: dict) -> None:
     with pytest.raises(ValidationError):
         PlannedRoute.model_validate(_route(**overrides))
+
+
+def test_planned_route_accepts_points_with_missing_elevation() -> None:
+    raw = _route()
+    for point in raw["points"]:
+        del point["elevation_m"]
+
+    dumped = PlannedRoute.model_validate(raw).model_dump(mode="json", exclude_none=True)
+
+    parsed = parse_planned_route(dumped)
+    assert parsed is not None
+    assert all(point.elevation_m is None for point in parsed.points)
 
 
 def test_planned_route_rejects_oversized_payload(monkeypatch: pytest.MonkeyPatch) -> None:

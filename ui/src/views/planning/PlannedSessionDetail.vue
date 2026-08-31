@@ -71,6 +71,7 @@ const editingTitle = ref(false);
 const activeCard = ref<string | null>(null);
 const templates = ref<WorkoutTemplate[]>([]);
 let loadToken = 0;
+let saveQueued = false;
 
 const cards = ref<HTMLElement | null>(null);
 const editor = ref<{ expand: () => void; setEditing: (value: boolean) => void } | null>(null);
@@ -442,7 +443,8 @@ async function updateRoute(value: PlannedRoute | null) {
   draft.value = {
     ...draft.value,
     planned_route: value,
-    ...(value?.distance_m ? { distance_m: value.distance_m } : {}),
+    distance_m:
+      value != null ? value.distance_m : (selectedTemplate.value?.default_distance_m ?? undefined),
   };
   await nextTick();
   await save();
@@ -469,51 +471,74 @@ function matchedPlanPatch(): PlannedWorkoutPatch {
 }
 
 async function save() {
-  if (!planned.value || !canSave.value) return;
+  if (!planned.value || !draft.value.name?.trim()) return;
+  if (saving.value) {
+    saveQueued = true;
+    return;
+  }
   saving.value = true;
   saveError.value = null;
   try {
-    const workoutId = completedWorkoutId.value;
-    if (workoutId != null) {
-      if (planFieldsChanged()) {
+    do {
+      saveQueued = false;
+      const sent = clonePatch(draft.value);
+      const workoutId = completedWorkoutId.value;
+      if (workoutId != null) {
+        if (planFieldsChanged()) {
+          const updated = await api.patchPlannedWorkout(
+            props.athleteId,
+            Number(props.plannedId),
+            matchedPlanPatch()
+          );
+          planned.value = updated;
+        }
+        if (layoutChanged()) {
+          await saveRideLayout(workoutId);
+        } else if (planFieldsChanged() && draft.value.template_id !== baseline.value.template_id) {
+          completedEpoch.value += 1;
+        }
+      } else {
+        const structuralChanged =
+          draft.value.planned_day !== baseline.value.planned_day ||
+          draft.value.template_id !== (planned.value.template_id ?? undefined) ||
+          (hasSourceLayout.value &&
+            JSON.stringify(draft.value.block_layout) !==
+              JSON.stringify(baseline.value.block_layout)) ||
+          draft.value.total_duration_s !== baseline.value.total_duration_s ||
+          draft.value.distance_m !== baseline.value.distance_m;
+        const routeChanged =
+          JSON.stringify(draft.value.planned_route) !==
+          JSON.stringify(baseline.value.planned_route);
+        const body: PlannedWorkoutPatch = structuralChanged
+          ? draft.value
+          : routeChanged
+            ? {
+                planned_route: draft.value.planned_route ?? null,
+                distance_m: draft.value.distance_m,
+              }
+            : { name: draft.value.name, notes: draft.value.notes };
         const updated = await api.patchPlannedWorkout(
           props.athleteId,
           Number(props.plannedId),
-          matchedPlanPatch()
+          body
         );
         planned.value = updated;
       }
-      if (layoutChanged()) {
-        await saveRideLayout(workoutId);
-      } else if (planFieldsChanged() && draft.value.template_id !== baseline.value.template_id) {
-        completedEpoch.value += 1;
+      const draftMoved = JSON.stringify(draft.value) !== JSON.stringify(sent);
+      if (saveQueued || draftMoved) continue;
+      if (workoutId != null) {
+        baseline.value = clonePatch(draft.value);
+        emit("changed", planned.value);
+      } else if (planned.value) {
+        applyDraft(planned.value);
+        emit("changed", planned.value);
       }
-      baseline.value = clonePatch(draft.value);
-      emit("changed", planned.value);
-      return;
-    }
-    const structuralChanged =
-      draft.value.planned_day !== baseline.value.planned_day ||
-      draft.value.template_id !== (planned.value.template_id ?? undefined) ||
-      (hasSourceLayout.value &&
-        JSON.stringify(draft.value.block_layout) !== JSON.stringify(baseline.value.block_layout)) ||
-      draft.value.total_duration_s !== baseline.value.total_duration_s ||
-      draft.value.distance_m !== baseline.value.distance_m;
-    const routeChanged =
-      JSON.stringify(draft.value.planned_route) !== JSON.stringify(baseline.value.planned_route);
-    const body: PlannedWorkoutPatch = structuralChanged
-      ? draft.value
-      : routeChanged
-        ? { planned_route: draft.value.planned_route ?? null, distance_m: draft.value.distance_m }
-        : { name: draft.value.name, notes: draft.value.notes };
-    const updated = await api.patchPlannedWorkout(props.athleteId, Number(props.plannedId), body);
-    planned.value = updated;
-    applyDraft(updated);
-    emit("changed", updated);
+    } while (saveQueued);
   } catch (e) {
     saveError.value = (e as Error).message;
   } finally {
     saving.value = false;
+    if (saveQueued) void save();
   }
 }
 

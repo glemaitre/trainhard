@@ -268,6 +268,31 @@ describe("TemplatePickerModal", () => {
     expect(createPlanned.mock.calls[0][0]).not.toHaveProperty("template_id");
   });
 
+  it("restores the template distance when the drawn route is cleared", async () => {
+    const { wrapper, createPlanned } = await mountPicker();
+    await openGroup("Endurance");
+    [...document.body.querySelectorAll<HTMLButtonElement>(".template")]
+      .find((button) => button.textContent?.includes("Long ride"))
+      ?.click();
+    await flushPromises();
+
+    wrapper.findComponent(PlannedRouteCard).vm.$emit("update:modelValue", plannedRoute);
+    await flushPromises();
+    wrapper.findComponent(PlannedRouteCard).vm.$emit("update:modelValue", null);
+    await flushPromises();
+
+    document.body.querySelector<HTMLButtonElement>('[data-testid="add-to-calendar"]')?.click();
+    await flushPromises();
+
+    expect(createPlanned).toHaveBeenCalledWith(
+      expect.objectContaining({
+        template_id: "endurance-id",
+        planned_route: null,
+        distance_m: 30000,
+      })
+    );
+  });
+
   it("creates from the template with instance overrides", async () => {
     const { createPlanned } = await mountPicker();
     await openGroup("Power interval");

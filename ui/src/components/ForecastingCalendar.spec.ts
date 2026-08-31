@@ -86,6 +86,7 @@ const wrappers: ReturnType<typeof mount>[] = [];
 async function mountCalendar(
   loaders: {
     loadPlanned?: ReturnType<typeof vi.fn>;
+    loadPlannedDetail?: ReturnType<typeof vi.fn>;
     loadWorkouts?: ReturnType<typeof vi.fn>;
     deletePlanned?: ReturnType<typeof vi.fn>;
     deleteWorkout?: ReturnType<typeof vi.fn>;
@@ -101,6 +102,7 @@ async function mountCalendar(
     props: {
       athleteId: "a1",
       loadPlanned,
+      ...(loaders.loadPlannedDetail ? { loadPlannedDetail: loaders.loadPlannedDetail } : {}),
       loadWorkouts,
       loadTemplates: vi.fn().mockResolvedValue([]),
       deletePlanned,
@@ -340,6 +342,39 @@ describe("ForecastingCalendar", () => {
       "1h30"
     );
     expect(document.body.querySelector(".group-trigger.active")).toBeNull();
+  });
+
+  it("duplicates a planned route from the session detail", async () => {
+    freezeToday();
+    const plannedRoute = {
+      version: 1 as const,
+      waypoints: [
+        { lat: 46, lng: 7 },
+        { lat: 46.1, lng: 7.1 },
+      ],
+      points: [
+        { lat: 46, lng: 7, distance_m: 0, elevation_m: 500 },
+        { lat: 46.1, lng: 7.1, distance_m: 15000, elevation_m: 550 },
+      ],
+      distance_m: 15000,
+      ascent_m: 50,
+      descent_m: 0,
+    };
+    const loadPlannedDetail = vi
+      .fn()
+      .mockResolvedValue({ ...planned, planned_route: plannedRoute });
+    const { wrapper } = await mountCalendar({ loadPlannedDetail });
+    const sweetSpot = wrapper
+      .findAll(".entry")
+      .find((entry) => entry.text().includes("Sweet spot"))!;
+
+    await chooseEntryAction(sweetSpot, "Duplicate");
+    await flushPromises();
+
+    expect(loadPlannedDetail).toHaveBeenCalledWith(9);
+    expect(wrapper.findComponent({ name: "PlannedRouteCard" }).props("modelValue")).toEqual(
+      plannedRoute
+    );
   });
 
   it("duplicates an unplanned ride with recorded time and distance only", async () => {
