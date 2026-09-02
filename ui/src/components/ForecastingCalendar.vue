@@ -3,6 +3,9 @@ import { computed, nextTick, onMounted, ref, watch } from "vue";
 import type {
   PlannedWorkout,
   PlannedWorkoutCreate,
+  RecoveryDay,
+  SavedRouteDetail,
+  SavedRouteSummary,
   WorkoutSummary,
   WorkoutTemplate,
 } from "../lib/api";
@@ -10,6 +13,7 @@ import { workoutTss, type ActivityDescriptor } from "../lib/activity";
 import { plannedToDraft, workoutToDraft, type CalendarDraftPrefill } from "../lib/calendarDraft";
 import type { RouteElevation, RouteLeg } from "../lib/plannedRoute";
 import CalendarEntry from "./CalendarEntry.vue";
+import RecoveryBattery from "./RecoveryBattery.vue";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import ResizablePlot from "./ResizablePlot.vue";
 import TemplatePickerModal from "./TemplatePickerModal.vue";
@@ -18,12 +22,15 @@ const props = defineProps<{
   athleteId: string;
   loadPlanned: (start: string, end: string) => Promise<PlannedWorkout[]>;
   loadWorkouts: (start: string, end: string) => Promise<WorkoutSummary[]>;
+  loadRecovery?: (start: string, end: string) => Promise<RecoveryDay[]>;
   loadTemplates: () => Promise<WorkoutTemplate[]>;
   loadPlannedDetail?: (id: number) => Promise<PlannedWorkout>;
   deletePlanned: (id: number) => Promise<void>;
   deleteWorkout: (id: number) => Promise<void>;
   unlinkPlanned: (id: number) => Promise<void>;
   createPlanned: (body: PlannedWorkoutCreate) => Promise<void>;
+  loadSavedRoutes?: () => Promise<SavedRouteSummary[]>;
+  loadSavedRoute?: (id: number) => Promise<SavedRouteDetail>;
   routeLeg?: RouteLeg;
   routeElevation?: RouteElevation;
   ftpWatts?: number | null;
@@ -57,6 +64,7 @@ const EDGE_ROWS = 2;
 
 const planned = ref<PlannedWorkout[]>([]);
 const workouts = ref<WorkoutSummary[]>([]);
+const recoveryDays = ref<RecoveryDay[]>([]);
 const weekStarts = ref<string[]>([]);
 const anchorIndex = ref(0);
 const initialLoading = ref(true);
@@ -131,7 +139,8 @@ const rowHeights = computed<number[]>(() =>
     }
     const shown = Math.min(busiest, MAX_VISIBLE_ENTRIES);
     const entries = shown * entryHeight.value + Math.max(shown - 1, 0) * CHIP_GAP;
-    return 2 * CELL_PADDING_Y + DAY_HEAD_HEIGHT + 2 * CELL_GAP + ADD_SLOT_HEIGHT + entries;
+    const addSlot = ADD_SLOT_HEIGHT;
+    return 2 * CELL_PADDING_Y + DAY_HEAD_HEIGHT + 2 * CELL_GAP + addSlot + entries;
   })
 );
 
@@ -195,19 +204,27 @@ function mergeRows<T>(current: T[], incoming: T[], key: (row: T) => number): T[]
 async function loadSpan(start: string, end: string, replace = false) {
   error.value = null;
   try {
-    const [nextPlanned, nextWorkouts] = await Promise.all([
+    const [nextPlanned, nextWorkouts, nextRecovery] = await Promise.all([
       props.loadPlanned(start, end),
       props.loadWorkouts(start, end),
+      props.loadRecovery ? props.loadRecovery(start, end) : Promise.resolve([]),
     ]);
     planned.value = replace ? nextPlanned : mergeRows(planned.value, nextPlanned, (row) => row.id);
     workouts.value = replace
       ? nextWorkouts
       : mergeRows(workouts.value, nextWorkouts, (row) => row.workout_id);
+    recoveryDays.value = replace ? nextRecovery : mergeRecovery(recoveryDays.value, nextRecovery);
   } catch (e) {
     error.value = (e as Error).message;
   }
   await nextTick();
   measureEntryHeight();
+}
+
+function mergeRecovery(current: RecoveryDay[], incoming: RecoveryDay[]): RecoveryDay[] {
+  const byDay = new Map(current.map((row) => [row.date, row]));
+  for (const row of incoming) byDay.set(row.date, row);
+  return [...byDay.values()];
 }
 
 /** Fonts and wrapping decide the real entry height, so trust the painted DOM. */
@@ -454,6 +471,29 @@ function matchedPlans(day: string): PlannedWorkout[] {
   return (plannedByDay.value.get(day) ?? []).filter((p) => p.completed_workout_id != null);
 }
 
+function recoveryForDay(day: string): RecoveryDay | undefined {
+  return recoveryDays.value.find((row) => row.date === day);
+}
+
+function recoveryActivity(row: RecoveryDay): ActivityDescriptor {
+  return {
+    key: `recovery-${row.date}`,
+    kind: "recovery",
+    athleteId: props.athleteId,
+    date: row.date,
+    day: row.date,
+    title: "Recovery",
+  };
+}
+
+function openRecovery(row: RecoveryDay) {
+  const activities = recoveryDays.value
+    .slice()
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map(recoveryActivity);
+  emit("openActivity", recoveryActivity(row), activities);
+}
+
 function plannedActivity(row: PlannedWorkout): ActivityDescriptor {
   return activityDescriptors.value.find((item) => item.key === `planned-${row.id}`)!;
 }
@@ -563,6 +603,11 @@ defineExpose({ reload: reloadSpan });
           >
             <div class="cell-head">
               <span class="cell-day">{{ c.label }}</span>
+              <RecoveryBattery
+                v-if="recoveryForDay(c.iso)"
+                :status="recoveryForDay(c.iso)!.nightly_recharge_status ?? 0"
+                @open="openRecovery(recoveryForDay(c.iso)!)"
+              />
             </div>
             <div class="chips">
               <CalendarEntry
@@ -624,6 +669,8 @@ defineExpose({ reload: reloadSpan });
       :prefill="pickerPrefill"
       :load-templates="loadTemplates"
       :create-planned="createPlanned"
+      :load-saved-routes="loadSavedRoutes"
+      :load-saved-route="loadSavedRoute"
       :route-leg="routeLeg"
       :route-elevation="routeElevation"
       :ftp-watts="ftpWatts"
@@ -717,6 +764,7 @@ defineExpose({ reload: reloadSpan });
 .cell-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: var(--numbers-4);
 }
 

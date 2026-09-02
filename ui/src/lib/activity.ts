@@ -25,4 +25,12 @@ export type ActivityDescriptor =
       day: string;
       title: string;
       group: TemplateGroup | null;
+    }
+  | {
+      key: `recovery-${string}`;
+      kind: "recovery";
+      athleteId: string;
+      date: string;
+      day: string;
+      title: string;
     };

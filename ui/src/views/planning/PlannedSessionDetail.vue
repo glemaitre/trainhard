@@ -330,6 +330,14 @@ async function loadGlanceStats(token: number) {
   currentThresholds.value = thresholdResult.status === "fulfilled" ? thresholdResult.value : null;
 }
 
+function loadSavedRoutes() {
+  return api.savedRoutes(props.athleteId);
+}
+
+function loadSavedRoute(id: number) {
+  return api.savedRoute(props.athleteId, id);
+}
+
 async function load() {
   const token = ++loadToken;
   loading.value = true;
@@ -634,6 +642,8 @@ defineExpose({ save, setTitle, setDay, beginEdit });
         ref="routeCard"
         :model-value="draft.planned_route ?? null"
         :name="draft.name"
+        :load-saved-routes="loadSavedRoutes"
+        :load-saved-route="loadSavedRoute"
         :route-leg="fetchRouteLeg"
         :route-elevation="fetchRouteElevations"
         @update:model-value="updateRoute"

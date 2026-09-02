@@ -8,6 +8,8 @@ const props = defineProps<{
   athlete: AthleteDetail;
   editAthlete: (body: AthleteEditPayload) => Promise<void>;
   syncActivitiesFn: () => Promise<void>;
+  connectPolarFn?: () => Promise<void>;
+  disconnectPolarFn?: () => Promise<void>;
 }>();
 
 const emit = defineEmits<{
@@ -16,6 +18,8 @@ const emit = defineEmits<{
 
 const settings = computed(() => props.athlete.settings ?? null);
 const tpConnected = computed(() => props.athlete.tp_athlete_id != null);
+const polarConnected = computed(() => props.athlete.polar_user_id != null);
+const polarAvailable = computed(() => props.athlete.polar_configured);
 
 function fullName(a: AthleteDetail): string {
   const parts = [a.first_name, a.last_name].filter(Boolean);
@@ -96,6 +100,8 @@ const tpConnectOpen = ref(false);
 const tpConnectId = ref<number | null>(null);
 const tpConnectSaving = ref(false);
 const tpDisconnectSaving = ref(false);
+const polarConnectSaving = ref(false);
+const polarDisconnectSaving = ref(false);
 const syncActivitiesLoading = ref(false);
 const integrationError = ref<string | null>(null);
 
@@ -139,6 +145,33 @@ async function disconnectTp() {
     integrationError.value = (e as Error).message;
   } finally {
     tpDisconnectSaving.value = false;
+  }
+}
+
+async function connectPolar() {
+  if (!props.connectPolarFn) return;
+  polarConnectSaving.value = true;
+  integrationError.value = null;
+  try {
+    await props.connectPolarFn();
+  } catch (e) {
+    integrationError.value = (e as Error).message;
+  } finally {
+    polarConnectSaving.value = false;
+  }
+}
+
+async function disconnectPolar() {
+  if (!props.disconnectPolarFn) return;
+  polarDisconnectSaving.value = true;
+  integrationError.value = null;
+  try {
+    await props.disconnectPolarFn();
+    emit("updated");
+  } catch (e) {
+    integrationError.value = (e as Error).message;
+  } finally {
+    polarDisconnectSaving.value = false;
   }
 }
 
@@ -344,6 +377,59 @@ async function syncActivities() {
           </form>
         </template>
       </div>
+      <div class="integration-row">
+        <div class="integration-header">
+          <span class="integration-name">Polar</span>
+          <span class="status-badge" :class="polarConnected ? 'connected' : 'disconnected'">
+            {{ polarConnected ? "Connected" : "Not connected" }}
+          </span>
+        </div>
+
+        <template v-if="polarConnected">
+          <dl class="info-grid compact">
+            <div class="row">
+              <dt>Polar user id</dt>
+              <dd>{{ athlete.polar_user_id }}</dd>
+            </div>
+            <div class="row">
+              <dt>Recovery synced</dt>
+              <dd>{{ formatTimestamp(athlete.polar_last_synced_at) }}</dd>
+            </div>
+          </dl>
+          <div class="sync-actions">
+            <button
+              type="button"
+              class="action-btn primary"
+              :disabled="syncActivitiesLoading"
+              @click="syncActivities"
+            >
+              {{ syncActivitiesLoading ? "Syncing…" : "Sync recovery" }}
+            </button>
+            <button
+              type="button"
+              class="action-btn danger"
+              :disabled="polarDisconnectSaving"
+              @click="disconnectPolar"
+            >
+              {{ polarDisconnectSaving ? "Disconnecting…" : "Disconnect" }}
+            </button>
+          </div>
+        </template>
+        <template v-else-if="polarAvailable">
+          <p class="empty">
+            Connect Polar Flow to sync sleep, Nightly Recharge, and daily activity.
+          </p>
+          <button
+            type="button"
+            class="action-btn primary"
+            :disabled="polarConnectSaving"
+            @click="connectPolar"
+          >
+            {{ polarConnectSaving ? "Connecting…" : "Connect Polar" }}
+          </button>
+        </template>
+        <p v-else class="empty">Polar AccessLink is not configured on this server.</p>
+      </div>
       <p v-if="integrationError" class="action-error">{{ integrationError }}</p>
     </ExpandableCard>
   </div>
@@ -488,6 +574,11 @@ async function syncActivities() {
   display: flex;
   flex-direction: column;
   gap: var(--numbers-12);
+}
+
+.integration-row + .integration-row {
+  padding-top: var(--numbers-16);
+  border-top: var(--stroke-width-md) solid var(--border-muted);
 }
 
 .integration-header {

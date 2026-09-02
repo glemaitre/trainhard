@@ -233,6 +233,10 @@ function athleteWithZones(): AthleteDetail {
     hr_max_bpm: 180,
     hr_source: null,
     thresholds_updated_at: null,
+    polar_configured: false,
+    polar_user_id: null,
+    polar_connected_at: null,
+    polar_last_synced_at: null,
   };
 }
 

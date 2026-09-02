@@ -274,4 +274,61 @@ describe("WorkoutSessionsCard", () => {
     expect(wrapper.get(".draft-name").text()).toBe("Easy B");
     expect(props.loadTemplates).toHaveBeenCalledTimes(1);
   });
+
+  it("paginates the table at ten templates per page", async () => {
+    const templates = Array.from({ length: 11 }, (_, index) =>
+      template("endurance", {
+        id: `session-${index}`,
+        template_id: `session-${index}`,
+        name: `Base ${String(index).padStart(2, "0")}`,
+        default_duration_s: 3600 + index,
+        tss: 42 + index,
+      })
+    );
+    const { wrapper } = factory(false, templates);
+    await flushPromises();
+
+    expect(wrapper.findAll("tbody tr")).toHaveLength(10);
+    expect(wrapper.find(".pagination").exists()).toBe(true);
+    expect(wrapper.get(".pagination").text()).toContain("1–10 of 11 templates");
+    expect(wrapper.get(".pagination").attributes("aria-label")).toBe("Workout templates pages");
+    expect(wrapper.text()).toContain("Base 00");
+    expect(wrapper.text()).not.toContain("Base 10");
+
+    await wrapper.get('[aria-label="Next page"]').trigger("click");
+
+    expect(wrapper.findAll("tbody tr")).toHaveLength(1);
+    expect(wrapper.get(".pagination").text()).toContain("11–11 of 11 templates");
+    expect(wrapper.get(".pagination").text()).toContain("Page 2 of 2");
+    expect(wrapper.text()).toContain("Base 10");
+    expect(wrapper.text()).not.toContain("Base 00");
+  });
+
+  it("hides pagination when filters leave at most ten templates", async () => {
+    const templates = [
+      ...Array.from({ length: 11 }, (_, index) =>
+        template("endurance", {
+          id: `easy-${index}`,
+          template_id: `easy-${index}`,
+          name: `Base ${index}`,
+        })
+      ),
+      template("sprint", { id: "sprint-only", template_id: "sprint-only", name: "Sprint only" }),
+    ];
+    const { wrapper } = factory(false, templates);
+    await flushPromises();
+    await wrapper.get('[aria-label="Next page"]').trigger("click");
+    expect(wrapper.get(".pagination").text()).toContain("Page 2 of 2");
+
+    wrapper
+      .getComponent(WorkoutSessionFilterBar)
+      .vm.$emit("update:modelValue", [
+        { id: "group", selected: ["sprint"] },
+      ] satisfies WorkoutSessionFilter[]);
+    await nextTick();
+
+    expect(wrapper.findAll("tbody tr")).toHaveLength(1);
+    expect(wrapper.find(".pagination").exists()).toBe(false);
+    expect(wrapper.get("tbody tr").text()).toContain("Sprint only");
+  });
 });

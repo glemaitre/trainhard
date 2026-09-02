@@ -15,6 +15,14 @@ import {
   TSS_DEFINITION,
 } from "../lib/trainingLoad";
 import { HR_MAX_DEFINITION } from "../lib/heartRate";
+import {
+  ANS_CHARGE_DEFINITION,
+  BREATHING_RATE_DEFINITION,
+  HRV_DEFINITION,
+  NIGHTLY_RECHARGE_DEFINITION,
+  OVERNIGHT_HR_DEFINITION,
+  SLEEP_SCORE_DEFINITION,
+} from "../lib/recoveryMetrics";
 import MetricHint from "./MetricHint.vue";
 
 afterEach(() => {
@@ -37,6 +45,28 @@ describe("MetricHint", () => {
       { metric: "cp" as const, label: "CP definition", hint: CP_DEFINITION },
       { metric: "wprime" as const, label: "W′ definition", hint: W_PRIME_DEFINITION },
       { metric: "k" as const, label: "k definition", hint: K_DEFINITION },
+      {
+        metric: "sleepscore" as const,
+        label: "Sleep score definition",
+        hint: SLEEP_SCORE_DEFINITION,
+      },
+      {
+        metric: "nightlyrecharge" as const,
+        label: "Nightly Recharge definition",
+        hint: NIGHTLY_RECHARGE_DEFINITION,
+      },
+      { metric: "anscharge" as const, label: "ANS charge definition", hint: ANS_CHARGE_DEFINITION },
+      { metric: "hrv" as const, label: "HRV definition", hint: HRV_DEFINITION },
+      {
+        metric: "overnighthr" as const,
+        label: "Overnight HR definition",
+        hint: OVERNIGHT_HR_DEFINITION,
+      },
+      {
+        metric: "breathing" as const,
+        label: "Breathing definition",
+        hint: BREATHING_RATE_DEFINITION,
+      },
     ];
 
     for (const { metric, label, hint } of cases) {

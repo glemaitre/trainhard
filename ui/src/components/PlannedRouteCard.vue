@@ -16,9 +16,12 @@ import {
   routePoints,
 } from "../lib/plannedRoute";
 import { readThemeToken } from "../lib/theme";
+import type { SavedRouteDetail, SavedRouteSummary } from "../lib/api";
+import { routesInViewport, type LatLngBoundsBox } from "../lib/savedRouteMap";
 import ExpandableCard from "./ExpandableCard.vue";
 import PlannedRouteElevationChart from "./PlannedRouteElevationChart.vue";
 import ResizablePlot from "./ResizablePlot.vue";
+import SavedRoutesTable from "./SavedRoutesTable.vue";
 
 /** Transparent ring around each marker so grabbing it does not require pixel accuracy. */
 const HIT_PADDING = 5;
@@ -33,6 +36,8 @@ const props = withDefaults(
     name?: string;
     initiallyEditable?: boolean;
     editable?: boolean;
+    loadSavedRoutes?: () => Promise<SavedRouteSummary[]>;
+    loadSavedRoute?: (id: number) => Promise<SavedRouteDetail>;
   }>(),
   {
     modelValue: null,
@@ -53,6 +58,14 @@ const route = ref<PlannedRoute>(
   props.modelValue ? clonePlannedRoute(props.modelValue) : emptyPlannedRoute()
 );
 const editing = ref(props.editable && props.initiallyEditable);
+const source = ref<"manual" | "library">("manual");
+const libraryRoutes = ref<SavedRouteSummary[]>([]);
+const listedViewport = ref<LatLngBoundsBox | null>(null);
+const libraryVisible = ref<SavedRouteSummary[]>([]);
+const libraryLoading = ref(false);
+const libraryError = ref<string | null>(null);
+const libraryHovered = ref<number | null>(null);
+const applyingLibrary = ref(false);
 const loading = ref(false);
 const routingError = ref<string | null>(null);
 const elevationError = ref<string | null>(null);
@@ -65,14 +78,22 @@ let tempMarker: L.Marker | null = null;
 let chartCursorMarker: L.CircleMarker | null = null;
 let request: AbortController | null = null;
 let sizeObserver: ResizeObserver | null = null;
+const libraryLines = new Map<number, L.Polyline>();
+const libraryBadges = new Map<number, L.Marker>();
 let fitted = false;
 let suppressNextClick = false;
 let panning = false;
 let draggingRoute = false;
 
-const canUndo = computed(() => editing.value && historyIndex.value > 0 && !loading.value);
+const hasLibrary = computed(() => props.loadSavedRoutes != null && props.loadSavedRoute != null);
+const drawing = computed(() => editing.value && source.value === "manual");
+const browsingLibrary = computed(() => editing.value && source.value === "library");
+const listedLibraryRoutes = computed(() =>
+  routesInViewport(libraryRoutes.value, listedViewport.value)
+);
+const canUndo = computed(() => drawing.value && historyIndex.value > 0 && !loading.value);
 const canRedo = computed(
-  () => editing.value && historyIndex.value < history.value.length - 1 && !loading.value
+  () => drawing.value && historyIndex.value < history.value.length - 1 && !loading.value
 );
 const canExport = computed(() => route.value.points.length >= 2 && !loading.value);
 const elevations = computed(() =>
@@ -141,37 +162,37 @@ async function rebuild(waypoints: PlannedRouteWaypoint[], record = true) {
 }
 
 function undo() {
-  if (!editing.value || !canUndo.value) return;
+  if (!drawing.value || !canUndo.value) return;
   historyIndex.value -= 1;
   publish(history.value[historyIndex.value], false);
 }
 
 function redo() {
-  if (!editing.value || !canRedo.value) return;
+  if (!drawing.value || !canRedo.value) return;
   historyIndex.value += 1;
   publish(history.value[historyIndex.value], false);
 }
 
 function clear() {
-  if (!editing.value || route.value.waypoints.length === 0) return;
+  if (!drawing.value || route.value.waypoints.length === 0) return;
   request?.abort();
   publish(emptyPlannedRoute());
 }
 
 function removeWaypoint(index: number) {
-  if (!editing.value) return;
+  if (!drawing.value) return;
   hideContextMenu();
   const waypoints = route.value.waypoints.filter((_, current) => current !== index);
   void rebuild(waypoints);
 }
 
 function addWaypoint(waypoint: PlannedRouteWaypoint) {
-  if (!editing.value) return;
+  if (!drawing.value) return;
   void rebuild([...route.value.waypoints, waypoint]);
 }
 
 function insertWaypoint(index: number, waypoint: PlannedRouteWaypoint) {
-  if (!editing.value) return;
+  if (!drawing.value) return;
   const waypoints = [...route.value.waypoints];
   waypoints.splice(index, 0, waypoint);
   void rebuild(waypoints);
@@ -265,7 +286,7 @@ function showContextMenu(index: number, event: L.LeafletMouseEvent) {
 function updateMapCursor() {
   if (!map) return;
   map.getContainer().style.cursor =
-    draggingRoute || panning ? "grabbing" : editing.value ? "crosshair" : "";
+    draggingRoute || panning ? "grabbing" : drawing.value ? "crosshair" : "";
 }
 
 function removeTempMarker() {
@@ -289,11 +310,11 @@ function showTempMarker(insertion: { waypoint: PlannedRouteWaypoint; index: numb
 
 function bindRouteDrag(polyline: L.Polyline) {
   polyline.on("mouseover", () => {
-    if (editing.value && !draggingRoute && map) map.getContainer().style.cursor = "grab";
+    if (drawing.value && !draggingRoute && map) map.getContainer().style.cursor = "grab";
   });
   polyline.on("mouseout", updateMapCursor);
   polyline.on("mousedown", (event: L.LeafletMouseEvent) => {
-    if (!map || !editing.value || loading.value) return;
+    if (!map || !drawing.value || loading.value) return;
     event.originalEvent.preventDefault();
     L.DomEvent.stopPropagation(event.originalEvent);
     // The grabbed spot decides where the waypoint lands in the list; from then on the
@@ -345,16 +366,16 @@ function renderRoute() {
     line = L.polyline(coordinates, {
       color: readThemeToken("--map-route"),
       weight: 5,
-      opacity: 0.95,
+      opacity: browsingLibrary.value ? 0.25 : 0.95,
     }).addTo(map);
-    if (editing.value) bindRouteDrag(line);
+    if (drawing.value) bindRouteDrag(line);
   }
   route.value.waypoints.forEach((waypoint, index) => {
     const marker = L.marker([waypoint.lat, waypoint.lng], {
-      draggable: editing.value && !loading.value,
+      draggable: drawing.value && !loading.value,
       icon: markerIcon(index),
     }).addTo(map!);
-    if (editing.value) {
+    if (drawing.value) {
       marker.on("dragstart", () => {
         hideContextMenu();
         if (map) map.getContainer().style.cursor = "grabbing";
@@ -375,6 +396,83 @@ function renderRoute() {
     fitted = true;
   }
   updateMapCursor();
+}
+
+function clearLibraryPreviews() {
+  libraryLines.forEach((preview) => preview.remove());
+  libraryLines.clear();
+  libraryBadges.forEach((badge) => badge.remove());
+  libraryBadges.clear();
+}
+
+function styleLibraryPreviews() {
+  const dim = libraryHovered.value != null;
+  libraryLines.forEach((preview, id) => {
+    const hovered = libraryHovered.value === id;
+    preview.setStyle({
+      color: readThemeToken(hovered ? "--map-route-selected" : "--map-route"),
+      weight: hovered ? 5 : 3,
+      opacity: dim && !hovered ? 0.3 : 0.85,
+    });
+    if (hovered) preview.bringToFront();
+  });
+  libraryBadges.forEach((badge, id) => {
+    badge.getElement()?.classList.toggle("hovered", libraryHovered.value === id);
+  });
+}
+
+function mapViewport(): LatLngBoundsBox | null {
+  if (!map) return null;
+  const bounds = map.getBounds();
+  return {
+    south: bounds.getSouth(),
+    west: bounds.getWest(),
+    north: bounds.getNorth(),
+    east: bounds.getEast(),
+  };
+}
+
+function captureLibraryListing() {
+  listedViewport.value = mapViewport();
+}
+
+function badgeIcon(position: number): L.DivIcon {
+  return L.divIcon({
+    className: "planned-route-marker",
+    html: `<div class="library-route-badge">${position}</div>`,
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
+  });
+}
+
+function renderLibraryPreviews() {
+  clearLibraryPreviews();
+  if (!map || !browsingLibrary.value) return;
+  libraryVisible.value.forEach((summary, index) => {
+    const coordinates = summary.preview_points.map((point): L.LatLngTuple => [
+      point.lat,
+      point.lng,
+    ]);
+    if (coordinates.length < 2) return;
+    const hover = () => (libraryHovered.value = summary.id);
+    const unhover = () => {
+      if (libraryHovered.value === summary.id) libraryHovered.value = null;
+    };
+    const select = (event: L.LeafletMouseEvent) => {
+      L.DomEvent.stopPropagation(event);
+      void applyLibraryRoute(summary);
+    };
+    const preview = L.polyline(coordinates, { interactive: true }).addTo(map!);
+    preview.on("mouseover", hover).on("mouseout", unhover).on("click", select);
+    libraryLines.set(summary.id, preview);
+    const badge = L.marker(coordinates[Math.floor(coordinates.length / 2)], {
+      icon: badgeIcon(index + 1),
+      keyboard: false,
+    }).addTo(map!);
+    badge.on("mouseover", hover).on("mouseout", unhover).on("click", select);
+    libraryBadges.set(summary.id, badge);
+  });
+  styleLibraryPreviews();
 }
 
 function onElevationHover(point: PlannedRoutePoint | null) {
@@ -400,9 +498,58 @@ function onElevationHover(point: PlannedRoutePoint | null) {
 function setEditing(value: boolean) {
   if (!props.editable || editing.value === value) return;
   editing.value = value;
+  if (!value) {
+    source.value = "manual";
+    libraryHovered.value = null;
+    listedViewport.value = null;
+    clearLibraryPreviews();
+  }
   hideContextMenu();
   removeTempMarker();
   renderRoute();
+}
+
+async function loadLibrary() {
+  if (!props.loadSavedRoutes) return;
+  libraryLoading.value = true;
+  libraryError.value = null;
+  try {
+    libraryRoutes.value = await props.loadSavedRoutes();
+    captureLibraryListing();
+  } catch (e) {
+    libraryError.value = (e as Error).message;
+  } finally {
+    libraryLoading.value = false;
+  }
+}
+
+async function setSource(next: "manual" | "library") {
+  if (!editing.value || source.value === next) return;
+  source.value = next;
+  libraryHovered.value = null;
+  if (next === "library") await loadLibrary();
+  else listedViewport.value = null;
+  renderRoute();
+  renderLibraryPreviews();
+}
+
+async function applyLibraryRoute(summary: SavedRouteSummary) {
+  if (!props.loadSavedRoute || applyingLibrary.value) return;
+  applyingLibrary.value = true;
+  libraryError.value = null;
+  try {
+    const detail = await props.loadSavedRoute(summary.id);
+    source.value = "manual";
+    libraryHovered.value = null;
+    clearLibraryPreviews();
+    // The applied route may sit anywhere, so let the map frame it again.
+    fitted = false;
+    publish(detail.geometry);
+  } catch (e) {
+    libraryError.value = (e as Error).message;
+  } finally {
+    applyingLibrary.value = false;
+  }
 }
 
 function onDocumentPointerDown(event: PointerEvent) {
@@ -434,9 +581,14 @@ function initializeMap() {
     updateMapCursor();
   });
   map.on("zoomend", renderRoute);
+  map.on("zoomend moveend", () => {
+    if (!browsingLibrary.value) return;
+    captureLibraryListing();
+    renderLibraryPreviews();
+  });
   map.on("click", (event: L.LeafletMouseEvent) => {
     hideContextMenu();
-    if (!editing.value || loading.value || suppressNextClick) return;
+    if (!drawing.value || loading.value || suppressNextClick) return;
     void rebuild([...route.value.waypoints, { lat: event.latlng.lat, lng: event.latlng.lng }]);
   });
   renderRoute();
@@ -464,12 +616,22 @@ watch(
 watch(
   () => props.editable,
   (value) => {
-    if (!value) editing.value = false;
+    if (!value) {
+      editing.value = false;
+      source.value = "manual";
+      libraryHovered.value = null;
+      clearLibraryPreviews();
+    }
     renderRoute();
   }
 );
+watch(libraryHovered, styleLibraryPreviews);
+watch(libraryVisible, renderLibraryPreviews);
 // Markers render while a rebuild is still in flight, so they need one more pass to
 // become draggable again once routing settles.
+watch(drawing, () => {
+  renderRoute();
+});
 watch(loading, (busy) => {
   if (!busy) renderRoute();
 });
@@ -483,6 +645,7 @@ onBeforeUnmount(() => {
   document.removeEventListener("pointerdown", onDocumentPointerDown);
   document.removeEventListener("keydown", onDocumentKeydown);
   removeTempMarker();
+  clearLibraryPreviews();
   chartCursorMarker?.remove();
   sizeObserver?.disconnect();
   sizeObserver = null;
@@ -503,8 +666,31 @@ defineExpose({
 <template>
   <ExpandableCard ref="card" title="Route" icon="fa-solid fa-route" aria-label="Planned route">
     <template #actions>
+      <div
+        v-if="editing && hasLibrary"
+        class="segmented"
+        role="tablist"
+        aria-label="Route editor source"
+      >
+        <button
+          type="button"
+          class="segmented-btn"
+          :class="{ active: source === 'manual' }"
+          @click="setSource('manual')"
+        >
+          Manual
+        </button>
+        <button
+          type="button"
+          class="segmented-btn"
+          :class="{ active: source === 'library' }"
+          @click="setSource('library')"
+        >
+          From records
+        </button>
+      </div>
       <button
-        v-if="editing"
+        v-if="drawing"
         type="button"
         :disabled="!canUndo"
         aria-label="Undo route change"
@@ -513,7 +699,7 @@ defineExpose({
         <i class="fa-solid fa-rotate-left" aria-hidden="true" />
       </button>
       <button
-        v-if="editing"
+        v-if="drawing"
         type="button"
         :disabled="!canRedo"
         aria-label="Redo route change"
@@ -530,7 +716,7 @@ defineExpose({
         <i class="fa-solid fa-download" aria-hidden="true" />
       </button>
       <button
-        v-if="editing"
+        v-if="drawing"
         type="button"
         :disabled="route.waypoints.length === 0 || loading"
         aria-label="Clear planned route"
@@ -570,6 +756,21 @@ defineExpose({
           Delete waypoint
         </button>
       </div>
+      <template v-if="editing && source === 'library'">
+        <p v-if="libraryLoading" class="status">Loading saved routes…</p>
+        <p v-else-if="libraryError" class="error" role="alert">{{ libraryError }}</p>
+        <p v-else class="status">Routes in this map view</p>
+        <SavedRoutesTable
+          :routes="listedLibraryRoutes"
+          :hovered-id="libraryHovered"
+          selectable
+          numbered
+          empty-label="No saved routes in this map view."
+          @hover="libraryHovered = $event"
+          @select="applyLibraryRoute"
+          @visible="libraryVisible = $event"
+        />
+      </template>
     </div>
 
     <template v-if="showElevation" #expandableContent>
@@ -596,6 +797,45 @@ defineExpose({
 .planned-route-card {
   display: grid;
   gap: var(--numbers-12);
+}
+
+.segmented {
+  display: inline-flex;
+  overflow: hidden;
+  width: fit-content;
+  border: var(--stroke-width-md) solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  background: var(--background-tertiary);
+}
+
+.segmented-btn {
+  width: auto;
+  height: auto;
+  padding: var(--numbers-6) var(--numbers-10);
+  border: none;
+  margin: 0;
+  background: transparent;
+  color: var(--content-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-medium);
+}
+
+.segmented-btn:hover:not(:disabled) {
+  background: var(--background-hover);
+  color: var(--content-primary);
+}
+
+.segmented-btn.active {
+  background: var(--color-brand);
+  color: var(--content-inverse);
+}
+
+.segmented-btn.active:hover:not(:disabled) {
+  background: var(--color-brand);
+  color: var(--content-inverse);
+  filter: brightness(1.05);
 }
 
 .status,
@@ -727,5 +967,26 @@ button:hover:not(:disabled) {
 :global(.planned-route-waypoint.waypoint-dragging) {
   background: var(--color-brand);
   transform: scale(1.1);
+}
+
+:global(.library-route-badge) {
+  display: flex;
+  width: var(--numbers-24);
+  height: var(--numbers-24);
+  align-items: center;
+  justify-content: center;
+  border: var(--stroke-width-md) solid var(--map-marker-border);
+  border-radius: 50%;
+  background: var(--color-brand);
+  color: var(--content-inverse);
+  cursor: pointer;
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-none);
+}
+
+:global(.planned-route-marker.hovered .library-route-badge) {
+  background: var(--map-route-selected);
+  transform: scale(1.15);
 }
 </style>

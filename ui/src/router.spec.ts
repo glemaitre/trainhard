@@ -8,6 +8,8 @@ describe("workspace routes", () => {
     expect(router.resolve("/workouts/42").meta.workspace).toBe(true);
     expect(router.resolve("/athletes/athlete-1/planned-workouts/9").name).toBe("planned-session");
     expect(router.resolve("/athletes/athlete-1/planned-workouts/9").meta.workspace).toBe(true);
+    expect(router.resolve("/athletes/athlete-1/recovery/2026-08-20").name).toBe("recovery-day");
+    expect(router.resolve("/athletes/athlete-1/recovery/2026-08-20").meta.workspace).toBe(true);
     expect(router.resolve("/components").name).toBe("components");
     expect(router.resolve("/components").meta.workspace).toBe(true);
     expect(router.resolve("/athletes").meta.workspace).toBeUndefined();

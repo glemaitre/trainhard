@@ -44,6 +44,11 @@ async function mountDrawer(activity = activities[0]) {
         name: "planned-session",
         component: { template: "<div />" },
       },
+      {
+        path: "/athletes/:athleteId/recovery/:date",
+        name: "recovery-day",
+        component: { template: "<div />" },
+      },
     ],
   });
   await router.push("/");
@@ -121,6 +126,7 @@ async function mountDrawer(activity = activities[0]) {
             emit("update:editable", true);
           },
         },
+        RecoveryView: { name: "RecoveryView", template: '<div class="recovery-detail" />' },
       },
     },
     attachTo: document.body,
@@ -248,6 +254,25 @@ describe("ActivityDetailDrawer", () => {
     expect(document.body.querySelector(".drawer-title .when")?.textContent).toContain(
       "Mon, Aug 24, 2026"
     );
+  });
+
+  it("expands a recovery day to the canonical recovery page", async () => {
+    const recovery: ActivityDescriptor = {
+      key: "recovery-2026-08-20",
+      kind: "recovery",
+      athleteId: "a1",
+      date: "2026-08-20",
+      day: "2026-08-20",
+      title: "Recovery",
+    };
+    const { wrapper, router } = await mountDrawer(recovery);
+
+    expect(document.body.querySelector(".recovery-detail")).not.toBeNull();
+    toolbarButton("Open in full page").click();
+    await flushPromises();
+
+    expect(router.currentRoute.value.fullPath).toBe("/athletes/a1/recovery/2026-08-20");
+    expect(wrapper.emitted("close")).toHaveLength(1);
   });
 
   it("expands to the canonical planned-session page", async () => {

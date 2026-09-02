@@ -24,6 +24,8 @@ os.environ["TRAINHARD__ENCRYPTION__KEY"] = Fernet.generate_key().decode()
 os.environ["TRAINHARD__IDP__BASE_URL"] = "http://localhost:4444"
 os.environ["TRAINHARD__API_URL"] = "http://localhost:8000"
 os.environ["TRAINHARD__UI_URL"] = "http://localhost:5173"
+os.environ["TRAINHARD__POLAR__CLIENT_ID"] = "test-polar-client"
+os.environ["TRAINHARD__POLAR__CLIENT_SECRET"] = "test-polar-secret"
 
 from trainhard_hub.common.config import Settings, reset_settings_cache  # noqa: E402
 from trainhard_hub.domain.identity.api_keys import create_api_key  # noqa: E402
@@ -145,3 +147,15 @@ def fake_tp(monkeypatch: pytest.MonkeyPatch) -> type:
     monkeypatch.setattr("trainhard_hub.interfaces.http.routers.users.TPClient", FakeTPClient)
     monkeypatch.setattr("trainhard_hub.domain.ingest.sync.TPClient", FakeTPClient)
     return FakeTPClient
+
+
+@pytest.fixture()
+def fake_polar(monkeypatch: pytest.MonkeyPatch) -> type:
+    from .infrastructure.fakes import FakePolarClient
+
+    FakePolarClient.last_code = None
+    FakePolarClient.registered = []
+    FakePolarClient.deregistered = []
+    monkeypatch.setattr("trainhard_hub.interfaces.http.routers.polar.PolarClient", FakePolarClient)
+    monkeypatch.setattr("trainhard_hub.domain.ingest.polar_sync.PolarClient", FakePolarClient)
+    return FakePolarClient

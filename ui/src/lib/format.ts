@@ -30,6 +30,17 @@ export function fmtNumber(value: number | null | undefined, digits = 0): string 
   return value.toFixed(digits);
 }
 
+/** Whole numbers stay whole; non-integers keep their fractional digits. */
+export function fmtDecimal(value: number | null | undefined, maxDigits = 4): string {
+  if (value == null) return "—";
+  if (Number.isInteger(value)) return String(value);
+  return value.toLocaleString("en-US", {
+    maximumFractionDigits: maxDigits,
+    minimumFractionDigits: 0,
+    useGrouping: false,
+  });
+}
+
 export function fmtWatts(value: number | null | undefined): string {
   if (value == null) return "—";
   return `${Math.round(value)} W`;

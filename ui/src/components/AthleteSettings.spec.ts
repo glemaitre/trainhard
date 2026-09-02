@@ -20,6 +20,10 @@ const athlete: AthleteDetail = {
   hr_max_bpm: null,
   hr_source: null,
   thresholds_updated_at: null,
+  polar_configured: true,
+  polar_user_id: null,
+  polar_connected_at: null,
+  polar_last_synced_at: null,
 };
 
 function mountSettings(editAthlete = vi.fn().mockResolvedValue(undefined)) {
@@ -59,6 +63,37 @@ describe("AthleteSettings TrainingPeaks connect", () => {
 
     expect(editAthlete).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain("Enter a valid TrainingPeaks athlete id.");
+  });
+});
+
+describe("AthleteSettings Polar connect", () => {
+  it("starts Polar OAuth when Polar is configured", async () => {
+    const connectPolarFn = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mount(AthleteSettings, {
+      props: {
+        athlete,
+        editAthlete: vi.fn(),
+        syncActivitiesFn: vi.fn(),
+        connectPolarFn,
+        disconnectPolarFn: vi.fn(),
+      },
+    });
+    const connect = wrapper.findAll("button").find((b) => b.text() === "Connect Polar");
+    await connect!.trigger("click");
+    await flushPromises();
+    expect(connectPolarFn).toHaveBeenCalled();
+  });
+
+  it("hides Connect Polar when AccessLink is not configured", () => {
+    const wrapper = mount(AthleteSettings, {
+      props: {
+        athlete: { ...athlete, polar_configured: false },
+        editAthlete: vi.fn(),
+        syncActivitiesFn: vi.fn(),
+      },
+    });
+    expect(wrapper.text()).toContain("Polar AccessLink is not configured on this server.");
+    expect(wrapper.findAll("button").some((b) => b.text() === "Connect Polar")).toBe(false);
   });
 });
 

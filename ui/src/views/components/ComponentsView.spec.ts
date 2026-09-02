@@ -12,6 +12,11 @@ async function mountCatalog(hash = "") {
       { path: "/athletes/:athleteId", component: { template: "<div />" } },
       { path: "/coach/profile", component: { template: "<div />" } },
       { path: "/workouts/:workoutId", name: "workout", component: { template: "<div />" } },
+      {
+        path: "/athletes/:athleteId/recovery/:date",
+        name: "recovery-day",
+        component: { template: "<div />" },
+      },
     ],
   });
   await router.push(`/components${hash}`);
@@ -40,6 +45,8 @@ describe("ComponentsView", () => {
       "Calendar entry",
       "Block layout",
       "Lap analysis",
+      "Route records",
+      "Recovery",
       "Typography",
     ]);
     expect(wrapper.text()).toContain("Short menu (left align)");
@@ -68,6 +75,12 @@ describe("ComponentsView", () => {
     await flushPromises();
     expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("Endurance 2h");
     wrapper.unmount();
+  });
+
+  it("shows the recovery playground", async () => {
+    const { wrapper } = await mountCatalog("#recovery");
+    expect(wrapper.text()).toContain("Nightly Recharge");
+    expect(wrapper.findAll(".battery")).toHaveLength(8);
   });
 
   it("shows the inputs playground", async () => {

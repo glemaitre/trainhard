@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
+from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.athletes.service import (
     ThresholdMetric,
     ThresholdUpdate,
@@ -25,6 +26,7 @@ from trainhard_hub.domain.identity.service import (
 from trainhard_hub.domain.planning.resolve import resolved_template_id
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
+    AthleteRecoveryDay,
     AthleteThresholdEvent,
     Ride,
     User,
@@ -32,13 +34,14 @@ from trainhard_hub.infrastructure.database.models import (
     WorkoutFile,
     WorkoutSessionTemplate,
 )
-from trainhard_hub.interfaces.http.deps import get_current_active_user, get_session
+from trainhard_hub.interfaces.http.deps import get_current_active_user, get_session, get_settings
 from trainhard_hub.interfaces.http.schemas import (
     AthleteDetailOut,
     AthleteEditIn,
     AthleteOut,
     EffectiveThresholdOut,
     EffectiveThresholdsOut,
+    RecoveryDayOut,
     ThresholdEventOut,
     ThresholdHistoryPageOut,
     WorkoutSummaryOut,
@@ -87,38 +90,15 @@ def athlete_detail(
     athlete_id: uuid.UUID,
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> AthleteDetailOut:
     row = require_athlete_access(session, athlete_id, current_user)
-    workout_count = (
-        session.scalar(
-            select(func.count(Workout.workout_id)).where(Workout.athlete_id == athlete_id)
-        )
-        or 0
-    )
-    last_workout_synced_at = session.scalar(
-        select(func.max(Workout.synced_at)).where(Workout.athlete_id == athlete_id)
-    )
-    return AthleteDetailOut(
-        athlete_id=row.id,
-        tp_athlete_id=row.tp_athlete_id,
-        first_name=row.first_name,
-        last_name=row.last_name,
-        email=row.email,
-        workout_count=int(workout_count),
-        settings=row.settings,
-        settings_synced_at=row.settings_synced_at,
-        last_workout_synced_at=last_workout_synced_at,
-        ftp_watts=row.ftp_watts,
-        map_watts=row.map_watts,
-        ftp_source=row.ftp_source,
-        map_source=row.map_source,
-        hr_max_bpm=row.hr_max_bpm,
-        hr_source=row.hr_source,
-        thresholds_updated_at=row.thresholds_updated_at,
-    )
+    return _athlete_detail_out(session, row, polar_configured=settings.polar_configured)
 
 
-def _athlete_detail_out(session: Session, row: Athlete) -> AthleteDetailOut:
+def _athlete_detail_out(
+    session: Session, row: Athlete, *, polar_configured: bool
+) -> AthleteDetailOut:
     workout_count = (
         session.scalar(select(func.count(Workout.workout_id)).where(Workout.athlete_id == row.id))
         or 0
@@ -129,6 +109,10 @@ def _athlete_detail_out(session: Session, row: Athlete) -> AthleteDetailOut:
     return AthleteDetailOut(
         athlete_id=row.id,
         tp_athlete_id=row.tp_athlete_id,
+        polar_configured=polar_configured,
+        polar_user_id=row.polar_user_id,
+        polar_connected_at=row.polar_connected_at,
+        polar_last_synced_at=row.polar_last_synced_at,
         first_name=row.first_name,
         last_name=row.last_name,
         email=row.email,
@@ -152,6 +136,7 @@ def edit_athlete(
     body: AthleteEditIn,
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> AthleteDetailOut:
     row = require_athlete_access(session, athlete_id, current_user)
     fields = body.model_fields_set
@@ -234,7 +219,7 @@ def edit_athlete(
         ) from exc
 
     session.refresh(row)
-    return _athlete_detail_out(session, row)
+    return _athlete_detail_out(session, row, polar_configured=settings.polar_configured)
 
 
 @router.get(
@@ -419,3 +404,71 @@ def athlete_workouts(
         )
         for w in rows
     ]
+
+
+def _recovery_day_out(row: AthleteRecoveryDay) -> RecoveryDayOut:
+    return RecoveryDayOut(
+        date=row.date,
+        source=row.source,
+        sleep_start=row.sleep_start,
+        sleep_end=row.sleep_end,
+        sleep_duration_s=row.sleep_duration_s,
+        sleep_score=row.sleep_score,
+        light_sleep_s=row.light_sleep_s,
+        deep_sleep_s=row.deep_sleep_s,
+        rem_sleep_s=row.rem_sleep_s,
+        hypnogram=row.hypnogram,
+        nightly_recharge_status=row.nightly_recharge_status,
+        ans_charge=row.ans_charge,
+        hrv_avg=row.hrv_avg,
+        overnight_hr_avg=row.overnight_hr_avg,
+        breathing_rate_avg=row.breathing_rate_avg,
+        steps=row.steps,
+        calories=row.calories,
+        active_duration_s=row.active_duration_s,
+        daily_activity_score=row.daily_activity_score,
+        synced_at=row.synced_at,
+    )
+
+
+@router.get(
+    "/api/athletes/{athlete_id}/recovery",
+    response_model=list[RecoveryDayOut],
+)
+def list_recovery_days(
+    athlete_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+    start: date | None = None,
+    end: date | None = None,
+) -> list[RecoveryDayOut]:
+    require_athlete_access(session, athlete_id, current_user)
+    stmt = select(AthleteRecoveryDay).where(AthleteRecoveryDay.athlete_id == athlete_id)
+    if start is not None:
+        stmt = stmt.where(AthleteRecoveryDay.date >= start)
+    if end is not None:
+        stmt = stmt.where(AthleteRecoveryDay.date <= end)
+    stmt = stmt.order_by(AthleteRecoveryDay.date)
+    return [_recovery_day_out(row) for row in session.scalars(stmt).all()]
+
+
+@router.get(
+    "/api/athletes/{athlete_id}/recovery/{day}",
+    response_model=RecoveryDayOut,
+)
+def recovery_day_detail(
+    athlete_id: uuid.UUID,
+    day: date,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> RecoveryDayOut:
+    require_athlete_access(session, athlete_id, current_user)
+    row = session.scalar(
+        select(AthleteRecoveryDay).where(
+            AthleteRecoveryDay.athlete_id == athlete_id,
+            AthleteRecoveryDay.date == day,
+        )
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Recovery day not found")
+    return _recovery_day_out(row)

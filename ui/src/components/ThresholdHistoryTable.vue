@@ -72,6 +72,7 @@ function savedLabel(value: string): string {
             <td class="actions">
               <button
                 type="button"
+                class="btn-icon danger"
                 :aria-label="`Delete ${metricLabel(event.metric)} entry from ${formatIsoDay(event.effective_on)}`"
                 :disabled="deletingId === event.id"
                 @click="emit('delete', event)"
@@ -151,8 +152,9 @@ td {
   text-align: right;
 }
 
-.actions button,
 .pagination button {
+  width: var(--numbers-32);
+  height: var(--numbers-32);
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -160,12 +162,7 @@ td {
   cursor: pointer;
 }
 
-.actions button {
-  width: var(--numbers-32);
-  height: var(--numbers-32);
-}
-
-button:disabled {
+.pagination button:disabled {
   cursor: not-allowed;
   opacity: 0.45;
 }
@@ -180,18 +177,8 @@ button:disabled {
   gap: var(--numbers-8);
 }
 
-.pagination button {
-  width: var(--numbers-32);
-  height: var(--numbers-32);
-}
-
-.actions button:hover:not(:disabled),
 .pagination button:hover:not(:disabled) {
   background: var(--background-hover);
-  color: var(--content-negative);
-}
-
-.pagination button:hover:not(:disabled) {
   color: var(--content-brand);
 }
 </style>

@@ -63,6 +63,7 @@ class SyncProgress:
 OnProgress = Callable[[SyncProgress], Awaitable[None]]
 
 TP_INTEGRATION = "TrainingPeaks"
+POLAR_INTEGRATION = "Polar"
 
 # Most workouts in a window are already synced, so the run is dominated by the
 # read-only `details` round trip. Fetch them a batch at a time; the database work
@@ -452,7 +453,6 @@ async def sync_athlete_window(
     workspace_id: uuid.UUID | None = None,
     on_progress: OnProgress | None = None,
 ) -> dict[str, int]:
-    _ = settings
     stats = {"athletes": 0, "workouts": 0, "files": 0}
     ambiguities: list[MatchAmbiguity] = []
 
@@ -558,6 +558,13 @@ async def sync_athlete_window(
                 ambiguities.extend(
                     match_workouts_to_plans(session, workspace_uuid, new_workout_ids)
                 )
+
+            from trainhard_hub.domain.ingest.polar_sync import sync_polar_athlete
+
+            polar_stats = await sync_polar_athlete(
+                workspace_uuid, settings, on_progress=on_progress
+            )
+            stats["recovery_days"] = stats.get("recovery_days", 0) + polar_stats.get("days", 0)
 
     await _emit(
         on_progress,

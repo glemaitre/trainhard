@@ -72,13 +72,19 @@
   --palette-orange-400: #fb923c;
   --palette-orange-500: #f97316;
   --palette-orange-700: #c2410c;
+  --palette-amber-400: #fbbf24;
+  --palette-amber-700: #b45309;
   --palette-emerald-400: #34d399;
   --palette-emerald-500: #10b981;
   --palette-emerald-600: #059669;
   --palette-green-600: #16a34a;
+  --palette-sky-400: #38bdf8;
   --palette-sky-500: #0ea5e9;
   --palette-violet-500: #8b5cf6;
+  --palette-purple-400: #c084fc;
   --palette-purple-500: #a855f7;
+  --palette-indigo-400: #818cf8;
+  --palette-indigo-600: #4f46e5;
 
   /* Alpha color primitives */
   --palette-black-05: rgb(0 0 0 / 5%);
@@ -235,6 +241,7 @@
   --content-negative: var(--palette-red-700);
   --content-positive: var(--palette-emerald-600);
   --content-warning: var(--palette-orange-700);
+  --content-amber: var(--palette-amber-700);
   --background-negative-subtle: var(--palette-red-15);
   --border-negative: var(--palette-red-500);
   --border-primary: var(--palette-gray-200);
@@ -297,6 +304,13 @@
   --data-band-fill: var(--palette-slate-10);
   --data-reference: var(--palette-slate-85);
   --data-lap-alternate: var(--palette-brand-200);
+
+  /* Sleep stages, deepest to lightest, shared by the hypnogram and its table. */
+  --sleep-deep: var(--palette-indigo-600);
+  --sleep-light: var(--palette-sky-500);
+  --sleep-rem: var(--palette-purple-500);
+  --sleep-awake: var(--palette-amber-400);
+  --sleep-unknown: var(--palette-slate-400);
   --brush-dim: var(--palette-black-22);
   --brush-grip-ring: var(--palette-white-85);
   --brush-divider: var(--palette-white-70);
@@ -363,6 +377,7 @@
   --content-negative: var(--palette-red-400);
   --content-positive: var(--palette-emerald-400);
   --content-warning: var(--palette-orange-400);
+  --content-amber: var(--palette-amber-400);
   --border-primary: var(--palette-slate-700);
   --border-secondary: var(--palette-slate-600);
   --border-muted: var(--palette-slate-800);
@@ -371,6 +386,9 @@
   --shadow-large: 0 10px 15px -3px var(--palette-black-40), 0 4px 6px -2px var(--palette-black-30);
   --shadow-card: 0 1px 3px var(--palette-black-30);
   --data-track: var(--palette-slate-10);
+  --sleep-deep: var(--palette-indigo-400);
+  --sleep-light: var(--palette-sky-400);
+  --sleep-rem: var(--palette-purple-400);
 
   color-scheme: dark;
 }
@@ -448,6 +466,44 @@ button {
 
 .btn-ghost:hover {
   background: var(--background-hover);
+}
+
+/* Icon-only action button: table row actions and card header actions. */
+.btn-icon {
+  display: inline-flex;
+  width: var(--numbers-28);
+  height: var(--numbers-28);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--content-secondary);
+}
+
+.btn-icon.large {
+  width: var(--numbers-32);
+  height: var(--numbers-32);
+}
+
+.btn-icon.danger {
+  color: var(--content-negative);
+}
+
+.btn-icon:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.btn-icon:hover:not(:disabled) {
+  background: var(--background-hover);
+  color: var(--content-primary);
+}
+
+.btn-icon.danger:hover:not(:disabled) {
+  color: var(--content-negative);
 }
 
 /* Simple card tile (auth pages, athlete list). Workspace cards use

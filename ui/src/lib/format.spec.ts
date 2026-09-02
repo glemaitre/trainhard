@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { fmtActivityWhen, fmtDuration, fmtKm, fmtMeters, fmtWatts, sportIcon } from "./format";
+import {
+  fmtActivityWhen,
+  fmtDecimal,
+  fmtDuration,
+  fmtKm,
+  fmtMeters,
+  fmtWatts,
+  sportIcon,
+} from "./format";
 
 describe("fmtDuration", () => {
   it("returns an em dash for missing values", () => {
@@ -10,6 +18,16 @@ describe("fmtDuration", () => {
   it("formats minutes and hours", () => {
     expect(fmtDuration(90 / 3600)).toBe("1:30");
     expect(fmtDuration(1.5)).toBe("1h30");
+  });
+});
+
+describe("fmtDecimal", () => {
+  it("keeps integers whole and does not drop fractional digits", () => {
+    expect(fmtDecimal(null)).toBe("—");
+    expect(fmtDecimal(3)).toBe("3");
+    expect(fmtDecimal(1.7)).toBe("1.7");
+    expect(fmtDecimal(13.2)).toBe("13.2");
+    expect(fmtDecimal(-2.45)).toBe("-2.45");
   });
 });
 

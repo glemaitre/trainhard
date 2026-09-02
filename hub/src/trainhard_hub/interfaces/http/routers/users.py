@@ -105,6 +105,10 @@ def _athlete_detail_out(session: Session, row: Athlete) -> AthleteDetailOut:
     return AthleteDetailOut(
         athlete_id=row.id,
         tp_athlete_id=row.tp_athlete_id,
+        polar_configured=Settings.load().polar_configured,
+        polar_user_id=row.polar_user_id,
+        polar_connected_at=row.polar_connected_at,
+        polar_last_synced_at=row.polar_last_synced_at,
         first_name=row.first_name,
         last_name=row.last_name,
         email=row.email,

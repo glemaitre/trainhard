@@ -17,6 +17,7 @@ from trainhard_hub.domain.identity.service import (
     resolve_tp_cookie,
     user_summary,
 )
+from trainhard_hub.domain.ingest.polar_sync import sync_polar_athlete
 from trainhard_hub.domain.ingest.sync import (
     backfill_hr_curves,
     backfill_power_curves,
@@ -77,6 +78,33 @@ def _resolve_cookie(cookie: str | None, *, email: str | None) -> str:
         except RuntimeError as exc:
             typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
             raise typer.Exit(code=2) from None
+
+
+def _polar_workspace_ids(
+    *,
+    workspace_uuid: uuid.UUID | None,
+    tp_athlete_id: int | None,
+    athlete_name: str | None,
+    all_athletes: bool,
+) -> list[uuid.UUID]:
+    with session_scope() as session:
+        stmt = select(Athlete).where(Athlete.polar_access_token_encrypted.is_not(None))
+        rows = list(session.scalars(stmt))
+    if all_athletes:
+        return [row.id for row in rows]
+    if workspace_uuid is not None:
+        return [workspace_uuid] if any(row.id == workspace_uuid for row in rows) else []
+    if tp_athlete_id is not None:
+        return [row.id for row in rows if row.tp_athlete_id == tp_athlete_id]
+    if athlete_name:
+        needle = athlete_name.casefold()
+        matched: list[uuid.UUID] = []
+        for row in rows:
+            full = " ".join(part for part in (row.first_name, row.last_name) if part).casefold()
+            if needle in full or needle == (row.first_name or "").casefold():
+                matched.append(row.id)
+        return matched
+    return []
 
 
 app.add_typer(db_app, name="db")
@@ -258,7 +286,10 @@ def sync(
     ),
     all_athletes: bool = typer.Option(False, "--all", help="Sync every athlete you coach"),
 ) -> None:
-    """Download workouts + FIT files for the date range and parse into Postgres."""
+    """Download workouts + FIT files for the date range and parse into Postgres.
+
+    Polar-linked workspaces also ingest sleep / Nightly Recharge / daily activity.
+    """
     if not all_athletes and not athlete:
         raise typer.BadParameter("Provide --athlete <name|id> or --all.")
     if all_athletes and athlete:
@@ -269,7 +300,9 @@ def sync(
     if end_d < start_d:
         raise typer.BadParameter("--end must be >= --start")
 
-    cookie = _resolve_cookie(cookie, email=email)
+    cookie_value = cookie.strip() if cookie else None
+    has_tp_creds = bool(cookie_value or email)
+    resolved_cookie = _resolve_cookie(cookie_value, email=email) if has_tp_creds else None
     settings = _load_settings()
     # Make sure schema exists (idempotent) so the user can run sync without a
     # separate `db init` call after the first time.
@@ -277,26 +310,55 @@ def sync(
 
     athlete_id: int | None = None
     athlete_name: str | None = None
+    workspace_uuid: uuid.UUID | None = None
     if athlete is not None:
         try:
-            athlete_id = int(athlete)
+            workspace_uuid = uuid.UUID(athlete)
         except ValueError:
-            athlete_name = athlete
+            try:
+                athlete_id = int(athlete)
+            except ValueError:
+                athlete_name = athlete
 
-    stats = asyncio.run(
-        sync_athlete_window(
-            cookie=cookie,
-            athlete_id=athlete_id,
-            athlete_name=athlete_name,
-            start=start_d,
-            end=end_d,
-            settings=settings,
+    if resolved_cookie is not None:
+        stats = asyncio.run(
+            sync_athlete_window(
+                cookie=resolved_cookie,
+                athlete_id=athlete_id,
+                athlete_name=athlete_name,
+                start=start_d,
+                end=end_d,
+                settings=settings,
+                workspace_id=workspace_uuid,
+            )
         )
-    )
+        recovery = stats.get("recovery_days", 0)
+        typer.echo(
+            f"Done. athletes={stats['athletes']} workouts={stats['workouts']} "
+            f"files={stats['files']} recovery_days={recovery}"
+        )
+        return
 
-    typer.echo(
-        f"Done. athletes={stats['athletes']} workouts={stats['workouts']} files={stats['files']}"
+    polar_ids = _polar_workspace_ids(
+        workspace_uuid=workspace_uuid,
+        tp_athlete_id=athlete_id,
+        athlete_name=athlete_name,
+        all_athletes=all_athletes,
     )
+    if not polar_ids:
+        typer.secho(
+            "error: provide --email of a user with stored TrainingPeaks credentials, "
+            "or --cookie, or link Polar on the workspace first.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=2)
+
+    days = 0
+    for workspace_id in polar_ids:
+        polar_stats = asyncio.run(sync_polar_athlete(workspace_id, settings))
+        days += polar_stats.get("days", 0)
+    typer.echo(f"Done. athletes={len(polar_ids)} recovery_days={days}")
 
 
 @users_app.command("list")

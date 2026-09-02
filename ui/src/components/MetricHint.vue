@@ -15,6 +15,14 @@ import {
   TSS_DEFINITION,
 } from "../lib/trainingLoad";
 import { HR_MAX_DEFINITION } from "../lib/heartRate";
+import {
+  ANS_CHARGE_DEFINITION,
+  BREATHING_RATE_DEFINITION,
+  HRV_DEFINITION,
+  NIGHTLY_RECHARGE_DEFINITION,
+  OVERNIGHT_HR_DEFINITION,
+  SLEEP_SCORE_DEFINITION,
+} from "../lib/recoveryMetrics";
 import FloatingTooltip from "./FloatingTooltip.vue";
 
 const HINTS = {
@@ -29,6 +37,12 @@ const HINTS = {
   cp: { label: "CP", hint: CP_DEFINITION },
   wprime: { label: "W′", hint: W_PRIME_DEFINITION },
   k: { label: "k", hint: K_DEFINITION },
+  sleepscore: { label: "Sleep score", hint: SLEEP_SCORE_DEFINITION },
+  nightlyrecharge: { label: "Nightly Recharge", hint: NIGHTLY_RECHARGE_DEFINITION },
+  anscharge: { label: "ANS charge", hint: ANS_CHARGE_DEFINITION },
+  hrv: { label: "HRV", hint: HRV_DEFINITION },
+  overnighthr: { label: "Overnight HR", hint: OVERNIGHT_HR_DEFINITION },
+  breathing: { label: "Breathing", hint: BREATHING_RATE_DEFINITION },
 } as const;
 
 const { metric, note } = defineProps<{

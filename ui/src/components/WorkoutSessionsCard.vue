@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import type {
   TemplateGroup,
   WorkoutTemplate,
@@ -22,6 +22,8 @@ import WorkoutBlockLayoutProfile from "./WorkoutBlockLayoutProfile.vue";
 import WorkoutSessionEditorDrawer from "./WorkoutSessionEditorDrawer.vue";
 import WorkoutSessionFilterBar from "./WorkoutSessionFilterBar.vue";
 
+const PAGE_SIZE = 10;
+
 const props = defineProps<{
   isCoach: boolean;
   loadTemplates: () => Promise<WorkoutTemplate[]>;
@@ -42,6 +44,7 @@ const editingId = ref<string | null>(null);
 const draft = ref<WorkoutTemplateCreate | null>(null);
 const filters = ref<WorkoutSessionFilter[]>([]);
 const pendingDelete = ref<WorkoutTemplate | null>(null);
+const page = ref(1);
 
 const deleteMessage = computed(() =>
   pendingDelete.value ? `Are you sure you want to delete "${pendingDelete.value.name}"?` : ""
@@ -53,6 +56,20 @@ const filteredTemplates = computed(() =>
     filters.value.every((filter) => matchesWorkoutSessionFilter(template, filter))
   )
 );
+const pageCount = computed(() =>
+  Math.max(1, Math.ceil(filteredTemplates.value.length / PAGE_SIZE))
+);
+const pagedTemplates = computed(() => {
+  const start = (page.value - 1) * PAGE_SIZE;
+  return filteredTemplates.value.slice(start, start + PAGE_SIZE);
+});
+const rangeLabel = computed(() => {
+  const total = filteredTemplates.value.length;
+  if (total === 0) return "0 templates";
+  const start = (page.value - 1) * PAGE_SIZE + 1;
+  const end = Math.min(start + PAGE_SIZE - 1, total);
+  return `${start}–${end} of ${total} templates`;
+});
 const editingIndex = computed(() =>
   editingId.value == null
     ? -1
@@ -208,6 +225,14 @@ async function confirmDelete() {
 }
 
 onMounted(load);
+
+watch(filters, () => {
+  page.value = 1;
+});
+
+watch(pageCount, (count) => {
+  if (page.value > count) page.value = count;
+});
 </script>
 
 <template>
@@ -215,7 +240,7 @@ onMounted(load);
     <template v-if="isCoach" #actions>
       <button
         type="button"
-        class="new-session"
+        class="btn-icon large"
         aria-label="New workout template"
         title="New workout template"
         @click="openNew"
@@ -262,7 +287,7 @@ onMounted(load);
               </tr>
             </thead>
             <tbody>
-              <tr v-for="template in filteredTemplates" :key="template.id">
+              <tr v-for="template in pagedTemplates" :key="template.id">
                 <td
                   class="session"
                   :style="{ borderLeftColor: templateGroupColor(template.group) ?? undefined }"
@@ -334,6 +359,7 @@ onMounted(load);
                   <div class="actions-row">
                     <button
                       type="button"
+                      class="btn-icon"
                       :aria-label="`Edit ${template.name}`"
                       title="Edit"
                       @click="openEdit(template)"
@@ -342,6 +368,7 @@ onMounted(load);
                     </button>
                     <button
                       type="button"
+                      class="btn-icon"
                       :aria-label="`Duplicate ${template.name}`"
                       title="Duplicate"
                       @click="openDuplicate(template)"
@@ -350,7 +377,7 @@ onMounted(load);
                     </button>
                     <button
                       type="button"
-                      class="danger"
+                      class="btn-icon danger"
                       :aria-label="`Delete ${template.name}`"
                       title="Delete"
                       :disabled="saving"
@@ -363,6 +390,28 @@ onMounted(load);
               </tr>
             </tbody>
           </table>
+          <nav v-if="pageCount > 1" class="pagination" aria-label="Workout templates pages">
+            <span>{{ rangeLabel }}</span>
+            <div class="page-actions">
+              <button
+                type="button"
+                aria-label="Previous page"
+                :disabled="page === 1"
+                @click="page -= 1"
+              >
+                <i class="fa-solid fa-chevron-left" aria-hidden="true" />
+              </button>
+              <span>Page {{ page }} of {{ pageCount }}</span>
+              <button
+                type="button"
+                aria-label="Next page"
+                :disabled="page === pageCount"
+                @click="page += 1"
+              >
+                <i class="fa-solid fa-chevron-right" aria-hidden="true" />
+              </button>
+            </div>
+          </nav>
         </div>
       </template>
     </div>
@@ -394,26 +443,6 @@ onMounted(load);
 </template>
 
 <style scoped>
-.new-session {
-  display: inline-flex;
-  width: var(--numbers-32);
-  height: var(--numbers-32);
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--content-primary);
-  cursor: pointer;
-  font: inherit;
-}
-
-.new-session:hover {
-  background: var(--background-hover);
-  color: var(--content-brand);
-}
-
 .workout-sessions {
   display: grid;
   min-width: 0;
@@ -435,6 +464,44 @@ onMounted(load);
 .table-scroll {
   max-width: 100%;
   overflow-x: auto;
+}
+
+.pagination,
+.page-actions {
+  display: flex;
+  align-items: center;
+}
+
+.pagination {
+  justify-content: space-between;
+  padding-top: var(--numbers-12);
+  color: var(--content-secondary);
+  font-size: var(--text-size-supporting);
+  gap: var(--numbers-16);
+}
+
+.page-actions {
+  gap: var(--numbers-10);
+}
+
+.page-actions button {
+  display: inline-flex;
+  width: var(--numbers-28);
+  height: var(--numbers-28);
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: var(--stroke-width-md) solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--background-card);
+  color: var(--content-secondary);
+  cursor: pointer;
+}
+
+.page-actions button:disabled {
+  color: var(--content-muted);
+  cursor: default;
+  opacity: 0.6;
 }
 
 table {
@@ -579,37 +646,6 @@ th.number span {
   margin: 0;
   color: var(--content-tertiary);
   font-size: var(--text-size-caption);
-}
-
-.workout-sessions .actions button {
-  display: inline-flex;
-  width: var(--numbers-28);
-  height: var(--numbers-28);
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--content-secondary);
-  cursor: pointer;
-}
-
-.workout-sessions button:disabled {
-  cursor: not-allowed;
-  opacity: 0.45;
-}
-
-.workout-sessions .actions button.danger {
-  color: var(--content-negative);
-}
-
-.workout-sessions .actions button:hover:not(:disabled) {
-  background: var(--background-hover);
-  color: var(--content-primary);
-}
-
-.workout-sessions .actions button.danger:hover:not(:disabled) {
-  color: var(--content-negative);
 }
 
 .error {

@@ -42,6 +42,7 @@ import FitnessWeeklySummary from "../components/FitnessWeeklySummary.vue";
 import ForecastingCalendar from "../components/ForecastingCalendar.vue";
 import ForecastingWeeklySummary from "../components/ForecastingWeeklySummary.vue";
 import WorkoutSessionsCard from "../components/WorkoutSessionsCard.vue";
+import RouteRecordsCard from "../components/RouteRecordsCard.vue";
 import PlanMatchModal from "../components/PlanMatchModal.vue";
 import {
   timeWindowLabel,
@@ -58,6 +59,7 @@ import {
   type PowerCurveWindow,
 } from "../lib/powerCurveWindows";
 import { defaultGroup } from "../lib/zones";
+import type { PlannedRoute } from "../lib/plannedRoute";
 import { fetchRouteElevations, fetchRouteLeg } from "../lib/routeServices";
 import { clearCrumb, setCrumb, workspaceCrumbSelects } from "../composables/useBreadcrumb";
 import { getViewMode, resolveViewMode, currentUser, viewMode, patchRoles } from "../lib/auth";
@@ -81,6 +83,7 @@ const hrCard = ref<InstanceType<typeof ProfileHrCard> | null>(null);
 const forecastingCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
 const forecastSummary = ref<InstanceType<typeof ForecastingWeeklySummary> | null>(null);
 const forecastingCalendar = ref<InstanceType<typeof ForecastingCalendar> | null>(null);
+const routeRecordsCard = ref<InstanceType<typeof RouteRecordsCard> | null>(null);
 const selectedActivity = ref<ActivityDescriptor | null>(null);
 const drawerActivities = ref<ActivityDescriptor[]>([]);
 
@@ -143,6 +146,7 @@ function cardForBlock(key: string): { expand: () => void } | null {
   if (key === "power") return powerCard.value;
   if (key === "heart-rate") return hrCard.value;
   if (key === "forecasting") return forecastingCard.value;
+  if (key === "route-records") return routeRecordsCard.value;
   return null;
 }
 
@@ -743,6 +747,19 @@ async function syncActivitiesFn() {
   await api.syncAthlete(props.athleteId);
 }
 
+async function connectPolar() {
+  const { authorization_url } = await api.polarConnect(props.athleteId);
+  window.location.assign(authorization_url);
+}
+
+async function disconnectPolar() {
+  await api.polarDisconnect(props.athleteId);
+}
+
+function loadRecovery(start: string, end: string) {
+  return api.recoveryDays(props.athleteId, start, end);
+}
+
 const syncing = ref(false);
 const syncError = ref<string | null>(null);
 const syncLogOpen = ref(false);
@@ -753,7 +770,9 @@ const syncLogTotal = ref(0);
 let syncLogCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
 const syncAction = computed(() => {
-  if (athlete.value?.tp_athlete_id == null) return undefined;
+  if (athlete.value?.tp_athlete_id == null && athlete.value?.polar_user_id == null) {
+    return undefined;
+  }
   if (syncing.value) {
     return {
       icon: "fa-solid fa-rotate fa-spin",
@@ -860,8 +879,27 @@ async function patchWorkoutTemplate(id: string, body: WorkoutTemplatePatch) {
 async function archiveWorkoutTemplate(id: string) {
   await api.deleteWorkoutTemplate(id);
 }
+function loadSavedRoutes() {
+  return api.savedRoutes(props.athleteId);
+}
+function loadSavedRoute(id: number) {
+  return api.savedRoute(props.athleteId, id);
+}
+function createSavedRoute(geometry: PlannedRoute) {
+  return api.createSavedRoute(props.athleteId, geometry);
+}
+function patchSavedRoute(id: number, geometry: PlannedRoute) {
+  return api.patchSavedRoute(props.athleteId, id, geometry);
+}
+function duplicateSavedRoute(id: number, geometry: PlannedRoute) {
+  return api.duplicateSavedRoute(props.athleteId, id, geometry);
+}
+function deleteSavedRoute(id: number) {
+  return api.deleteSavedRoute(props.athleteId, id);
+}
 async function createPlanned(body: PlannedWorkoutCreate) {
   await api.createPlannedWorkout(props.athleteId, body);
+  await routeRecordsCard.value?.reload();
 }
 async function linkPlannedWorkout(plannedId: number, workoutId: number) {
   await api.linkPlannedWorkout(props.athleteId, plannedId, workoutId);
@@ -900,6 +938,7 @@ function closeActivityDrawer() {
 async function onPlannedChanged() {
   await forecastingCalendar.value?.reload();
   await forecastSummary.value?.reload();
+  await routeRecordsCard.value?.reload();
 }
 
 function refreshScrollspy() {
@@ -1062,6 +1101,17 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       label: "Workout templates",
       parentKey: "planning",
       icon: "fa-solid fa-layer-group",
+    },
+    {
+      key: "route-records",
+      label: "Route records",
+      parentKey: "planning",
+      icon: "fa-solid fa-route",
+    },
+    {
+      key: "route-record-list",
+      label: "Route list",
+      parentKey: "route-records",
     },
     { key: "settings", label: "Settings", icon: "fa-solid fa-gear" },
     {
@@ -1325,11 +1375,14 @@ async function onSelect(key: string) {
             :load-planned="loadPlanned"
             :load-planned-detail="loadPlannedDetail"
             :load-workouts="loadWorkouts"
+            :load-recovery="loadRecovery"
             :load-templates="loadTemplates"
             :delete-planned="deletePlanned"
             :delete-workout="deleteWorkout"
             :unlink-planned="unlinkPlanned"
             :create-planned="createPlanned"
+            :load-saved-routes="loadSavedRoutes"
+            :load-saved-route="loadSavedRoute"
             :route-leg="fetchRouteLeg"
             :route-elevation="fetchRouteElevations"
             :ftp-watts="athlete.ftp_watts"
@@ -1359,6 +1412,20 @@ async function onSelect(key: string) {
             :map-watts="athlete.map_watts"
           />
         </div>
+        <div id="block-route-records" data-block-key="route-records" class="block">
+          <RouteRecordsCard
+            ref="routeRecordsCard"
+            :load-saved-routes="loadSavedRoutes"
+            :load-saved-route="loadSavedRoute"
+            :create-saved-route="createSavedRoute"
+            :patch-saved-route="patchSavedRoute"
+            :duplicate-saved-route="duplicateSavedRoute"
+            :delete-saved-route="deleteSavedRoute"
+            :route-leg="fetchRouteLeg"
+            :route-elevation="fetchRouteElevations"
+            @expanded="onCardExpanded"
+          />
+        </div>
         <PlanMatchModal
           v-if="matchAmbiguities.length"
           :ambiguities="matchAmbiguities"
@@ -1372,6 +1439,8 @@ async function onSelect(key: string) {
           :athlete="athlete"
           :edit-athlete="editAthlete"
           :sync-activities-fn="syncActivitiesFn"
+          :connect-polar-fn="connectPolar"
+          :disconnect-polar-fn="disconnectPolar"
           @updated="load"
         />
       </template>

@@ -84,6 +84,10 @@ export interface EffectiveThresholds {
 export interface AthleteDetail {
   athlete_id: string;
   tp_athlete_id: number | null;
+  polar_configured: boolean;
+  polar_user_id: number | null;
+  polar_connected_at: string | null;
+  polar_last_synced_at: string | null;
   first_name: string | null;
   last_name: string | null;
   email: string | null;
@@ -98,6 +102,29 @@ export interface AthleteDetail {
   hr_max_bpm: number | null;
   hr_source: HrSource | null;
   thresholds_updated_at: string | null;
+}
+
+export interface RecoveryDay {
+  date: string;
+  source: string;
+  sleep_start: string | null;
+  sleep_end: string | null;
+  sleep_duration_s: number | null;
+  sleep_score: number | null;
+  light_sleep_s: number | null;
+  deep_sleep_s: number | null;
+  rem_sleep_s: number | null;
+  hypnogram: Record<string, number> | null;
+  nightly_recharge_status: number | null;
+  ans_charge: number | null;
+  hrv_avg: number | null;
+  overnight_hr_avg: number | null;
+  breathing_rate_avg: number | null;
+  steps: number | null;
+  calories: number | null;
+  active_duration_s: number | null;
+  daily_activity_score: number | null;
+  synced_at: string | null;
 }
 
 export interface AthleteEditPayload {
@@ -423,6 +450,33 @@ export interface PlannedWorkoutPatch {
   block_layout?: BlockLayout;
   notes?: string | null;
   planned_route?: PlannedRoute | null;
+}
+
+export interface SavedRoutePoint {
+  lat: number;
+  lng: number;
+}
+
+export interface SavedRouteSummary {
+  id: number;
+  athlete_id: string;
+  name: string;
+  distance_m: number;
+  ascent_m: number;
+  descent_m: number;
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+  centroid_lat: number;
+  centroid_lng: number;
+  preview_points: SavedRoutePoint[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SavedRouteDetail extends SavedRouteSummary {
+  geometry: PlannedRoute;
 }
 
 export interface MatchCandidate {
@@ -773,6 +827,18 @@ export const api = {
     }
     await readSseJsonStream<SyncProgressEvent>(resp, onEvent);
   },
+  polarConnect: (athleteId: string) =>
+    get<{ authorization_url: string }>(`/api/athletes/${athleteId}/polar/connect`),
+  polarDisconnect: (athleteId: string) => deleteRequest(`/api/athletes/${athleteId}/polar`),
+  recoveryDays: (athleteId: string, start?: string, end?: string) => {
+    const params = new URLSearchParams();
+    if (start) params.set("start", start);
+    if (end) params.set("end", end);
+    const qs = params.toString();
+    return get<RecoveryDay[]>(`/api/athletes/${athleteId}/recovery${qs ? `?${qs}` : ""}`);
+  },
+  recoveryDay: (athleteId: string, day: string) =>
+    get<RecoveryDay>(`/api/athletes/${athleteId}/recovery/${day}`),
   workouts: (athleteId: string, start?: string, end?: string) => {
     const params = new URLSearchParams();
     if (start) params.set("start", start);
@@ -855,6 +921,22 @@ export const api = {
     }),
   unlinkPlannedWorkout: (athleteId: string, plannedId: number) =>
     deleteRequest(`/api/athletes/${athleteId}/planned-workouts/${plannedId}/link`),
+  savedRoutes: (athleteId: string) =>
+    get<SavedRouteSummary[]>(`/api/athletes/${athleteId}/saved-routes`),
+  createSavedRoute: (athleteId: string, geometry: PlannedRoute) =>
+    postJsonBody<SavedRouteDetail>(`/api/athletes/${athleteId}/saved-routes`, { geometry }),
+  savedRoute: (athleteId: string, routeId: number) =>
+    get<SavedRouteDetail>(`/api/athletes/${athleteId}/saved-routes/${routeId}`),
+  patchSavedRoute: (athleteId: string, routeId: number, geometry: PlannedRoute) =>
+    patchJsonBody<SavedRouteDetail>(`/api/athletes/${athleteId}/saved-routes/${routeId}`, {
+      geometry,
+    }),
+  duplicateSavedRoute: (athleteId: string, routeId: number, geometry: PlannedRoute) =>
+    postJsonBody<SavedRouteDetail>(`/api/athletes/${athleteId}/saved-routes/${routeId}/duplicate`, {
+      geometry,
+    }),
+  deleteSavedRoute: (athleteId: string, routeId: number) =>
+    deleteRequest(`/api/athletes/${athleteId}/saved-routes/${routeId}`),
   athleteActivityYears: (athleteId: string) =>
     get<number[]>(`/api/athletes/${athleteId}/activity-years`),
   athleteHrMax: (

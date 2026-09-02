@@ -88,6 +88,7 @@ async function mountCalendar(
     loadPlanned?: ReturnType<typeof vi.fn>;
     loadPlannedDetail?: ReturnType<typeof vi.fn>;
     loadWorkouts?: ReturnType<typeof vi.fn>;
+    loadRecovery?: ReturnType<typeof vi.fn>;
     deletePlanned?: ReturnType<typeof vi.fn>;
     deleteWorkout?: ReturnType<typeof vi.fn>;
     unlinkPlanned?: ReturnType<typeof vi.fn>;
@@ -95,6 +96,7 @@ async function mountCalendar(
 ) {
   const loadPlanned = loaders.loadPlanned ?? vi.fn().mockResolvedValue([planned]);
   const loadWorkouts = loaders.loadWorkouts ?? vi.fn().mockResolvedValue([workout]);
+  const loadRecovery = loaders.loadRecovery ?? vi.fn().mockResolvedValue([]);
   const deletePlanned = loaders.deletePlanned ?? vi.fn();
   const deleteWorkout = loaders.deleteWorkout ?? vi.fn();
   const unlinkPlanned = loaders.unlinkPlanned ?? vi.fn();
@@ -104,6 +106,7 @@ async function mountCalendar(
       loadPlanned,
       ...(loaders.loadPlannedDetail ? { loadPlannedDetail: loaders.loadPlannedDetail } : {}),
       loadWorkouts,
+      loadRecovery,
       loadTemplates: vi.fn().mockResolvedValue([]),
       deletePlanned,
       deleteWorkout,
@@ -576,5 +579,76 @@ describe("ForecastingCalendar", () => {
     // The slot sits outside the scroller, so a crowded day can still be added to.
     expect(chips.element.contains(slot.element)).toBe(false);
     expect(slot.element.parentElement).toBe(cell.element);
+  });
+
+  it("shows a Nightly Recharge battery on the date row without hiding training", async () => {
+    freezeToday();
+    const loadRecovery = vi.fn().mockResolvedValue([
+      {
+        date: "2026-08-23",
+        source: "polar",
+        sleep_start: null,
+        sleep_end: null,
+        sleep_duration_s: 28800,
+        sleep_score: 80,
+        light_sleep_s: null,
+        deep_sleep_s: null,
+        rem_sleep_s: null,
+        hypnogram: null,
+        nightly_recharge_status: 3,
+        ans_charge: null,
+        hrv_avg: 40,
+        overnight_hr_avg: null,
+        breathing_rate_avg: null,
+        steps: 8000,
+        calories: null,
+        active_duration_s: null,
+        daily_activity_score: null,
+        synced_at: null,
+      },
+    ]);
+    const { wrapper } = await mountCalendar({ loadRecovery });
+    expect(wrapper.text()).toContain("Sweet spot");
+    expect(wrapper.find(".add-slot").exists()).toBe(true);
+    const battery = wrapper.get('[aria-label="Nightly Recharge: compromised (3 of 6)"]');
+    await battery.trigger("click");
+    await flushPromises();
+    expect(wrapper.emitted("openActivity")?.[0]?.[0]).toEqual(
+      expect.objectContaining({ kind: "recovery", date: "2026-08-23", athleteId: "a1" })
+    );
+  });
+
+  it("shows an empty battery when a day has no Nightly Recharge status", async () => {
+    freezeToday();
+    const { wrapper } = await mountCalendar({
+      loadRecovery: vi.fn().mockResolvedValue([
+        {
+          date: "2026-08-23",
+          source: "polar",
+          sleep_start: null,
+          sleep_end: null,
+          sleep_duration_s: 28800,
+          sleep_score: 80,
+          light_sleep_s: null,
+          deep_sleep_s: null,
+          rem_sleep_s: null,
+          hypnogram: null,
+          nightly_recharge_status: null,
+          ans_charge: null,
+          hrv_avg: null,
+          overnight_hr_avg: null,
+          breathing_rate_avg: null,
+          steps: 8000,
+          calories: null,
+          active_duration_s: null,
+          daily_activity_score: null,
+          synced_at: null,
+        },
+      ]),
+    });
+    const battery = wrapper.get('[aria-label="Nightly Recharge: unavailable"]');
+    expect(battery.classes()).toContain("missing");
+    expect(battery.get(".mark").text()).toBe("!");
+    expect(wrapper.find(".add-slot").exists()).toBe(true);
   });
 });

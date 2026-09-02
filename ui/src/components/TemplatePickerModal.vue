@@ -3,6 +3,8 @@ import { computed, ref, watch } from "vue";
 import type {
   PlannedWorkoutCreate,
   PlannedWorkoutPatch,
+  SavedRouteDetail,
+  SavedRouteSummary,
   TemplateGroup,
   WorkoutTemplate,
   BlockLayout,
@@ -38,6 +40,8 @@ const props = withDefaults(
     ftpWatts?: number | null;
     mapWatts?: number | null;
     prefill?: CalendarDraftPrefill | null;
+    loadSavedRoutes?: () => Promise<SavedRouteSummary[]>;
+    loadSavedRoute?: (id: number) => Promise<SavedRouteDetail>;
     routeLeg?: RouteLeg;
     routeElevation?: RouteElevation;
   }>(),
@@ -286,6 +290,8 @@ watch(selected, (template) => {
         <PlannedRouteCard
           :model-value="overrides.planned_route ?? null"
           :name="overrides.name"
+          :load-saved-routes="loadSavedRoutes"
+          :load-saved-route="loadSavedRoute"
           :route-leg="routeLeg"
           :route-elevation="routeElevation"
           initially-editable

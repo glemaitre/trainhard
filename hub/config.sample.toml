@@ -44,3 +44,11 @@ allow_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
 allow_credentials = true
 allow_methods = ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
 allow_headers = ["*"]
+
+[polar]
+# AccessLink application credentials (admin.polaraccesslink.com). One pair per
+# deployment — not per athlete. Put real values in git-ignored config.toml.
+client_id = ""
+client_secret = ""
+# Must match Polar admin. Default is {api_url}/oauth2/callback
+# redirect_uri = "http://localhost:8000/oauth2/callback"

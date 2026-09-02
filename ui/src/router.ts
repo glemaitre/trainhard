@@ -59,6 +59,13 @@ export const router = createRouter({
       props: true,
       meta: { workspace: true },
     },
+    {
+      path: "/athletes/:athleteId/recovery/:date",
+      name: "recovery-day",
+      component: () => import("./views/RecoveryView.vue"),
+      props: true,
+      meta: { workspace: true },
+    },
     { path: "/:pathMatch(.*)*", redirect: "/" },
   ],
 });

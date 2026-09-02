@@ -76,6 +76,10 @@ class AthleteOut(BaseModel):
 class AthleteDetailOut(BaseModel):
     athlete_id: uuid.UUID
     tp_athlete_id: int | None = None
+    polar_configured: bool = False
+    polar_user_id: int | None = None
+    polar_connected_at: datetime | None = None
+    polar_last_synced_at: datetime | None = None
     first_name: str | None
     last_name: str | None
     email: str | None
@@ -90,6 +94,33 @@ class AthleteDetailOut(BaseModel):
     hr_max_bpm: float | None = None
     hr_source: str | None = None
     thresholds_updated_at: datetime | None = None
+
+
+class PolarConnectOut(BaseModel):
+    authorization_url: str
+
+
+class RecoveryDayOut(BaseModel):
+    date: date
+    source: str
+    sleep_start: datetime | None = None
+    sleep_end: datetime | None = None
+    sleep_duration_s: int | None = None
+    sleep_score: float | None = None
+    light_sleep_s: int | None = None
+    deep_sleep_s: int | None = None
+    rem_sleep_s: int | None = None
+    hypnogram: dict[str, Any] | None = None
+    nightly_recharge_status: int | None = None
+    ans_charge: float | None = None
+    hrv_avg: float | None = None
+    overnight_hr_avg: float | None = None
+    breathing_rate_avg: float | None = None
+    steps: int | None = None
+    calories: int | None = None
+    active_duration_s: int | None = None
+    daily_activity_score: float | None = None
+    synced_at: datetime | None = None
 
 
 class AthleteEditIn(BaseModel):
@@ -517,6 +548,45 @@ class PlannedWorkoutListOut(BaseModel):
 
 class PlannedWorkoutOut(PlannedWorkoutListOut):
     planned_route: PlannedRoute | None = None
+
+
+class SavedRoutePointOut(BaseModel):
+    lat: float
+    lng: float
+
+
+class SavedRouteSummaryOut(BaseModel):
+    id: int
+    athlete_id: uuid.UUID
+    name: str
+    distance_m: float
+    ascent_m: float
+    descent_m: float
+    south: float
+    west: float
+    north: float
+    east: float
+    centroid_lat: float
+    centroid_lng: float
+    preview_points: list[SavedRoutePointOut]
+    created_at: datetime
+    updated_at: datetime
+
+
+class SavedRouteDetailOut(SavedRouteSummaryOut):
+    geometry: PlannedRoute
+
+
+class SavedRouteCreateIn(BaseModel):
+    geometry: PlannedRoute
+
+
+class SavedRoutePatchIn(BaseModel):
+    geometry: PlannedRoute
+
+
+class SavedRouteDuplicateIn(BaseModel):
+    geometry: PlannedRoute
 
 
 class PlannedWorkoutLinkIn(BaseModel):

@@ -15,6 +15,7 @@ from trainhard_hub.domain.athletes.service import threshold_event_effective_on
 from trainhard_hub.domain.exceptions import ConflictError, DomainError, NotFoundError
 from trainhard_hub.domain.identity.service import require_athlete_access
 from trainhard_hub.domain.planning.route import parse_planned_route
+from trainhard_hub.domain.planning.saved_route import upsert_from_planned
 from trainhard_hub.domain.planning.snapshot import (
     build_snapshot,
     patch_requires_rebuild,
@@ -428,6 +429,8 @@ def create_planned_workout(
     )
     session.add(row)
     session.flush()
+    upsert_from_planned(session, row)
+    session.flush()
     return _planned_to_out(row, session)
 
 
@@ -460,6 +463,8 @@ def patch_planned_workout(
             else None
         )
     if not patch_requires_rebuild(body.model_fields_set):
+        session.flush()
+        upsert_from_planned(session, row)
         session.flush()
         return _planned_to_out(row, session)
 
@@ -533,6 +538,8 @@ def patch_planned_workout(
         workout = session.get(Workout, workout_id)
         if workout is not None:
             persist_detected_intervals_from_file(session, workout)
+    upsert_from_planned(session, row)
+    session.flush()
     return _planned_to_out(row, session)
 
 

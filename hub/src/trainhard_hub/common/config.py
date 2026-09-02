@@ -67,6 +67,14 @@ class EncryptionConfiguration(FrozenBaseModel):
     key: SecretStr = SecretStr("")
 
 
+class PolarConfiguration(FrozenBaseModel):
+    """AccessLink application credentials. One pair per trainhard deployment."""
+
+    client_id: SecretStr = SecretStr("")
+    client_secret: SecretStr = SecretStr("")
+    redirect_uri: str = ""
+
+
 class Settings(BaseSettings):
     """Application settings. Prefer ``Settings.load()`` so TOML layering is applied."""
 
@@ -88,6 +96,7 @@ class Settings(BaseSettings):
     cookie: CookiePolicy = CookiePolicy()
     cors: CorsConfiguration = CorsConfiguration()
     encryption: EncryptionConfiguration = EncryptionConfiguration()
+    polar: PolarConfiguration = PolarConfiguration()
 
     @classmethod
     def settings_customise_sources(
@@ -152,6 +161,17 @@ class Settings(BaseSettings):
                 f"`{_FERNET_KEY_HINT}` and add it to hub/config.toml."
             )
         return key
+
+    @property
+    def polar_configured(self) -> bool:
+        return bool(
+            self.polar.client_id.get_secret_value() and self.polar.client_secret.get_secret_value()
+        )
+
+    def polar_redirect_uri(self) -> str:
+        if self.polar.redirect_uri:
+            return self.polar.redirect_uri.rstrip("/")
+        return f"{self.api_url.rstrip('/')}/oauth2/callback"
 
     @classmethod
     def load(cls) -> Settings:

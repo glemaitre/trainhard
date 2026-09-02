@@ -7,6 +7,7 @@ import SideDrawer from "../../components/SideDrawer.vue";
 import type { ActivityDescriptor } from "../../lib/activity";
 import { fmtActivityWhen } from "../../lib/format";
 import WorkoutView from "../WorkoutView.vue";
+import RecoveryView from "../RecoveryView.vue";
 import PlannedSessionDetail from "../planning/PlannedSessionDetail.vue";
 
 const props = defineProps<{
@@ -63,6 +64,12 @@ const canonicalRoute = computed<RouteLocationRaw | null>(() => {
     return {
       name: "planned-session",
       params: { athleteId: activity.athleteId, plannedId: activity.plannedId },
+    };
+  }
+  if (activity.kind === "recovery") {
+    return {
+      name: "recovery-day",
+      params: { athleteId: activity.athleteId, date: activity.date },
     };
   }
   return { name: "workout", params: { workoutId: activity.workoutId } };
@@ -159,7 +166,11 @@ onBeforeUnmount(() => {
         <i
           :class="[
             'fa-solid',
-            activity.kind === 'planned' ? 'fa-calendar-day' : 'fa-person-biking',
+            activity.kind === 'planned'
+              ? 'fa-calendar-day'
+              : activity.kind === 'recovery'
+                ? 'fa-moon'
+                : 'fa-person-biking',
           ]"
           aria-hidden="true"
         />
@@ -214,6 +225,13 @@ onBeforeUnmount(() => {
       @update:editable="editable = $event"
       @update:editing="editingTitle = $event"
       @update:title="detailTitle = $event"
+    />
+    <RecoveryView
+      v-else-if="activity?.kind === 'recovery'"
+      :key="activity.key"
+      embedded
+      :athlete-id="activity.athleteId"
+      :date="activity.date"
     />
   </SideDrawer>
 </template>

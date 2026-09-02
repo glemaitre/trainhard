@@ -11,6 +11,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -101,6 +102,11 @@ class Athlete(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tp_athlete_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, index=True)
+    polar_user_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, index=True)
+    polar_access_token_encrypted: Mapped[str | None] = mapped_column(Text)
+    polar_token_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    polar_connected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    polar_last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -136,6 +142,7 @@ class Athlete(Base):
     )
     workouts: Mapped[list[Workout]] = relationship(back_populates="athlete")
     planned_workouts: Mapped[list[PlannedWorkout]] = relationship(back_populates="athlete")
+    saved_routes: Mapped[list[SavedRoute]] = relationship(back_populates="athlete")
     coach_links: Mapped[list[CoachAthlete]] = relationship(
         back_populates="athlete",
     )
@@ -143,6 +150,62 @@ class Athlete(Base):
         back_populates="athlete",
         cascade="all, delete-orphan",
     )
+    recovery_days: Mapped[list[AthleteRecoveryDay]] = relationship(
+        back_populates="athlete",
+        cascade="all, delete-orphan",
+    )
+
+
+class PolarOauthState(Base):
+    __tablename__ = "polar_oauth_states"
+
+    state: Mapped[str] = mapped_column(String(128), primary_key=True)
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("athletes.id", ondelete="CASCADE"), index=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class AthleteRecoveryDay(Base):
+    __tablename__ = "athlete_recovery_days"
+    __table_args__ = (
+        UniqueConstraint("athlete_id", "date", name="uq_athlete_recovery_days_athlete_date"),
+        Index("ix_athlete_recovery_days_lookup", "athlete_id", "date"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("athletes.id", ondelete="CASCADE"), index=True
+    )
+    date: Mapped[date] = mapped_column(Date)
+    source: Mapped[str] = mapped_column(String(32), server_default="polar")
+    sleep_start: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sleep_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sleep_duration_s: Mapped[int | None] = mapped_column(Integer)
+    sleep_score: Mapped[float | None] = mapped_column(Float)
+    light_sleep_s: Mapped[int | None] = mapped_column(Integer)
+    deep_sleep_s: Mapped[int | None] = mapped_column(Integer)
+    rem_sleep_s: Mapped[int | None] = mapped_column(Integer)
+    hypnogram: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    nightly_recharge_status: Mapped[int | None] = mapped_column(Integer)
+    ans_charge: Mapped[float | None] = mapped_column(Float)
+    hrv_avg: Mapped[float | None] = mapped_column(Float)
+    overnight_hr_avg: Mapped[float | None] = mapped_column(Float)
+    breathing_rate_avg: Mapped[float | None] = mapped_column(Float)
+    steps: Mapped[int | None] = mapped_column(Integer)
+    calories: Mapped[int | None] = mapped_column(Integer)
+    active_duration_s: Mapped[int | None] = mapped_column(Integer)
+    daily_activity_score: Mapped[float | None] = mapped_column(Float)
+    raw: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    synced_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    athlete: Mapped[Athlete] = relationship(back_populates="recovery_days")
 
 
 class AthleteThresholdEvent(Base):
@@ -562,3 +625,37 @@ class PlannedWorkout(Base):
 
     athlete: Mapped[Athlete] = relationship(back_populates="planned_workouts")
     completed_workout: Mapped[Workout | None] = relationship(back_populates="fulfilling_plan")
+
+
+class SavedRoute(Base):
+    """Reusable planned-route geometry owned by an athlete."""
+
+    __tablename__ = "saved_routes"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("athletes.id", ondelete="CASCADE"),
+        index=True,
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    geometry: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    geometry_hash: Mapped[str] = mapped_column(String(64))
+    distance_m: Mapped[float] = mapped_column(Float)
+    ascent_m: Mapped[float] = mapped_column(Float)
+    descent_m: Mapped[float] = mapped_column(Float)
+    south: Mapped[float] = mapped_column(Float)
+    west: Mapped[float] = mapped_column(Float)
+    north: Mapped[float] = mapped_column(Float)
+    east: Mapped[float] = mapped_column(Float)
+    centroid_lat: Mapped[float] = mapped_column(Float)
+    centroid_lng: Mapped[float] = mapped_column(Float)
+    preview_points: Mapped[list[Any]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    athlete: Mapped[Athlete] = relationship(back_populates="saved_routes")
