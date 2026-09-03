@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { fmtBpm, fmtWatts } from "../lib/format";
+import { fmtBpm, fmtNumber, fmtWatts } from "../lib/format";
+import { type RecoveryBaselines, type RecoveryMetric } from "../lib/recoveryBaseline";
 import { formatIsoDay } from "../lib/timeWindow";
 import FloatingTooltip from "./FloatingTooltip.vue";
 import MetricHint from "./MetricHint.vue";
@@ -18,11 +19,23 @@ const props = defineProps<{
   hrMaxSetOn: string | null;
   /** Day the fitness, fatigue and form values were computed for. */
   pmcDay: string | null;
+  /** Rolling usual level for the compact recovery glance; omit a metric to drop its row. */
+  recoveryBaselines?: RecoveryBaselines | null;
   /** Folded to icons only, with the label and value moved into a tooltip. */
   collapsed?: boolean;
 }>();
 
-type HintMetric = "map" | "ftp" | "hrmax" | "fitness" | "fatigue" | "form";
+type HintMetric =
+  | "map"
+  | "ftp"
+  | "hrmax"
+  | "fitness"
+  | "fatigue"
+  | "form"
+  | "sleepscore"
+  | "hrv"
+  | "overnighthr"
+  | "breathing";
 
 interface StatRow {
   key: string;
@@ -33,6 +46,54 @@ interface StatRow {
   note: string | null;
   muted: boolean;
 }
+
+/** The recovery metrics compact enough for a glance; the rest stay on the day page. */
+const RECOVERY_ROWS: {
+  key: string;
+  icon: string;
+  label: string;
+  hint: HintMetric;
+  metric: RecoveryMetric;
+  unit: string;
+  digits: number;
+}[] = [
+  {
+    key: "sleep-score",
+    icon: "fa-solid fa-bed",
+    label: "Sleep score",
+    hint: "sleepscore",
+    metric: "sleep_score",
+    unit: "",
+    digits: 0,
+  },
+  {
+    key: "hrv",
+    icon: "fa-solid fa-wave-square",
+    label: "HRV",
+    hint: "hrv",
+    metric: "hrv_avg",
+    unit: "ms",
+    digits: 0,
+  },
+  {
+    key: "overnight-hr",
+    icon: "fa-solid fa-moon",
+    label: "Overnight HR",
+    hint: "overnighthr",
+    metric: "overnight_hr_avg",
+    unit: "bpm",
+    digits: 0,
+  },
+  {
+    key: "breathing",
+    icon: "fa-solid fa-lungs",
+    label: "Breathing",
+    hint: "breathing",
+    metric: "breathing_rate_avg",
+    unit: "/min",
+    digits: 1,
+  },
+];
 
 function fmtDecimal(value: number | null): string {
   return value == null ? "—" : value.toFixed(1);
@@ -54,7 +115,7 @@ function asOf(value: number | null, day: string | null): string | null {
   return value == null || day == null ? null : `As of ${formatIsoDay(day)}`;
 }
 
-const rows = computed<StatRow[]>(() => [
+const trainingRows = computed<StatRow[]>(() => [
   {
     key: "map",
     icon: "fa-solid fa-bolt",
@@ -110,16 +171,36 @@ const rows = computed<StatRow[]>(() => [
     muted: props.tsb == null,
   },
 ]);
+
+/** Only metrics with a usual level: an athlete without Polar has none. */
+const recoveryRows = computed<StatRow[]>(() =>
+  RECOVERY_ROWS.flatMap((spec) => {
+    const baseline = props.recoveryBaselines?.[spec.metric];
+    if (baseline == null) return [];
+    return [
+      {
+        key: spec.key,
+        icon: spec.icon,
+        label: spec.label,
+        hint: spec.hint,
+        value: [fmtNumber(baseline, spec.digits), spec.unit].filter(Boolean).join(" "),
+        note: "Usual last month",
+        muted: false,
+      },
+    ];
+  })
+);
+
+const rows = computed<StatRow[]>(() => [...trainingRows.value, ...recoveryRows.value]);
+
+function tooltipText(row: StatRow): string {
+  return `${row.label} — ${row.value}${row.note ? ` · ${row.note}` : ""}`;
+}
 </script>
 
 <template>
   <div v-if="collapsed" class="stats rail">
-    <FloatingTooltip
-      v-for="row in rows"
-      :key="row.key"
-      :text="`${row.label} — ${row.value}${row.note ? ` · ${row.note}` : ''}`"
-      placement="right"
-    >
+    <FloatingTooltip v-for="row in rows" :key="row.key" :text="tooltipText(row)" placement="right">
       <span class="badge" role="img" :aria-label="`${row.label} ${row.value}`" tabindex="0">
         <i :class="['stat-icon', row.icon, { muted: row.muted }]" aria-hidden="true" />
       </span>

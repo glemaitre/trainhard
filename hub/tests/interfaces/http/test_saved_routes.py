@@ -151,10 +151,13 @@ def test_create_saved_route_directly(
         {"lat": 45.0, "lng": 6.0},
         {"lat": 45.1, "lng": 6.1},
     ]
-    assert client.get(
-        f"/api/athletes/{athlete_id}/saved-routes/{created.json()['id']}",
-        headers=headers,
-    ).status_code == 200
+    assert (
+        client.get(
+            f"/api/athletes/{athlete_id}/saved-routes/{created.json()['id']}",
+            headers=headers,
+        ).status_code
+        == 200
+    )
 
     other = make_user()
     forbidden = client.post(

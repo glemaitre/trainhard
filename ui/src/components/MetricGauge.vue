@@ -33,7 +33,7 @@ function anchor(pct: number) {
 
 <template>
   <div class="metric-gauge">
-    <div class="label">{{ label }}<slot name="hint" /></div>
+    <div class="label">{{ label }}<slot name="hint" /><slot name="baseline" /></div>
     <div class="plot">
       <!-- Always rendered so gauges with and without a reference line stay aligned. -->
       <div class="tick-row">

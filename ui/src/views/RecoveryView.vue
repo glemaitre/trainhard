@@ -3,10 +3,20 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useRouter } from "vue-router";
 import RecoveryDayCards from "../components/RecoveryDayCards.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
+import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import { clearCrumb, setCrumb } from "../composables/useBreadcrumb";
-import { api, type AthleteDetail, type RecoveryDay } from "../lib/api";
+import {
+  api,
+  type AthleteDetail,
+  type AthletePmc,
+  type EffectiveThresholds,
+  type RecoveryDay,
+} from "../lib/api";
 import { currentUser, resolveViewMode, viewMode } from "../lib/auth";
 import { fmtActivityWhen } from "../lib/format";
+import { currentPmcPoint } from "../lib/pmc";
+import { recoveryBaselines } from "../lib/recoveryBaseline";
+import { addDaysIso, timeWindowPresetDays, todayIso } from "../lib/timeWindow";
 
 const props = defineProps<{
   athleteId: string;
@@ -20,6 +30,9 @@ const loading = ref(true);
 const error = ref<string | null>(null);
 const day = ref<RecoveryDay | null>(null);
 const athlete = ref<AthleteDetail | null>(null);
+const baselineDays = ref<RecoveryDay[]>([]);
+const glancePmcData = ref<AthletePmc | null>(null);
+const currentThresholds = ref<EffectiveThresholds | null>(null);
 const cards = ref<InstanceType<typeof RecoveryDayCards> | null>(null);
 const activeCard = ref<string | null>(null);
 
@@ -36,9 +49,16 @@ const navItems = computed<WorkspaceNavItem[]>(() => [
     parentKey: WORKSPACE_TAB,
   },
   { key: "overview-sleep", label: "Sleep", parentKey: "overview" },
+  { key: "overview-heart-rate", label: "Heart rate", parentKey: "overview" },
+  { key: "overview-hrv", label: "Heart rate variability", parentKey: "overview" },
+  { key: "overview-breathing", label: "Breathing rate", parentKey: "overview" },
 ]);
 
 const whenLabel = computed(() => fmtActivityWhen(null, props.date));
+
+const glancePmc = computed(() => currentPmcPoint(glancePmcData.value?.points));
+/** The night itself is left out, so it is not averaged into what it is compared with. */
+const baselines = computed(() => recoveryBaselines(baselineDays.value, props.date));
 
 /** Embedded hosts (the drawer) own their own chrome, so the cards render bare;
  * on our own route the workspace shell wraps them. */
@@ -102,6 +122,30 @@ async function load() {
   } finally {
     loading.value = false;
   }
+  void loadBaselines();
+  if (!props.embedded) void loadGlanceStats();
+}
+
+/** The month behind this night, not the month behind today, is what it is compared with. */
+async function loadBaselines() {
+  try {
+    baselineDays.value = await api.recoveryDays(
+      props.athleteId,
+      addDaysIso(props.date, -timeWindowPresetDays("1m")),
+      props.date
+    );
+  } catch {
+    baselineDays.value = [];
+  }
+}
+
+async function loadGlanceStats() {
+  const [pmc, thresholds] = await Promise.allSettled([
+    api.athletePmc(props.athleteId, { period: "3m", forecastDays: 0 }),
+    api.effectiveThresholds(props.athleteId, todayIso()),
+  ]);
+  glancePmcData.value = pmc.status === "fulfilled" ? pmc.value : null;
+  currentThresholds.value = thresholds.status === "fulfilled" ? thresholds.value : null;
 }
 
 function goBack() {
@@ -111,12 +155,10 @@ function goBack() {
 async function onSelect(key: string) {
   if (key === WORKSPACE_TAB) return;
   activeCard.value = key;
-  if (key === "overview-sleep") {
+  if (key.startsWith("overview-")) {
     cards.value?.expandOverview();
     await nextTick();
-    document
-      .getElementById("block-overview-sleep")
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById(`block-${key}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
   document.getElementById(`card-${key}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -132,10 +174,26 @@ watch([athlete, viewMode], updateCrumb);
 
 <template>
   <component :is="embedded ? 'div' : WorkspaceLayout" v-bind="shellProps">
+    <template v-if="!embedded && athlete" #panel-stats="{ collapsed }">
+      <WorkspaceStatsPane
+        :map-watts="athlete.map_watts"
+        :ftp-watts="athlete.ftp_watts"
+        :hr-max-bpm="athlete.hr_max_bpm"
+        :ctl="glancePmc?.ctl ?? null"
+        :atl="glancePmc?.atl ?? null"
+        :tsb="glancePmc?.tsb ?? null"
+        :map-set-on="currentThresholds?.map?.effective_on ?? null"
+        :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
+        :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
+        :pmc-day="glancePmc?.day ?? null"
+        :recovery-baselines="baselines"
+        :collapsed="collapsed"
+      />
+    </template>
     <div class="recovery-page" :class="{ page: !embedded }">
       <p v-if="loading" class="state">Loading…</p>
       <p v-else-if="error" class="state error">{{ error }}</p>
-      <RecoveryDayCards v-else-if="day" ref="cards" :day="day" />
+      <RecoveryDayCards v-else-if="day" ref="cards" :day="day" :baselines="baselines" />
     </div>
   </component>
 </template>

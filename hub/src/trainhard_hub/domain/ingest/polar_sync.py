@@ -150,6 +150,7 @@ def apply_recharge(row: AthleteRecoveryDay, recharge: dict[str, Any]) -> None:
     row.nightly_recharge_status = _as_int(recharge.get("nightly_recharge_status"))
     row.ans_charge = _as_float(recharge.get("ans_charge"))
     row.hrv_avg = _as_float(recharge.get("heart_rate_variability_avg"))
+    row.beat_to_beat_avg = _as_float(recharge.get("beat_to_beat_avg"))
     row.overnight_hr_avg = _as_float(recharge.get("heart_rate_avg"))
     row.breathing_rate_avg = _as_float(recharge.get("breathing_rate_avg"))
     _merge_raw(row, "nightly_recharge", recharge)

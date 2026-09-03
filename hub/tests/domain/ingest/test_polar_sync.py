@@ -32,6 +32,29 @@ def test_apply_sleep_computes_duration() -> None:
     assert row.hypnogram == {"23:10": 2}
 
 
+def test_apply_recharge_maps_ans_fields() -> None:
+    from trainhard_hub.domain.ingest.polar_sync import apply_recharge
+
+    row = AthleteRecoveryDay(athlete_id=uuid4(), date=date(2026, 8, 20), source="polar", raw={})
+    apply_recharge(
+        row,
+        {
+            "heart_rate_avg": 52,
+            "heart_rate_variability_avg": 48,
+            "beat_to_beat_avg": 816,
+            "breathing_rate_avg": 13.2,
+            "nightly_recharge_status": 3,
+            "ans_charge": 1.7,
+        },
+    )
+    assert row.overnight_hr_avg == 52
+    assert row.hrv_avg == 48
+    assert row.beat_to_beat_avg == 816
+    assert row.breathing_rate_avg == 13.2
+    assert row.nightly_recharge_status == 3
+    assert row.ans_charge == 1.7
+
+
 def test_apply_activity_accepts_hyphenated_polar_keys() -> None:
     from trainhard_hub.domain.ingest.polar_sync import apply_activity
 
@@ -92,3 +115,4 @@ def test_polar_sync_upserts_recovery_day(
         assert day.steps == 8421
         assert day.sleep_score == 82
         assert day.hrv_avg == 48
+        assert day.beat_to_beat_avg == 816

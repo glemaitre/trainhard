@@ -194,6 +194,7 @@ class AthleteRecoveryDay(Base):
     nightly_recharge_status: Mapped[int | None] = mapped_column(Integer)
     ans_charge: Mapped[float | None] = mapped_column(Float)
     hrv_avg: Mapped[float | None] = mapped_column(Float)
+    beat_to_beat_avg: Mapped[float | None] = mapped_column(Float)
     overnight_hr_avg: Mapped[float | None] = mapped_column(Float)
     breathing_rate_avg: Mapped[float | None] = mapped_column(Float)
     steps: Mapped[int | None] = mapped_column(Integer)

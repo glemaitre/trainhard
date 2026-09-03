@@ -13,6 +13,7 @@ import {
   type EffectiveThresholds,
   type PlannedWorkout,
   type PlannedWorkoutPatch,
+  type RecoveryDay,
   type TemplateGroup,
   type BlockLayout,
   type WorkoutDetail,
@@ -26,7 +27,8 @@ import {
 } from "../../lib/blockLayout";
 import { fmtActivityWhen } from "../../lib/format";
 import { currentPmcPoint } from "../../lib/pmc";
-import { todayIso } from "../../lib/timeWindow";
+import { recoveryBaselines } from "../../lib/recoveryBaseline";
+import { timeWindowBounds, todayIso } from "../../lib/timeWindow";
 import type { PlannedRoute } from "../../lib/plannedRoute";
 import { fetchRouteElevations, fetchRouteLeg } from "../../lib/routeServices";
 import { useTrack } from "../../lib/useTrack";
@@ -65,6 +67,7 @@ const completedWorkout = ref<WorkoutDetail | null>(null);
 const athleteDetail = ref<AthleteDetail | null>(null);
 const glancePmcData = ref<AthletePmc | null>(null);
 const currentThresholds = ref<EffectiveThresholds | null>(null);
+const glanceRecoveryDays = ref<RecoveryDay[]>([]);
 const editorEpoch = ref(0);
 const completedEpoch = ref(0);
 const editingTitle = ref(false);
@@ -111,6 +114,7 @@ const completedStats = computed(() =>
   completedWorkout.value ? workoutOverviewStats(completedWorkout.value) : null
 );
 const glancePmc = computed(() => currentPmcPoint(glancePmcData.value?.points));
+const glanceRecoveryBaselines = computed(() => recoveryBaselines(glanceRecoveryDays.value));
 const hasCompletedRide = computed(() => Boolean(completedWorkout.value?.ride));
 const hasCadence = computed(() => tt.track.value?.available_metrics.includes("cadence") ?? false);
 const group = computed<TemplateGroup>(
@@ -319,15 +323,18 @@ function syncToolbar() {
 
 /** Feeds the workspace panel, which only the full-page shell renders. */
 async function loadGlanceStats(token: number) {
-  const [athleteResult, pmcResult, thresholdResult] = await Promise.allSettled([
+  const month = timeWindowBounds({ preset: "1m" });
+  const [athleteResult, pmcResult, thresholdResult, recoveryResult] = await Promise.allSettled([
     api.athlete(props.athleteId),
     api.athletePmc(props.athleteId, { period: "3m", forecastDays: 0 }),
     api.effectiveThresholds(props.athleteId, todayIso()),
+    api.recoveryDays(props.athleteId, month.start, month.end),
   ]);
   if (token !== loadToken) return;
   athleteDetail.value = athleteResult.status === "fulfilled" ? athleteResult.value : null;
   glancePmcData.value = pmcResult.status === "fulfilled" ? pmcResult.value : null;
   currentThresholds.value = thresholdResult.status === "fulfilled" ? thresholdResult.value : null;
+  glanceRecoveryDays.value = recoveryResult.status === "fulfilled" ? recoveryResult.value : [];
 }
 
 function loadSavedRoutes() {
@@ -345,6 +352,7 @@ async function load() {
   athleteDetail.value = null;
   glancePmcData.value = null;
   currentThresholds.value = null;
+  glanceRecoveryDays.value = [];
   if (!props.embedded) void loadGlanceStats(token);
   try {
     const next = await api.plannedWorkout(props.athleteId, Number(props.plannedId));
@@ -603,6 +611,7 @@ defineExpose({ save, setTitle, setDay, beginEdit });
         :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
         :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
         :pmc-day="glancePmc?.day ?? null"
+        :recovery-baselines="glanceRecoveryBaselines"
         :collapsed="collapsed"
       />
     </template>

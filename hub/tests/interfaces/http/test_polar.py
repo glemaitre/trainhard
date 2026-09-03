@@ -139,6 +139,7 @@ def test_polar_sync_and_recovery_get(
     assert listed.status_code == 200, listed.text
     days = listed.json()
     assert any(item["date"] == "2026-08-20" and item["steps"] == 8421 for item in days)
+    assert all(item["heart_rate_samples"] is None for item in days)
 
     detail = client.get(
         f"/api/athletes/{athlete_id}/recovery/2026-08-20",
@@ -146,6 +147,14 @@ def test_polar_sync_and_recovery_get(
     )
     assert detail.status_code == 200
     assert detail.json()["sleep_score"] == 82
+    assert detail.json()["beat_to_beat_avg"] == 816
+    assert detail.json()["heart_rate_samples"] == {"23:15": 54.0, "23:20": 52.0, "23:25": 51.0}
+    assert detail.json()["hrv_samples"] == {"23:40": 45.0, "23:45": 48.0, "23:50": 50.0}
+    assert detail.json()["breathing_samples"] == {
+        "23:40": 13.4,
+        "23:45": 13.2,
+        "23:50": 13.1,
+    }
 
 
 def test_polar_sync_stream_includes_polar(

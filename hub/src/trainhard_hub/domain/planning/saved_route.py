@@ -19,14 +19,14 @@ UNNAMED_ROUTE = "Unnamed route"
 
 
 def geometry_hash(route: PlannedRoute) -> str:
-    payload = [
-        [round(waypoint.lat, 6), round(waypoint.lng, 6)] for waypoint in route.waypoints
-    ]
+    payload = [[round(waypoint.lat, 6), round(waypoint.lng, 6)] for waypoint in route.waypoints]
     encoded = json.dumps(payload, separators=(",", ":")).encode()
     return hashlib.sha256(encoded).hexdigest()
 
 
-def preview_points(route: PlannedRoute, max_points: int = PREVIEW_MAX_POINTS) -> list[dict[str, float]]:
+def preview_points(
+    route: PlannedRoute, max_points: int = PREVIEW_MAX_POINTS
+) -> list[dict[str, float]]:
     source = route.points or []
     if not source:
         source = [
@@ -92,10 +92,13 @@ def upsert_saved_route(
 ) -> SavedRoute:
     fields = summary_fields(route)
     existing = session.scalar(
-        select(SavedRoute).where(
+        select(SavedRoute)
+        .where(
             SavedRoute.athlete_id == athlete_id,
             SavedRoute.geometry_hash == fields["geometry_hash"],
-        ).order_by(SavedRoute.id).limit(1)
+        )
+        .order_by(SavedRoute.id)
+        .limit(1)
     )
     label = display_name(name)
     if existing is not None:

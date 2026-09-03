@@ -16,6 +16,7 @@ import {
   type MapSource,
   type MatchAmbiguity,
   type PlannedWorkoutCreate,
+  type RecoveryDay,
   type SyncProgressEvent,
   type ThresholdEvent,
   type ThresholdHistoryPage,
@@ -31,6 +32,7 @@ import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "../components/PmcChart.vue
 import ExpandableCard from "../components/ExpandableCard.vue";
 import ProfileHrCard from "../components/ProfileHrCard.vue";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
+import ProfileRecoveryCard from "../components/ProfileRecoveryCard.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
 import ChartLegendSelect from "../components/ChartLegendSelect.vue";
@@ -45,6 +47,7 @@ import WorkoutSessionsCard from "../components/WorkoutSessionsCard.vue";
 import RouteRecordsCard from "../components/RouteRecordsCard.vue";
 import PlanMatchModal from "../components/PlanMatchModal.vue";
 import {
+  timeWindowBounds,
   timeWindowLabel,
   timeWindowParams,
   timeWindowRangeLabels,
@@ -52,6 +55,7 @@ import {
   type TimeWindow,
 } from "../lib/timeWindow";
 import { currentPmcPoint } from "../lib/pmc";
+import { recoveryBaselines } from "../lib/recoveryBaseline";
 import {
   cssVar,
   defaultPowerCurveWindows,
@@ -180,11 +184,44 @@ const showGlanceStats = computed(
 /** Dates the stored thresholds took effect, shown in the glance tooltips. */
 const currentThresholds = ref<EffectiveThresholds | null>(null);
 
+// Last month of nights: the newest one is the glance value, the rest its usual level.
+const glanceRecoveryDays = ref<RecoveryDay[]>([]);
+const glanceRecoveryBaselines = computed(() => recoveryBaselines(glanceRecoveryDays.value));
+
 async function loadCurrentThresholds() {
   try {
     currentThresholds.value = await api.effectiveThresholds(props.athleteId, todayIso());
   } catch {
     currentThresholds.value = null;
+  }
+}
+
+// The Recovery card averages whatever window the reader picks in its header.
+const profileRecoveryWindow = ref<TimeWindow>({ preset: "1m" });
+const profileRecoveryDays = ref<RecoveryDay[]>([]);
+const profileRecoveryLoading = ref(false);
+const profileRecoveryError = ref<string | null>(null);
+
+async function loadProfileRecovery() {
+  const { start, end } = timeWindowBounds(profileRecoveryWindow.value);
+  profileRecoveryLoading.value = true;
+  profileRecoveryError.value = null;
+  try {
+    profileRecoveryDays.value = await api.recoveryDays(props.athleteId, start, end);
+  } catch (e) {
+    profileRecoveryDays.value = [];
+    profileRecoveryError.value = (e as Error).message;
+  } finally {
+    profileRecoveryLoading.value = false;
+  }
+}
+
+async function loadGlanceRecovery() {
+  const { start, end } = timeWindowBounds({ preset: "1m" });
+  try {
+    glanceRecoveryDays.value = await api.recoveryDays(props.athleteId, start, end);
+  } catch {
+    glanceRecoveryDays.value = [];
   }
 }
 
@@ -700,6 +737,7 @@ async function load() {
       hrHistory.load(1),
       loadProfilePmc(),
       loadCurrentThresholds(),
+      loadGlanceRecovery(),
     ]);
     if (isOwnProfile.value) await loadInvites();
   } catch (e) {
@@ -1006,10 +1044,17 @@ watch(
       if (!profileHrDistributionLoading.value && profileHrDistribution.value.length === 0) {
         void loadProfileHrDistribution();
       }
+      if (!profileRecoveryLoading.value && profileRecoveryDays.value.length === 0) {
+        void loadProfileRecovery();
+      }
     }
   },
   { immediate: true }
 );
+
+watch(profileRecoveryWindow, () => {
+  void loadProfileRecovery();
+});
 
 const workspaceItems = computed<WorkspaceNavItem[]>(() => {
   const items: WorkspaceNavItem[] = [
@@ -1061,6 +1106,12 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       key: "heart-rate-history",
       label: "History",
       parentKey: "heart-rate",
+    },
+    {
+      key: "recovery",
+      label: "Recovery",
+      parentKey: "profile",
+      icon: "fa-solid fa-moon",
     },
   ];
   if (isOwnProfile.value) {
@@ -1183,6 +1234,7 @@ async function onSelect(key: string) {
         :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
         :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
         :pmc-day="glancePmc?.day ?? null"
+        :recovery-baselines="glanceRecoveryBaselines"
         :collapsed="collapsed"
       />
     </template>
@@ -1343,6 +1395,14 @@ async function onSelect(key: string) {
             @history-page="hrHistory.load($event)"
             @delete-history="deleteThresholdHistory"
             @save="saveHrMax"
+          />
+        </div>
+        <div id="block-recovery" data-block-key="recovery" class="block">
+          <ProfileRecoveryCard
+            v-model:window="profileRecoveryWindow"
+            :days="profileRecoveryDays"
+            :loading="profileRecoveryLoading"
+            :error="profileRecoveryError"
           />
         </div>
         <template v-if="isOwnProfile">

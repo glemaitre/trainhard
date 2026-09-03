@@ -1,5 +1,6 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
+import ChartAxisToggle from "./ChartAxisToggle.vue";
 import MetricChart from "./MetricChart.vue";
 
 vi.mock("vue-chartjs", () => ({
@@ -58,6 +59,24 @@ describe("MetricChart", () => {
     const wrapper = mount(MetricChart, { props: baseProps });
 
     expect(wrapper.findComponent({ name: "Line" }).props("data").datasets[0].data).toEqual([]);
+  });
+
+  it("hides interval cursors when selection is disabled", () => {
+    const wrapper = mount(MetricChart, { props: { ...baseProps, selectable: false } });
+
+    expect(wrapper.find(".x-cursors").exists()).toBe(false);
+  });
+
+  it("offers the x-axis domain only when distance samples exist", async () => {
+    const timeOnly = mount(MetricChart, { props: baseProps });
+    await timeOnly.get("[data-dropdown-trigger]").trigger("click");
+    expect(timeOnly.findComponent(ChartAxisToggle).exists()).toBe(false);
+
+    const withDistance = mount(MetricChart, {
+      props: { ...baseProps, distanceXs: [0, 1000, 2000, 3000, 4000] },
+    });
+    await withDistance.get("[data-dropdown-trigger]").trigger("click");
+    expect(withDistance.findComponent(ChartAxisToggle).exists()).toBe(true);
   });
 
   it("lists measured and planned series with distinct colours and toggles them", async () => {

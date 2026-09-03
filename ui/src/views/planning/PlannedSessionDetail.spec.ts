@@ -13,6 +13,7 @@ vi.mock("../../lib/api", () => ({
     athlete: vi.fn(),
     athletePmc: vi.fn(),
     effectiveThresholds: vi.fn(),
+    recoveryDays: vi.fn(),
   },
 }));
 
@@ -270,6 +271,7 @@ beforeEach(() => {
   vi.mocked(api.patchWorkout).mockResolvedValue(completedRide());
   vi.mocked(api.athlete).mockResolvedValue(athlete);
   vi.mocked(api.athletePmc).mockResolvedValue(athletePmc);
+  vi.mocked(api.recoveryDays).mockResolvedValue([]);
   vi.mocked(api.effectiveThresholds).mockResolvedValue({
     ftp: { value: 250, source: "manual", effective_on: "2026-02-01" },
     map: { value: 320, source: "estimate", effective_on: "2026-02-01" },
@@ -373,6 +375,7 @@ describe("PlannedSessionDetail", () => {
     expect(api.athlete).not.toHaveBeenCalled();
     expect(api.athletePmc).not.toHaveBeenCalled();
     expect(api.effectiveThresholds).not.toHaveBeenCalled();
+    expect(api.recoveryDays).not.toHaveBeenCalled();
   });
 
   it("keeps Save off the workspace bar and the Overview card", async () => {

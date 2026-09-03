@@ -1,8 +1,16 @@
 import { mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
+import type { RecoveryBaselines } from "../lib/recoveryBaseline";
 import FloatingTooltip from "./FloatingTooltip.vue";
 import MetricHint from "./MetricHint.vue";
 import WorkspaceStatsPane from "./WorkspaceStatsPane.vue";
+
+const baselines: RecoveryBaselines = {
+  sleep_score: 78,
+  hrv_avg: 51,
+  overnight_hr_avg: 55,
+  breathing_rate_avg: 13.2,
+};
 
 function mountPane(
   props: Partial<{
@@ -16,6 +24,7 @@ function mountPane(
     ftpSetOn: string | null;
     hrMaxSetOn: string | null;
     pmcDay: string | null;
+    recoveryBaselines: RecoveryBaselines | null;
     collapsed: boolean;
   }> = {}
 ) {
@@ -117,6 +126,43 @@ describe("WorkspaceStatsPane", () => {
     expect(badges[0].get(".stat-icon").classes()).toContain("fa-bolt");
     expect(wrapper.findAllComponents(FloatingTooltip)[0].props("text")).toBe(
       "MAP — 320 W · Set on Jul 1, 2026"
+    );
+  });
+
+  it("adds the recovery usual levels behind the training rows", () => {
+    const wrapper = mountPane({ recoveryBaselines: baselines });
+
+    const rows = wrapper.findAll(".row");
+    expect(rows).toHaveLength(10);
+    expect(rows.slice(6).map((row) => row.get("dt span").text())).toEqual([
+      "Sleep score",
+      "HRV",
+      "Overnight HR",
+      "Breathing",
+    ]);
+
+    expect(rows[6].get("dd .value").text()).toBe("78");
+    expect(rows[6].find("dd .baseline").exists()).toBe(false);
+    expect(rows[6].findComponent(MetricHint).props("note")).toBe("Usual last month");
+    expect(rows[7].get("dd .value").text()).toBe("51 ms");
+    expect(rows[8].get("dd .value").text()).toBe("55 bpm");
+    expect(rows[9].get("dd .value").text()).toBe("13.2 /min");
+  });
+
+  it("keeps recovery rows out until a usual level is known", () => {
+    expect(mountPane().findAll(".row")).toHaveLength(6);
+    expect(mountPane({ recoveryBaselines: { sleep_score: 78 } }).findAll(".row")).toHaveLength(7);
+  });
+
+  it("carries the usual level into the collapsed tooltip", () => {
+    const wrapper = mountPane({
+      recoveryBaselines: baselines,
+      collapsed: true,
+    });
+
+    expect(wrapper.findAll(".badge")).toHaveLength(10);
+    expect(wrapper.findAllComponents(FloatingTooltip)[6].props("text")).toBe(
+      "Sleep score — 78 · Usual last month"
     );
   });
 

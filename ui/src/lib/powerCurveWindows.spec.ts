@@ -10,10 +10,10 @@ import {
 describe("powerCurveWindows", () => {
   it("adds unused rolling presets first", () => {
     const first = defaultPowerCurveWindows();
-    expect(nextPowerCurveWindow(first)).toEqual({ preset: "6m" });
+    expect(nextPowerCurveWindow(first)).toEqual({ preset: "1m" });
     const second = addPowerCurveWindow(first);
     expect(second).not.toBeNull();
-    expect(nextPowerCurveWindow(second!)).toEqual({ preset: "1y" });
+    expect(nextPowerCurveWindow(second!)).toEqual({ preset: "6m" });
   });
 
   it("refuses a seventh window", () => {

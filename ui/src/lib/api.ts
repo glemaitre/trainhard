@@ -118,8 +118,12 @@ export interface RecoveryDay {
   nightly_recharge_status: number | null;
   ans_charge: number | null;
   hrv_avg: number | null;
+  beat_to_beat_avg: number | null;
   overnight_hr_avg: number | null;
   breathing_rate_avg: number | null;
+  heart_rate_samples: Record<string, number> | null;
+  hrv_samples: Record<string, number> | null;
+  breathing_samples: Record<string, number> | null;
   steps: number | null;
   calories: number | null;
   active_duration_s: number | null;

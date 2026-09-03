@@ -17,6 +17,7 @@ import {
 import { HR_MAX_DEFINITION } from "../lib/heartRate";
 import {
   ANS_CHARGE_DEFINITION,
+  BEAT_TO_BEAT_DEFINITION,
   BREATHING_RATE_DEFINITION,
   HRV_DEFINITION,
   NIGHTLY_RECHARGE_DEFINITION,
@@ -57,6 +58,11 @@ describe("MetricHint", () => {
       },
       { metric: "anscharge" as const, label: "ANS charge definition", hint: ANS_CHARGE_DEFINITION },
       { metric: "hrv" as const, label: "HRV definition", hint: HRV_DEFINITION },
+      {
+        metric: "beattobeat" as const,
+        label: "Beat-to-beat definition",
+        hint: BEAT_TO_BEAT_DEFINITION,
+      },
       {
         metric: "overnighthr" as const,
         label: "Overnight HR definition",

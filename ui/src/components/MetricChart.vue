@@ -41,6 +41,8 @@ const props = withDefaults(
     ys: (number | null)[];
     totalDuration: number;
     range: { start: number; end: number } | null;
+    /** Hide interval cursors when the chart is informational only. */
+    selectable?: boolean;
     fill?: boolean;
     height?: number;
     overlayXs?: number[];
@@ -52,6 +54,7 @@ const props = withDefaults(
   {
     fill: false,
     height: 160,
+    selectable: true,
     unit: "",
     overlayLabel: "Block layout",
     overlayColorToken: "--content-primary",
@@ -391,13 +394,16 @@ watch(
             </template>
           </FloatingTooltip>
         </template>
-        <ChartAxisToggle v-model="xDomain" :distance-disabled="!hasDistance" />
+        <!-- Time is the only domain without distance samples, so there is
+             nothing to switch between. -->
+        <ChartAxisToggle v-if="hasDistance" v-model="xDomain" />
         <ChartSeriesToggle v-model="visibleSeries" :items="legendItems" />
       </ChartLegendSelect>
     </ChartSelectorBar>
     <div class="plot">
       <Line :data="chartData" :options="options" :plugins="chartPlugins" />
       <div
+        v-if="selectable"
         ref="overlay"
         class="x-cursors"
         :style="{

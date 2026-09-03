@@ -114,8 +114,12 @@ class RecoveryDayOut(BaseModel):
     nightly_recharge_status: int | None = None
     ans_charge: float | None = None
     hrv_avg: float | None = None
+    beat_to_beat_avg: float | None = None
     overnight_hr_avg: float | None = None
     breathing_rate_avg: float | None = None
+    heart_rate_samples: dict[str, float] | None = None
+    hrv_samples: dict[str, float] | None = None
+    breathing_samples: dict[str, float] | None = None
     steps: int | None = None
     calories: int | None = None
     active_duration_s: int | None = None

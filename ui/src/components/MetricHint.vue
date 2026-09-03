@@ -17,6 +17,7 @@ import {
 import { HR_MAX_DEFINITION } from "../lib/heartRate";
 import {
   ANS_CHARGE_DEFINITION,
+  BEAT_TO_BEAT_DEFINITION,
   BREATHING_RATE_DEFINITION,
   HRV_DEFINITION,
   NIGHTLY_RECHARGE_DEFINITION,
@@ -41,6 +42,7 @@ const HINTS = {
   nightlyrecharge: { label: "Nightly Recharge", hint: NIGHTLY_RECHARGE_DEFINITION },
   anscharge: { label: "ANS charge", hint: ANS_CHARGE_DEFINITION },
   hrv: { label: "HRV", hint: HRV_DEFINITION },
+  beattobeat: { label: "Beat-to-beat", hint: BEAT_TO_BEAT_DEFINITION },
   overnighthr: { label: "Overnight HR", hint: OVERNIGHT_HR_DEFINITION },
   breathing: { label: "Breathing", hint: BREATHING_RATE_DEFINITION },
 } as const;

@@ -25,7 +25,7 @@ describe("PowerCurveWindows", () => {
     expect(wrapper.get(".range").attributes("aria-expanded")).toBe("true");
     expect(wrapper.findComponent({ name: "TimeWindowSelect" }).exists()).toBe(true);
 
-    await wrapper.findAll('[role="menuitemradio"]')[1].trigger("click");
+    await wrapper.findAll('[role="menuitemradio"]')[2].trigger("click");
     const emitted = wrapper.emitted("update:modelValue")?.[0]?.[0] as PowerCurveWindow[];
     expect(emitted[0].window).toEqual({ preset: "6m" });
   });
@@ -38,7 +38,7 @@ describe("PowerCurveWindows", () => {
 
     await wrapper.get(".add").trigger("click");
     const added = wrapper.emitted("update:modelValue")?.[0]?.[0] as PowerCurveWindow[];
-    expect(added.map((item) => item.window.preset)).toEqual(["3m", "6m"]);
+    expect(added.map((item) => item.window.preset)).toEqual(["3m", "1m"]);
 
     await wrapper.setProps({ modelValue: added });
     const crosses = wrapper.findAll('[aria-label^="Remove curve"]');

@@ -84,14 +84,18 @@ POLAR_SLEEP = {
     "deep_sleep": 8000,
     "rem_sleep": 7000,
     "hypnogram": {"23:10": 2, "00:10": 3},
+    "heart_rate_samples": {"23:15": 54, "23:20": 52, "23:25": 51},
 }
 POLAR_RECHARGE = {
     "date": POLAR_SLEEP_DATE,
     "heart_rate_avg": 52,
     "heart_rate_variability_avg": 48,
+    "beat_to_beat_avg": 816,
     "breathing_rate_avg": 13.2,
     "nightly_recharge_status": 3,
     "ans_charge": 1,
+    "hrv_samples": {"23:40": 45, "23:45": 48, "23:50": 50},
+    "breathing_samples": {"23:40": 13.4, "23:45": 13.2, "23:50": 13.1},
 }
 POLAR_ACTIVITY = {
     "start_time": "2026-08-20T00:00:00",

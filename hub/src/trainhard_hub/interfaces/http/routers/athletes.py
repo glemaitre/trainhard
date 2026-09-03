@@ -406,7 +406,24 @@ def athlete_workouts(
     ]
 
 
-def _recovery_day_out(row: AthleteRecoveryDay) -> RecoveryDayOut:
+def _recovery_samples(
+    row: AthleteRecoveryDay, payload_key: str, samples_key: str
+) -> dict[str, float] | None:
+    payload = (row.raw or {}).get(payload_key)
+    if not isinstance(payload, dict):
+        return None
+    samples = payload.get(samples_key)
+    if not isinstance(samples, dict):
+        return None
+    parsed = {
+        str(time): float(value)
+        for time, value in samples.items()
+        if isinstance(value, int | float) and not isinstance(value, bool)
+    }
+    return parsed or None
+
+
+def _recovery_day_out(row: AthleteRecoveryDay, *, include_samples: bool = False) -> RecoveryDayOut:
     return RecoveryDayOut(
         date=row.date,
         source=row.source,
@@ -421,8 +438,20 @@ def _recovery_day_out(row: AthleteRecoveryDay) -> RecoveryDayOut:
         nightly_recharge_status=row.nightly_recharge_status,
         ans_charge=row.ans_charge,
         hrv_avg=row.hrv_avg,
+        beat_to_beat_avg=row.beat_to_beat_avg,
         overnight_hr_avg=row.overnight_hr_avg,
         breathing_rate_avg=row.breathing_rate_avg,
+        heart_rate_samples=(
+            _recovery_samples(row, "sleep", "heart_rate_samples") if include_samples else None
+        ),
+        hrv_samples=(
+            _recovery_samples(row, "nightly_recharge", "hrv_samples") if include_samples else None
+        ),
+        breathing_samples=(
+            _recovery_samples(row, "nightly_recharge", "breathing_samples")
+            if include_samples
+            else None
+        ),
         steps=row.steps,
         calories=row.calories,
         active_duration_s=row.active_duration_s,
@@ -471,4 +500,4 @@ def recovery_day_detail(
     )
     if row is None:
         raise HTTPException(status_code=404, detail="Recovery day not found")
-    return _recovery_day_out(row)
+    return _recovery_day_out(row, include_samples=True)

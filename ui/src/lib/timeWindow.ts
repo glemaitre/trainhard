@@ -1,6 +1,6 @@
 // The window a chart is plotted over: a rolling preset, or an explicit date range.
 
-export type TimeWindowPreset = "3m" | "6m" | "1y" | "custom";
+export type TimeWindowPreset = "1m" | "3m" | "6m" | "1y" | "custom";
 
 export interface TimeWindow {
   preset: TimeWindowPreset;
@@ -10,22 +10,26 @@ export interface TimeWindow {
 }
 
 export const TIME_WINDOW_PRESET_LABELS: Record<TimeWindowPreset, string> = {
+  "1m": "Last month",
   "3m": "Last 3 months",
   "6m": "Last 6 months",
   "1y": "Last 12 months",
   custom: "Custom range",
 };
 
-export const TIME_WINDOW_PRESETS: TimeWindowPreset[] = ["3m", "6m", "1y", "custom"];
+export const TIME_WINDOW_PRESETS: TimeWindowPreset[] = ["1m", "3m", "6m", "1y", "custom"];
 
 /** Presets offered as menu rows; a custom window is set through its date fields. */
 export const TIME_WINDOW_ROLLING_PRESETS: Exclude<TimeWindowPreset, "custom">[] = [
+  "1m",
   "3m",
   "6m",
   "1y",
 ];
 
+/** A month is Polar's 28-day recovery baseline rather than a calendar month. */
 const PRESET_DAYS: Record<Exclude<TimeWindowPreset, "custom">, number> = {
+  "1m": 28,
   "3m": 90,
   "6m": 180,
   "1y": 365,
@@ -101,12 +105,19 @@ export function timeWindowRangeLabels(window: TimeWindow): { start: string; end:
   return { start: formatIsoDay(start), end: formatIsoDay(end) };
 }
 
+/** Days a rolling preset spans, for windows anchored on a day other than today. */
+export function timeWindowPresetDays(preset: Exclude<TimeWindowPreset, "custom">): number {
+  return PRESET_DAYS[preset];
+}
+
 /** Query params for the analytics endpoints, which take either `period` or `start`/`end`. */
 export function timeWindowParams(window: TimeWindow): {
   period?: "3m" | "6m" | "1y";
   start?: string;
   end?: string;
 } {
+  // The endpoints only shorten 3m, 6m and 1y, so a month travels as bounds.
+  if (window.preset === "1m") return timeWindowBounds(window);
   if (window.preset !== "custom") return { period: window.preset };
   if (!isCompleteRange(window)) return {};
   return { start: window.start, end: window.end };

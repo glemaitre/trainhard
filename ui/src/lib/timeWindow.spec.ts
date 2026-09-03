@@ -1,9 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { timeWindowFromTo, timeWindowLabel, timeWindowParams } from "./timeWindow";
+import {
+  addDaysIso,
+  timeWindowBounds,
+  timeWindowFromTo,
+  timeWindowLabel,
+  timeWindowParams,
+} from "./timeWindow";
 
 describe("timeWindowParams", () => {
   it("sends a period for presets", () => {
     expect(timeWindowParams({ preset: "6m" })).toEqual({ period: "6m" });
+  });
+
+  it("sends bounds for a month, which the endpoints have no shortcut for", () => {
+    const params = timeWindowParams({ preset: "1m" });
+
+    expect(params.period).toBeUndefined();
+    expect(params).toEqual(timeWindowBounds({ preset: "1m" }));
+    expect(addDaysIso(params.start!, 28)).toBe(params.end);
   });
 
   it("sends explicit bounds for a complete custom range", () => {
@@ -24,6 +38,7 @@ describe("timeWindowParams", () => {
 describe("timeWindowLabel", () => {
   it("names presets", () => {
     expect(timeWindowLabel({ preset: "1y" })).toBe("Last 12 months");
+    expect(timeWindowLabel({ preset: "1m" })).toBe("Last month");
   });
 
   it("falls back to the preset name until the range is complete", () => {

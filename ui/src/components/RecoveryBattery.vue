@@ -12,7 +12,11 @@ const STATUS_LABEL: Record<number, string> = {
   6: "very good",
 };
 
-const props = defineProps<{ status: number }>();
+const props = defineProps<{
+  status: number;
+  /** Calendar cells open the recovery drawer; elsewhere the battery is tooltip-only. */
+  clickable?: boolean;
+}>();
 
 const emit = defineEmits<{ open: [] }>();
 
@@ -36,10 +40,10 @@ const band = computed(() => {
       <button
         type="button"
         class="battery"
-        :class="band"
+        :class="[band, { clickable }]"
         :aria-label="caption"
         :aria-describedby="tooltipId"
-        @click.stop="emit('open')"
+        @click.stop="clickable && emit('open')"
       >
         <span class="gauge" aria-hidden="true">
           <span class="body">
@@ -62,6 +66,10 @@ const band = computed(() => {
   border: 0;
   background: transparent;
   color: var(--content-primary);
+  cursor: help;
+}
+
+.battery.clickable {
   cursor: pointer;
 }
 

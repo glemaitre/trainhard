@@ -42,6 +42,7 @@ describe("TimeWindowSelect", () => {
     expect(wrapper.get(".heading").text()).toBe("Time of interest");
     const options = wrapper.findAll('[role="menuitemradio"]');
     expect(options.map((option) => option.text())).toEqual([
+      "Last month",
       "Last 3 months",
       "Last 6 months",
       "Last 12 months",
@@ -54,7 +55,7 @@ describe("TimeWindowSelect", () => {
     const wrapper = mountWithWindow();
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    await wrapper.findAll('[role="menuitemradio"]')[1].trigger("click");
+    await wrapper.findAll('[role="menuitemradio"]')[2].trigger("click");
     expect(wrapper.emitted("update:modelValue")?.[0]).toEqual([{ preset: "6m" }]);
   });
 

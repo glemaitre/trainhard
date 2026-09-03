@@ -14,6 +14,10 @@ export const ANS_CHARGE_DEFINITION =
 export const HRV_DEFINITION =
   "Heart rate variability (HRV) is the variation between successive beats. Higher HRV usually means more rest-and-digest activity; compare it with your own baseline (typical range 20–150 ms).";
 
+/** Mean overnight RR interval (ms), Polar's beat-to-beat average. */
+export const BEAT_TO_BEAT_DEFINITION =
+  "Beat-to-beat interval is the average time in milliseconds between successive heartbeats during the first hours of sleep. Polar uses it with heart rate, HRV, and breathing to form ANS charge.";
+
 /** Overnight heart rate used in ANS charge. */
 export const OVERNIGHT_HR_DEFINITION =
   "Overnight heart rate is the average during the first hours of sleep, used with HRV and breathing to form ANS charge. Lower than usual often tracks better recovery.";

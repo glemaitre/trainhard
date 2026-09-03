@@ -44,11 +44,25 @@ describe("RecoveryBattery", () => {
     expect(wrapper.get(".battery").attributes("aria-describedby")).toBe(tooltip?.id);
   });
 
-  it("emits open when clicked", async () => {
+  it("uses a help cursor when it is only a tooltip", () => {
     const wrapper = mount(RecoveryBattery, { props: { status: 4 } });
+    expect(wrapper.get(".battery").classes()).not.toContain("clickable");
+  });
+
+  it("emits open when clicked", async () => {
+    const wrapper = mount(RecoveryBattery, { props: { status: 4, clickable: true } });
+    expect(wrapper.get(".battery").classes()).toContain("clickable");
 
     await wrapper.get(".battery").trigger("click");
 
     expect(wrapper.emitted("open")).toHaveLength(1);
+  });
+
+  it("does not emit open when it is not clickable", async () => {
+    const wrapper = mount(RecoveryBattery, { props: { status: 4 } });
+
+    await wrapper.get(".battery").trigger("click");
+
+    expect(wrapper.emitted("open")).toBeUndefined();
   });
 });

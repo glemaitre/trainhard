@@ -606,6 +606,7 @@ defineExpose({ reload: reloadSpan });
               <RecoveryBattery
                 v-if="recoveryForDay(c.iso)"
                 :status="recoveryForDay(c.iso)!.nightly_recharge_status ?? 0"
+                clickable
                 @open="openRecovery(recoveryForDay(c.iso)!)"
               />
             </div>
