@@ -1,5 +1,5 @@
 import { flushPromises, mount } from "@vue/test-utils";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
 import { RouterLinkStub } from "@vue/test-utils";
 import ForecastingCalendar from "./ForecastingCalendar.vue";
 import type { PlannedWorkout, WorkoutSummary, WorkoutTemplate } from "../lib/api";
@@ -85,13 +85,13 @@ const wrappers: ReturnType<typeof mount>[] = [];
 
 async function mountCalendar(
   loaders: {
-    loadPlanned?: ReturnType<typeof vi.fn>;
-    loadPlannedDetail?: ReturnType<typeof vi.fn>;
-    loadWorkouts?: ReturnType<typeof vi.fn>;
-    loadRecovery?: ReturnType<typeof vi.fn>;
-    deletePlanned?: ReturnType<typeof vi.fn>;
-    deleteWorkout?: ReturnType<typeof vi.fn>;
-    unlinkPlanned?: ReturnType<typeof vi.fn>;
+    loadPlanned?: Mock;
+    loadPlannedDetail?: Mock;
+    loadWorkouts?: Mock;
+    loadRecovery?: Mock;
+    deletePlanned?: Mock;
+    deleteWorkout?: Mock;
+    unlinkPlanned?: Mock;
   } = {}
 ) {
   const loadPlanned = loaders.loadPlanned ?? vi.fn().mockResolvedValue([planned]);
