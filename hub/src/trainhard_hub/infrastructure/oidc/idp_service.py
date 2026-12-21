@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import secrets
 import uuid
-from base64 import b64encode
+from base64 import b64encode, urlsafe_b64encode
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
@@ -84,27 +86,41 @@ def _raise_for_token_error(response: httpx.Response, message: str) -> None:
         ) from err
 
 
+def _pkce_pair() -> tuple[str, str]:
+    """Return a PKCE (verifier, S256 challenge) pair per RFC 7636."""
+    verifier = secrets.token_urlsafe(64)
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    challenge = urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+    return verifier, challenge
+
+
 def get_authorization_url(
     settings: Settings,
     *,
     redirect_uri: str,
     display_registration: bool = False,
-) -> tuple[str, str]:
+) -> tuple[str, str, str]:
+    """Return the authorization URL, the state, and the PKCE verifier to store."""
     oidc = fetch_oidc_config(settings)
     state = str(uuid.uuid4())
+    code_verifier, code_challenge = _pkce_pair()
     params = {
         "response_type": "code",
         "client_id": settings.idp.client_id.get_secret_value(),
         "redirect_uri": redirect_uri,
         "scope": settings.idp.scope,
         "state": state,
+        "code_challenge": code_challenge,
+        "code_challenge_method": "S256",
     }
     if display_registration:
         params["prompt"] = "create"
-    return f"{oidc.authorization_endpoint}?{urlencode(params)}", state
+    return f"{oidc.authorization_endpoint}?{urlencode(params)}", state, code_verifier
 
 
-def exchange_code_for_token(settings: Settings, *, code: str, redirect_uri: str) -> OAuthToken:
+def exchange_code_for_token(
+    settings: Settings, *, code: str, redirect_uri: str, code_verifier: str
+) -> OAuthToken:
     oidc = fetch_oidc_config(settings)
     with httpx.Client(timeout=15.0) as client:
         response = client.post(
@@ -113,6 +129,7 @@ def exchange_code_for_token(settings: Settings, *, code: str, redirect_uri: str)
                 "grant_type": "authorization_code",
                 "code": code,
                 "redirect_uri": redirect_uri,
+                "code_verifier": code_verifier,
             },
             headers=_basic_auth_headers(settings),
         )

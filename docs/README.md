@@ -199,6 +199,12 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   ships a development Fernet key. Real values go in `hub/config.toml` (git-ignored).
 - `trainhard_hub.api` and `trainhard_hub.cli` are compatibility shims; new code
   belongs under `interfaces/`.
+- **Realm import is skip-if-exists.** `docker/keycloak/trainhard-realm.json` only
+  reaches an empty Keycloak database, so a realm change (for example
+  `pkce.code.challenge.method: S256`) needs
+  `docker compose -p trainhard-keycloak -f docker/docker-compose.keycloak.yml down -v`
+  before `up -d --wait`. Without the `-v` the running realm keeps the old settings
+  and silently does not enforce the change.
 
 ## Known limits
 

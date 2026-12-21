@@ -181,7 +181,8 @@ reference. Keep the Kratos database until the change has soaked.
 
 ### 5. Hardening (separate PRs)
 
-- PKCE. Needs a verifier column on `auth_oauth_states`, so it is a schema change.
+- PKCE. Needs a verifier column on `auth_oauth_states`, so it is a schema change;
+  the verifier is stored on the state row and replayed at the token endpoint.
 - Refresh-then-retry on 401 in the UI, which would allow a shorter access token TTL.
 
 ## Documentation obligations

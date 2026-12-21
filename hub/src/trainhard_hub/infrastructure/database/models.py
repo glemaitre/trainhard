@@ -89,6 +89,7 @@ class AuthOauthState(Base):
     __tablename__ = "auth_oauth_states"
 
     state: Mapped[str] = mapped_column(String(128), primary_key=True)
+    code_verifier: Mapped[str | None] = mapped_column(String(128))
     success_uri: Mapped[str | None] = mapped_column(Text)
     invitation_token_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
