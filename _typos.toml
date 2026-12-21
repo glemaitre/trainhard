@@ -13,6 +13,8 @@ MAP = "MAP"
 PMC = "PMC"
 TSS = "TSS"
 TP = "TP"
+# JWT header/claim name
+typ = "typ"
 trainhard = "trainhard"
 TrainingPeaks = "TrainingPeaks"
 Lemaitre = "Lemaitre"
