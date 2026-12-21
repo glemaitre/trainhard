@@ -12,3 +12,4 @@ when the decision is major and cross-cutting — then delete the proposal file.
 | Proposal                                                        | Status                                          |
 | --------------------------------------------------------------- | ----------------------------------------------- |
 | [Keycloak identity provider](keycloak-migration.md)              | Proposed; gated on a proof of concept            |
+| [Keycloak proof of concept](keycloak-poc.md)                     | Spike result; the gate for the migration         |
