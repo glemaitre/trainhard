@@ -130,6 +130,122 @@ def test_callback_rejects_a_state_without_a_verifier(
     assert resp.status_code == 400
     assert resp.json()["detail"] == "Missing PKCE verifier"
 
+    # The failed callback consumed the state for good: the rollback that follows the
+    # 400 must not resurrect the row for a replay.
+    replay = client.get(
+        "/api/auth/callback",
+        params={"code": "the-code", "state": state},
+        follow_redirects=False,
+    )
+    assert replay.status_code == 400
+    assert replay.json()["detail"] == "Invalid or expired OAuth state"
+
+
+def test_callback_rejects_an_expired_state(
+    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard_hub.infrastructure.database.models import AuthOauthState
+    from trainhard_hub.interfaces.http.routers import auth as auth_routes
+
+    monkeypatch.setattr(
+        auth_routes,
+        "exchange_code_for_token",
+        lambda *args, **kwargs: pytest.fail("must not exchange an expired state"),
+    )
+    state = f"expired-state-{uuid.uuid4().hex[:8]}"
+    session.add(
+        AuthOauthState(
+            state=state,
+            code_verifier="verifier-1",
+            success_uri=None,
+            invitation_token_hash=None,
+            expires_at=datetime.now(UTC) - timedelta(minutes=1),
+        )
+    )
+    session.commit()
+
+    resp = client.get(
+        "/api/auth/callback",
+        params={"code": "the-code", "state": state},
+        follow_redirects=False,
+    )
+
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "Invalid or expired OAuth state"
+
+
+def test_a_failed_token_exchange_still_burns_the_state(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard_hub.infrastructure.oidc import idp_service
+    from trainhard_hub.infrastructure.oidc.idp_service import TokenExchangeError
+    from trainhard_hub.interfaces.http.routers import auth as auth_routes
+
+    discovery = type("OIDC", (), {"authorization_endpoint": "http://idp.example/auth"})()
+    monkeypatch.setattr(idp_service, "fetch_oidc_config", lambda settings: discovery)
+
+    exchanged: list[str] = []
+
+    def failing_exchange(
+        settings: object, *, code: str, redirect_uri: str, code_verifier: str
+    ) -> object:
+        exchanged.append(code_verifier)
+        raise TokenExchangeError("Token exchange failed")
+
+    monkeypatch.setattr(auth_routes, "exchange_code_for_token", failing_exchange)
+
+    login = client.get("/api/auth/login", follow_redirects=False)
+    assert login.status_code == 302
+    state = parse_qs(urlparse(login.headers["location"]).query)["state"][0]
+
+    first = client.get(
+        "/api/auth/callback",
+        params={"code": "the-code", "state": state},
+        follow_redirects=False,
+    )
+    assert first.status_code == 401
+
+    replay = client.get(
+        "/api/auth/callback",
+        params={"code": "the-code", "state": state},
+        follow_redirects=False,
+    )
+    assert replay.status_code == 400
+    assert replay.json()["detail"] == "Invalid or expired OAuth state"
+    assert len(exchanged) == 1
+
+
+def test_login_purges_expired_states(
+    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sqlalchemy import select
+    from trainhard_hub.infrastructure.database.models import AuthOauthState
+    from trainhard_hub.interfaces.http.routers import auth as auth_routes
+
+    monkeypatch.setattr(
+        auth_routes,
+        "get_authorization_url",
+        lambda settings, *, redirect_uri, display_registration=False: (
+            "http://idp.example/auth",
+            f"state-{uuid.uuid4().hex[:8]}",
+            "verifier-1",
+        ),
+    )
+    expired = f"expired-{uuid.uuid4().hex[:8]}"
+    session.add(
+        AuthOauthState(
+            state=expired,
+            success_uri=None,
+            invitation_token_hash=None,
+            expires_at=datetime.now(UTC) - timedelta(minutes=1),
+        )
+    )
+    session.commit()
+
+    assert client.get("/api/auth/login", follow_redirects=False).status_code == 302
+
+    assert session.scalar(select(AuthOauthState).where(AuthOauthState.state == expired)) is None
+
 
 def test_me_requires_auth(client: TestClient) -> None:
     assert client.get("/api/users/me").status_code == 401

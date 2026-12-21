@@ -20,6 +20,7 @@ def save_oauth_state(
     success_uri: str | None,
     invitation_token_hash: str | None,
 ) -> None:
+    purge_expired_oauth_states(session)
     session.merge(
         AuthOauthState(
             state=state,
@@ -36,6 +37,10 @@ def pop_oauth_state(session: Session, state: str) -> AuthOauthState | None:
     if row is None:
         return None
     session.delete(row)
+    # Commit here, not in the caller: every callback path after this point can raise,
+    # and session_scope rolls back on error, which would resurrect the row and its
+    # verifier for a replay. The row stays readable because expire_on_commit=False.
+    session.commit()
     if row.expires_at < datetime.now(UTC):
         return None
     return row

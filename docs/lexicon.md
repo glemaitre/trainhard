@@ -147,7 +147,8 @@ fixes that: pick the word these tables give you, and never use a bare
 - **API key**: the `base64(uuid):secret` credential in `user_api_keys`, sent as
   `X-API-Key` or `Authorization: Bearer`. Only its argon2 hash is stored.
 - **OAuth state**: a single-use `auth_oauth_states` row that carries the
-  post-login redirect and an optional invitation token through the IDP round trip.
+  post-login redirect, an optional invitation token, and the PKCE verifier through
+  the IDP round trip.
 
 ## UI
 

@@ -104,8 +104,13 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   outage, an unreachable introspection endpoint or a JWKS miss on a cold cache, can
   also refuse the retried request while the SSO session is still valid, and then the
   automatic logout ends a live session.
-- **OAuth state is single-use and expiring.** A replayed or stale `state` stays a
-  400; it never degrades into "no state".
+- **OAuth state is single-use, and the consumption is durable before anything can
+  raise.** `pop_oauth_state` commits the delete itself, because every callback path
+  after it can raise (`Missing PKCE verifier`, a failed exchange) and
+  `session_scope` rolls back on error — a rolled-back delete would resurrect the
+  row and its verifier for a replay. A replayed or stale `state` stays a 400; it
+  never degrades into "no state". Expired rows are purged by the next
+  `save_oauth_state` instead of accumulating.
 - **PKCE binds the authorization code to the state it was issued for.** The verifier
   lives only on the `auth_oauth_states` row and dies with it, so a callback whose
   state has no verifier is a 400 (`Missing PKCE verifier`) rather than a code

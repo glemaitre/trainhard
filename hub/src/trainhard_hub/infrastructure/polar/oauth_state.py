@@ -20,6 +20,7 @@ def save_polar_oauth_state(
     athlete_id: UUID,
     user_id: UUID,
 ) -> None:
+    purge_expired_polar_oauth_states(session)
     session.merge(
         PolarOauthState(
             state=state,

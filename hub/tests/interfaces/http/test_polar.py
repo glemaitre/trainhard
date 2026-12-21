@@ -47,6 +47,34 @@ def test_polar_connect_returns_authorize_url(
     assert "redirect_uri=http%3A%2F%2Flocalhost%3A8000%2Foauth2%2Fcallback" in url
 
 
+def test_polar_connect_purges_expired_states(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from trainhard_hub.infrastructure.database.models import PolarOauthState
+
+    athlete_id = uuid.UUID(registered_user["owned_athlete_id"])
+    with session_scope() as sess:
+        sess.add(
+            PolarOauthState(
+                state="polar-expired",
+                athlete_id=athlete_id,
+                user_id=uuid.UUID(registered_user["id"]),
+                expires_at=datetime.now(UTC) - timedelta(minutes=1),
+            )
+        )
+
+    resp = client.get(
+        f"/api/athletes/{athlete_id}/polar/connect",
+        headers=_headers(registered_user),
+    )
+    assert resp.status_code == 200, resp.text
+
+    with session_scope() as sess:
+        assert sess.get(PolarOauthState, "polar-expired") is None
+
+
 def test_polar_callback_stores_token(
     client: TestClient, registered_user: dict[str, str], fake_polar: type
 ) -> None:
