@@ -1,0 +1,100 @@
+# Hub & Persistence
+
+The `trainhard_hub` application package: use cases, the Postgres schema, FIT blob
+storage, configuration, migrations, and the HTTP/CLI/SDK entry points. The import
+path is `trainhard_hub`; the product CLI is still `trainhard`.
+
+## Owns
+
+- **`common/config.py`:** `Settings` (frozen pydantic-settings), the TOML/env
+  layering, `Settings.load()`, `get_settings` / `reset_settings_cache`,
+  `require_secret_key`, `db_url`, `polar_configured`. Nothing else lives here.
+- **`domain/`:** `exceptions.py` (the `DomainError` family, which carries its own
+  `status_code`) and one package per use case — `identity`, `invitations`,
+  `athletes`, `workouts`, `planning`, `ingest`. No HTTP, no CLI, no route models.
+- **`infrastructure/database/`:** `models.py` (every table, the single source of
+  truth), `session.py` (`get_engine`, `reset_engine`, `session_scope`,
+  `init_schema`), `migrations/` (`env.py`, `unfinished.py`, `versions/`).
+- **`infrastructure/storage.py`:** the `FitFileStorage` protocol,
+  `DatabaseFitFileStorage`, `get_fit_storage`.
+- **`infrastructure/{crypto, oidc, auth, trainingpeaks, polar}/`:** secrets at
+  rest, the OIDC client, credential resolution, and the two external API clients.
+- **`interfaces/http/`:** `app.py` (`create_app`, `serve`), `deps.py` (request
+  dependencies), `errors.py` (`DomainError` → HTTP), `schemas.py` (response models
+  and shared authorization helpers), `routers/` (11 routers).
+- **`interfaces/cli/app.py`:** the Typer app — sub-apps `db`, `athletes`,
+  `power-curve`, `hr-curve`, `users`, `files`, plus `serve` and `sync`.
+- **`sdk.py`:** the HTTP-only notebook client (`Client`, `Ride`,
+  `NoFitFileError`). `api.py` and `cli.py` are compatibility shims.
+
+## How it works today
+
+1. **Layering by role:** `interfaces` → `domain` → `infrastructure`, with
+   `common` below all three. Nothing imports `interfaces` except the entry points.
+   `domain` importing `infrastructure` is the house style — use cases read ORM
+   models, open sessions, and call storage and the API clients. `infrastructure`
+   reaches back into `domain` only for `exceptions` and shared value types.
+2. **Configuration layering,** lowest priority first: `hub/config.local.toml`
+   (tracked, only when `TRAINHARD__ENV=local` *and* `TRAINHARD_CONFIG_FILE` is
+   unset), `hub/config.toml` (git-ignored), then `TRAINHARD__*` environment
+   variables nested with `__`. Secrets are `SecretStr`.
+3. **Schema:** 19 tables in `models.py`, grouped as identity (`users`,
+   `user_api_keys`, `auth_oauth_states`), workspace (`athletes`, `coach_athletes`,
+   `invitations`, `polar_oauth_states`), activity (`workouts`, `workout_files`,
+   `rides`, `ride_laps`, `ride_detected_laps`), curves (`ride_power_curve`,
+   `ride_hr_curve`), planning (`workout_session_templates`, `planned_workouts`,
+   `saved_routes`), thresholds (`athlete_threshold_events`), recovery
+   (`athlete_recovery_days`). JSON/JSONB columns hold upstream payloads
+   (`workouts.raw`, `rides.raw_session`, `ride_laps.raw_lap`, recovery `raw` and
+   `hypnogram`, `saved_routes.geometry`); anything queried is a real column.
+4. **One engine, one scope per request.** `session_scope()` commits on success,
+   rolls back on exception, and always closes. The engine is a lazily built
+   singleton with `expire_on_commit=False`. Route handlers take the session from
+   `Depends(get_session)`.
+5. **FIT bytes are one row.** `DatabaseFitFileStorage` puts bytes in
+   `workout_files.content` (BYTEA, TOAST-compressed) and sets `storage_backend` to
+   `db`; `get()` still falls back to `file_path` for legacy rows, and
+   `files migrate-to-db` copies those into the database
+   ([ADR 0002](../adr/2026-12-21-fit-blobs-in-postgres.md)).
+6. **Migrations** run from the repo-root `alembic.ini`, with the URL taken from
+   `Settings`. If any pending revision's `upgrade()` is still a stub, the whole
+   upgrade aborts before anything is applied; the API warns and starts on the old
+   schema, while CLI commands fail ([ADR 0007](../adr/2026-12-21-refuse-unfinished-migrations.md)).
+7. **Entry points:** `create_app()` builds FastAPI from settings (CORS from
+   `settings.cors`, one `DomainError` handler, 11 routers); the Typer app maps
+   domain exceptions to a one-line `error: …`; the SDK talks HTTP only and must
+   never import `domain` or `infrastructure`.
+
+## Invariants & protected boundaries
+
+- **`models.py` is the only schema definition.** Migrations describe how to reach
+  it; nothing else declares columns.
+- **Use `Depends(get_session)` in handlers.** Opening `session_scope()` inside a
+  route is a bug. Never create a second engine; use `get_engine` / `reset_engine`.
+- **Migrations are append-only and idempotent-safe.** One logical revision per
+  change, created with `pixi run alembic revision` (optionally `--autogenerate`)
+  so the id is a random Alembic hash — never invent or continue sequential ids —
+  and every revision needs a working `downgrade()`. Two migrations import domain
+  functions (`3703f44b9d76` → `workouts.templates`, `e2f8a1c04b39` →
+  `planning.saved_route.upsert_from_planned`), so editing those changes what an
+  old migration does on a fresh database.
+- **Log through `logging.getLogger(__name__)`**, never the root logger.
+- **CLI errors are one line.** Print `error: …` and exit 2; never let a
+  `RuntimeError` reach the user as a traceback.
+- **The SDK stays HTTP-only.** It must not import `domain` or `infrastructure`.
+
+## Key decisions & rejected alternatives ("Why we didn't do X")
+
+- **FIT blobs in Postgres instead of a per-sample table or plain files
+  ([ADR 0002](../adr/2026-12-21-fit-blobs-in-postgres.md)):** a ride is 10⁴–10⁵
+  samples nobody filters on, and filesystem-only storage loses data with no backup unit.
+- **Abort the whole upgrade on a stub revision instead of stamping it
+  ([ADR 0007](../adr/2026-12-21-refuse-unfinished-migrations.md)):** Alembic's
+  default would record a schema that does not exist.
+- **Layered TOML plus `TRAINHARD__*` env instead of one config file:** tracked
+  local defaults, git-ignored personal secrets, and per-deployment overrides
+  without touching the repo.
+- **A `FitFileStorage` protocol instead of calling the ORM directly:** an S3 or
+  filesystem backend stays a one-file change through `get_fit_storage()`.
+- **Compatibility shims (`api.py`, `cli.py`) instead of breaking import paths:**
+  existing scripts keep working while new code moves under `interfaces/`.
