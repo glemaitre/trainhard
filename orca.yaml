@@ -1,0 +1,12 @@
+# Orca workspace config: read from the repo root for every new workspace.
+# `setup` runs once per worktree; `defaultTabs` open one terminal per dev service.
+scripts:
+  setup: pixi install && pixi run ui-install
+
+defaultTabs:
+  - title: services
+    command: pixi run up && pixi run migrate
+  - title: api
+    command: pixi run api
+  - title: ui
+    command: pixi run ui
