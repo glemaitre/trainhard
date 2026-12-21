@@ -69,6 +69,9 @@ Each trap from the plan, and where it lives:
 
 ## Evidence
 
+Every block below is copied from a command run on this machine, except the lines that say
+they are a source reading from the adversarial review.
+
 ### 1. Discovery `issuer` from both hostnames
 
 ```console
@@ -78,6 +81,7 @@ authorization_endpoint     = http://localhost:9090/realms/trainhard/protocol/ope
 token_endpoint             = http://localhost:9090/realms/trainhard/protocol/openid-connect/token
 userinfo_endpoint          = http://localhost:9090/realms/trainhard/protocol/openid-connect/userinfo
 introspection_endpoint     = http://localhost:9090/realms/trainhard/protocol/openid-connect/token/introspect
+revocation_endpoint        = http://localhost:9090/realms/trainhard/protocol/openid-connect/revoke
 end_session_endpoint       = http://localhost:9090/realms/trainhard/protocol/openid-connect/logout
 
 $ docker exec <mail container> wget -qO- http://keycloak:8080/realms/trainhard/.well-known/openid-configuration
@@ -86,13 +90,15 @@ authorization_endpoint     = http://localhost:9090/realms/trainhard/protocol/ope
 token_endpoint             = http://keycloak:8080/realms/trainhard/protocol/openid-connect/token
 userinfo_endpoint          = http://keycloak:8080/realms/trainhard/protocol/openid-connect/userinfo
 introspection_endpoint     = http://keycloak:8080/realms/trainhard/protocol/openid-connect/token/introspect
+revocation_endpoint        = http://localhost:9090/realms/trainhard/protocol/openid-connect/revoke
 end_session_endpoint       = http://localhost:9090/realms/trainhard/protocol/openid-connect/logout
 ```
 
 The issuer is identical from both hostnames, so JWT `iss` validation works in both
-places. Under `hostname-backchannel-dynamic=true` the token, userinfo and introspection
-endpoints become internal while `authorization_endpoint` and `end_session_endpoint`
-stay public — this answers the "Open questions" entry in the plan.
+places. Under `hostname-backchannel-dynamic=true` the token, userinfo, introspection and
+JWKS endpoints follow the request host, while the issuer, `authorization_endpoint`,
+`revocation_endpoint` and `end_session_endpoint` stay on the public URL — this answers
+the "Open questions" entry in the plan.
 
 ### 2. Login, callback and provisioning end to end
 
@@ -161,11 +167,17 @@ $ curl -u trainhard-local:trainhard-local-secret -d token=$ACCESS \
 ```
 
 The audience rule, both directions — the same token (whose `aud` contains
-`trainhard-local`) introspected by a second confidential client that is not in `aud`:
+`trainhard-local`) introspected by a second confidential client that is not in `aud`
+(`poc-introspector`, created through the admin API for the probe and deleted after):
 
-```
-introspect as trainhard-local (in aud)      -> HTTP 200 {"active": true, ...}
-introspect as poc-introspector (not in aud) -> HTTP 200 {"active": false}
+```console
+$ pixi run python <probe>          # creates the client, then introspects with both
+
+=== D. introspection audience negative control ===
+aud: ['trainhard-local', 'account']
+introspect as trainhard-local: HTTP 200 {"exp": 1797894773, "iat": 1797891173, "auth_time": 1797891173, "jti": "onrtac:1e7a3463-973a-551c-cf48-34c36dc0db4d", "iss": "http://localhost:9090/realms/trainhard", "aud": ["trainhard-local", "account"], "sub": "dec0de00-1111-4222-8333-444455556666", "typ": "Bearer", "azp": "trainhard-local", "sid": "hwAExbqhfTQdXVcHxSzyn9K6", "acr": "1", "allowed-origins": ["http://localhost:5173"], "realm_access": {"roles": ["offline_access", "default-roles-trainhard", "uma_authorization"]}, "resource_access": {"account": {"roles": ["manage-account", "manage-account-links", "view-profile"]}}, "scope": "openid profile email", "email_verified": true, "name": "Dev User", "preferred_username": "dev@trainhard.local", "given_name": "Dev", "family_name": "User", "email": "dev@trainhard.local", "client_id": "trainhard-local", "username": "dev@trainhard.local", "token_type": "Bearer", "active": true}
+introspect as poc-introspector: HTTP 200 {"active": false}
+cleanup: poc-introspector deleted
 ```
 
 After the logout POST of item 5: `{"active": false}` for both the access and the refresh
@@ -236,8 +248,16 @@ KC-SERVICES0030: Full model import requested. Strategy: IGNORE_EXISTING
 Realm 'trainhard' already exists. Import skipped
 ```
 
-Editing `displayName` in the realm file and restarting did **not** change the live realm
-(it still reported `trainhard (dev)`), so a config edit needs a reset. The reset is to
+Editing `displayName` in the realm file to `trainhard (dev) CHANGED` and restarting did **not**
+change the live realm, so a config edit needs a reset. The live value, read from the admin API
+before and after that restart (the file was reverted afterwards):
+
+```console
+before: trainhard (dev)
+after restart with the edited file: trainhard (dev)
+```
+
+The reset is to
 drop this stack's volume and start again; it re-imports the file, keeps the fixed user id
 and leaves the shared stack alone:
 
@@ -267,14 +287,58 @@ docker compose -f docker/docker-compose.keycloak.yml up -d --wait
 
 ## Findings that contradict or refine the plan
 
-1. **The `offline_access` logout trap did not reproduce on 26.8.4.** The plan's decision 4
-   expects an offline-token logout to end only the offline session and leave the browser
-   SSO session alive. Observed instead: log in with `offline_access`, confirm silent
-   re-auth works and the refresh token has `typ: Offline`, POST the logout, then the next
-   authorization request asks for credentials. The offline logout ends the browser
-   session, so `offline_access` is harmless here (still worth dropping: Hydra needed it,
-   Keycloak does not, and it lengthens the refresh token). Re-check on the Keycloak
-   version the migration actually pins; this is one observation on one version.
+1. **The plan's `offline_access` concern is real, but not for the reason it gives.**
+   Decision 4 expects an offline-token logout to end only the offline session and leave the
+   browser SSO session alive. The logout does end the browser session: `LogoutEndpoint`
+   branches to `findOfflineUserSession`, and `AuthenticationManager` (26.8.4, lines
+   367-378) then removes the online session too (source reading from the adversarial
+   review, not re-derived here). The fresh-login step is weaker evidence than the review's
+   isolation: a fresh `offline_access` login has no separate online session to observe,
+   because `OAuth2GrantTypeBase` (lines 127-134) deletes the online session at code
+   exchange (source reading from the adversarial review). In my probe that step still
+   reproduced — the browser session was alive after the code exchange, so "silent re-auth
+   already fails before any logout" did not reproduce here — and with no refresh in
+   between, only the logout separates the last "alive" check from the login page (A1-A5):
+
+   ```console
+   === A. fresh login requesting offline_access ===
+   A1 silent re-auth BEFORE the code exchange: 302 with code (SSO session alive)
+   A2 refresh token typ: Offline
+   A3 silent re-auth AFTER the code exchange: 302 with code (SSO session alive)
+   A4 offline logout POST: 204
+   A5 silent re-auth after the offline logout: 200 login page (asks for credentials)
+   ```
+
+   The review's isolation, with an online and an offline session in the same browser
+   session (B1-B7):
+
+   ```console
+   === B. online session then offline_access in the same browser session ===
+   B1 silent re-auth after the online login: 302 with code (SSO session alive)
+   B2 second authorization request: 302 http://localhost:8000/api/auth/callback?state=b2&session_state=8eVmgAD0CKA6PB7Y2
+   B3 refresh token typ: Offline
+   B4 silent re-auth before the offline logout: 302 with code (SSO session alive)
+   B5 offline logout POST: 204
+   B6 silent re-auth after the offline logout: 200 login page (asks for credentials)
+   B7 refresh with the offline token: (400, "{'error': 'invalid_grant', 'error_description': 'Offline user session not found'}")
+   ```
+
+   **The real reason to drop `offline_access` is that an offline refresh token outlives the
+   SSO session** (`offlineSessionIdleTimeout`, 30 days). When the session ends somewhere
+   else — the account console, the admin API, SSO expiry — silent re-auth is gone while the
+   app's refresh cookie still mints tokens, which is the logout-defeating behaviour
+   decision 4 wants to avoid:
+
+   ```console
+   === C. offline token after the SSO session is gone ===
+   C1 silent re-auth before ending the session: 302 with code (SSO session alive)
+   C2 log out the online refresh token (session ends elsewhere): 204
+   C3 silent re-auth after that logout: 200 login page (asks for credentials)
+   C4 refresh with the offline token: (200, 'new access_token issued')
+   ```
+
+   Re-check on the Keycloak version the migration pins; these are single observations on
+   26.8.4.
 2. **The realm does not offer `offline_access` at all** once it is removed from the
    client's optional scopes: requesting it returns
    `error=invalid_scope` (`Invalid scopes: openid offline_access profile email`). The app
@@ -292,10 +356,28 @@ docker compose -f docker/docker-compose.keycloak.yml up -d --wait
    Registration therefore asks for more than the current flow, and `prompt=create` shows
    those fields. Decide in Phase 2 whether to relax the profile or to send them.
 4. **Two driver-level traps for anyone automating this.** Keycloak marks its cookies
-   `Secure` even over http; browsers send those on `http://localhost` (a secure context)
-   but `curl` and `httpx` do not, and the login POST then fails with
-   `Restart login cookie not found`. And Keycloak's redirect puts `code` **after**
-   `state` and `session_state`, so truncating the `Location` header hides it.
+   `Secure` even over http. curl 8.18 sends them to `http://localhost` and the login
+   completes; Python's `cookiejar` — and therefore `httpx` — does not, and the login POST
+   then fails with `Restart login cookie not found`:
+
+   ```console
+   $ curl -s -c /tmp/kcjar -o /tmp/kclogin.html "<authorization URL>"
+   $ sed 's/#HttpOnly_//' /tmp/kcjar | grep -v '^#' | awk '{print $1, $4, $6}'
+   localhost TRUE KC_RESTART
+   localhost TRUE KC_AUTH_SESSION_HASH
+   localhost TRUE AUTH_SESSION_ID
+
+   $ curl -s -b /tmp/kcjar -d username=dev@trainhard.local -d password=dev-password \
+       -d credentialId= "$FORM_ACTION" -o /dev/null -w 'HTTP %{http_code} -> %{redirect_url}\n'
+   HTTP 302 -> http://localhost:8000/api/auth/callback?state=curlprobe&session_state=w8tUhKICK6W9hY8jRkeSUKI2&iss=http%3A%2F%2Flocalhost%3A9090%2Frealms%2Ftrainhard&code=cbe54aab-8e68-91d8-fa7a-464c3b37f2b3.w8tUhKICK6W9hY8jRkeSUKI2.e27d6777-4e7e-473f-9316-086d08661e80
+
+   $ curl -s -d username=dev@trainhard.local -d password=dev-password -d credentialId= \
+       "$FORM_ACTION" | grep -o 'Restart login cookie not found'
+   Restart login cookie not found
+   ```
+
+   And Keycloak's redirect puts `code` **after** `state` and `session_state`, so
+   truncating the `Location` header hides it.
 5. **Open question answered:** with `hostname-backchannel-dynamic=true`, discovery fetched
    from the internal hostname keeps the public `issuer` and `authorization_endpoint` and
    only rewrites the backchannel endpoints (item 1). The `idp_internal_base_url` rewrite
