@@ -46,8 +46,8 @@ async function parseError(resp: Response, method: string, path: string): Promise
 }
 
 // Shared in-flight refresh: the refresh token is single-use, and a second use trips
-// Hydra's reuse detection, which revokes the whole token family. Parallel 401s must
-// spend it once.
+// Keycloak's reuse detection, which revokes the whole token family. Parallel 401s
+// must spend it once.
 let refreshInFlight: Promise<Response> | null = null;
 
 // Raw fetch, not fetchAuthed: refreshing the refresh call would recurse.

@@ -6,13 +6,12 @@ platforms = ["osx-arm64", "linux-64"]
 version = "0.1.0"
 
 [tasks]
-compose = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.ory.yml"
+compose = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.keycloak.yml"
 up = "bash docker/scripts/up.sh"
-down = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.ory.yml down --remove-orphans"
-clean = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.ory.yml down --remove-orphans --volumes --rmi local"
-logs = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.ory.yml logs -f --tail 100"
-ps = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.ory.yml ps -a"
-ory-prepare = "test -f docker/ory/dev-user.json || cp docker/ory/dev-user.sample.json docker/ory/dev-user.json"
+down = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.keycloak.yml down --remove-orphans"
+clean = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.keycloak.yml down --remove-orphans --volumes --rmi local"
+logs = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.keycloak.yml logs -f --tail 100"
+ps = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.keycloak.yml ps -a"
 
 trainhard = "python -m trainhard_hub"
 alembic = "alembic"

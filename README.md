@@ -12,7 +12,7 @@ The **library** has no FastAPI, database, or TrainingPeaks dependency. Install i
 
 The **hub** pulls TrainingPeaks athletes' workouts and recorded files into local PostgreSQL for offline analysis. It uses `trainhard` to parse FIT/GPX and to compute ride statistics. The product CLI is still named `trainhard` (`pixi run trainhard …`); that entry point lives in `trainhard_hub`.
 
-Local development runs **supporting services in Docker Compose** (app Postgres, Mailpit, Ory Kratos, Ory Hydra, and the Kratos self-service UI). The API and Vue app run on the host with pixi.
+Local development runs **supporting services in Docker Compose** (app Postgres, Mailpit, and Keycloak, which owns identities and issues tokens). The API and Vue app run on the host with pixi.
 
 ## Library (`trainhard`)
 
@@ -42,14 +42,10 @@ API reference and gallery examples live in the library docs (`pixi run docs`). T
 # 1. Install env (one-time)
 pixi install
 
-# 2. Optional Kratos dev user (copied automatically by `pixi run up` if missing)
-pixi run ory-prepare
-# Edit docker/ory/dev-user.json if you want a different email/password.
-
-# 3. Optional secrets: copy hub/config.sample.toml to hub/config.toml
+# 2. Optional secrets: copy hub/config.sample.toml to hub/config.toml
 #    (git-ignored). Local defaults live in hub/config.local.toml.
 
-# 4. Optional: install git hooks (ruff, prettier, eslint, stylelint, vue-tsc)
+# 3. Optional: install git hooks (ruff, prettier, eslint, stylelint, vue-tsc)
 pixi run pre-commit install
 ```
 
@@ -59,7 +55,7 @@ lint needs `pixi run ui-install`.
 ## Daily usage (hub)
 
 ```bash
-# Start supporting containers (Postgres :5435, Hydra :4444, Kratos UI :4455, Mailpit :8025)
+# Start supporting containers (Postgres :5435, Keycloak :9090, Mailpit :8025)
 pixi run up
 
 # Start the API and UI on the host
@@ -196,8 +192,9 @@ pixi run trainhard files migrate-to-db --delete-source   # remove disk copies af
 
 ## Auth notes
 
-App login is OAuth2/OIDC via Ory Hydra (Kratos owns passwords). The API sets
-`HttpOnly` cookies after `/api/auth/callback`. Create API keys at
+App login is OAuth2/OIDC via Keycloak, with PKCE. `pixi run up` imports the
+`trainhard` realm with a fixed dev user, `dev@trainhard.local` / `dev-password`.
+The API sets `HttpOnly` cookies after `/api/auth/callback`. Create API keys at
 `/coach/profile` for the Python SDK (`Client(api_key=...)` or
 `TRAINHARD_API_KEY`).
 

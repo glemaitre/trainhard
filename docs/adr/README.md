@@ -24,6 +24,7 @@ Consequences).
 | [0005 · 2026-12-21: Ory OIDC and API keys](2026-12-21-ory-oidc-and-api-keys.md)            | Hydra/Kratos for browser login, plus local argon2-hashed API keys for scripts.                             |
 | [0006 · 2026-12-21: Date-effective thresholds](2026-12-21-date-effective-threshold-history.md) | FTP/MAP/HRmax are a dated history; the athlete row holds only a cache of the latest event.                 |
 | [0007 · 2026-12-21: Refuse unfinished migrations](2026-12-21-refuse-unfinished-migrations.md) | One stub `upgrade()` aborts the whole pending upgrade, so nothing is stamped.                            |
+| [0008 · 2026-12-21: Keycloak OIDC and API keys](2026-12-21-keycloak-oidc-and-api-keys.md)   | Keycloak owns identities and tokens for browser login, plus local argon2-hashed API keys for scripts.     |
 
 ## Add an ADR
 

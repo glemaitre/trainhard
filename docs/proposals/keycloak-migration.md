@@ -1,7 +1,7 @@
 # Keycloak identity provider
 
-Status: **Accepted.** The Phase 1 gate passed (PR #17). Phase 2 is in review; Phases
-3-5 follow.
+Status: **Accepted.** Phases 1-3 landed (PR #17, #20, #21, and the dev-stack PR):
+Keycloak is the default dev stack. Phase 4 (decommission Ory) is the next ticket.
 
 Replaces the Ory stack that [Auth & Access](../architecture/auth-and-access.md)
 describes today, and would supersede [ADR 0005](../adr/2026-12-21-ory-oidc-and-api-keys.md).
@@ -179,11 +179,11 @@ lifetimes, registration, a dev user with a fixed id). Point a local
 Delete `docker/docker-compose.ory.yml` and `docker/ory/`, and drop the Ory volume
 reference. Keep the Kratos database until the change has soaked.
 
-### 5. Hardening (separate PRs)
+### 5. Hardening (done)
 
-- PKCE. Needs a verifier column on `auth_oauth_states`, so it is a schema change;
-  the verifier is stored on the state row and replayed at the token endpoint.
-- Refresh-then-retry on 401 in the UI, which would allow a shorter access token TTL.
+- PKCE (#21). The verifier lives on the `auth_oauth_states` row and is replayed at
+  the token endpoint.
+- Refresh-then-retry on 401 in the UI (#15).
 
 ## Documentation obligations
 

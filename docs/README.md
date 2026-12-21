@@ -21,7 +21,7 @@ READMEs and `trainhard/doc/` stay the human-facing setup and API reference.
                                         │                   planning, workouts, ingest
                                         └─ infrastructure   Postgres ORM + Alembic, BYTEA
                                                             FIT storage, TrainingPeaks,
-                                                            Polar, Ory OIDC, Fernet
+                                                            Polar, Keycloak OIDC, Fernet
                                         │
         Postgres :5435 ◀────────────────┘──▶ tpapi.trainingpeaks.com · Polar AccessLink
                                         │
@@ -39,7 +39,7 @@ The six maps, each owning one subsystem:
   and the test fakes.
 - [Planning & Alignment](architecture/planning-and-alignment.md) — the ride-type
   catalog, frozen snapshots, date-effective thresholds, plan matching, detected laps.
-- [Auth & Access](architecture/auth-and-access.md) — Ory Hydra/Kratos, cookies,
+- [Auth & Access](architecture/auth-and-access.md) — Keycloak OIDC, cookies,
   API keys, invitations, workspace authorization, secrets at rest.
 - [UI & Shell](architecture/ui-and-shell.md) — routing and guards, the api client,
   dumb components, theme tokens, the playground, Vitest.
@@ -51,8 +51,8 @@ these are **not current truth** — they describe work that has not been done, a
 are folded into the affected map and then deleted once implemented. See
 [`proposals/`](proposals/README.md).
 
-- [Keycloak identity provider](proposals/keycloak-migration.md) — replace the Ory
-  stack; proposed, gated on a proof of concept.
+- [Keycloak identity provider](proposals/keycloak-migration.md) — Phases 1-3 landed
+  (Keycloak is the default stack); Phase 4 (decommission Ory) is pending.
 
 ## Data flow of one sync
 
@@ -77,7 +77,7 @@ are folded into the affected map and then deleted once implemented. See
 - `trainhard/` — standalone library, import `trainhard`. Rules: [`../trainhard/AGENTS.md`](../trainhard/AGENTS.md).
 - `hub/` — application package, import `trainhard_hub`, CLI `trainhard`. Rules: [`../hub/AGENTS.md`](../hub/AGENTS.md).
 - `ui/` — Vue 3 + TypeScript + Vite app. Rules: [`../ui/AGENTS.md`](../ui/AGENTS.md).
-- `docker/` — Compose files for app Postgres, Mailpit, and the Ory stack, plus the
+- `docker/` — Compose files for app Postgres, Mailpit, and Keycloak, plus the
   `up.sh` provisioning script and the API/UI container images.
 - `data/` — legacy on-disk FIT root, kept only for `files migrate-to-db`.
 - `orca.yaml` — Orca workspace setup, dev tabs, and the per-workspace VM recipe.
@@ -91,7 +91,7 @@ is the source of truth. Do not add a `justfile` or a second task runner.
 | Task                                             | Does                                                                                          |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | `pixi install`                                   | Create the environment (once per worktree; `orca.yaml` does it on setup)                        |
-| `pixi run up` / `down` / `clean`                  | Start / stop / wipe the Compose stack (app Postgres, Mailpit, Ory)                              |
+| `pixi run up` / `down` / `clean`                  | Start / stop / wipe the Compose stack (app Postgres, Mailpit, Keycloak)                        |
 | `pixi run migrate`                                | `python -m trainhard_hub db init` — Alembic to head                                             |
 | `pixi run api`                                    | FastAPI on `127.0.0.1:8000`                                                                     |
 | `pixi run ui` / `ui-build` / `ui-test` / `ui-install` | Vite dev server / production build / vitest / `npm install`                                 |
@@ -168,7 +168,7 @@ across tests and runs: use unique emails and ids, or clean up the fixed fake ids
 with an autouse fixture. Reuse the fixtures (`client`, `session`, `test_config`,
 `make_user`, `registered_user`, `fake_tp`, `fake_polar`) instead of new ones.
 `fake_tp` / `fake_polar` monkeypatch both the router and the ingest module, so
-**no test reaches the network**. Tests marked `ory` need the local Ory stack.
+**no test reaches the network**. Tests marked `keycloak` need the local Keycloak stack.
 Prefer `pytest -k …` while iterating; run the full suite before a PR.
 
 **A skip is not a pass.** The `engine` fixture skips the whole DB-backed suite
@@ -201,10 +201,10 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   belongs under `interfaces/`.
 - **Realm import is skip-if-exists.** `docker/keycloak/trainhard-realm.json` only
   reaches an empty Keycloak database, so a realm change (for example
-  `pkce.code.challenge.method: S256`) needs
-  `docker compose -p trainhard-keycloak -f docker/docker-compose.keycloak.yml down -v`
-  before `up -d --wait`. Without the `-v` the running realm keeps the old settings
-  and silently does not enforce the change.
+  `pkce.code.challenge.method: S256`) needs the Keycloak volume dropped — `pixi run
+  down` then `docker volume rm trainhard-dev_keycloak-postgres-data` — before
+  `pixi run up`. Without that the running realm keeps the old settings and silently
+  does not enforce the change.
 
 ## Known limits
 
@@ -218,7 +218,7 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   28-day windows.
 - **Network integrations are only proven against fakes.** No test touches the real
   TP or Polar API, so an upstream payload change is first noticed by a user.
-  `pytest.mark.ory` covers the local OIDC stack only.
+  `pytest.mark.keycloak` covers the local OIDC stack only.
 - **A skip is not a pass.** A missing Postgres or a pending stub revision turns the
   whole hub suite green without running it (see Tests above).
 - **The stub-migration guard fails open on the API.** One pending revision whose
@@ -239,16 +239,16 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   when introspection errors or is unreachable, and a JWKS miss on a cold cache is a
   401 too, so the UI's automatic logout can end a session that was still valid.
 - **The hub sends no email.** Invitation links are copied by hand, so an invitation
-  expires unnoticed if nobody passes it on. Kratos's own recovery and verification
-  codes *do* go through its SMTP courier, which is Mailpit in dev.
+  expires unnoticed if nobody passes it on. Keycloak's own recovery and verification
+  emails *do* go through its SMTP server, which is Mailpit in dev.
 - **Alignment work is compute-heavy but cached** by `rides.layout_fingerprint`; a
   prescription or threshold change forces a recompute at sync or on `/track`.
 - **The UI has no shared store.** Cross-view state needs a new composable under
   `views/`, and every new API shape must be typed in `lib/api.ts` by hand.
 - **The refresh-on-401 guard is per page, not per session.** `refreshInFlight` in
   `ui/src/lib/auth.ts` is module state, so two browser tabs that hit an expired
-  access token still race the single-use token. Hydra's reuse detection revokes the
-  whole token family, signing out every tab on that session rather than just the
+  access token still race the single-use token. Keycloak's reuse detection revokes
+  the whole token family, signing out every tab on that session rather than just the
   racer, and because overlapping refreshes can both return 200 the browser may keep
   a dead token and get signed out up to one access-token TTL later. A shorter access
   token TTL is safe within one tab, not across tabs.

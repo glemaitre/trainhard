@@ -139,11 +139,12 @@ fixes that: pick the word these tables give you, and never use a bare
 
 ## Access
 
-- **web session**: an OIDC sign-in against Ory Hydra, carried by the
+- **web session**: an OIDC sign-in against Keycloak, carried by the
   `access_token` / `refresh_token` HttpOnly cookies. Not a ride, and not a
   SQLAlchemy session.
-- **access token** / **refresh token**: the Hydra-issued JWTs in those cookies.
-  The access token is introspected against Hydra's admin API on every request.
+- **access token** / **refresh token**: the Keycloak-issued JWTs in those cookies.
+  The access token is introspected against Keycloak's introspection endpoint on
+  every request.
 - **API key**: the `base64(uuid):secret` credential in `user_api_keys`, sent as
   `X-API-Key` or `Authorization: Bearer`. Only its argon2 hash is stored.
 - **OAuth state**: a single-use `auth_oauth_states` row that carries the

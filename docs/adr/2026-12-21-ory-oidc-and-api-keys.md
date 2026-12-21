@@ -1,6 +1,6 @@
 # 0005. Ory OIDC for the browser, API keys for scripts
 
-Status: Accepted
+Status: Superseded by 2026-12-21-keycloak-oidc-and-api-keys.md
 
 ## Context
 
