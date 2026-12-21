@@ -1,0 +1,55 @@
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-lib:
+    name: Library
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          pixi-version: v0.87.0
+          locked: true
+      - name: Run library tests
+        run: pixi run test-lib
+
+  test-hub:
+    name: Hub
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          pixi-version: v0.87.0
+          locked: true
+      - name: Start test services
+        run: pixi run up
+      - name: Run hub tests
+        run: pixi run test
+      - name: Stop test services
+        if: always()
+        run: pixi run down
+
+  test-ui:
+    name: UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          pixi-version: v0.87.0
+          locked: true
+      - name: Install UI dependencies
+        run: pixi run ui-install
+      - name: Run UI tests
+        run: pixi run ui-test
