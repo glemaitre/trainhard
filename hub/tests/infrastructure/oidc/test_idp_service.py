@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import re
 import time
 from html import unescape
@@ -163,7 +164,11 @@ def test_end_idp_session_posts_the_refresh_token(
     idp_service.end_idp_session(test_config, refresh_token="refresh-1")
     assert seen["url"] == f"{_REALM}/protocol/openid-connect/logout"
     assert seen["refresh_token"] == "refresh-1"
-    assert seen["auth"].startswith("Basic ")
+    credentials = (
+        f"{test_config.idp.client_id.get_secret_value()}:"
+        f"{test_config.idp.client_secret.get_secret_value()}"
+    )
+    assert seen["auth"] == f"Basic {base64.b64encode(credentials.encode()).decode()}"
 
 
 def test_authorization_url_uses_prompt_create(test_config: Settings, discovered) -> None:

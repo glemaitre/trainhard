@@ -229,6 +229,9 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
 - **Disable is not a session kill in Keycloak.** Introspection returns `active:
   false` for a disabled user, but re-enabling the user makes their old, unexpired
   tokens active again; the sessions are not deleted by the disable.
+- **A provider outage can end a live SSO session.** `token_is_active` fails closed
+  when introspection errors or is unreachable, and a JWKS miss on a cold cache is a
+  401 too, so the UI's automatic logout can end a session that was still valid.
 - **The hub sends no email.** Invitation links are copied by hand, so an invitation
   expires unnoticed if nobody passes it on. Kratos's own recovery and verification
   codes *do* go through its SMTP courier, which is Mailpit in dev.

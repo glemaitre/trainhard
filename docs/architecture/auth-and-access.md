@@ -81,7 +81,10 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   (`athletes.polar_access_token_encrypted`) are Fernet-encrypted with
   `[encryption].key`; `require_secret_key()` fails loudly when it is missing.
 - **Never leak which check failed.** All credential failures return the same
-  message, and the token is never logged.
+  message, and the token is never logged. That one 401 also covers an unknown
+  signing key and a JWKS outage: separating those would leak which check failed,
+  and the key set is cached for 300 s, so an outage normally only matters on a cold
+  cache.
 - **Logout ends the Keycloak SSO session before revoking the tokens.** The
   server-to-server POST needs the `refresh_token` cookie; without it nothing ends
   the SSO session, since there is no service account and no `id_token_hint`.
@@ -89,9 +92,12 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   client (the account console) shares it, so the order matters.
 - **The automatic 401 logout ends the SSO session too.** Deliberate, not a side
   effect: after the UI refresh change `fetchAuthed` reaches logout only when the
-  refresh token itself is rejected or a fresh access token is still refused, so the
-  session is already dead. The earlier guard keyed off decoding the access token,
-  which skipped the session end exactly when that token had expired.
+  refresh is rejected or the retried request is still refused. That normally means
+  the session is gone — the earlier guard keyed off decoding the access token, which
+  skipped the session end exactly when that token had expired — but a provider
+  outage, an unreachable introspection endpoint or a JWKS miss on a cold cache, can
+  also refuse the retried request while the SSO session is still valid, and then the
+  automatic logout ends a live session.
 - **OAuth state is single-use and expiring.** A replayed or stale `state` stays a
   400; it never degrades into "no state".
 - **Cookies are `HttpOnly`,** so the SPA never reads the token; browser calls need

@@ -82,9 +82,11 @@ Keycloak's source. Several are places where the obvious approach is wrong.
    ends the SSO session, since there is no service account and no `id_token_hint`.
    Decision: the automatic 401 logout ends the session too. After the UI refresh
    change, `fetchAuthed` reaches logout only when the refresh token itself is
-   rejected or a fresh access token is still refused, so the session is already
-   dead; the old guard keyed off decoding the access token and so skipped the end
-   exactly when that token had expired.
+   rejected or the retried request is still refused. That normally means the session
+   is gone, and the old guard keyed off decoding the access token and so skipped the
+   end exactly when that token had expired; but a provider outage can also refuse a
+   request while the session is still valid, and then the automatic logout ends a
+   live session ([known limit](../README.md)).
 
 6. **Token validation is mandatory, not hardening.** Pin RS256, verify the audience
    against the client id, and require `typ == "Bearer"`. The `typ` check is what
@@ -99,8 +101,9 @@ Keycloak's source. Several are places where the obvious approach is wrong.
    leave revoked or logged-out tokens valid until expiry, and
    `hub/tests/infrastructure/oidc/test_idp_service.py` asserts revoked tokens are
    rejected. Keep introspection, take the endpoint from discovery, and authenticate
-   as the confidential client. The current fail-open when `idp.admin_url` is empty
-   must become fail-closed. Introspection answers for more than access tokens — it
+   as the confidential client. `token_is_active` must fail closed when discovery has
+   no `introspection_endpoint`; it returned `True` before, which accepted any
+   correctly signed token. Introspection answers for more than access tokens — it
    reports the ID token and the refresh token as active too — so it cannot be the
    only check. Disable is not a session kill either: re-enabling a user makes their
    old, unexpired tokens active again.
