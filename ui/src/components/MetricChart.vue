@@ -1,0 +1,563 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { Line } from "vue-chartjs";
+import {
+  CategoryScale,
+  type Chart as ChartType,
+  Chart as ChartJS,
+  Filler,
+  LinearScale,
+  LineElement,
+  PointElement,
+  type Plugin,
+  Title,
+  Tooltip,
+  type TooltipItem,
+} from "chart.js";
+import { useTheme } from "../composables/useTheme";
+import { fmtChartDistance, fmtChartTime } from "../lib/metrics";
+import { readThemeToken, type ThemeToken } from "../lib/theme";
+import { forwardFill, interpolateAt } from "../lib/track";
+import ChartAxisToggle, { type ChartXDomain } from "./ChartAxisToggle.vue";
+import ChartLegendSelect from "./ChartLegendSelect.vue";
+import { CHART_SELECTOR_BAR_GAP, CHART_SELECTOR_BAR_PADDING } from "./ChartSelectorBar.vue";
+import ChartSelectorBar from "./ChartSelectorBar.vue";
+import ChartSeriesToggle, { type ChartSeriesToggleItem } from "./ChartSeriesToggle.vue";
+import FloatingTooltip from "./FloatingTooltip.vue";
+
+ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Title, Tooltip, Filler);
+
+const props = withDefaults(
+  defineProps<{
+    title: string;
+    /** Optional note behind an info glyph next to the legend title. */
+    hint?: string;
+    colorToken: ThemeToken;
+    fillColorToken: ThemeToken;
+    unit?: string;
+    xs: number[];
+    /** Cumulative metres, aligned with `xs`. Overlay and range stay in seconds. */
+    distanceXs?: (number | null)[];
+    ys: (number | null)[];
+    totalDuration: number;
+    range: { start: number; end: number } | null;
+    /** Hide interval cursors when the chart is informational only. */
+    selectable?: boolean;
+    fill?: boolean;
+    height?: number;
+    overlayXs?: number[];
+    overlayYs?: (number | null)[];
+    overlayLabel?: string;
+    overlayScore?: number | null;
+    overlayColorToken?: ThemeToken;
+  }>(),
+  {
+    fill: false,
+    height: 160,
+    selectable: true,
+    unit: "",
+    overlayLabel: "Block layout",
+    overlayColorToken: "--content-primary",
+  }
+);
+
+const emit = defineEmits<{
+  hover: [t: number | null];
+  "update:range": [value: { start: number; end: number } | null];
+  /** Plot-area insets in px, measured from this component's own box. */
+  "plot-area": [insets: { left: number; right: number }];
+}>();
+
+const xDomain = defineModel<ChartXDomain>("xDomain", { default: "distance" });
+
+const { resolved } = useTheme();
+
+const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
+const root = ref<HTMLDivElement | null>(null);
+const chartLeftPx = ref(0);
+const chartRightInsetPx = ref(0);
+const chartTopPx = ref(0);
+const chartBottomInsetPx = ref(0);
+const overlay = ref<HTMLDivElement | null>(null);
+const dragging = ref<"start" | "end" | null>(null);
+const visibleSeries = ref(["measured", "planned"]);
+
+const effectiveRange = computed(() => props.range ?? { start: 0, end: props.totalDuration });
+const filledDistance = computed(() =>
+  props.distanceXs?.length === props.xs.length ? forwardFill(props.distanceXs) : []
+);
+const hasDistance = computed(() => (props.distanceXs ?? []).some((value) => value != null));
+const plottingDistance = computed(() => xDomain.value === "distance" && hasDistance.value);
+const totalDistance = computed(() => filledDistance.value.at(-1) ?? 0);
+const axisSpan = computed(() =>
+  plottingDistance.value ? totalDistance.value : props.totalDuration
+);
+const hasOverlay = computed(() => Boolean(props.overlayXs?.length && props.overlayYs?.length));
+const legendItems = computed<ChartSeriesToggleItem[]>(() => [
+  {
+    value: "measured",
+    label: `Measured ${props.title.toLowerCase()}`,
+    color: `var(${props.colorToken})`,
+  },
+  ...(hasOverlay.value
+    ? [
+        {
+          value: "planned",
+          label: `${props.overlayLabel}${
+            props.overlayScore == null ? "" : ` (r = ${props.overlayScore.toFixed(2)})`
+          }`,
+          color: `var(${props.overlayColorToken})`,
+          shape: "dashed" as const,
+        },
+      ]
+    : []),
+]);
+
+function onSelectorBarHeight(px: number) {
+  selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
+}
+
+// Chart.js only accepts literal colors, so tokens are resolved when the config
+// is built. Touching `resolved` makes the reads re-run on a live theme switch.
+const chartTheme = computed(() => {
+  void resolved.value;
+  return {
+    color: readThemeToken(props.colorToken),
+    fill: readThemeToken(props.fillColorToken),
+    overlay: readThemeToken(props.overlayColorToken),
+    grid: readThemeToken("--data-grid"),
+    gridSubtle: readThemeToken("--data-grid-subtle"),
+  };
+});
+
+function plotXAtTime(t: number): number {
+  if (!plottingDistance.value) return t;
+  return interpolateAt(props.xs, filledDistance.value, t) ?? 0;
+}
+
+function timeAtPlotX(x: number): number {
+  if (!plottingDistance.value) return x;
+  return interpolateAt(filledDistance.value, props.xs, x) ?? 0;
+}
+
+function samplePlotX(index: number): number {
+  return plottingDistance.value ? filledDistance.value[index] : props.xs[index];
+}
+
+function formatAxis(value: number | string): string {
+  return plottingDistance.value ? fmtChartDistance(value) : fmtChartTime(value);
+}
+
+/** Value of the curve between two samples, so a filled area ends on the cursor. */
+function valueAt(t: number): number | null {
+  for (let i = 0; i < props.xs.length - 1; i++) {
+    if (t < props.xs[i] || t > props.xs[i + 1]) continue;
+    const from = props.ys[i];
+    const to = props.ys[i + 1];
+    if (from == null || to == null) return from ?? to ?? null;
+    const span = props.xs[i + 1] - props.xs[i];
+    if (span <= 0) return from;
+    return from + ((to - from) * (t - props.xs[i])) / span;
+  }
+  return null;
+}
+
+const selectedArea = computed(() => {
+  if (!props.range) return [];
+  const { start, end } = props.range;
+  const inside = props.xs
+    .map((t, i) => ({ x: samplePlotX(i), y: props.ys[i], t }))
+    .filter((point) => point.t > start && point.t < end)
+    .map(({ x, y }) => ({ x, y }));
+  return [
+    { x: plotXAtTime(start), y: valueAt(start) },
+    ...inside,
+    { x: plotXAtTime(end), y: valueAt(end) },
+  ];
+});
+
+const chartData = computed(() => ({
+  datasets: [
+    {
+      label: `${props.title} selection`,
+      data: selectedArea.value,
+      borderColor: "transparent",
+      backgroundColor: chartTheme.value.fill,
+      fill: "origin" as const,
+      pointRadius: 0,
+      borderWidth: 0,
+      tension: 0.25,
+      hidden: !visibleSeries.value.includes("measured"),
+    },
+    {
+      label: props.title,
+      data: props.xs.map((_, i) => ({ x: samplePlotX(i), y: props.ys[i] })),
+      borderColor: chartTheme.value.color,
+      backgroundColor: props.fill ? chartTheme.value.fill : "transparent",
+      fill: props.fill,
+      pointRadius: 0,
+      borderWidth: 1.5,
+      tension: 0.25,
+      spanGaps: true,
+      hidden: !visibleSeries.value.includes("measured"),
+    },
+    ...(props.overlayXs?.length && props.overlayYs?.length
+      ? [
+          {
+            label: props.overlayLabel,
+            data: props.overlayXs.map((t, i) => ({
+              x: plotXAtTime(t),
+              y: props.overlayYs![i],
+            })),
+            borderColor: chartTheme.value.overlay,
+            backgroundColor: "transparent",
+            fill: false,
+            pointRadius: 0,
+            borderWidth: 1.5,
+            borderDash: [6, 4],
+            stepped: "before" as const,
+            tension: 0,
+            spanGaps: false,
+            // Chart.js paints datasets from the highest order down, so the
+            // targets stay legible over the measured curve.
+            order: -1,
+            hidden: !visibleSeries.value.includes("planned"),
+          },
+        ]
+      : []),
+  ],
+}));
+
+const options = computed(() => ({
+  responsive: true,
+  maintainAspectRatio: false,
+  animation: false as const,
+  interaction: { mode: "index" as const, intersect: false },
+  // Keeps the plot clear of the corner legend, which overhangs the frame.
+  layout: { padding: { top: selectorBarHeight.value } },
+  onHover: (_event: unknown, elements: { index: number }[]) => {
+    if (elements.length === 0) return;
+    const idx = elements[0].index;
+    const dp = props.xs[idx];
+    if (typeof dp === "number") emit("hover", dp);
+  },
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      callbacks: {
+        title: (items: TooltipItem<"line">[]) => formatAxis(items[0].parsed.x ?? 0),
+        label: (ctx: TooltipItem<"line">) => {
+          const label = ctx.datasetIndex === 2 ? props.overlayLabel : props.title;
+          return ctx.parsed.y == null
+            ? `${label}: —`
+            : `${label}: ${ctx.parsed.y.toFixed(1)} ${props.unit}`.trim();
+        },
+      },
+      filter: (item: TooltipItem<"line">) => item.datasetIndex === 1 || item.datasetIndex === 2,
+    },
+  },
+  scales: {
+    x: {
+      type: "linear" as const,
+      bounds: "data" as const,
+      title: { display: false },
+      grid: { color: chartTheme.value.gridSubtle },
+      ticks: {
+        callback: (v: number | string) => formatAxis(v),
+        maxTicksLimit: 8,
+      },
+    },
+    y: {
+      title: { display: !!props.unit, text: props.unit },
+      grid: { color: chartTheme.value.grid },
+    },
+  },
+}));
+
+const captureLayout: Plugin<"line"> = {
+  id: "capture-metric-chart-layout",
+  afterLayout(chart: ChartType<"line">) {
+    const area = chart.chartArea;
+    chartLeftPx.value = area.left;
+    chartRightInsetPx.value = chart.width - area.right;
+    chartTopPx.value = area.top;
+    chartBottomInsetPx.value = chart.height - area.bottom;
+    reportPlotArea(chart);
+  },
+};
+const chartPlugins = [captureLayout];
+
+/** Where the plot area sits inside this component, so callers can line a
+ * time-axis strip up with the chart's x-axis. */
+let reportedPlotArea = { left: -1, right: -1 };
+
+function reportPlotArea(chart: ChartType<"line">) {
+  const box = root.value?.getBoundingClientRect();
+  if (!box || box.width <= 0) return;
+  const canvas = chart.canvas.getBoundingClientRect();
+  const left = Math.round(canvas.left - box.left + chart.chartArea.left);
+  const right = Math.round(box.right - canvas.right + (chart.width - chart.chartArea.right));
+  if (left === reportedPlotArea.left && right === reportedPlotArea.right) return;
+  reportedPlotArea = { left, right };
+  emit("plot-area", reportedPlotArea);
+}
+
+function pct(time: number): number {
+  if (axisSpan.value <= 0) return 0;
+  return Math.max(0, Math.min(100, (plotXAtTime(time) / axisSpan.value) * 100));
+}
+
+function emitRange(start: number, end: number) {
+  const next = start <= 0.5 && end >= props.totalDuration - 0.5 ? null : { start, end };
+  emit("update:range", next);
+}
+
+function moveCursor(which: "start" | "end", time: number) {
+  const current = effectiveRange.value;
+  const minSpan = Math.max(1, props.totalDuration * 0.005);
+  if (which === "start") {
+    emitRange(Math.max(0, Math.min(time, current.end - minSpan)), current.end);
+  } else {
+    emitRange(
+      current.start,
+      Math.min(props.totalDuration, Math.max(time, current.start + minSpan))
+    );
+  }
+}
+
+function startDrag(which: "start" | "end", event: MouseEvent) {
+  event.preventDefault();
+  event.stopPropagation();
+  dragging.value = which;
+  window.addEventListener("mousemove", onDrag);
+  window.addEventListener("mouseup", endDrag);
+}
+
+function onDrag(event: MouseEvent) {
+  if (!dragging.value || !overlay.value) return;
+  const rect = overlay.value.getBoundingClientRect();
+  if (rect.width <= 0) return;
+  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+  moveCursor(dragging.value, timeAtPlotX(ratio * axisSpan.value));
+}
+
+function onCursorKey(which: "start" | "end", event: KeyboardEvent) {
+  const current = effectiveRange.value[which];
+  const step = Math.max(1, props.totalDuration * 0.005);
+  let next: number | null = null;
+  if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = current - step;
+  else if (event.key === "ArrowRight" || event.key === "ArrowUp") next = current + step;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = props.totalDuration;
+  if (next == null) return;
+  event.preventDefault();
+  moveCursor(which, next);
+}
+
+function endDrag() {
+  dragging.value = null;
+  window.removeEventListener("mousemove", onDrag);
+  window.removeEventListener("mouseup", endDrag);
+}
+
+onBeforeUnmount(endDrag);
+
+watch(
+  hasDistance,
+  (ok) => {
+    if (!ok && xDomain.value === "distance") xDomain.value = "time";
+  },
+  { immediate: true }
+);
+</script>
+
+<template>
+  <div
+    ref="root"
+    class="metric-chart"
+    :style="{ height: `var(--chart-height, ${height}px)` }"
+    @mouseleave="emit('hover', null)"
+  >
+    <ChartSelectorBar @height="onSelectorBarHeight">
+      <ChartLegendSelect :title="title">
+        <template v-if="hint" #info>
+          <FloatingTooltip :text="hint" placement="bottom-end">
+            <template #default="{ tooltipId }">
+              <button
+                type="button"
+                class="legend-info-btn"
+                :aria-label="`${title} help`"
+                :aria-describedby="tooltipId"
+              >
+                <i class="fa-solid fa-circle-info" aria-hidden="true" />
+              </button>
+            </template>
+          </FloatingTooltip>
+        </template>
+        <!-- Time is the only domain without distance samples, so there is
+             nothing to switch between. -->
+        <ChartAxisToggle v-if="hasDistance" v-model="xDomain" />
+        <ChartSeriesToggle v-model="visibleSeries" :items="legendItems" />
+      </ChartLegendSelect>
+    </ChartSelectorBar>
+    <div class="plot">
+      <Line :data="chartData" :options="options" :plugins="chartPlugins" />
+      <div
+        v-if="selectable"
+        ref="overlay"
+        class="x-cursors"
+        :style="{
+          left: `${chartLeftPx}px`,
+          right: `${chartRightInsetPx}px`,
+          top: `${chartTopPx}px`,
+          bottom: `${chartBottomInsetPx}px`,
+        }"
+      >
+        <div
+          v-for="which in ['start', 'end'] as const"
+          :key="which"
+          class="x-cursor"
+          :class="{
+            active: dragging === which,
+            'at-start': effectiveRange[which] <= 0.5,
+            'at-end': effectiveRange[which] >= totalDuration - 0.5,
+          }"
+          :style="{ left: `${pct(effectiveRange[which])}%` }"
+          role="slider"
+          tabindex="0"
+          :aria-label="`${which === 'start' ? 'Minimum' : 'Maximum'} elapsed time`"
+          :aria-valuemin="0"
+          :aria-valuemax="totalDuration"
+          :aria-valuenow="effectiveRange[which]"
+          :aria-valuetext="fmtChartTime(effectiveRange[which])"
+          @mousedown="startDrag(which, $event)"
+          @keydown="onCursorKey(which, $event)"
+        >
+          <span class="guide" />
+          <span class="handle">
+            <span v-for="offset in 3" :key="offset" class="grip" />
+          </span>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+/* Same framing as the profile plots, so the corner bar has a border to sit on. */
+.metric-chart {
+  position: relative;
+  display: flex;
+
+  /* Clips the corner bar to the rounded border it is flush with. */
+  overflow: hidden;
+  box-sizing: border-box;
+  flex-direction: column;
+  padding: var(--numbers-14) var(--numbers-16) var(--numbers-14);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--background-card);
+}
+
+/* The legend is a label, so it must not swallow hover over the plot. */
+.metric-chart :deep(.chart-selector-bar) {
+  pointer-events: none;
+}
+
+.legend-info-btn {
+  display: grid;
+  padding: 0;
+  border: none;
+  margin: 0;
+  background: transparent;
+  color: var(--content-tertiary);
+  cursor: help;
+  font-size: inherit;
+  line-height: var(--line-height-none);
+  place-items: center;
+}
+
+.legend-info-btn:hover,
+.legend-info-btn:focus-visible {
+  color: var(--color-brand);
+  outline: none;
+}
+
+.plot {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.x-cursors {
+  position: absolute;
+  pointer-events: none;
+}
+
+.x-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--numbers-14);
+  cursor: grab;
+  pointer-events: auto;
+  transform: translateX(-50%);
+}
+
+.x-cursor:active {
+  cursor: grabbing;
+}
+
+.guide {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: var(--numbers-1);
+  background: var(--content-warning);
+  transform: translateX(-50%);
+}
+
+.handle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  width: var(--numbers-12);
+  height: var(--numbers-36);
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  border: var(--stroke-width-md) solid var(--border-secondary);
+  border-radius: var(--numbers-1);
+  background: var(--background-primary);
+  gap: var(--numbers-1);
+  transform: translate(-50%, -50%);
+}
+
+.grip {
+  width: var(--numbers-1);
+  height: var(--numbers-6);
+  background: var(--content-warning);
+}
+
+.x-cursor:hover .handle,
+.x-cursor.active .handle,
+.x-cursor:focus-visible .handle {
+  border-width: var(--stroke-width-lg);
+  border-color: var(--border-focus);
+}
+
+.x-cursor:focus-visible {
+  outline: none;
+}
+
+/* Keep an edge handle inside the clipped plot while its guide stays on the bound. */
+.x-cursor.at-start .handle {
+  transform: translate(0, -50%);
+}
+
+.x-cursor.at-end .handle {
+  transform: translate(-100%, -50%);
+}
+</style>

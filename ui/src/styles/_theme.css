@@ -1,0 +1,596 @@
+/* Design tokens.
+ *
+ * Raw values live in the primitive layer. Application styles consume the
+ * semantic color and typography layers below it. Light is the default;
+ * `useTheme.ts` applies `[data-theme='dark']` to <html> when needed. */
+:root {
+  /* Relative number primitives (pixel-equivalent at a 16px root). */
+  --numbers-1: 0.125rem;
+  --numbers-2: 0.125rem;
+  --numbers-4: 0.25rem;
+  --numbers-6: 0.375rem;
+  --numbers-8: 0.5rem;
+  --numbers-9: 0.5625rem;
+  --numbers-10: 0.625rem;
+  --numbers-11: 0.6875rem;
+  --numbers-12: 0.75rem;
+  --numbers-14: 0.875rem;
+  --numbers-16: 1rem;
+  --numbers-18: 1.125rem;
+  --numbers-20: 1.25rem;
+  --numbers-22: 1.375rem;
+  --numbers-24: 1.5rem;
+  --numbers-26: 1.625rem;
+  --numbers-28: 1.75rem;
+  --numbers-30: 1.875rem;
+  --numbers-32: 2rem;
+  --numbers-36: 2.25rem;
+  --numbers-40: 2.5rem;
+  --numbers-44: 2.75rem;
+  --numbers-48: 3rem;
+  --numbers-56: 3.5rem;
+  --numbers-60: 3.75rem;
+  --numbers-72: 4.5rem;
+  --numbers-96: 6rem;
+  --numbers-128: 8rem;
+  --stroke-width-md: 1px;
+  --stroke-width-lg: 2px;
+
+  /* Color primitives */
+  --palette-white: #fff;
+  --palette-black: #000;
+  --palette-brand-50: #ffe6d5;
+  --palette-brand-100: #fca;
+  --palette-brand-200: #ffb380;
+  --palette-brand-300: #f95;
+  --palette-brand-400: #ff7f2a;
+  --palette-brand-500: #f60;
+  --palette-brand-600: #e65c00;
+  --palette-brand-700: #cc5200;
+  --palette-slate-50: #f8fafc;
+  --palette-slate-100: #f1f5f9;
+  --palette-slate-200: #e2e8f0;
+  --palette-slate-300: #cbd5e1;
+  --palette-slate-400: #94a3b8;
+  --palette-slate-500: #64748b;
+  --palette-slate-600: #475569;
+  --palette-slate-700: #334155;
+  --palette-slate-800: #1e293b;
+  --palette-slate-900: #0f172a;
+  --palette-gray-50: #f9fafb;
+  --palette-gray-100: #f3f4f6;
+  --palette-gray-200: #e5e7eb;
+  --palette-gray-300: #d1d5db;
+  --palette-gray-400: #9ca3af;
+  --palette-gray-500: #6b7280;
+  --palette-gray-700: #374151;
+  --palette-gray-900: #111827;
+  --palette-red-400: #f87171;
+  --palette-red-500: #ef4444;
+  --palette-red-600: #dc2626;
+  --palette-red-700: #b91c1c;
+  --palette-orange-400: #fb923c;
+  --palette-orange-500: #f97316;
+  --palette-orange-700: #c2410c;
+  --palette-amber-400: #fbbf24;
+  --palette-amber-700: #b45309;
+  --palette-emerald-400: #34d399;
+  --palette-emerald-500: #10b981;
+  --palette-emerald-600: #059669;
+  --palette-green-600: #16a34a;
+  --palette-sky-400: #38bdf8;
+  --palette-sky-500: #0ea5e9;
+  --palette-violet-500: #8b5cf6;
+  --palette-purple-400: #c084fc;
+  --palette-purple-500: #a855f7;
+  --palette-indigo-400: #818cf8;
+  --palette-indigo-600: #4f46e5;
+
+  /* Alpha color primitives */
+  --palette-black-05: rgb(0 0 0 / 5%);
+  --palette-black-06: rgb(0 0 0 / 6%);
+  --palette-black-08: rgb(0 0 0 / 8%);
+  --palette-black-10: rgb(0 0 0 / 10%);
+  --palette-black-12: rgb(0 0 0 / 12%);
+  --palette-black-22: rgb(15 23 42 / 22%);
+  --palette-black-30: rgb(0 0 0 / 30%);
+  --palette-black-35: rgb(0 0 0 / 35%);
+  --palette-black-40: rgb(0 0 0 / 40%);
+  --palette-overlay: rgb(15 23 42 / 55%);
+  --palette-white-14: rgb(255 255 255 / 14%);
+  --palette-white-24: rgb(255 255 255 / 24%);
+  --palette-white-40: rgb(255 255 255 / 40%);
+  --palette-white-70: rgb(255 255 255 / 70%);
+  --palette-white-85: rgb(255 255 255 / 85%);
+  --palette-white-90: rgb(255 255 255 / 90%);
+  --palette-brand-10: rgb(255 102 0 / 10%);
+  --palette-brand-12: rgb(255 102 0 / 12%);
+  --palette-brand-18: rgb(255 102 0 / 18%);
+  --palette-brand-25: rgb(255 102 0 / 25%);
+  --palette-brand-45: rgb(255 102 0 / 45%);
+  --palette-brand-65: rgb(255 102 0 / 65%);
+  --palette-red-08: rgb(185 28 28 / 8%);
+  --palette-red-10: rgb(185 28 28 / 10%);
+  --palette-slate-06: rgb(148 163 184 / 6%);
+  --palette-slate-08: rgb(100 116 139 / 8%);
+  --palette-slate-10: rgb(148 163 184 / 10%);
+  --palette-slate-18: rgb(148 163 184 / 18%);
+  --palette-slate-22: rgb(148 163 184 / 22%);
+  --palette-slate-55: rgb(148 163 184 / 55%);
+  --palette-slate-85: rgb(148 163 184 / 85%);
+  --palette-sky-55: rgb(14 165 233 / 55%);
+  --palette-purple-55: rgb(168 85 247 / 55%);
+  --palette-red-15: rgb(239 68 68 / 14.9%);
+  --palette-red-60: rgb(239 68 68 / 60%);
+  --palette-violet-15: rgb(139 92 246 / 14.9%);
+  --palette-violet-60: rgb(139 92 246 / 60%);
+  --palette-slate-15: rgb(148 163 184 / 14.9%);
+  --palette-slate-60: rgb(148 163 184 / 60%);
+  --palette-brand-15: rgb(255 102 0 / 14.9%);
+  --palette-brand-60: rgb(255 102 0 / 60%);
+
+  /* Typography primitives */
+  --font-family-base: "Inter", system-ui, -apple-system, "Segoe UI", roboto, sans-serif;
+  --font-family-workspace: "Plus Jakarta Sans", inter, system-ui, sans-serif;
+  --font-family-display:
+    "Saira Stencil One", "Stardos Stencil", "Black Ops One", impact, sans-serif;
+  --font-family-mono: "JetBrains Mono", ui-monospace, sfmono-regular, menlo, monospace;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  /* Semantic typography scale, aligned to the relative number primitives. */
+  --text-size-micro: var(--numbers-8);
+  --text-size-micro-sm: var(--numbers-9);
+  --text-size-micro-md: var(--numbers-10);
+  --text-size-micro-lg: var(--numbers-10);
+  --text-size-tiny: var(--numbers-10);
+  --text-size-tiny-md: var(--numbers-11);
+  --text-size-tiny-lg: var(--numbers-11);
+  --text-size-overline-sm: var(--numbers-11);
+  --text-size-overline: var(--numbers-12);
+  --text-size-table-heading: var(--numbers-12);
+  --text-size-badge: var(--numbers-12);
+  --text-size-annotation: var(--numbers-12);
+  --text-size-caption: var(--numbers-12);
+  --text-size-compact: var(--numbers-12);
+  --text-size-supporting: var(--numbers-14);
+  --text-size-table: var(--numbers-14);
+  --text-size-control: var(--numbers-14);
+  --text-size-control-lg: var(--numbers-14);
+  --text-size-nav: var(--numbers-14);
+  --text-size-body-compact: var(--numbers-14);
+  --text-size-body: var(--numbers-14);
+  --text-size-chart-title: var(--numbers-14);
+  --text-size-card-title: var(--numbers-16);
+  --text-size-base: var(--numbers-16);
+  --text-size-feature: var(--numbers-16);
+  --text-size-section-title: var(--numbers-16);
+  --text-size-nav-mobile: var(--numbers-18);
+  --text-size-workout-title: var(--numbers-20);
+  --text-size-display-sm: var(--numbers-22);
+  --text-size-brand: var(--numbers-24);
+  --text-size-stat: var(--numbers-24);
+  --text-size-page-stat: var(--numbers-26);
+  --text-size-page-title: var(--numbers-28);
+  --text-size-hero-title: clamp(var(--numbers-40), 6vw, var(--numbers-56));
+  --text-size-hero-subtitle: clamp(var(--numbers-16), 2.2vw, var(--numbers-22));
+  --text-size-responsive-title: clamp(var(--numbers-20), 2.4vw, var(--numbers-24));
+
+  /* Sized against the inline size of their container, not the viewport: only
+   * resolves inside an element with `container-type: inline-size`. The sub size
+   * is a fixed fraction of the base so the two can never converge. A derived
+   * property captures the base as it reads *at its own declaration*, so any
+   * rule that re-keys the base must restate the `-sm` derivation alongside it. */
+  --text-scale-workout-stat-sub: 0.72;
+  --text-size-workout-stat-fluid: clamp(var(--numbers-14), 4.6cqi, var(--numbers-22));
+  --text-size-workout-stat-fluid-sm: calc(
+    var(--text-size-workout-stat-fluid) * var(--text-scale-workout-stat-sub)
+  );
+  --text-size-icon-relative: 0.8em;
+  --text-size-code-relative: 0.85em;
+  --text-size-nav-relative: 0.95em;
+  --line-height-none: 1;
+  --line-height-display: 1.05;
+  --line-height-tight: 1.1;
+  --line-height-chip: 1.15;
+  --line-height-heading: 1.2;
+  --line-height-snug: 1.25;
+  --line-height-copy-tight: 1.35;
+  --line-height-copy: 1.45;
+  --line-height-body: 1.5;
+  --line-height-code: 1.55;
+  --line-height-relaxed: 1.6;
+  --tracking-tight: -0.02em;
+  --tracking-label: 0.02em;
+  --tracking-overline: 0.04em;
+  --tracking-badge: 0.05em;
+  --tracking-brand: 0.045em;
+  --chart-font-size-tick: 10;
+  --chart-font-size-axis: 11;
+  --chart-font-size-legend: 12;
+
+  /* Semantic colors */
+  --background-primary: var(--palette-white);
+  --background-secondary: var(--palette-slate-50);
+  --background-tertiary: var(--palette-slate-100);
+  --background-hover: var(--palette-gray-100);
+  --background-card: var(--palette-white);
+  --background-brand: var(--palette-brand-500);
+  --background-brand-hover: var(--palette-brand-600);
+  --background-brand-subtle: var(--palette-brand-50);
+  --background-brand-muted: var(--palette-brand-10);
+  --background-overlay: var(--palette-overlay);
+  --background-error-subtle: var(--palette-red-08);
+  --background-error-muted: var(--palette-red-10);
+  --background-inverse: var(--palette-white);
+  --background-inverse-subtle: var(--palette-white-14);
+  --background-inverse-hover: var(--palette-white-24);
+  --color-brand: var(--palette-brand-500);
+  --color-brand-hover: var(--palette-brand-600);
+  --color-brand-accent: var(--palette-brand-300);
+  --content-primary: var(--palette-gray-900);
+  --content-secondary: var(--palette-gray-700);
+  --content-tertiary: var(--palette-gray-500);
+  --content-muted: var(--palette-gray-400);
+  --content-inverse: var(--palette-white);
+  --content-inverse-subtle: var(--palette-white-90);
+  --content-brand: var(--palette-brand-500);
+  --content-brand-strong: var(--palette-brand-600);
+  --content-negative: var(--palette-red-700);
+  --content-positive: var(--palette-emerald-600);
+  --content-warning: var(--palette-orange-700);
+  --content-amber: var(--palette-amber-700);
+  --background-negative-subtle: var(--palette-red-15);
+  --border-negative: var(--palette-red-500);
+  --border-primary: var(--palette-gray-200);
+  --border-secondary: var(--palette-gray-300);
+  --border-muted: var(--palette-gray-100);
+  --border-brand: var(--palette-brand-500);
+  --border-brand-subtle: var(--palette-brand-100);
+  --border-brand-muted: var(--palette-brand-25);
+  --border-focus: var(--palette-brand-300);
+  --border-inverse: var(--palette-white);
+  --border-inverse-muted: var(--palette-white-40);
+  --scrollbar-thumb: var(--color-brand);
+  --scrollbar-thumb-hover: var(--color-brand-hover);
+  --scrollbar-track: transparent;
+  --shadow-small: 0 1px 2px 0 var(--palette-black-05);
+  --shadow-medium: 0 4px 6px -1px var(--palette-black-10), 0 2px 4px -1px var(--palette-black-06);
+  --shadow-large: 0 10px 15px -3px var(--palette-black-10), 0 4px 6px -2px var(--palette-black-05);
+  --shadow-card: 0 1px 3px var(--palette-black-08);
+  --shadow-popover: 0 4px 14px var(--palette-black-12);
+  --shadow-modal: 0 24px 60px var(--palette-black-35);
+  --focus-ring: 0 0 0 2px var(--palette-brand-18);
+
+  /* Data visualization semantics */
+  --data-brand: var(--palette-brand-500);
+  --data-brand-fill: var(--palette-brand-12);
+  --data-brand-fill-soft: var(--palette-brand-15);
+  --data-brand-fill-strong: var(--palette-brand-60);
+  --data-brand-muted: var(--palette-brand-45);
+  --data-brand-border-muted: var(--palette-brand-65);
+  --data-brand-selected: var(--palette-brand-700);
+  --data-negative: var(--palette-red-500);
+  --data-negative-fill-soft: var(--palette-red-15);
+  --data-negative-fill-strong: var(--palette-red-60);
+  --data-positive: var(--palette-emerald-500);
+  --data-endurance: var(--palette-green-600);
+  --data-vo2max: var(--palette-orange-500);
+  --data-sprint: var(--palette-red-600);
+  --workout-group-endurance: var(--data-endurance);
+  --workout-group-sprint: var(--data-sprint);
+  --workout-group-power-interval: var(--data-violet);
+  --workout-group-cadence-force: var(--data-sky);
+  --data-sky: var(--palette-sky-500);
+  --data-sky-muted: var(--palette-sky-55);
+  --data-purple: var(--palette-purple-500);
+  --data-purple-muted: var(--palette-purple-55);
+  --data-violet: var(--palette-violet-500);
+  --data-violet-fill-soft: var(--palette-violet-15);
+  --data-violet-fill-strong: var(--palette-violet-60);
+  --data-slate: var(--palette-slate-400);
+  --data-slate-fill-soft: var(--palette-slate-15);
+  --data-slate-fill-strong: var(--palette-slate-60);
+  --data-slate-dark: var(--palette-slate-500);
+  --data-slate-darker: var(--palette-slate-600);
+  --data-ink: var(--palette-slate-900);
+  --data-grid: var(--palette-slate-22);
+  --data-grid-subtle: var(--palette-slate-18);
+  --data-track: var(--palette-slate-06);
+  --data-bar-muted: var(--palette-slate-55);
+  --data-comparison-fill: var(--palette-slate-08);
+  --data-band-fill: var(--palette-slate-10);
+  --data-reference: var(--palette-slate-85);
+  --data-lap-alternate: var(--palette-brand-200);
+
+  /* Sleep stages, deepest to lightest, shared by the hypnogram and its table. */
+  --sleep-deep: var(--palette-indigo-600);
+  --sleep-light: var(--palette-sky-500);
+  --sleep-rem: var(--palette-purple-500);
+  --sleep-awake: var(--palette-amber-400);
+  --sleep-unknown: var(--palette-slate-400);
+  --brush-dim: var(--palette-black-22);
+  --brush-grip-ring: var(--palette-white-85);
+  --brush-divider: var(--palette-white-70);
+  --map-route: var(--data-brand);
+  --map-route-selected: var(--data-brand-selected);
+  --map-start: var(--data-positive);
+  --map-end: var(--data-negative);
+  --map-cursor: var(--palette-slate-800);
+  --map-marker-border: var(--border-inverse);
+  --background-brand-gradient: linear-gradient(
+    135deg,
+    var(--palette-brand-500) 0%,
+    var(--palette-brand-400) 20%,
+    var(--palette-brand-300) 45%,
+    var(--palette-brand-200) 70%,
+    var(--palette-brand-100) 100%
+  );
+  --navbar-height: var(--numbers-60);
+  --workspace-tab-height: var(--numbers-48);
+
+  /* Fallback until WorkspaceLayout measures its widest submenu entry. */
+  --workspace-panel-width: 272px;
+  --workspace-panel-min-width: 300px;
+  --workspace-panel-max-width: 360px;
+  --workspace-panel-rail-width: var(--numbers-48);
+
+  /* Left inset + ExpandableCard padding and border around measured inner width. */
+  --workspace-panel-chrome: calc(
+    var(--page-padding) + var(--numbers-4) * 2 + var(--stroke-width-md) * 2
+  );
+  --workspace-collapse-duration: 0.2s;
+  --workspace-collapse-easing: ease-in-out;
+  --page-padding: var(--numbers-12);
+
+  /* Plot height a ResizablePlot sets inline on its slot wrapper. Left invalid
+   * here so charts fall back to their responsive default. */
+  --chart-height: initial;
+  --radius-sm: var(--numbers-6);
+  --radius-md: var(--numbers-10);
+  --radius-lg: var(--numbers-14);
+
+  /* Form control padding. Every text, numeric, and duration field shares these
+   * so controls sitting side by side keep the same height. A form may override
+   * them locally for a denser layout. */
+  --input-padding-y: var(--numbers-8);
+  --input-padding-x: var(--numbers-9);
+
+  background: var(--background-secondary);
+  color: var(--content-primary);
+  color-scheme: light;
+  font-family: var(--font-family-base);
+}
+
+[data-theme="dark"] {
+  --background-primary: var(--palette-slate-900);
+  --background-secondary: var(--palette-slate-800);
+  --background-tertiary: var(--palette-slate-700);
+  --background-hover: var(--palette-slate-600);
+  --background-card: var(--palette-slate-800);
+  --content-primary: var(--palette-slate-50);
+  --content-secondary: var(--palette-slate-200);
+  --content-tertiary: var(--palette-slate-300);
+  --content-muted: var(--palette-slate-400);
+  --content-negative: var(--palette-red-400);
+  --content-positive: var(--palette-emerald-400);
+  --content-warning: var(--palette-orange-400);
+  --content-amber: var(--palette-amber-400);
+  --border-primary: var(--palette-slate-700);
+  --border-secondary: var(--palette-slate-600);
+  --border-muted: var(--palette-slate-800);
+  --shadow-small: 0 1px 2px 0 var(--palette-black-30);
+  --shadow-medium: 0 4px 6px -1px var(--palette-black-40), 0 2px 4px -1px var(--palette-black-30);
+  --shadow-large: 0 10px 15px -3px var(--palette-black-40), 0 4px 6px -2px var(--palette-black-30);
+  --shadow-card: 0 1px 3px var(--palette-black-30);
+  --data-track: var(--palette-slate-10);
+  --sleep-deep: var(--palette-indigo-400);
+  --sleep-light: var(--palette-sky-400);
+  --sleep-rem: var(--palette-purple-400);
+
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.simplebar-track {
+  background: var(--scrollbar-track);
+}
+
+.simplebar-scrollbar::before {
+  background-color: var(--scrollbar-thumb);
+}
+
+.simplebar-scrollbar.simplebar-visible::before {
+  opacity: 1;
+}
+
+.simplebar-scrollbar:hover::before,
+.simplebar-scrollbar.simplebar-hover::before {
+  background-color: var(--scrollbar-thumb-hover);
+  opacity: 1;
+}
+
+html,
+body,
+#app {
+  min-height: 100vh;
+  padding: 0;
+  margin: 0;
+}
+
+body {
+  background: var(--background-secondary);
+  color: var(--content-primary);
+}
+
+a {
+  color: var(--content-brand);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+button {
+  cursor: pointer;
+  font: inherit;
+}
+
+.btn-brand {
+  padding: var(--numbers-8) var(--numbers-14);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--background-brand);
+  color: var(--content-inverse);
+  font-weight: var(--font-weight-medium);
+  transition: background 0.15s ease;
+}
+
+.btn-brand:hover {
+  background: var(--background-brand-hover);
+}
+
+.btn-ghost {
+  padding: var(--numbers-6) var(--numbers-12);
+  border: var(--stroke-width-md) solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--content-secondary);
+}
+
+.btn-ghost:hover {
+  background: var(--background-hover);
+}
+
+/* Icon-only action button: table row actions and card header actions. */
+.btn-icon {
+  display: inline-flex;
+  width: var(--numbers-28);
+  height: var(--numbers-28);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--content-secondary);
+}
+
+.btn-icon.large {
+  width: var(--numbers-32);
+  height: var(--numbers-32);
+}
+
+.btn-icon.danger {
+  color: var(--content-negative);
+}
+
+.btn-icon:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.btn-icon:hover:not(:disabled) {
+  background: var(--background-hover);
+  color: var(--content-primary);
+}
+
+.btn-icon.danger:hover:not(:disabled) {
+  color: var(--content-negative);
+}
+
+/* Simple card tile (auth pages, athlete list). Workspace cards use
+ * ExpandableCard instead of this chrome. */
+.card {
+  display: flex;
+  overflow: hidden;
+  min-width: 0;
+  flex-direction: column;
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--numbers-12);
+  background: var(--background-card);
+  box-shadow: var(--shadow-card);
+}
+
+.card-icon {
+  color: var(--content-brand);
+  font-size: var(--text-size-base);
+}
+
+/* "Window" / "FTP from" / "HRmax from" picker pattern: small caption +
+ * styled <select>. */
+.pmc-period {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--numbers-8);
+}
+
+.pmc-period-label {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+}
+
+.pmc-period-select {
+  padding: var(--numbers-4) var(--numbers-9);
+  border: var(--stroke-width-md) solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--background-primary);
+  color: var(--content-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-control);
+}
+
+/* Single-line status messages (loading, error, empty-state) inside a card. */
+.state-line {
+  margin: var(--numbers-6) 0;
+}
+
+.state-line.error {
+  color: var(--content-negative);
+}
+
+.container {
+  max-width: 1200px;
+  padding: var(--numbers-24);
+  margin: 0 auto;
+}
+
+@media (width >= 801px) {
+  :root {
+    --page-padding: var(--numbers-20);
+  }
+}
+
+@media (width >= 1025px) {
+  :root {
+    --page-padding: var(--numbers-24);
+  }
+}
+
+@media (width >= 1279px) {
+  :root {
+    --page-padding: var(--numbers-32);
+  }
+}
+
+@media (width <= 640px) {
+  .container {
+    padding: var(--numbers-16);
+  }
+}
+
+.text-muted {
+  color: var(--content-muted);
+}
+
+.text-brand {
+  color: var(--content-brand);
+}

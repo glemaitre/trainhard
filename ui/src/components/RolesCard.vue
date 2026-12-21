@@ -1,0 +1,88 @@
+<script setup lang="ts">
+import { onMounted, ref, watch } from "vue";
+import type { UserSummary } from "../lib/auth";
+import ExpandableCard from "./ExpandableCard.vue";
+
+const props = defineProps<{
+  user: UserSummary | null;
+  saveRoles: (body: { is_coach: boolean; is_athlete: boolean }) => Promise<void>;
+}>();
+
+const isCoach = ref(false);
+const isAthlete = ref(false);
+const saving = ref(false);
+const error = ref<string | null>(null);
+const successMsg = ref<string | null>(null);
+
+function syncFromUser() {
+  if (props.user) {
+    isCoach.value = props.user.is_coach;
+    isAthlete.value = props.user.is_athlete;
+  }
+}
+
+onMounted(syncFromUser);
+watch(() => props.user, syncFromUser);
+
+async function onSave() {
+  successMsg.value = null;
+  error.value = null;
+  saving.value = true;
+  try {
+    await props.saveRoles({ is_coach: isCoach.value, is_athlete: isAthlete.value });
+    successMsg.value = "Roles updated.";
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    saving.value = false;
+  }
+}
+</script>
+
+<template>
+  <ExpandableCard title="Roles" icon="fa-solid fa-id-badge">
+    <div class="roles">
+      <label><input v-model="isCoach" type="checkbox" /> Coach</label>
+      <label><input v-model="isAthlete" type="checkbox" /> Athlete</label>
+    </div>
+    <button type="button" class="action-btn primary" :disabled="saving" @click="onSave">
+      {{ saving ? "Saving…" : "Save roles" }}
+    </button>
+    <p v-if="successMsg" class="text-muted">{{ successMsg }}</p>
+    <p v-if="error" class="action-error">{{ error }}</p>
+  </ExpandableCard>
+</template>
+
+<style scoped>
+.roles {
+  display: flex;
+  margin-bottom: var(--numbers-12);
+  gap: var(--numbers-20);
+}
+
+.roles label {
+  display: flex;
+  align-items: center;
+  gap: var(--numbers-6);
+}
+
+.action-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--numbers-6) var(--numbers-11);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--background-secondary);
+  cursor: pointer;
+}
+
+.action-btn.primary {
+  border-color: var(--color-brand);
+  background: var(--color-brand);
+  color: white;
+}
+
+.action-error {
+  color: var(--content-negative);
+}
+</style>

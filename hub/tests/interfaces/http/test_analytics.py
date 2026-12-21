@@ -1,0 +1,373 @@
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable
+from datetime import date, timedelta
+
+from fastapi.testclient import TestClient
+from trainhard.analytics import HR_NBINS, NBINS
+from trainhard_hub.domain.ingest.sync import _copy_ride_metrics_to_workout
+from trainhard_hub.infrastructure.database.models import (
+    PlannedWorkout,
+    Ride,
+    RideHrCurve,
+    RidePowerCurve,
+    Workout,
+)
+from trainhard_hub.infrastructure.database.session import session_scope
+
+
+def _headers(user: dict[str, str]) -> dict[str, str]:
+    return {"Authorization": f"Bearer {user['token']}"}
+
+
+def _owned_id(client: TestClient, user: dict[str, str]) -> uuid.UUID:
+    me = client.get("/api/users/me", headers=_headers(user))
+    assert me.status_code == 200
+    return uuid.UUID(me.json()["owned_athlete_id"])
+
+
+def _seed_training(athlete_id: uuid.UUID) -> tuple[int, date]:
+    """Insert one workout + ride + power-curve rows; return (workout_id, day)."""
+    workout_id = uuid.uuid4().int % 2_000_000_000 + 1_000_000
+    day = date.today() - timedelta(days=2)
+    hist = [0] * NBINS
+    hist[25] = 8
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=athlete_id,
+                workout_day=day,
+                title="Threshold",
+                sport="Bike",
+                completed=True,
+                tss_actual=80.0,
+                max_hr=185.0,
+            )
+        )
+        session.flush()
+        ride = Ride(workout_id=workout_id, sport="cycling", avg_power=220.0)
+        session.add(ride)
+        session.flush()
+        # Decreasing MMP so FTP 20-min / 60-min points exist.
+        for duration_s, max_power in (
+            (1, 900.0),
+            (60, 450.0),
+            (180, 380.0),
+            (300, 340.0),
+            (600, 310.0),
+            (1200, 290.0),
+            (1800, 270.0),
+            (3600, 250.0),
+        ):
+            session.add(
+                RidePowerCurve(
+                    ride_id=ride.id,
+                    workout_id=workout_id,
+                    duration_s=duration_s,
+                    max_power=max_power,
+                    samples_count=duration_s,
+                    histogram=list(hist),
+                )
+            )
+        hr_hist = [0] * HR_NBINS
+        hr_hist[180] = 12
+        for duration_s, max_hr in (
+            (1, 188.0),
+            (60, 185.0),
+            (300, 180.0),
+            (1200, 172.0),
+            (3600, 165.0),
+        ):
+            session.add(
+                RideHrCurve(
+                    ride_id=ride.id,
+                    workout_id=workout_id,
+                    duration_s=duration_s,
+                    max_hr=max_hr,
+                    samples_count=duration_s,
+                    histogram=list(hr_hist),
+                )
+            )
+    return workout_id, day
+
+
+def test_pmc_hr_max_and_power_curve(client: TestClient, registered_user: dict[str, str]) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    workout_id, workout_day = _seed_training(athlete_id)
+    headers = _headers(registered_user)
+
+    pmc = client.get(
+        f"/api/athletes/{athlete_id}/pmc",
+        headers=headers,
+        params={"period": "3m", "forecast_days": 0},
+    )
+    assert pmc.status_code == 200, pmc.text
+    body = pmc.json()
+    assert body["ride_count"] >= 1
+    assert any(p["tss"] == 80.0 for p in body["points"])
+
+    hr = client.get(f"/api/athletes/{athlete_id}/hr-max", headers=headers)
+    assert hr.status_code == 200, hr.text
+    windows = hr.json()["periods"]
+    assert windows["3m"]["hr_max"] == 185.0
+    assert windows["3m"]["best_workout_id"] == workout_id
+
+    observed = client.get(
+        f"/api/athletes/{athlete_id}/hr-max",
+        headers=headers,
+        params={"period": "3m"},
+    )
+    assert observed.status_code == 200, observed.text
+    slot = observed.json()["observed"]
+    assert slot is not None
+    assert slot["hr_max"] == 185.0
+    assert slot["best_workout_id"] == workout_id
+    assert slot["workout_count"] >= 1
+
+    hr_curve = client.get(
+        f"/api/athletes/{athlete_id}/hr-curve",
+        headers=headers,
+        params={"period": "all", "exclude_outliers": False},
+    )
+    assert hr_curve.status_code == 200, hr_curve.text
+    hr_points = hr_curve.json()["points"]
+    assert hr_curve.json()["ride_count"] == 1
+    assert {p["duration_s"] for p in hr_points} >= {60, 1200, 3600}
+    assert {p["best_day"] for p in hr_points} == {workout_day.isoformat()}
+    by_duration = {p["duration_s"]: p["max_hr"] for p in hr_points}
+    assert by_duration[60] >= by_duration[1200]
+
+    hr_dist = client.get(
+        f"/api/athletes/{athlete_id}/hr-distribution",
+        headers=headers,
+        params={"period": "all"},
+    )
+    assert hr_dist.status_code == 200, hr_dist.text
+    dist = hr_dist.json()
+    assert dist["ride_count"] == 1
+    assert dist["bin_width_bpm"] == 1
+    # Only the 1-second curve point counts, so the seeded 12 samples at
+    # 180 bpm are the whole distribution.
+    assert dist["total_seconds"] == 12
+    assert len(dist["seconds_per_bpm"]) == HR_NBINS
+    assert dist["seconds_per_bpm"][180] == 12
+
+    curve = client.get(
+        f"/api/athletes/{athlete_id}/power-curve",
+        headers=headers,
+        params={"period": "all", "exclude_outliers": False},
+    )
+    assert curve.status_code == 200, curve.text
+    durations = {p["duration_s"] for p in curve.json()["points"]}
+    assert {1200, 3600} <= durations
+    assert curve.json()["ride_count"] == 1
+    assert {p["best_day"] for p in curve.json()["points"]} == {workout_day.isoformat()}
+
+    ftp = client.get(
+        f"/api/athletes/{athlete_id}/ftp",
+        headers=headers,
+        params={"period": "all", "exclude_outliers": False},
+    )
+    assert ftp.status_code == 200, ftp.text
+    assert ftp.json()["ftp_20min"] == 290.0 * 0.95
+    assert ftp.json()["ftp_60min"] == 250.0
+
+    ride_curve = client.get(
+        f"/api/workouts/{workout_id}/power-curve",
+        headers=headers,
+    )
+    assert ride_curve.status_code == 200, ride_curve.text
+    assert ride_curve.json()["workout_id"] == workout_id
+    assert ride_curve.json()["points"]
+
+
+def test_analytics_requires_access(
+    client: TestClient,
+    registered_user: dict[str, str],
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    other = make_user(role="athlete")
+    other_id = other["owned_athlete_id"]
+    resp = client.get(
+        f"/api/athletes/{other_id}/pmc",
+        headers=_headers(registered_user),
+    )
+    assert resp.status_code == 403
+
+
+def test_copy_ride_metrics_onto_workout(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    workout_id = uuid.uuid4().int % 2_000_000_000 + 2_000_000
+    day = date.today() - timedelta(days=1)
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=athlete_id,
+                workout_day=day,
+                title="HR copy",
+                sport="Bike",
+                completed=True,
+                max_hr=170.0,
+            )
+        )
+        session.flush()
+        ride = Ride(
+            workout_id=workout_id,
+            sport="cycling",
+            max_heart_rate=191.0,
+            avg_heart_rate=148.0,
+            training_stress_score=72.0,
+        )
+        session.add(ride)
+        session.flush()
+        _copy_ride_metrics_to_workout(session, workout_id, ride)
+        session.flush()
+        workout = session.get(Workout, workout_id)
+        assert workout is not None
+        assert workout.max_hr == 191.0
+        assert workout.avg_hr == 148.0
+        assert workout.tss_actual == 72.0
+
+
+def test_pmc_skips_linked_planned_tss(client: TestClient, registered_user: dict[str, str]) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    tomorrow = date.today() + timedelta(days=1)
+    workout_id = uuid.uuid4().int % 2_000_000_000 + 1_000_000
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=athlete_id,
+                workout_day=date.today() - timedelta(days=3),
+                title="Past",
+                tss_actual=40.0,
+            )
+        )
+        linked = PlannedWorkout(
+            athlete_id=athlete_id,
+            planned_day=tomorrow,
+            template_id=None,
+            estimated_tss=999.0,
+            estimated_duration_h=2.0,
+            estimated_if=0.9,
+            completed_workout_id=workout_id,
+        )
+        open_plan = PlannedWorkout(
+            athlete_id=athlete_id,
+            planned_day=tomorrow + timedelta(days=1),
+            template_id=None,
+            estimated_tss=55.0,
+            estimated_duration_h=1.0,
+            estimated_if=0.7,
+        )
+        session.add_all([linked, open_plan])
+
+    pmc = client.get(
+        f"/api/athletes/{athlete_id}/pmc",
+        headers=headers,
+        params={"period": "3m", "forecast_days": 7, "include_planned": "true"},
+    )
+    assert pmc.status_code == 200, pmc.text
+    by_day = {p["day"]: p["tss"] for p in pmc.json()["points"]}
+    assert by_day.get(tomorrow.isoformat(), 0) != 999.0
+    assert by_day.get((tomorrow + timedelta(days=1)).isoformat()) == 55.0
+
+
+def test_pmc_includes_planned_from_today(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    today = date.today()
+    later = today + timedelta(days=3)
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=uuid.uuid4().int % 2_000_000_000 + 1_000_000,
+                athlete_id=athlete_id,
+                workout_day=today - timedelta(days=3),
+                title="Past",
+                tss_actual=40.0,
+            )
+        )
+        session.add_all(
+            [
+                PlannedWorkout(
+                    athlete_id=athlete_id,
+                    planned_day=today,
+                    template_id=None,
+                    estimated_tss=88.0,
+                    estimated_duration_h=1.5,
+                    estimated_if=0.8,
+                ),
+                PlannedWorkout(
+                    athlete_id=athlete_id,
+                    planned_day=later,
+                    template_id=None,
+                    estimated_tss=66.0,
+                    estimated_duration_h=1.0,
+                    estimated_if=0.7,
+                ),
+            ]
+        )
+
+    # forecast_days=0 used to null out forecast_start, which silenced every
+    # planned workout regardless of include_planned.
+    pmc = client.get(
+        f"/api/athletes/{athlete_id}/pmc",
+        headers=headers,
+        params={
+            "start": (today - timedelta(days=30)).isoformat(),
+            "end": later.isoformat(),
+            "forecast_days": 0,
+            "include_planned": "true",
+        },
+    )
+    assert pmc.status_code == 200, pmc.text
+    by_day = {p["day"]: p["tss"] for p in pmc.json()["points"]}
+    assert by_day[today.isoformat()] == 88.0
+    assert by_day[later.isoformat()] == 66.0
+
+
+def test_pmc_planned_today_yields_to_recorded_workout(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    today = date.today()
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=uuid.uuid4().int % 2_000_000_000 + 1_000_000,
+                athlete_id=athlete_id,
+                workout_day=today,
+                title="Ridden",
+                completed=True,
+                tss_actual=60.0,
+            )
+        )
+        session.add(
+            PlannedWorkout(
+                athlete_id=athlete_id,
+                planned_day=today,
+                template_id=None,
+                estimated_tss=88.0,
+                estimated_duration_h=1.5,
+                estimated_if=0.8,
+            )
+        )
+
+    pmc = client.get(
+        f"/api/athletes/{athlete_id}/pmc",
+        headers=headers,
+        params={"period": "3m", "forecast_days": 7, "include_planned": "true"},
+    )
+    assert pmc.status_code == 200, pmc.text
+    by_day = {p["day"]: p["tss"] for p in pmc.json()["points"]}
+    assert by_day[today.isoformat()] == 60.0

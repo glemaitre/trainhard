@@ -1,0 +1,445 @@
+"""Typer-based CLI: trainhard …"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from datetime import date
+from pathlib import Path
+
+import typer
+from sqlalchemy import func, select, text
+
+from trainhard_hub.common.config import Settings
+from trainhard_hub.domain.identity.service import (
+    get_user_by_email,
+    resolve_tp_cookie,
+    user_summary,
+)
+from trainhard_hub.domain.ingest.polar_sync import sync_polar_athlete
+from trainhard_hub.domain.ingest.sync import (
+    backfill_hr_curves,
+    backfill_power_curves,
+    sync_athlete_window,
+)
+from trainhard_hub.domain.invitations.service import create_invitation
+from trainhard_hub.infrastructure.database.models import Athlete, User, WorkoutFile
+from trainhard_hub.infrastructure.database.session import (
+    get_engine,
+    init_schema,
+    session_scope,
+)
+from trainhard_hub.infrastructure.storage import get_fit_storage
+from trainhard_hub.infrastructure.trainingpeaks.client import TPClient
+
+app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
+db_app = typer.Typer(no_args_is_help=True, help="Database lifecycle helpers")
+athletes_app = typer.Typer(no_args_is_help=True, help="Coached athletes")
+pc_app = typer.Typer(no_args_is_help=True, help="Power-curve maintenance")
+hr_app = typer.Typer(no_args_is_help=True, help="Heart-rate curve maintenance")
+users_app = typer.Typer(no_args_is_help=True, help="User accounts")
+files_app = typer.Typer(no_args_is_help=True, help="FIT file storage maintenance")
+
+
+def _load_settings() -> Settings:
+    try:
+        return Settings.load()
+    except RuntimeError as exc:
+        typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
+
+
+def _resolve_cookie(cookie: str | None, *, email: str | None) -> str:
+    """Explicit --cookie wins; otherwise decrypt the stored cookie for --email."""
+    if cookie:
+        return cookie.strip()
+    if not email:
+        typer.secho(
+            "error: provide --email of a user with stored TrainingPeaks credentials, "
+            "or --cookie for a one-shot override.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    settings = _load_settings()
+    try:
+        secret = settings.require_secret_key()
+    except RuntimeError as exc:
+        typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
+    with session_scope() as session:
+        user = get_user_by_email(session, email)
+        if user is None:
+            typer.secho(f"error: no user with email {email!r}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=2)
+        try:
+            return resolve_tp_cookie(user, secret)
+        except RuntimeError as exc:
+            typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=2) from None
+
+
+def _polar_workspace_ids(
+    *,
+    workspace_uuid: uuid.UUID | None,
+    tp_athlete_id: int | None,
+    athlete_name: str | None,
+    all_athletes: bool,
+) -> list[uuid.UUID]:
+    with session_scope() as session:
+        stmt = select(Athlete).where(Athlete.polar_access_token_encrypted.is_not(None))
+        rows = list(session.scalars(stmt))
+    if all_athletes:
+        return [row.id for row in rows]
+    if workspace_uuid is not None:
+        return [workspace_uuid] if any(row.id == workspace_uuid for row in rows) else []
+    if tp_athlete_id is not None:
+        return [row.id for row in rows if row.tp_athlete_id == tp_athlete_id]
+    if athlete_name:
+        needle = athlete_name.casefold()
+        matched: list[uuid.UUID] = []
+        for row in rows:
+            full = " ".join(part for part in (row.first_name, row.last_name) if part).casefold()
+            if needle in full or needle == (row.first_name or "").casefold():
+                matched.append(row.id)
+        return matched
+    return []
+
+
+app.add_typer(db_app, name="db")
+app.add_typer(athletes_app, name="athletes")
+app.add_typer(pc_app, name="power-curve")
+app.add_typer(hr_app, name="hr-curve")
+app.add_typer(users_app, name="users")
+app.add_typer(files_app, name="files")
+
+
+def _configure_logging(verbose: bool) -> None:
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+
+
+@app.callback()
+def main(
+    verbose: bool = typer.Option(False, "-v", "--verbose", help="Log at DEBUG instead of INFO"),
+) -> None:
+    """TrainingPeaks mirror: sync, analyse, serve."""
+    _configure_logging(verbose)
+
+
+@db_app.command("init")
+def db_init() -> None:
+    """Apply Alembic migrations (alembic upgrade head)."""
+    init_schema()
+    typer.echo("Schema migrated to head.")
+
+
+def _ensure_workout_files_blob_columns() -> None:
+    """Idempotent DDL for databases created before BYTEA storage."""
+    engine = get_engine()
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE workout_files ADD COLUMN IF NOT EXISTS content BYTEA"))
+        conn.execute(
+            text(
+                "ALTER TABLE workout_files ADD COLUMN IF NOT EXISTS "
+                "storage_backend VARCHAR(16) NOT NULL DEFAULT 'file'"
+            )
+        )
+        conn.execute(text("ALTER TABLE workout_files ALTER COLUMN file_path DROP NOT NULL"))
+
+
+@files_app.command("migrate-to-db")
+def files_migrate_to_db(
+    delete_source: bool = typer.Option(
+        False,
+        "--delete-source",
+        help="Remove on-disk .fit files after copying into Postgres",
+    ),
+) -> None:
+    """Copy legacy on-disk FIT files into workout_files.content (BYTEA)."""
+    init_schema()
+    _ensure_workout_files_blob_columns()
+    storage = get_fit_storage()
+    stats = {"migrated": 0, "missing": 0, "skipped": 0}
+
+    with session_scope() as session:
+        rows = session.scalars(
+            select(WorkoutFile).where(
+                WorkoutFile.content.is_(None),
+                WorkoutFile.file_path.is_not(None),
+            )
+        ).all()
+        for wf in rows:
+            path = Path(wf.file_path or "")
+            if not path.exists():
+                stats["missing"] += 1
+                continue
+            if wf.content is not None:
+                stats["skipped"] += 1
+                continue
+            old_path = wf.file_path
+            data = path.read_bytes()
+            storage.put(wf, data)
+            session.flush()
+            if delete_source and old_path:
+                Path(old_path).unlink(missing_ok=True)
+            stats["migrated"] += 1
+
+    typer.echo(
+        f"migrated={stats['migrated']} missing={stats['missing']} skipped={stats['skipped']}"
+    )
+
+
+@athletes_app.command("list")
+def athletes_list(
+    cookie: str | None = typer.Option(
+        None,
+        "--cookie",
+        help="Production_tpAuth cookie (one-shot override)",
+    ),
+    email: str | None = typer.Option(
+        None,
+        "--email",
+        help="User whose stored TrainingPeaks cookie should be used",
+    ),
+) -> None:
+    """List athletes you coach."""
+    resolved_cookie = _resolve_cookie(cookie, email=email)
+
+    async def _run() -> None:
+        async with TPClient(resolved_cookie) as client:
+            athletes = await client.list_athletes()
+            if not athletes:
+                typer.echo("No coached athletes found.")
+                return
+            typer.echo(f"{'athlete_id':>10}  name")
+            typer.echo("-" * 60)
+            for a in athletes:
+                aid = a.get("athleteId")
+                name = f"{a.get('firstName', '')} {a.get('lastName', '')}".strip()
+                typer.echo(f"{aid!s:>10}  {name}")
+
+    asyncio.run(_run())
+
+
+@pc_app.command("backfill")
+def power_curve_backfill(
+    force: bool = typer.Option(
+        False, "--force", help="Recompute even for rides that already have a curve"
+    ),
+) -> None:
+    """Compute power curves for already-synced rides with a FIT file on disk."""
+    init_schema()
+    stats = backfill_power_curves(force=force)
+    typer.echo(
+        f"considered={stats['considered']} computed={stats['computed']} "
+        f"skipped={stats['skipped']} missing={stats['missing']}"
+    )
+
+
+@hr_app.command("backfill")
+def hr_curve_backfill(
+    force: bool = typer.Option(
+        False, "--force", help="Recompute even for rides that already have a curve"
+    ),
+) -> None:
+    """Compute HR curves for already-synced rides and copy max HR onto workouts."""
+    init_schema()
+    stats = backfill_hr_curves(force=force)
+    typer.echo(
+        f"considered={stats['considered']} computed={stats['computed']} "
+        f"skipped={stats['skipped']} missing={stats['missing']}"
+    )
+
+
+@app.command("serve")
+def serve(
+    host: str = "127.0.0.1",
+    port: int = 8000,
+    reload: bool = typer.Option(False, "--reload", help="Auto-reload on code changes"),
+) -> None:
+    """Start the FastAPI backend that the Vue frontend talks to."""
+    from trainhard_hub.interfaces.http.app import serve as run_serve
+
+    run_serve(host=host, port=port, reload=reload)
+
+
+@app.command("sync")
+def sync(
+    cookie: str | None = typer.Option(
+        None,
+        "--cookie",
+        help="Production_tpAuth cookie (one-shot override)",
+    ),
+    email: str | None = typer.Option(
+        None,
+        "--email",
+        help="User whose stored TrainingPeaks cookie should be used",
+    ),
+    start: str = typer.Option(..., "--start", help="Start date YYYY-MM-DD"),
+    end: str = typer.Option(..., "--end", help="End date YYYY-MM-DD"),
+    athlete: str | None = typer.Option(
+        None, "--athlete", help="Athlete name (first/last/full) or athlete_id"
+    ),
+    all_athletes: bool = typer.Option(False, "--all", help="Sync every athlete you coach"),
+) -> None:
+    """Download workouts + FIT files for the date range and parse into Postgres.
+
+    Polar-linked workspaces also ingest sleep / Nightly Recharge / daily activity.
+    """
+    if not all_athletes and not athlete:
+        raise typer.BadParameter("Provide --athlete <name|id> or --all.")
+    if all_athletes and athlete:
+        raise typer.BadParameter("Use either --athlete or --all, not both.")
+
+    start_d = date.fromisoformat(start)
+    end_d = date.fromisoformat(end)
+    if end_d < start_d:
+        raise typer.BadParameter("--end must be >= --start")
+
+    cookie_value = cookie.strip() if cookie else None
+    has_tp_creds = bool(cookie_value or email)
+    resolved_cookie = _resolve_cookie(cookie_value, email=email) if has_tp_creds else None
+    settings = _load_settings()
+    # Make sure schema exists (idempotent) so the user can run sync without a
+    # separate `db init` call after the first time.
+    init_schema()
+
+    athlete_id: int | None = None
+    athlete_name: str | None = None
+    workspace_uuid: uuid.UUID | None = None
+    if athlete is not None:
+        try:
+            workspace_uuid = uuid.UUID(athlete)
+        except ValueError:
+            try:
+                athlete_id = int(athlete)
+            except ValueError:
+                athlete_name = athlete
+
+    if resolved_cookie is not None:
+        stats = asyncio.run(
+            sync_athlete_window(
+                cookie=resolved_cookie,
+                athlete_id=athlete_id,
+                athlete_name=athlete_name,
+                start=start_d,
+                end=end_d,
+                settings=settings,
+                workspace_id=workspace_uuid,
+            )
+        )
+        recovery = stats.get("recovery_days", 0)
+        typer.echo(
+            f"Done. athletes={stats['athletes']} workouts={stats['workouts']} "
+            f"files={stats['files']} recovery_days={recovery}"
+        )
+        return
+
+    polar_ids = _polar_workspace_ids(
+        workspace_uuid=workspace_uuid,
+        tp_athlete_id=athlete_id,
+        athlete_name=athlete_name,
+        all_athletes=all_athletes,
+    )
+    if not polar_ids:
+        typer.secho(
+            "error: provide --email of a user with stored TrainingPeaks credentials, "
+            "or --cookie, or link Polar on the workspace first.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=2)
+
+    days = 0
+    for workspace_id in polar_ids:
+        polar_stats = asyncio.run(sync_polar_athlete(workspace_id, settings))
+        days += polar_stats.get("days", 0)
+    typer.echo(f"Done. athletes={len(polar_ids)} recovery_days={days}")
+
+
+@users_app.command("list")
+def users_list() -> None:
+    """List local users and role flags."""
+    init_schema()
+    with session_scope() as session:
+        rows = session.scalars(select(User).order_by(User.email)).all()
+        if not rows:
+            typer.echo("No users.")
+            return
+        typer.echo(f"{'email':<32}  coach  athlete  owned_workspace")
+        typer.echo("-" * 72)
+        for user in rows:
+            summary = user_summary(session, user)
+            owned = str(summary.owned_athlete_id or "-")
+            typer.echo(
+                f"{user.email:<32}  "
+                f"{'yes' if user.is_coach else 'no':>5}  "
+                f"{'yes' if user.is_athlete else 'no':>7}  "
+                f"{owned}"
+            )
+
+
+@users_app.command("invite")
+def users_invite(
+    as_role: str = typer.Option(
+        ...,
+        "--as",
+        help="Invitation kind: coach (athlete invites coach) or athlete (coach invites athlete)",
+    ),
+    athlete: str | None = typer.Option(
+        None, "--athlete", help="Workspace UUID or athlete display name fragment"
+    ),
+    email: str | None = typer.Option(None, "--email", help="Optional invitee email"),
+    inviter_email: str = typer.Option(..., "--inviter", help="Email of the sending user"),
+) -> None:
+    """Create an invitation and print the accept URL."""
+    init_schema()
+    if as_role not in ("coach", "athlete"):
+        raise typer.BadParameter("--as must be coach or athlete")
+    kind = "athlete_invites_coach" if as_role == "coach" else "coach_invites_athlete"
+
+    with session_scope() as session:
+        inviter = session.scalar(select(User).where(User.email == inviter_email.lower()))
+        if inviter is None:
+            raise typer.BadParameter(f"No user with email {inviter_email!r}")
+
+        athlete_id: uuid.UUID | None = None
+        if athlete is not None:
+            try:
+                athlete_id = uuid.UUID(athlete)
+            except ValueError:
+                needle = athlete.lower().strip()
+                row = session.scalar(
+                    select(Athlete).where(
+                        func.lower(
+                            func.concat(
+                                func.coalesce(Athlete.first_name, ""),
+                                " ",
+                                func.coalesce(Athlete.last_name, ""),
+                            )
+                        ).contains(needle)
+                    )
+                )
+                if row is None:
+                    raise typer.BadParameter(f"No athlete matched {athlete!r}") from None
+                athlete_id = row.id
+
+        invitation, raw_token = create_invitation(
+            session,
+            inviter=inviter,
+            kind=kind,  # type: ignore[arg-type]
+            athlete_id=athlete_id,
+            invitee_email=email,
+            expires_in_days=7,
+        )
+        typer.echo(f"Invitation {invitation.id}")
+        typer.echo(f"Accept URL: /invite/{raw_token}")
+        typer.echo(f"Raw token (shown once): {raw_token}")
+
+
+if __name__ == "__main__":
+    app()

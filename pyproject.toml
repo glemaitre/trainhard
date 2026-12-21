@@ -1,0 +1,38 @@
+[tool.pytest.ini_options]
+testpaths = ["hub/tests"]
+pythonpath = ["hub/src", "trainhard/src"]
+markers = ["ory: tests that need the local Ory stack"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+exclude = [
+    "hub/src/trainhard_hub/infrastructure/database/migrations/versions",
+    "trainhard/doc/_build",
+    "trainhard/examples",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "UP",
+    "B",
+    "SIM",
+    "T",
+    "I",
+    "TID",
+]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.params.Depends",
+    "fastapi.Query",
+    "fastapi.params.Query",
+    "typer.Option",
+    "typer.Argument",
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"

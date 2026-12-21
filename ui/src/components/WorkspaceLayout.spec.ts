@@ -1,0 +1,405 @@
+import { enableAutoUnmount, mount } from "@vue/test-utils";
+import { defineComponent, nextTick, ref } from "vue";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import WorkspaceLayout, { type WorkspaceNavItem } from "./WorkspaceLayout.vue";
+
+// Unmount between cases so the panel's debounced resize notification is cleared
+// before the environment tears down.
+enableAutoUnmount(afterEach);
+
+const items: WorkspaceNavItem[] = [
+  { key: "profile", label: "Profile", icon: "fa-solid fa-user" },
+  { key: "training", label: "Training" },
+  { key: "planning", label: "Planning", disabled: true },
+  { key: "summary", label: "Summary", parentKey: "training" },
+  { key: "calendar", label: "Calendar", parentKey: "training", disabled: true },
+  { key: "overview", label: "Overview", parentKey: "profile", icon: "fa-solid fa-chart-pie" },
+  {
+    key: "overview-details",
+    label: "Details",
+    parentKey: "overview",
+    icon: "fa-solid fa-list",
+  },
+];
+
+type Listener = (event: MediaQueryListEvent) => void;
+
+/** Drives the component's `(max-width: 768px)` check and returns a trigger for
+ * viewport changes. */
+function stubViewport(mobile: boolean) {
+  const listeners = new Set<Listener>();
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (media: string) =>
+      ({
+        matches: mobile,
+        media,
+        addEventListener: (_: string, listener: Listener) => listeners.add(listener),
+        removeEventListener: (_: string, listener: Listener) => listeners.delete(listener),
+      }) as unknown as MediaQueryList
+  );
+  return (matches: boolean) => {
+    listeners.forEach((listener) => listener({ matches } as MediaQueryListEvent));
+    return nextTick();
+  };
+}
+
+function mountLayout(props: Partial<InstanceType<typeof WorkspaceLayout>["$props"]> = {}) {
+  return mount(WorkspaceLayout, {
+    attachTo: document.body,
+    props: { activeTab: "training", items, ...props },
+    slots: { default: '<p class="content">Body</p>' },
+  });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  document.body.innerHTML = "";
+});
+
+describe("WorkspaceLayout", () => {
+  it("renders parentless items as tabs and marks the active one", () => {
+    stubViewport(false);
+    const wrapper = mountLayout();
+
+    const tabs = wrapper.findAll(".tab");
+    expect(tabs.map((tab) => tab.text())).toEqual(["Profile", "Training", "Planning"]);
+    expect(tabs[1].attributes("aria-selected")).toBe("true");
+    expect(tabs[0].attributes("aria-selected")).toBe("false");
+    expect(tabs[1].attributes("tabindex")).toBe("0");
+    expect(tabs[0].attributes("tabindex")).toBe("-1");
+    expect(wrapper.get(".workspace-main .content").text()).toBe("Body");
+  });
+
+  it("renders a custom detail control beside the heading", () => {
+    stubViewport(false);
+    const wrapper = mount(WorkspaceLayout, {
+      props: { activeTab: "training", items, heading: "Sweet spot" },
+      slots: {
+        default: '<p class="content">Body</p>',
+        detail: '<button class="date-control">Sun, Aug 23, 2026</button>',
+      },
+    });
+
+    expect(wrapper.get(".bar-detail .date-control").text()).toBe("Sun, Aug 23, 2026");
+  });
+
+  it("shows only the active tab children in the panel, open by default on desktop", () => {
+    stubViewport(false);
+    const wrapper = mountLayout();
+
+    expect(wrapper.findAll(".panel-item").map((item) => item.text())).toEqual([
+      "Summary",
+      "Calendar",
+    ]);
+    expect(wrapper.find(".panel-title").exists()).toBe(false);
+    expect(wrapper.get(".workspace-body").classes()).toContain("with-panel");
+    expect(wrapper.find(".workspace-bar .panel-toggle").exists()).toBe(false);
+    expect(wrapper.get(".panel-footer .panel-toggle").attributes("aria-expanded")).toBe("true");
+    expect(wrapper.find(".workspace-panel").classes()).not.toContain("drawer");
+    expect(wrapper.find('[data-testid="workspace-backdrop"]').exists()).toBe(false);
+    expect(wrapper.find(".panel-card").exists()).toBe(true);
+    expect(wrapper.find(".pane.stats").exists()).toBe(false);
+  });
+
+  it("indents the entries belonging to a submenu entry and selects them", async () => {
+    stubViewport(false);
+    const wrapper = mountLayout({ activeTab: "profile" });
+
+    const [overview, details] = wrapper.findAll(".panel-item");
+    expect([overview.text(), details.text()]).toEqual(["Overview", "Details"]);
+    expect(overview.classes()).not.toContain("nested");
+    expect(details.classes()).toContain("nested");
+    expect(overview.find(".panel-icon").exists()).toBe(true);
+    expect(details.find(".panel-icon").exists()).toBe(false);
+
+    await details.trigger("click");
+    expect(wrapper.emitted("select")).toEqual([["overview-details"]]);
+  });
+
+  it("marks the child matching activeAnchor as current", () => {
+    stubViewport(false);
+    const wrapper = mountLayout({ activeAnchor: "calendar" });
+
+    const [summary, calendar] = wrapper.findAll(".panel-item");
+    expect(summary.classes()).not.toContain("active");
+    expect(calendar.classes()).toContain("active");
+    expect(calendar.attributes("aria-current")).toBe("true");
+  });
+
+  it("hides the panel and its toggle when the active tab has no children", () => {
+    stubViewport(false);
+    const wrapper = mountLayout({ activeTab: "planning" });
+
+    expect(wrapper.find(".workspace-panel").exists()).toBe(false);
+    expect(wrapper.find(".panel-toggle").exists()).toBe(false);
+    expect(wrapper.get(".workspace-body").classes()).not.toContain("with-panel");
+  });
+
+  it("folds the desktop panel into an icon rail and expands it again", async () => {
+    stubViewport(false);
+    const wrapper = mountLayout({ activeTab: "profile" });
+    const toggle = wrapper.get(".panel-footer .panel-toggle");
+
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(toggle.text()).toBe("Collapse sidebar");
+    await toggle.trigger("click");
+
+    expect(wrapper.get(".workspace-panel").classes()).toContain("collapsed");
+    expect(wrapper.get(".workspace-body").classes()).toContain("panel-collapsed");
+
+    // The rail keeps one entry per child, icon only. Nested h2 entries have
+    // no icon, so they drop out of the folded strip.
+    const railItem = wrapper.get(".panel-item");
+    expect(railItem.text()).toBe("");
+    expect(railItem.get(".panel-icon").classes()).toContain("fa-chart-pie");
+    expect(railItem.attributes("title")).toBe("Overview");
+    expect(wrapper.get(".panel-item.nested").isVisible()).toBe(false);
+
+    const expand = wrapper.get(".panel-footer .panel-toggle");
+    expect(expand.attributes("aria-expanded")).toBe("false");
+    expect(expand.attributes("aria-label")).toBe("Expand sidebar");
+    await expand.trigger("click");
+    expect(wrapper.get(".workspace-panel").classes()).not.toContain("collapsed");
+    expect(wrapper.get(".panel-item").text()).toBe("Overview");
+  });
+
+  it("renders the stats pane when slotted and tells it when the rail folds", async () => {
+    stubViewport(false);
+    const wrapper = mount(WorkspaceLayout, {
+      attachTo: document.body,
+      props: { activeTab: "profile", items },
+      slots: {
+        default: '<p class="content">Body</p>',
+        "panel-stats": '<p class="glance">{{ params.collapsed }}</p>',
+      },
+    });
+
+    const stats = wrapper.get(".pane.stats");
+    expect(stats.isVisible()).toBe(true);
+    expect(stats.get(".glance").text()).toBe("false");
+
+    // The pane stays on the rail; the slot renders its folded form instead.
+    await wrapper.get(".panel-footer .panel-toggle").trigger("click");
+    expect(wrapper.get(".pane.stats").isVisible()).toBe(true);
+    expect(wrapper.get(".pane.stats .glance").text()).toBe("true");
+  });
+
+  it("titles the contents and stats panes, but not the collapse pane", async () => {
+    stubViewport(false);
+    const wrapper = mount(WorkspaceLayout, {
+      attachTo: document.body,
+      props: { activeTab: "profile", items },
+      slots: {
+        default: '<p class="content">Body</p>',
+        "panel-stats": '<p class="glance">MAP 320 W</p>',
+      },
+    });
+
+    expect(wrapper.get(".pane.toc .pane-title").text()).toBe("Contents");
+    expect(wrapper.get(".pane.stats .pane-title").text()).toBe("Key stats");
+    expect(wrapper.find(".pane.collapse .pane-title").exists()).toBe(false);
+
+    // The rail keeps icons only, so both titles drop out of the folded strip.
+    await wrapper.get(".panel-footer .panel-toggle").trigger("click");
+    expect(wrapper.get(".pane.toc .pane-title").isVisible()).toBe(false);
+  });
+
+  it("omits the stats pane when the caller gates the slot off", async () => {
+    stubViewport(false);
+    const Host = defineComponent({
+      components: { WorkspaceLayout },
+      setup() {
+        const showStats = ref(true);
+        return { items, showStats };
+      },
+      template: `
+        <WorkspaceLayout active-tab="profile" :items="items">
+          <template v-if="showStats" #panel-stats>
+            <p class="glance">MAP 320 W</p>
+          </template>
+          <p class="content">Body</p>
+        </WorkspaceLayout>
+      `,
+    });
+    const host = mount(Host, { attachTo: document.body });
+
+    expect(host.find(".pane.stats").exists()).toBe(true);
+    host.vm.showStats = false;
+    await nextTick();
+    expect(host.find(".pane.stats").exists()).toBe(false);
+  });
+
+  it("notifies responsive charts when the desktop panel width changes", async () => {
+    stubViewport(false);
+    const dispatch = vi.spyOn(window, "dispatchEvent");
+    const wrapper = mountLayout();
+
+    await wrapper.get(".panel-footer .panel-toggle").trigger("click");
+
+    expect(dispatch.mock.calls.some(([event]) => event.type === "resize")).toBe(true);
+  });
+
+  it("emits select for tabs and submenu entries but not for disabled items", async () => {
+    stubViewport(false);
+    const wrapper = mountLayout();
+
+    await wrapper.findAll(".tab")[0].trigger("click");
+    await wrapper.findAll(".panel-item")[0].trigger("click");
+    expect(wrapper.emitted("select")).toEqual([["profile"], ["summary"]]);
+
+    const disabledTab = wrapper.findAll(".tab")[2];
+    const disabledChild = wrapper.findAll(".panel-item")[1];
+    expect(disabledTab.attributes("disabled")).toBeDefined();
+    expect(disabledChild.attributes("disabled")).toBeDefined();
+
+    await disabledTab.trigger("click");
+    await disabledChild.trigger("click");
+    expect(wrapper.emitted("select")).toHaveLength(2);
+  });
+
+  it("emits back from a left-bar button without selecting a tab", async () => {
+    stubViewport(false);
+    const wrapper = mountLayout({
+      back: { label: "Back" },
+      items: items.filter((item) => item.parentKey != null || item.key === "training"),
+    });
+
+    const back = wrapper.get(".bar-back");
+    expect(back.text()).toBe("Back");
+    expect(back.find(".fa-arrow-left").exists()).toBe(true);
+    await back.trigger("click");
+
+    expect(wrapper.emitted("back")).toEqual([[]]);
+    expect(wrapper.emitted("select")).toBeUndefined();
+  });
+
+  it("renders a heading and detail in the bar, aligned with the content column", () => {
+    stubViewport(false);
+    const wrapper = mountLayout({
+      heading: "Sweet spot",
+      headingIcon: "fa-solid fa-person-biking",
+      detail: "Thu, Mar 12, 2026, 8:30 AM",
+      items: items.filter((item) => item.parentKey === "training"),
+    });
+
+    expect(wrapper.get(".bar-heading .bar-title").text()).toBe("Sweet spot");
+    expect(wrapper.find(".bar-title .fa-person-biking").exists()).toBe(true);
+    expect(wrapper.get(".bar-heading .bar-detail").text()).toBe("Thu, Mar 12, 2026, 8:30 AM");
+    expect(wrapper.get(".workspace-bar").classes()).toContain("aligned");
+    expect(wrapper.find(".tab").exists()).toBe(false);
+  });
+
+  it("keeps the bar unaligned when there is no heading or no panel", () => {
+    stubViewport(false);
+    const withoutHeading = mountLayout();
+    expect(withoutHeading.get(".workspace-bar").classes()).not.toContain("aligned");
+
+    const withoutPanel = mountLayout({
+      heading: "Sweet spot",
+      items: items.filter((item) => item.parentKey == null),
+    });
+    expect(withoutPanel.get(".workspace-bar").classes()).not.toContain("aligned");
+  });
+
+  it("emits action from the bar button without selecting a tab", async () => {
+    stubViewport(false);
+    const wrapper = mountLayout({
+      action: { icon: "fa-solid fa-rotate", label: "Sync all integrations" },
+    });
+
+    const action = wrapper.get(".bar-action");
+    expect(action.attributes("aria-label")).toBe("Sync all integrations");
+    expect(action.text()).toContain("Sync all integrations");
+    expect(wrapper.get(".workspace-bar").element.lastElementChild).toBe(action.element);
+    expect(wrapper.find(".tab-slot .bar-action").exists()).toBe(false);
+    await action.trigger("click");
+
+    expect(wrapper.emitted("action")).toEqual([[]]);
+    expect(wrapper.emitted("select")).toBeUndefined();
+  });
+
+  it("ignores clicks on a disabled bar action", async () => {
+    stubViewport(false);
+    const wrapper = mountLayout({
+      action: {
+        icon: "fa-solid fa-rotate fa-spin",
+        label: "Syncing all integrations…",
+        disabled: true,
+      },
+    });
+
+    await wrapper.get(".bar-action").trigger("click");
+
+    expect(wrapper.emitted("action")).toBeUndefined();
+  });
+
+  it("moves tab focus with arrow keys, skipping disabled tabs", async () => {
+    stubViewport(false);
+    const wrapper = mountLayout();
+    const tabs = wrapper.findAll(".tab");
+
+    await tabs[1].trigger("keydown", { key: "ArrowRight" });
+    expect(document.activeElement).toBe(tabs[0].element);
+
+    await tabs[0].trigger("keydown", { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(tabs[1].element);
+  });
+
+  it("exposes the scrollable main pane as scrollElement", () => {
+    stubViewport(false);
+    const wrapper = mountLayout();
+
+    expect(wrapper.get(".workspace-scroller").attributes("data-simplebar")).toBeDefined();
+    expect(wrapper.find(".panel-scroller").attributes("data-simplebar")).toBeDefined();
+    expect(wrapper.vm.scrollElement).toBe(
+      wrapper.get(".workspace-scroller .simplebar-content-wrapper").element
+    );
+  });
+
+  it("starts closed on mobile and opens as an overlay drawer", async () => {
+    stubViewport(true);
+    const wrapper = mountLayout();
+
+    expect(wrapper.find(".workspace-panel").exists()).toBe(false);
+
+    const toggle = wrapper.get(".workspace-bar .panel-toggle");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    await toggle.trigger("click");
+
+    expect(wrapper.get(".workspace-panel").classes()).toContain("drawer");
+    expect(wrapper.find('[data-testid="workspace-backdrop"]').exists()).toBe(true);
+    expect(wrapper.get(".workspace-body").classes()).not.toContain("with-panel");
+  });
+
+  it("dismisses the mobile drawer on Escape, backdrop click and submenu selection", async () => {
+    stubViewport(true);
+    const wrapper = mountLayout();
+
+    await wrapper.get(".workspace-bar .panel-toggle").trigger("click");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextTick();
+    expect(wrapper.find(".workspace-panel").exists()).toBe(false);
+
+    await wrapper.get(".workspace-bar .panel-toggle").trigger("click");
+    await wrapper.get('[data-testid="workspace-backdrop"]').trigger("click");
+    expect(wrapper.find(".workspace-panel").exists()).toBe(false);
+
+    await wrapper.get(".workspace-bar .panel-toggle").trigger("click");
+    await wrapper.findAll(".panel-item")[0].trigger("click");
+    expect(wrapper.find(".workspace-panel").exists()).toBe(false);
+    expect(wrapper.emitted("select")).toEqual([["summary"]]);
+  });
+
+  it("follows viewport changes between desktop and mobile", async () => {
+    const changeViewport = stubViewport(false);
+    const wrapper = mountLayout();
+
+    expect(wrapper.find(".workspace-panel").exists()).toBe(true);
+
+    await changeViewport(true);
+    expect(wrapper.find(".workspace-panel").exists()).toBe(false);
+
+    await changeViewport(false);
+    expect(wrapper.get(".workspace-panel").classes()).not.toContain("drawer");
+  });
+});

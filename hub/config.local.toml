@@ -1,0 +1,35 @@
+debug = true
+log_level = "DEBUG"
+ui_url = "http://localhost:5173"
+api_url = "http://localhost:8000"
+
+[db]
+user = "postgres"
+password = "postgres"
+host = "localhost"
+port = 5435
+name = "trainhard"
+
+[idp]
+base_url = "http://localhost:4444"
+admin_url = "http://localhost:4445"
+kratos_admin_url = "http://localhost:4434"
+client_id = "trainhard-local"
+client_secret = "trainhard-local-secret"
+scope = "openid offline_access profile email"
+
+[cookie]
+httponly = true
+secure = false
+samesite = "lax"
+
+[cors]
+allow_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+allow_credentials = true
+allow_methods = ["GET", "POST", "PATCH", "DELETE", "OPTIONS"]
+allow_headers = ["*"]
+
+[encryption]
+# Fernet key for TrainingPeaks cookies at rest. Override in config.toml for a private key.
+# Generate: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+key = "vx9fsdddILgPNeXho3CS7sLyoZIFUelafLIkTaM8E3U="

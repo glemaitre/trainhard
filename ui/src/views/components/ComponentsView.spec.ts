@@ -1,0 +1,129 @@
+import { flushPromises, mount } from "@vue/test-utils";
+import { createMemoryHistory, createRouter } from "vue-router";
+import { describe, expect, it } from "vitest";
+import ComponentsView from "./ComponentsView.vue";
+
+async function mountCatalog(hash = "") {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: "/components", name: "components", component: ComponentsView },
+      { path: "/athletes", component: { template: "<div />" } },
+      { path: "/athletes/:athleteId", component: { template: "<div />" } },
+      { path: "/coach/profile", component: { template: "<div />" } },
+      { path: "/workouts/:workoutId", name: "workout", component: { template: "<div />" } },
+      {
+        path: "/athletes/:athleteId/recovery/:date",
+        name: "recovery-day",
+        component: { template: "<div />" },
+      },
+    ],
+  });
+  await router.push(`/components${hash}`);
+  await router.isReady();
+
+  const wrapper = mount(ComponentsView, {
+    global: { plugins: [router] },
+  });
+  return { wrapper, router };
+}
+
+describe("ComponentsView", () => {
+  it("renders the catalog heading and primitive tabs", async () => {
+    const { wrapper } = await mountCatalog();
+
+    expect(wrapper.get("h1").text()).toBe("Components library");
+    expect(wrapper.findAll(".tab").map((tab) => tab.text())).toEqual([
+      "Dropdown",
+      "Breadcrumb",
+      "User menu",
+      "Workspace",
+      "Card",
+      "Inputs",
+      "Markdown",
+      "Workout notes",
+      "Calendar entry",
+      "Block layout",
+      "Lap analysis",
+      "Route records",
+      "Recovery",
+      "Typography",
+    ]);
+    expect(wrapper.text()).toContain("Short menu (left align)");
+    expect(wrapper.text()).toContain("Open menu");
+  });
+
+  it("switches playgrounds from the hash", async () => {
+    const { wrapper, router } = await mountCatalog();
+
+    const typography = wrapper.findAll(".tab").find((tab) => tab.text() === "Typography");
+    await typography!.trigger("click");
+    await flushPromises();
+
+    expect(router.currentRoute.value.hash).toBe("#typography");
+    expect(wrapper.text()).toContain("--text-size-base");
+    expect(wrapper.text()).toContain("--font-weight-semibold");
+    expect(wrapper.text()).not.toContain("Open menu");
+  });
+
+  it("shows the calendar entry playground", async () => {
+    const { wrapper } = await mountCatalog("#calendar-entry");
+
+    expect(wrapper.findAll(".entry").length).toBeGreaterThan(0);
+    expect(wrapper.text()).toContain("Sweet spot 2x20");
+    await wrapper.findAll(".entry")[0].trigger("click");
+    await flushPromises();
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("Endurance 2h");
+    wrapper.unmount();
+  });
+
+  it("shows the recovery playground", async () => {
+    const { wrapper } = await mountCatalog("#recovery");
+    expect(wrapper.text()).toContain("Nightly Recharge");
+    expect(wrapper.findAll(".battery")).toHaveLength(8);
+  });
+
+  it("shows the inputs playground", async () => {
+    const { wrapper } = await mountCatalog("#inputs");
+
+    expect(wrapper.get('[aria-label="Title"]').element).toBeTruthy();
+    expect((wrapper.get('[aria-label="Age"]').element as HTMLInputElement).value).toBe("34");
+    expect((wrapper.get('[aria-label="Duration hours"]').element as HTMLInputElement).value).toBe(
+      "01"
+    );
+    expect(
+      (wrapper.get('[aria-label="Empty duration minutes"]').element as HTMLInputElement).value
+    ).toBe("");
+    expect(wrapper.text()).toContain("Time of interest");
+    expect(wrapper.find('input[type="date"]').exists()).toBe(true);
+  });
+
+  it("shows the markdown playground", async () => {
+    const { wrapper } = await mountCatalog("#markdown");
+
+    expect(wrapper.get('[aria-label="Playground description"]').element).toBeTruthy();
+    expect(wrapper.get(".prose").html()).toContain("<strong>Z2</strong>");
+  });
+
+  it("shows the workout notes playground", async () => {
+    const { wrapper } = await mountCatalog("#workout-notes");
+
+    expect(wrapper.text()).toContain("Ride type");
+    expect(wrapper.text()).toContain("Long ride");
+  });
+
+  it("shows the Block layout playground", async () => {
+    const { wrapper } = await mountCatalog("#block-layout");
+
+    const profile = wrapper.findAll('[aria-label="Workout power profile"]')[0];
+    expect(profile.findAll(".block").length).toBe(9);
+    expect(wrapper.get('[aria-label="Workout summary"]').text()).toContain("TSS");
+
+    const more = wrapper.get('[aria-label="Workout"] button.more');
+    if (more.get(".text").text() === "See more") await more.trigger("click");
+    await wrapper.get('[aria-label="Edit repeated block"]').trigger("click");
+    const repeat = wrapper.get('[aria-label="Repeat count"]').element as HTMLInputElement;
+    expect(repeat.value).toBe("3");
+    expect(wrapper.findAll('[aria-label="Power basis"]').length).toBeGreaterThan(0);
+  });
+});

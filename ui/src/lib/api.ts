@@ -1,0 +1,1111 @@
+// Thin fetch wrappers around the FastAPI backend.
+
+import { fetchAuthed } from "./auth";
+import type { PlannedRoute } from "./plannedRoute";
+
+export type { PlannedRoute, PlannedRoutePoint, PlannedRouteWaypoint } from "./plannedRoute";
+
+export interface Athlete {
+  athlete_id: string;
+  tp_athlete_id: number | null;
+  first_name: string | null;
+  last_name: string | null;
+  email: string | null;
+  workout_count: number;
+}
+
+export interface ZoneRow {
+  label?: string | null;
+  minimum: number;
+  maximum: number;
+}
+export interface ZoneGroup {
+  workoutTypeId?: number;
+  threshold?: number | null;
+  zones?: ZoneRow[];
+  maximumHeartRate?: number | null;
+  restingHeartRate?: number | null;
+  calculationMethod?: string | null;
+  zoneCalculatorId?: number | null;
+}
+export interface AthleteSettings {
+  athleteId?: number;
+  firstName?: string | null;
+  lastName?: string | null;
+  fullName?: string | null;
+  email?: string | null;
+  gender?: string | null;
+  age?: number | null;
+  birthday?: string | null;
+  athleteType?: string | null;
+  units?: string | null;
+  timeZone?: string | null;
+  powerZones?: ZoneGroup[];
+  heartRateZones?: ZoneGroup[];
+  [key: string]: unknown;
+}
+
+export type FtpSource = FtpMethod | "manual" | "tp" | "map";
+export type MapSource = "estimate" | "manual" | "ftp";
+export type FtpMethod = "ftp_20min" | "ftp_60min" | "ftp_cp2" | "ftp_cp3";
+export type HrSource = "window_3m" | "window_6m" | "window_1y" | "observed" | "tp" | "manual";
+export type ThresholdMetric = "ftp" | "map" | "hr_max";
+
+export interface ThresholdEvent {
+  id: number;
+  athlete_id: string;
+  metric: ThresholdMetric;
+  value: number | null;
+  source: string | null;
+  effective_on: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ThresholdHistoryPage {
+  items: ThresholdEvent[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface EffectiveThreshold {
+  value: number | null;
+  source: string | null;
+  effective_on: string;
+}
+
+export interface EffectiveThresholds {
+  ftp: EffectiveThreshold | null;
+  map: EffectiveThreshold | null;
+  hr_max: EffectiveThreshold | null;
+}
+
+export interface AthleteDetail {
+  athlete_id: string;
+  tp_athlete_id: number | null;
+  polar_configured: boolean;
+  polar_user_id: number | null;
+  polar_connected_at: string | null;
+  polar_last_synced_at: string | null;
+  first_name: string | null;
+  last_name: string | null;
+  email: string | null;
+  workout_count: number;
+  settings: AthleteSettings | null;
+  settings_synced_at: string | null;
+  last_workout_synced_at: string | null;
+  ftp_watts: number | null;
+  map_watts: number | null;
+  ftp_source: FtpSource | null;
+  map_source: MapSource | null;
+  hr_max_bpm: number | null;
+  hr_source: HrSource | null;
+  thresholds_updated_at: string | null;
+}
+
+export interface RecoveryDay {
+  date: string;
+  source: string;
+  sleep_start: string | null;
+  sleep_end: string | null;
+  sleep_duration_s: number | null;
+  sleep_score: number | null;
+  light_sleep_s: number | null;
+  deep_sleep_s: number | null;
+  rem_sleep_s: number | null;
+  hypnogram: Record<string, number> | null;
+  nightly_recharge_status: number | null;
+  ans_charge: number | null;
+  hrv_avg: number | null;
+  beat_to_beat_avg: number | null;
+  overnight_hr_avg: number | null;
+  breathing_rate_avg: number | null;
+  heart_rate_samples: Record<string, number> | null;
+  hrv_samples: Record<string, number> | null;
+  breathing_samples: Record<string, number> | null;
+  steps: number | null;
+  calories: number | null;
+  active_duration_s: number | null;
+  daily_activity_score: number | null;
+  synced_at: string | null;
+}
+
+export interface AthleteEditPayload {
+  first_name?: string | null;
+  last_name?: string | null;
+  email?: string | null;
+  tp_athlete_id?: number | null;
+  settings_patch?: Record<string, unknown>;
+  ftp_watts?: number | null;
+  map_watts?: number | null;
+  ftp_source?: FtpSource | null;
+  map_source?: MapSource | null;
+  hr_max_bpm?: number | null;
+  hr_source?: HrSource | null;
+  threshold_effective_on?: string;
+}
+
+export interface WorkoutSummary {
+  workout_id: number;
+  workout_day: string | null;
+  title: string | null;
+  sport: string | null;
+  completed: boolean | null;
+  total_time_planned_h: number | null;
+  total_time_actual_h: number | null;
+  distance_planned_m: number | null;
+  distance_actual_m: number | null;
+  tss_planned: number | null;
+  tss_actual: number | null;
+  elevation_gain_m: number | null;
+  has_file: boolean;
+  template_group: TemplateGroup | null;
+}
+
+export interface Lap {
+  lap_index: number;
+  start_t?: number | null;
+  end_t?: number | null;
+  /** Detected intervals only: identical prescribed steps share this id. */
+  step_group?: number | null;
+  total_elapsed_time_s: number | null;
+  total_distance_m: number | null;
+  avg_heart_rate: number | null;
+  max_heart_rate: number | null;
+  avg_power: number | null;
+  max_power: number | null;
+  normalized_power: number | null;
+  avg_cadence: number | null;
+  avg_speed_mps: number | null;
+  total_ascent_m: number | null;
+}
+
+export interface Ride {
+  sport: string | null;
+  sub_sport: string | null;
+  start_time: string | null;
+  total_elapsed_time_s: number | null;
+  total_distance_m: number | null;
+  avg_speed_mps: number | null;
+  max_speed_mps: number | null;
+  avg_heart_rate: number | null;
+  max_heart_rate: number | null;
+  avg_power: number | null;
+  max_power: number | null;
+  normalized_power: number | null;
+  avg_cadence: number | null;
+  total_ascent_m: number | null;
+  total_descent_m: number | null;
+  total_calories_kcal: number | null;
+  training_stress_score: number | null;
+  intensity_factor: number | null;
+  laps: Lap[];
+}
+
+export interface TrackPoint {
+  t: number | null;
+  d: number | null;
+  lat: number | null;
+  lng: number | null;
+  alt: number | null;
+  speed: number | null;
+  power: number | null;
+  hr: number | null;
+  cadence: number | null;
+  temp: number | null;
+}
+
+export interface TrackLap {
+  index: number;
+  start_t: number | null;
+  end_t: number | null;
+  duration_s: number | null;
+  distance_m: number | null;
+}
+
+export interface TrackBounds {
+  min_lat: number;
+  max_lat: number;
+  min_lng: number;
+  max_lng: number;
+}
+
+export interface Track {
+  points: TrackPoint[];
+  laps: TrackLap[];
+  has_gps: boolean;
+  bounds: TrackBounds | null;
+  available_metrics: string[];
+  layout_offset_s?: number;
+  layout_match_score?: number | null;
+  layout_matched?: boolean;
+  layout_default_power_watts?: number | null;
+  detected_laps?: Lap[];
+}
+
+export interface RidePowerCurvePoint {
+  duration_s: number;
+  max_power: number;
+  samples_count: number;
+}
+export interface RidePowerCurve {
+  workout_id: number;
+  athlete_id: string;
+  points: RidePowerCurvePoint[];
+}
+
+export interface AthletePowerCurvePoint {
+  duration_s: number;
+  max_power: number;
+  p50: number | null;
+  p90: number | null;
+  p95: number | null;
+  p99: number | null;
+  /** Day of the ride holding `max_power`. */
+  best_day: string | null;
+  samples_count: number;
+  ride_count: number;
+}
+export interface PmcPoint {
+  day: string;
+  tss: number;
+  ctl: number;
+  atl: number;
+  tsb: number;
+}
+export interface AthletePmc {
+  athlete_id: string;
+  start: string | null;
+  end: string | null;
+  period: string | null;
+  tau_ctl: number;
+  tau_atl: number;
+  ride_count: number;
+  forecast_start: string | null;
+  forecast_days: number;
+  points: PmcPoint[];
+}
+
+export interface AthletePowerCurve {
+  athlete_id: string;
+  start: string | null;
+  end: string | null;
+  period: string | null;
+  ride_count: number;
+  excluded_outliers: number;
+  exclude_outliers: boolean;
+  points: AthletePowerCurvePoint[];
+}
+
+export interface TemplateSegment {
+  duration_s: number;
+  pct_ftp: number;
+}
+
+export type TemplateGroup = "endurance" | "sprint" | "power_interval" | "cadence_force";
+export type PowerBasis = "ftp" | "map" | "watts" | "free";
+export type SessionEnvironment = "indoor" | "outdoor" | "unspecified";
+
+export interface PowerTarget {
+  basis: PowerBasis;
+  value: number | null;
+}
+
+export interface CadenceTarget {
+  target: number | null;
+  min: number | null;
+  max: number | null;
+}
+
+export interface HeartRateTarget {
+  target: number | null;
+  min: number | null;
+  max: number | null;
+}
+
+export type StepEnd =
+  | { kind: "time"; duration_s: number }
+  | { kind: "distance"; distance_m: number; expected_duration_s?: number | null }
+  | { kind: "open" };
+
+export interface MeasurementInterval {
+  start_t: number;
+  end_t: number;
+}
+
+export interface BlockLayoutStep {
+  type: "step";
+  end: StepEnd;
+  power: PowerTarget;
+  power_end?: PowerTarget | null;
+  cadence: CadenceTarget | null;
+  hr?: HeartRateTarget | null;
+  measurement_interval?: MeasurementInterval | null;
+}
+
+export interface BlockLayoutRepeat {
+  type: "repeat";
+  count: number;
+  nodes: BlockLayoutNode[];
+}
+
+export type BlockLayoutNode = BlockLayoutStep | BlockLayoutRepeat;
+
+export interface BlockLayout {
+  nodes: BlockLayoutNode[];
+  duration_behavior: "fill";
+  default_power: PowerTarget | null;
+}
+
+export interface ExpandedBlockLayoutStep extends BlockLayoutStep {
+  duration_s: number;
+  resolved_watts: number | null;
+  resolved_watts_end?: number | null;
+  resolved_watts_min?: number | null;
+  resolved_watts_max?: number | null;
+  pct_ftp: number;
+}
+
+export interface WorkoutTemplate {
+  id: string;
+  template_id: string;
+  name: string;
+  group: TemplateGroup;
+  category: string | null;
+  description: string;
+  environment: SessionEnvironment;
+  default_duration_s: number | null;
+  default_distance_m: number | null;
+  block_layout: BlockLayout;
+  archived_at: string | null;
+  created_at: string;
+  updated_at: string;
+  segments: TemplateSegment[];
+  duration_h: number;
+  intensity_factor: number;
+  tss: number;
+}
+
+export interface WorkoutTemplateCreate {
+  id: string;
+  name: string;
+  group: TemplateGroup;
+  description?: string;
+  environment?: SessionEnvironment;
+  default_duration_s?: number | null;
+  default_distance_m?: number | null;
+  block_layout: BlockLayout;
+}
+
+export interface WorkoutTemplatePatch {
+  name?: string;
+  group?: TemplateGroup;
+  description?: string;
+  environment?: SessionEnvironment;
+  default_duration_s?: number | null;
+  default_distance_m?: number | null;
+  block_layout?: BlockLayout;
+  archived?: boolean;
+}
+
+export interface PlannedWorkout {
+  id: number;
+  athlete_id: string;
+  planned_day: string;
+  template_id: string | null;
+  completed_workout_id: number | null;
+  estimated_tss: number;
+  estimated_duration_h: number;
+  estimated_distance_m: number | null;
+  estimated_if: number;
+  ftp_used: number | null;
+  map_used: number | null;
+  notes: string | null;
+  created_at: string;
+  template_name: string | null;
+  template_category: string | null;
+  template_group: TemplateGroup | null;
+  snapshot_name: string | null;
+  snapshot_source_block_layout: BlockLayout | null;
+  snapshot_block_layout: ExpandedBlockLayoutStep[] | null;
+  snapshot_metadata: Record<string, unknown> | null;
+  planned_route?: PlannedRoute | null;
+}
+
+export interface PlannedWorkoutCreate {
+  planned_day: string;
+  template_id?: string;
+  group?: TemplateGroup;
+  name?: string;
+  total_duration_s?: number;
+  distance_m?: number;
+  block_layout?: BlockLayout;
+  notes?: string | null;
+  planned_route?: PlannedRoute | null;
+}
+
+export interface PlannedWorkoutPatch {
+  planned_day?: string;
+  template_id?: string;
+  name?: string;
+  total_duration_s?: number;
+  distance_m?: number;
+  block_layout?: BlockLayout;
+  notes?: string | null;
+  planned_route?: PlannedRoute | null;
+}
+
+export interface SavedRoutePoint {
+  lat: number;
+  lng: number;
+}
+
+export interface SavedRouteSummary {
+  id: number;
+  athlete_id: string;
+  name: string;
+  distance_m: number;
+  ascent_m: number;
+  descent_m: number;
+  south: number;
+  west: number;
+  north: number;
+  east: number;
+  centroid_lat: number;
+  centroid_lng: number;
+  preview_points: SavedRoutePoint[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SavedRouteDetail extends SavedRouteSummary {
+  geometry: PlannedRoute;
+}
+
+export interface MatchCandidate {
+  id: number;
+  title: string | null;
+  tss: number | null;
+}
+
+export interface MatchAmbiguity {
+  day: string;
+  plans: MatchCandidate[];
+  workouts: MatchCandidate[];
+}
+
+export interface HrMaxWindow {
+  start: string;
+  end: string;
+  hr_max: number | null;
+  workout_count: number;
+  best_workout_id: number | null;
+  best_day: string | null;
+}
+export interface AthleteHrMax {
+  athlete_id: string;
+  periods: {
+    "3m": HrMaxWindow;
+    "6m": HrMaxWindow;
+    "1y": HrMaxWindow;
+  };
+  observed?: HrMaxWindow | null;
+}
+
+export interface AthleteHrCurvePoint {
+  duration_s: number;
+  max_hr: number;
+  p50: number | null;
+  p90: number | null;
+  p95: number | null;
+  p99: number | null;
+  best_day: string | null;
+  samples_count: number;
+  ride_count: number;
+}
+export interface AthleteHrCurve {
+  athlete_id: string;
+  start: string | null;
+  end: string | null;
+  period: string | null;
+  ride_count: number;
+  excluded_outliers: number;
+  exclude_outliers: boolean;
+  points: AthleteHrCurvePoint[];
+}
+
+export interface AthleteHrDistribution {
+  athlete_id: string;
+  start: string | null;
+  end: string | null;
+  period: string | null;
+  ride_count: number;
+  bin_width_bpm: number;
+  total_seconds: number;
+  seconds_per_bpm: number[];
+}
+
+export interface CpTwoParam {
+  cp: number;
+  w_prime_j: number;
+  r_squared: number;
+}
+export interface CpThreeParam {
+  cp: number;
+  w_prime_j: number;
+  k_s: number;
+  r_squared: number;
+}
+export interface FtpFitPoint {
+  duration_s: number;
+  max_power: number;
+}
+export interface AthleteFtp {
+  athlete_id: string;
+  start: string | null;
+  end: string | null;
+  period: string | null;
+  ride_count: number;
+  fit_points: FtpFitPoint[];
+  ftp_20min: number | null;
+  ftp_60min: number | null;
+  cp2: CpTwoParam | null;
+  ftp_cp2: number | null;
+  cp3: CpThreeParam | null;
+  ftp_cp3: number | null;
+  fit_min_s: number;
+  fit_max_s: number;
+  cp_to_ftp_ratio: number;
+}
+
+export interface MapFitPoint {
+  duration_s: number;
+  max_power: number;
+}
+export interface MapCandidatePoint {
+  duration_s: number;
+  max_power: number;
+  status: "above" | "in_band" | "below";
+}
+export interface AthleteMap {
+  athlete_id: string;
+  start: string | null;
+  end: string | null;
+  period: string | null;
+  ride_count: number;
+  slope: number | null;
+  intercept: number | null;
+  r_squared: number | null;
+  residual_sd: number | null;
+  fit_points: MapFitPoint[];
+  candidates: MapCandidatePoint[];
+  map_power: number | null;
+  map_duration_s: number | null;
+  fit_min_s: number;
+  fit_max_s: number;
+  candidate_min_s: number;
+  candidate_max_s: number;
+}
+
+export interface WorkoutDetail {
+  workout_id: number;
+  athlete_id: string;
+  athlete_name: string | null;
+  workout_day: string | null;
+  title: string | null;
+  description: string | null;
+  sport: string | null;
+  completed: boolean | null;
+  coach_comments: string | null;
+  athlete_comments: string | null;
+  template_id: string | null;
+  template_name: string | null;
+  template_group: TemplateGroup | null;
+  planned_workout_id: number | null;
+  /** The layout the ride is aligned against: own override, else plan, else template. */
+  block_layout: BlockLayout | null;
+  block_layout_overridden: boolean;
+  total_time_planned_h: number | null;
+  distance_planned_m: number | null;
+  tss_planned: number | null;
+  if_planned: number | null;
+  total_time_actual_h: number | null;
+  distance_actual_m: number | null;
+  tss_actual: number | null;
+  if_actual: number | null;
+  avg_hr: number | null;
+  max_hr: number | null;
+  avg_power: number | null;
+  max_power: number | null;
+  normalized_power: number | null;
+  avg_cadence: number | null;
+  elevation_gain_m: number | null;
+  energy_kj: number | null;
+  ride: Ride | null;
+}
+
+async function get<T>(path: string): Promise<T> {
+  const resp = await fetchAuthed(path);
+  if (!resp.ok) {
+    throw new Error(`GET ${path} -> HTTP ${resp.status}`);
+  }
+  return (await resp.json()) as T;
+}
+
+async function postJson<T>(path: string): Promise<T> {
+  const resp = await fetchAuthed(path, { method: "POST" });
+  if (!resp.ok) {
+    let msg = `POST ${path} -> HTTP ${resp.status}`;
+    try {
+      const j = (await resp.json()) as { detail?: unknown };
+      if (typeof j.detail === "string") msg = j.detail;
+    } catch {
+      /* ignore parse errors */
+    }
+    throw new Error(msg);
+  }
+  return (await resp.json()) as T;
+}
+
+async function postJsonBody<T>(path: string, body: unknown): Promise<T> {
+  const resp = await fetchAuthed(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok) {
+    let msg = `POST ${path} -> HTTP ${resp.status}`;
+    try {
+      const j = (await resp.json()) as { detail?: unknown };
+      if (typeof j.detail === "string") msg = j.detail;
+    } catch {
+      /* ignore parse errors */
+    }
+    throw new Error(msg);
+  }
+  return (await resp.json()) as T;
+}
+
+async function deleteRequest(path: string): Promise<void> {
+  const resp = await fetchAuthed(path, { method: "DELETE" });
+  if (!resp.ok) {
+    let msg = `DELETE ${path} -> HTTP ${resp.status}`;
+    try {
+      const j = (await resp.json()) as { detail?: unknown };
+      if (typeof j.detail === "string") msg = j.detail;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(msg);
+  }
+}
+
+async function patchJsonBody<T>(path: string, body: unknown): Promise<T> {
+  const resp = await fetchAuthed(path, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok) {
+    let msg = `PATCH ${path} -> HTTP ${resp.status}`;
+    try {
+      const j = (await resp.json()) as { detail?: unknown };
+      if (typeof j.detail === "string") msg = j.detail;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(msg);
+  }
+  return (await resp.json()) as T;
+}
+
+async function putJsonBody<T>(path: string, body: unknown): Promise<T> {
+  const resp = await fetchAuthed(path, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok) {
+    let msg = `PUT ${path} -> HTTP ${resp.status}`;
+    try {
+      const j = (await resp.json()) as { detail?: unknown };
+      if (typeof j.detail === "string") msg = j.detail;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(msg);
+  }
+  return (await resp.json()) as T;
+}
+
+export interface CoachTpCredentials {
+  connected: boolean;
+  set_at: string | null;
+  last_used_at: string | null;
+  tp_user_id: number | null;
+  tp_user_email: string | null;
+}
+
+export interface CoachTpAthlete {
+  tp_athlete_id: number;
+  first_name: string | null;
+  last_name: string | null;
+  email: string | null;
+  workspace_id: string | null;
+  coached_by_me: boolean;
+}
+
+export type SyncStats = Record<string, number>;
+
+export type SyncProgressKind = "start" | "listed" | "item" | "done" | "error";
+
+export interface SyncProgressEvent {
+  kind: SyncProgressKind;
+  message: string;
+  integration?: string | null;
+  integrations?: string[] | null;
+  current?: number | null;
+  total?: number | null;
+  athletes?: number | null;
+  workouts?: number | null;
+  files?: number | null;
+  ambiguities?: MatchAmbiguity[] | null;
+}
+
+async function readSseJsonStream<T>(resp: Response, onEvent: (event: T) => void): Promise<void> {
+  if (resp.body == null) {
+    throw new Error("No response body");
+  }
+  const reader = resp.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const parts = buffer.split("\n\n");
+    buffer = parts.pop() ?? "";
+    for (const part of parts) {
+      for (const line of part.split("\n")) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        onEvent(JSON.parse(trimmed.slice(5).trim()) as T);
+      }
+    }
+  }
+  const leftover = buffer.trim();
+  if (leftover.startsWith("data:")) {
+    onEvent(JSON.parse(leftover.slice(5).trim()) as T);
+  }
+}
+
+export const api = {
+  athletes: () => get<Athlete[]>("/api/athletes"),
+  athlete: (athleteId: string) => get<AthleteDetail>(`/api/athletes/${athleteId}`),
+  editAthlete: (athleteId: string, body: AthleteEditPayload) =>
+    patchJsonBody<AthleteDetail>(`/api/athletes/${athleteId}`, body),
+  effectiveThresholds: (athleteId: string, on: string) =>
+    get<EffectiveThresholds>(
+      `/api/athletes/${athleteId}/thresholds/effective?on=${encodeURIComponent(on)}`
+    ),
+  thresholdHistory: (athleteId: string, metric: ThresholdMetric, page = 1, pageSize = 10) =>
+    get<ThresholdHistoryPage>(
+      `/api/athletes/${athleteId}/thresholds/history?metric=${metric}&page=${page}&page_size=${pageSize}`
+    ),
+  deleteThresholdEvent: (athleteId: string, eventId: number) =>
+    deleteRequest(`/api/athletes/${athleteId}/thresholds/${eventId}`),
+  syncAthlete: (athleteId: string) => postJson<SyncStats>(`/api/athletes/${athleteId}/sync`),
+  syncAthleteStream: async (athleteId: string, onEvent: (event: SyncProgressEvent) => void) => {
+    const path = `/api/athletes/${athleteId}/sync/stream`;
+    const resp = await fetchAuthed(path, { method: "POST" });
+    if (!resp.ok) {
+      let msg = `POST ${path} -> HTTP ${resp.status}`;
+      try {
+        const j = (await resp.json()) as { detail?: unknown };
+        if (typeof j.detail === "string") msg = j.detail;
+      } catch {
+        /* ignore parse errors */
+      }
+      throw new Error(msg);
+    }
+    await readSseJsonStream<SyncProgressEvent>(resp, onEvent);
+  },
+  polarConnect: (athleteId: string) =>
+    get<{ authorization_url: string }>(`/api/athletes/${athleteId}/polar/connect`),
+  polarDisconnect: (athleteId: string) => deleteRequest(`/api/athletes/${athleteId}/polar`),
+  recoveryDays: (athleteId: string, start?: string, end?: string) => {
+    const params = new URLSearchParams();
+    if (start) params.set("start", start);
+    if (end) params.set("end", end);
+    const qs = params.toString();
+    return get<RecoveryDay[]>(`/api/athletes/${athleteId}/recovery${qs ? `?${qs}` : ""}`);
+  },
+  recoveryDay: (athleteId: string, day: string) =>
+    get<RecoveryDay>(`/api/athletes/${athleteId}/recovery/${day}`),
+  workouts: (athleteId: string, start?: string, end?: string) => {
+    const params = new URLSearchParams();
+    if (start) params.set("start", start);
+    if (end) params.set("end", end);
+    const qs = params.toString();
+    return get<WorkoutSummary[]>(`/api/athletes/${athleteId}/workouts${qs ? `?${qs}` : ""}`);
+  },
+  workout: (workoutId: number) => get<WorkoutDetail>(`/api/workouts/${workoutId}`),
+  patchWorkout: (
+    workoutId: number,
+    body: {
+      title?: string | null;
+      description?: string | null;
+      template_id?: string | null;
+      /** Null clears the override and falls back to the plan or the template. */
+      block_layout?: BlockLayout | null;
+    }
+  ) => patchJsonBody<WorkoutDetail>(`/api/workouts/${workoutId}`, body),
+  deleteWorkout: (workoutId: number) => deleteRequest(`/api/workouts/${workoutId}`),
+  track: (workoutId: number, maxPoints = 2000) =>
+    get<Track>(`/api/workouts/${workoutId}/track?max_points=${maxPoints}`),
+  ridePowerCurve: (workoutId: number) =>
+    get<RidePowerCurve>(`/api/workouts/${workoutId}/power-curve`),
+  athletePmc: (
+    athleteId: string,
+    opts: {
+      period?: "3m" | "6m" | "1y" | "all";
+      start?: string;
+      end?: string;
+      tauCtl?: number;
+      tauAtl?: number;
+      forecastDays?: number;
+      includePlanned?: boolean;
+    } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.period) params.set("period", opts.period);
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    if (opts.tauCtl != null) params.set("tau_ctl", String(opts.tauCtl));
+    if (opts.tauAtl != null) params.set("tau_atl", String(opts.tauAtl));
+    if (opts.forecastDays != null) params.set("forecast_days", String(opts.forecastDays));
+    if (opts.includePlanned) params.set("include_planned", "true");
+    const qs = params.toString();
+    return get<AthletePmc>(`/api/athletes/${athleteId}/pmc${qs ? `?${qs}` : ""}`);
+  },
+  workoutTemplates: (includeArchived = false) =>
+    get<WorkoutTemplate[]>(
+      `/api/workout-templates${includeArchived ? "?include_archived=true" : ""}`
+    ),
+  createWorkoutTemplate: (body: WorkoutTemplateCreate) =>
+    postJsonBody<WorkoutTemplate>("/api/workout-templates", body),
+  patchWorkoutTemplate: (templateId: string, body: WorkoutTemplatePatch) =>
+    patchJsonBody<WorkoutTemplate>(
+      `/api/workout-templates/${encodeURIComponent(templateId)}`,
+      body
+    ),
+  deleteWorkoutTemplate: (templateId: string) =>
+    deleteRequest(`/api/workout-templates/${encodeURIComponent(templateId)}`),
+  plannedWorkouts: (athleteId: string, opts: { start?: string; end?: string } = {}) => {
+    const params = new URLSearchParams();
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    const qs = params.toString();
+    return get<PlannedWorkout[]>(
+      `/api/athletes/${athleteId}/planned-workouts${qs ? `?${qs}` : ""}`
+    );
+  },
+  plannedWorkout: (athleteId: string, plannedId: number) =>
+    get<PlannedWorkout>(`/api/athletes/${athleteId}/planned-workouts/${plannedId}`),
+  createPlannedWorkout: (athleteId: string, body: PlannedWorkoutCreate) =>
+    postJsonBody<PlannedWorkout>(`/api/athletes/${athleteId}/planned-workouts`, body),
+  patchPlannedWorkout: (athleteId: string, plannedId: number, body: PlannedWorkoutPatch) =>
+    patchJsonBody<PlannedWorkout>(`/api/athletes/${athleteId}/planned-workouts/${plannedId}`, body),
+  deletePlannedWorkout: (athleteId: string, plannedId: number) =>
+    deleteRequest(`/api/athletes/${athleteId}/planned-workouts/${plannedId}`),
+  linkPlannedWorkout: (athleteId: string, plannedId: number, workoutId: number) =>
+    postJsonBody<PlannedWorkout>(`/api/athletes/${athleteId}/planned-workouts/${plannedId}/link`, {
+      workout_id: workoutId,
+    }),
+  unlinkPlannedWorkout: (athleteId: string, plannedId: number) =>
+    deleteRequest(`/api/athletes/${athleteId}/planned-workouts/${plannedId}/link`),
+  savedRoutes: (athleteId: string) =>
+    get<SavedRouteSummary[]>(`/api/athletes/${athleteId}/saved-routes`),
+  createSavedRoute: (athleteId: string, geometry: PlannedRoute) =>
+    postJsonBody<SavedRouteDetail>(`/api/athletes/${athleteId}/saved-routes`, { geometry }),
+  savedRoute: (athleteId: string, routeId: number) =>
+    get<SavedRouteDetail>(`/api/athletes/${athleteId}/saved-routes/${routeId}`),
+  patchSavedRoute: (athleteId: string, routeId: number, geometry: PlannedRoute) =>
+    patchJsonBody<SavedRouteDetail>(`/api/athletes/${athleteId}/saved-routes/${routeId}`, {
+      geometry,
+    }),
+  duplicateSavedRoute: (athleteId: string, routeId: number, geometry: PlannedRoute) =>
+    postJsonBody<SavedRouteDetail>(`/api/athletes/${athleteId}/saved-routes/${routeId}/duplicate`, {
+      geometry,
+    }),
+  deleteSavedRoute: (athleteId: string, routeId: number) =>
+    deleteRequest(`/api/athletes/${athleteId}/saved-routes/${routeId}`),
+  athleteActivityYears: (athleteId: string) =>
+    get<number[]>(`/api/athletes/${athleteId}/activity-years`),
+  athleteHrMax: (
+    athleteId: string,
+    opts: {
+      period?: "3m" | "6m" | "1y" | "all";
+      start?: string;
+      end?: string;
+    } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.period) params.set("period", opts.period);
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    const qs = params.toString();
+    return get<AthleteHrMax>(`/api/athletes/${athleteId}/hr-max${qs ? `?${qs}` : ""}`);
+  },
+  athleteHrCurve: (
+    athleteId: string,
+    opts: {
+      period?: "3m" | "6m" | "1y" | "all";
+      start?: string;
+      end?: string;
+      excludeOutliers?: boolean;
+    } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.period) params.set("period", opts.period);
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
+    const qs = params.toString();
+    return get<AthleteHrCurve>(`/api/athletes/${athleteId}/hr-curve${qs ? `?${qs}` : ""}`);
+  },
+  athleteHrDistribution: (
+    athleteId: string,
+    opts: {
+      period?: "3m" | "6m" | "1y" | "all";
+      start?: string;
+      end?: string;
+    } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.period) params.set("period", opts.period);
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    const qs = params.toString();
+    return get<AthleteHrDistribution>(
+      `/api/athletes/${athleteId}/hr-distribution${qs ? `?${qs}` : ""}`
+    );
+  },
+  athleteMap: (
+    athleteId: string,
+    opts: {
+      period?: "3m" | "6m" | "1y" | "all";
+      start?: string;
+      end?: string;
+      excludeOutliers?: boolean;
+    } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.period) params.set("period", opts.period);
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
+    const qs = params.toString();
+    return get<AthleteMap>(`/api/athletes/${athleteId}/map${qs ? `?${qs}` : ""}`);
+  },
+  athleteFtp: (
+    athleteId: string,
+    opts: {
+      period?: "3m" | "6m" | "1y" | "all";
+      start?: string;
+      end?: string;
+      excludeOutliers?: boolean;
+    } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.period) params.set("period", opts.period);
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
+    const qs = params.toString();
+    return get<AthleteFtp>(`/api/athletes/${athleteId}/ftp${qs ? `?${qs}` : ""}`);
+  },
+  athletePowerCurve: (
+    athleteId: string,
+    opts: {
+      period?: "3m" | "6m" | "1y" | "all";
+      start?: string;
+      end?: string;
+      excludeOutliers?: boolean;
+    } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.period) params.set("period", opts.period);
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
+    const qs = params.toString();
+    return get<AthletePowerCurve>(`/api/athletes/${athleteId}/power-curve${qs ? `?${qs}` : ""}`);
+  },
+  patchRoles: (body: { is_coach?: boolean; is_athlete?: boolean }) =>
+    patchJsonBody<import("./auth").UserSummary>("/api/users/me/roles", body),
+  getCoachTpCredentials: () => get<CoachTpCredentials>("/api/users/me/tp-credentials"),
+  setCoachTpCredentials: (cookie: string) =>
+    putJsonBody<CoachTpCredentials>("/api/users/me/tp-credentials", { cookie }),
+  clearCoachTpCredentials: () => deleteRequest("/api/users/me/tp-credentials"),
+  getCoachTpAthletes: () => get<CoachTpAthlete[]>("/api/users/me/tp-athletes"),
+  importCoachTpAthlete: (tpId: number) =>
+    postJson<AthleteDetail>(`/api/users/me/tp-athletes/${tpId}/import`),
+  peekInvitation: (token: string) =>
+    get<{
+      kind: string;
+      inviter_display: string | null;
+      athlete_display: string | null;
+      invitee_email: string | null;
+      expires_at: string;
+      accepted_at: string | null;
+    }>(`/api/invitations/peek/${encodeURIComponent(token)}`),
+  acceptInvitation: (body: { raw_token: string }) =>
+    postJsonBody<{
+      user: import("./auth").UserSummary;
+    }>("/api/invitations/accept", body),
+  listInvitations: () =>
+    get<
+      Array<{
+        id: string;
+        kind: string;
+        athlete_id: string;
+        invitee_email: string | null;
+        expires_at: string;
+        accepted_at: string | null;
+      }>
+    >("/api/invitations"),
+  createInvitation: (body: {
+    kind: "coach_invites_athlete" | "athlete_invites_coach";
+    athlete_id?: string;
+    invitee_email?: string;
+    expires_in_days?: number;
+  }) =>
+    postJsonBody<{
+      invitation_id: string;
+      accept_url: string;
+      raw_token: string;
+      expires_at: string;
+    }>("/api/invitations", body),
+  listApiKeys: () =>
+    get<
+      Array<{
+        id: number;
+        name: string | null;
+        created_at: string;
+        last_used_at: string | null;
+        expires_at: string | null;
+      }>
+    >("/api/users/me/api-keys"),
+  createApiKey: (body: { name?: string | null; expires_at?: string | null }) =>
+    postJsonBody<{
+      id: number;
+      name: string | null;
+      created_at: string;
+      last_used_at: string | null;
+      expires_at: string | null;
+      api_key: string;
+    }>("/api/users/me/api-keys", body),
+  revokeApiKey: (keyId: number) => deleteRequest(`/api/users/me/api-keys/${keyId}`),
+};

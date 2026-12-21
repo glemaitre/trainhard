@@ -1,0 +1,111 @@
+version: v1.3.0
+
+dsn: postgres://kratos:kratos@ory-db:5432/kratos?sslmode=disable&max_conns=20&max_idle_conns=4
+
+serve:
+  public:
+    base_url: http://localhost:4433/
+    cors:
+      enabled: true
+      allowed_origins:
+        - http://localhost:4455
+        - http://localhost:5173
+      allowed_methods:
+        - POST
+        - GET
+        - PUT
+        - PATCH
+        - DELETE
+      allowed_headers:
+        - Authorization
+        - Cookie
+        - Content-Type
+      exposed_headers:
+        - Content-Type
+        - Set-Cookie
+      allow_credentials: true
+  admin:
+    base_url: http://kratos:4434/
+
+log:
+  level: info
+  format: text
+  leak_sensitive_values: true
+
+secrets:
+  cookie:
+    - PLEASE-CHANGE-ME-I-AM-VERY-INSECURE-FOR-DEV-ONLY
+  cipher:
+    - abcdefghijklmnopqrstuvwxyz123456
+
+hashers:
+  argon2:
+    parallelism: 1
+    memory: 128KB
+    iterations: 2
+    salt_length: 16
+    key_length: 16
+
+identity:
+  default_schema_id: preset://email
+  schemas:
+    - id: "preset://email"
+      url: file:///etc/kratos/identity.schema.json
+
+selfservice:
+  default_browser_return_url: http://localhost:4455/
+  allowed_return_urls:
+    - http://localhost:4455
+    - http://localhost:5173
+
+  methods:
+    password:
+      enabled: true
+    code:
+      enabled: true
+      passwordless_enabled: false
+
+  flows:
+    settings:
+      ui_url: http://localhost:4455/settings
+      privileged_session_max_age: 15m
+
+    verification:
+      enabled: true
+      ui_url: http://localhost:4455/verification
+
+    recovery:
+      enabled: true
+      ui_url: http://localhost:4455/recovery
+      use: code
+
+    logout:
+      after:
+        default_browser_return_url: http://localhost:4455/login
+
+    login:
+      ui_url: http://localhost:4455/login
+      lifespan: 10m
+
+    registration:
+      enabled: true
+      ui_url: http://localhost:4455/registration
+      lifespan: 10m
+      after:
+        password:
+          hooks:
+            - hook: session
+
+session:
+  cookie:
+    domain: localhost
+    same_site: Lax
+
+courier:
+  smtp:
+    connection_uri: smtp://mail:1025/?disable_starttls=true
+    from_address: noreply@trainhard.local
+    from_name: trainhard
+
+oauth2_provider:
+  url: http://hydra:4445

@@ -1,0 +1,956 @@
+<script setup lang="ts">
+import {
+  Comment,
+  type ComponentPublicInstance,
+  Fragment,
+  Text,
+  type VNode,
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  useId,
+  watch,
+} from "vue";
+import Simplebar from "simplebar-vue";
+
+export interface WorkspaceBarAction {
+  icon: string;
+  label: string;
+  disabled?: boolean;
+}
+
+export interface WorkspaceNavItem {
+  key: string;
+  label: string;
+  /** Optional Font Awesome class (e.g. 'fa-solid fa-user'). */
+  icon?: string;
+  disabled?: boolean;
+  /** When set, the item is a submenu entry of the tab — or of the submenu
+   * entry — carrying this key. */
+  parentKey?: string;
+}
+
+const MOBILE_QUERY = "(max-width: 768px)";
+
+/** True when a named slot renders real nodes. `v-if` on the caller's
+ * `<template #slot>` still leaves `slots[name]` defined, so presence alone
+ * would keep an empty pane (e.g. Key stats on Settings). */
+function slotHasContent(nodes: unknown): boolean {
+  if (Array.isArray(nodes)) return nodes.some(vnodeHasContent);
+  return vnodeHasContent(nodes);
+}
+
+function vnodeHasContent(node: unknown): boolean {
+  if (node == null || typeof node === "boolean") return false;
+  if (typeof node === "string") return node.trim().length > 0;
+  if (typeof node === "number") return true;
+  if (Array.isArray(node)) return node.some(vnodeHasContent);
+  if (typeof node !== "object") return false;
+  const vnode = node as VNode;
+  if (vnode.type === Comment) return false;
+  if (vnode.type === Text || vnode.type === Fragment) {
+    return vnodeHasContent(vnode.children);
+  }
+  return true;
+}
+
+const props = defineProps<{
+  activeTab: string;
+  activeAnchor?: string | null;
+  items: WorkspaceNavItem[];
+  /** Optional control on the far left of the tab bar (e.g. Back). */
+  back?: { label?: string };
+  /** Optional title shown in the bar, after Back and before tabs. */
+  heading?: string;
+  /** Optional Font Awesome class rendered before the heading. */
+  headingIcon?: string;
+  /** Optional supporting line next to the heading (e.g. a date). */
+  detail?: string;
+  /** Optional control pinned to the far right of the tab bar. */
+  action?: WorkspaceBarAction;
+}>();
+
+const emit = defineEmits<{ select: [key: string]; action: []; back: [] }>();
+const slots = defineSlots<{
+  default?(): unknown;
+  heading?(): unknown;
+  detail?(): unknown;
+  /** Pinned pane above the collapse control; folds to icons on the rail. */
+  "panel-stats"?(props: { collapsed: boolean }): unknown;
+}>();
+const hasHeading = computed(() => Boolean(props.heading) || Boolean(slots.heading));
+const hasDetail = computed(() => Boolean(props.detail) || Boolean(slots.detail));
+
+const id = `workspace-${useId()}`;
+const panelId = `${id}-panel`;
+
+const isMobile = ref(matchesMobile());
+const desktopCollapsed = ref(false);
+const drawerOpen = ref(false);
+
+const tablist = ref<HTMLElement | null>(null);
+const mainScroller = ref<ComponentPublicInstance | null>(null);
+const panelItems = ref<HTMLElement | null>(null);
+const panelStats = ref<HTMLElement | null>(null);
+const panelFooter = ref<HTMLElement | null>(null);
+const panelWidth = ref<number | null>(null);
+
+const backLabel = computed(() => props.back?.label ?? "Back");
+const tabs = computed(() => props.items.filter((item) => item.parentKey == null));
+// Each child of the active tab, followed by its own entries indented under it.
+const children = computed(() =>
+  props.items
+    .filter((item) => item.parentKey === props.activeTab)
+    .flatMap((child) => [
+      { item: child, nested: false },
+      ...props.items
+        .filter((entry) => entry.parentKey === child.key)
+        .map((entry) => ({ item: entry, nested: true })),
+    ])
+);
+const hasChildren = computed(() => children.value.length > 0);
+const panelVisible = computed(() => hasChildren.value && (!isMobile.value || drawerOpen.value));
+// Mirror the body columns so the heading lines up with the content, not the panel.
+const barAligned = computed(() => hasHeading.value && hasChildren.value && !isMobile.value);
+const panelExpanded = computed(() => (isMobile.value ? drawerOpen.value : !desktopCollapsed.value));
+// Folded to the icon rail: labels are dropped but every entry keeps its icon.
+const railCollapsed = computed(() => !isMobile.value && desktopCollapsed.value);
+const toggleLabel = computed(() => {
+  if (isMobile.value) return "Close sidebar";
+  return railCollapsed.value ? "Expand sidebar" : "Collapse sidebar";
+});
+const toggleIcon = computed(() => {
+  if (isMobile.value) return "fa-xmark";
+  return railCollapsed.value ? "fa-chevron-right" : "fa-chevron-left";
+});
+// Keyboard entry point for the tablist: the active tab, or the first one when
+// `activeTab` matches nothing.
+const focusableTabKey = computed(
+  () => tabs.value.find((tab) => tab.key === props.activeTab)?.key ?? tabs.value[0]?.key
+);
+
+function matchesMobile(): boolean {
+  return typeof window !== "undefined" && window.matchMedia?.(MOBILE_QUERY).matches === true;
+}
+
+function panelStatsFilled() {
+  return slotHasContent(slots["panel-stats"]?.({ collapsed: railCollapsed.value }));
+}
+
+function tabId(key: string): string {
+  return `${id}-tab-${key}`;
+}
+
+function togglePanel() {
+  if (isMobile.value) drawerOpen.value = !drawerOpen.value;
+  else desktopCollapsed.value = !desktopCollapsed.value;
+  notifyLayoutResize();
+}
+
+function closePanel() {
+  drawerOpen.value = false;
+}
+
+function selectTab(item: WorkspaceNavItem) {
+  if (item.disabled) return;
+  emit("select", item.key);
+}
+
+function runAction() {
+  if (props.action?.disabled) return;
+  emit("action");
+}
+
+function selectChild(item: WorkspaceNavItem) {
+  if (item.disabled) return;
+  emit("select", item.key);
+  if (isMobile.value) closePanel();
+}
+
+function onTabKeydown(event: KeyboardEvent, item: WorkspaceNavItem) {
+  if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+  const buttons = Array.from(
+    tablist.value?.querySelectorAll<HTMLButtonElement>(".tab:not(:disabled)") ?? []
+  );
+  const current = buttons.findIndex((button) => button.id === tabId(item.key));
+  if (current === -1 || buttons.length === 0) return;
+  event.preventDefault();
+  const step = event.key === "ArrowRight" ? 1 : -1;
+  buttons[(current + step + buttons.length) % buttons.length].focus();
+}
+
+function onViewportChange(event: MediaQueryListEvent) {
+  isMobile.value = event.matches;
+  drawerOpen.value = false;
+  notifyLayoutResize();
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === "Escape" && isMobile.value && drawerOpen.value) {
+    event.preventDefault();
+    closePanel();
+  }
+}
+
+let mql: MediaQueryList | null = null;
+let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Width the element wants for its content, ignoring the width we feed back. */
+function naturalWidth(element: HTMLElement | null): number {
+  if (!element) return 0;
+  const { width, minWidth } = element.style;
+  element.style.width = "max-content";
+  element.style.minWidth = "0";
+  const measured = element.getBoundingClientRect().width;
+  element.style.width = width;
+  element.style.minWidth = minWidth;
+  return measured;
+}
+
+// The submenu lives inside SimpleBar's absolutely positioned scroller, so the
+// panel can't size itself to its content. Measure the TOC, optional stats pane,
+// and collapse toggle so none of them is the cramped one. Card chrome and the
+// left inset are added in CSS via --workspace-panel-chrome.
+async function measurePanel() {
+  await nextTick();
+  if (!panelVisible.value || railCollapsed.value) return;
+  const width = Math.ceil(
+    Math.max(
+      naturalWidth(panelItems.value),
+      naturalWidth(panelStats.value),
+      naturalWidth(panelFooter.value)
+    )
+  );
+  if (width > 0) panelWidth.value = width;
+}
+
+watch([children, panelVisible, railCollapsed], () => void measurePanel());
+
+function notifyLayoutResize() {
+  void nextTick(() => window.dispatchEvent(new Event("resize")));
+  if (resizeTimer) clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    window.dispatchEvent(new Event("resize"));
+    resizeTimer = null;
+  }, 220);
+}
+
+onMounted(() => {
+  mql = window.matchMedia?.(MOBILE_QUERY) ?? null;
+  mql?.addEventListener("change", onViewportChange);
+  document.addEventListener("keydown", onKeydown);
+  void measurePanel();
+  // Labels shift once the workspace font swaps in.
+  void document.fonts?.ready.then(() => void measurePanel());
+});
+
+onBeforeUnmount(() => {
+  if (resizeTimer) clearTimeout(resizeTimer);
+  mql?.removeEventListener("change", onViewportChange);
+  document.removeEventListener("keydown", onKeydown);
+});
+
+defineExpose({
+  get scrollElement(): HTMLElement | null {
+    return (
+      (mainScroller.value?.$el as HTMLElement | undefined)?.querySelector<HTMLElement>(
+        ".simplebar-content-wrapper"
+      ) ?? null
+    );
+  },
+});
+</script>
+
+<template>
+  <div
+    class="workspace"
+    :style="panelWidth ? { '--workspace-panel-width': `${panelWidth}px` } : undefined"
+  >
+    <div
+      class="workspace-bar"
+      :class="{
+        aligned: barAligned,
+        'panel-collapsed': barAligned && desktopCollapsed,
+      }"
+    >
+      <button
+        v-if="hasChildren && isMobile"
+        type="button"
+        class="panel-toggle mobile-menu-toggle"
+        :class="{ open: drawerOpen }"
+        :aria-expanded="drawerOpen"
+        :aria-controls="panelId"
+        :aria-label="drawerOpen ? 'Close sidebar' : 'Open sidebar'"
+        :title="drawerOpen ? 'Close sidebar' : 'Open sidebar'"
+        @click="togglePanel"
+      >
+        <i class="fa-solid fa-bars" aria-hidden="true" />
+      </button>
+
+      <button
+        v-if="back"
+        type="button"
+        class="bar-back"
+        :aria-label="backLabel"
+        :title="backLabel"
+        @click="emit('back')"
+      >
+        <i class="fa-solid fa-arrow-left" aria-hidden="true" />
+        <span>{{ backLabel }}</span>
+      </button>
+
+      <div v-if="hasHeading" class="bar-heading">
+        <h1 class="bar-title">
+          <i v-if="headingIcon" :class="['bar-title-icon', headingIcon]" aria-hidden="true" />
+          <slot name="heading">
+            <span>{{ heading }}</span>
+          </slot>
+        </h1>
+        <div v-if="hasDetail" class="bar-detail">
+          <slot name="detail">{{ detail }}</slot>
+        </div>
+      </div>
+
+      <div
+        v-if="tabs.length"
+        ref="tablist"
+        class="tabs"
+        role="tablist"
+        aria-label="Workspace sections"
+      >
+        <div v-for="tab in tabs" :key="tab.key" class="tab-slot" role="presentation">
+          <button
+            :id="tabId(tab.key)"
+            type="button"
+            class="tab"
+            :class="{ active: tab.key === activeTab }"
+            role="tab"
+            :aria-selected="tab.key === activeTab"
+            :tabindex="tab.key === focusableTabKey ? 0 : -1"
+            :disabled="tab.disabled"
+            @click="selectTab(tab)"
+            @keydown="onTabKeydown($event, tab)"
+          >
+            <i v-if="tab.icon" :class="['tab-icon', tab.icon]" aria-hidden="true" />
+            <span>{{ tab.label }}</span>
+          </button>
+        </div>
+      </div>
+      <button
+        v-if="action"
+        type="button"
+        class="bar-action"
+        :disabled="action.disabled"
+        :aria-label="action.label"
+        :title="action.label"
+        @click="runAction"
+      >
+        <i :class="action.icon" aria-hidden="true" />
+        <span>{{ action.label }}</span>
+      </button>
+    </div>
+
+    <div
+      class="workspace-body"
+      :class="{
+        'with-panel': hasChildren && !isMobile,
+        'panel-collapsed': hasChildren && !isMobile && desktopCollapsed,
+      }"
+    >
+      <div
+        v-if="isMobile && drawerOpen"
+        class="workspace-backdrop"
+        data-testid="workspace-backdrop"
+        @click="closePanel"
+      />
+
+      <nav
+        v-if="panelVisible"
+        :id="panelId"
+        class="workspace-panel"
+        :class="{ drawer: isMobile, collapsed: railCollapsed }"
+        aria-label="Section contents"
+      >
+        <div class="panel-card">
+          <div class="pane toc">
+            <p v-show="!railCollapsed" class="pane-title">
+              <i class="pane-title-icon fa-solid fa-list-ul" aria-hidden="true" />
+              <span>Contents</span>
+            </p>
+            <Simplebar class="panel-scroller">
+              <div ref="panelItems" class="panel-items">
+                <button
+                  v-for="{ item: child, nested } in children"
+                  :key="child.key"
+                  v-show="!nested || !railCollapsed"
+                  type="button"
+                  class="panel-item"
+                  :class="{ active: child.key === activeAnchor, nested }"
+                  :aria-current="child.key === activeAnchor ? 'true' : undefined"
+                  :disabled="child.disabled"
+                  :aria-label="railCollapsed ? child.label : undefined"
+                  :title="railCollapsed ? child.label : undefined"
+                  @click="selectChild(child)"
+                >
+                  <i
+                    v-if="child.icon && !nested"
+                    :class="['panel-icon', child.icon]"
+                    aria-hidden="true"
+                  />
+                  <span v-if="!railCollapsed">{{ child.label }}</span>
+                </button>
+              </div>
+            </Simplebar>
+          </div>
+
+          <div v-if="panelStatsFilled()" ref="panelStats" class="pane stats">
+            <p v-show="!railCollapsed" class="pane-title">
+              <i class="pane-title-icon fa-solid fa-chart-simple" aria-hidden="true" />
+              <span>Key stats</span>
+            </p>
+            <slot name="panel-stats" :collapsed="railCollapsed" />
+          </div>
+
+          <div ref="panelFooter" class="pane collapse panel-footer">
+            <button
+              type="button"
+              class="panel-toggle footer-toggle"
+              :aria-expanded="panelExpanded"
+              :aria-controls="panelId"
+              :aria-label="toggleLabel"
+              :title="toggleLabel"
+              @click="togglePanel"
+            >
+              <i :class="['fa-solid', toggleIcon]" aria-hidden="true" />
+              <span v-if="!railCollapsed">{{ toggleLabel }}</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      <main
+        class="workspace-main"
+        :role="tabs.length ? 'tabpanel' : undefined"
+        :aria-labelledby="tabs.length ? tabId(activeTab) : undefined"
+      >
+        <Simplebar ref="mainScroller" class="workspace-scroller">
+          <div class="workspace-content">
+            <slot />
+          </div>
+        </Simplebar>
+      </main>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.workspace {
+  position: relative;
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--background-secondary);
+  font-family: var(--font-family-workspace);
+}
+
+.workspace-bar {
+  display: flex;
+  min-height: var(--workspace-tab-height);
+  flex: 0 0 auto;
+  align-items: center;
+  padding: 0 var(--page-padding);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
+  gap: var(--numbers-8);
+}
+
+/* Heading mode: the bar takes the body columns, so the heading sits above the
+ * content rather than above the panel. */
+.workspace-bar.aligned {
+  display: grid;
+  padding: 0;
+  gap: 0;
+  grid-template-columns:
+    calc(
+      max(var(--workspace-panel-width), var(--workspace-panel-min-width)) +
+        var(--workspace-panel-chrome)
+    )
+    minmax(0, 1fr);
+  transition: grid-template-columns var(--workspace-collapse-duration)
+    var(--workspace-collapse-easing);
+}
+
+.workspace-bar.aligned.panel-collapsed {
+  grid-template-columns:
+    calc(var(--workspace-panel-rail-width) + var(--workspace-panel-chrome))
+    minmax(0, 1fr);
+}
+
+.panel-toggle {
+  display: inline-flex;
+  width: var(--numbers-32);
+  height: var(--numbers-32);
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--content-tertiary);
+  cursor: pointer;
+  transition:
+    color var(--workspace-collapse-duration) var(--workspace-collapse-easing),
+    background var(--workspace-collapse-duration) var(--workspace-collapse-easing);
+}
+
+.panel-toggle:hover,
+.panel-toggle.open {
+  background: var(--background-hover);
+  color: var(--content-primary);
+}
+
+.bar-back {
+  display: inline-flex;
+  min-height: var(--workspace-tab-height);
+  flex-shrink: 0;
+  align-items: center;
+  padding: 0 var(--numbers-4);
+  border: none;
+  background: transparent;
+  color: var(--content-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-control-lg);
+  gap: var(--numbers-8);
+  transition: color 0.12s ease;
+  white-space: nowrap;
+}
+
+.bar-back:hover {
+  color: var(--content-brand);
+}
+
+.workspace-bar.aligned .bar-back {
+  margin-left: var(--page-padding);
+  justify-self: start;
+}
+
+.bar-heading {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--numbers-4) var(--numbers-16);
+}
+
+/* Content-column inset plus ExpandableCard's 0.25rem chrome and 1rem header
+ * padding, so the title and date line up with the card titles. */
+.workspace-bar.aligned .bar-heading {
+  padding: 0 calc(var(--page-padding) + var(--numbers-20));
+}
+
+.bar-title {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  margin: 0;
+  color: var(--content-primary);
+  font-size: var(--text-size-workout-title);
+  font-weight: var(--font-weight-bold);
+  gap: var(--numbers-8);
+  letter-spacing: var(--tracking-tight);
+  line-height: var(--line-height-heading);
+}
+
+.bar-title span,
+.bar-title :slotted(span) {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Chrome-less so the field reads as the heading, but it keeps the brand
+ * underline the idle title carries, and the negative margins hold the title in
+ * place across the read/edit swap. */
+.bar-title :slotted(.title-input) {
+  min-width: 0;
+  flex: 1 1 auto;
+  padding: 0 var(--numbers-6) var(--numbers-4);
+  border: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  border-bottom: var(--stroke-width-lg) solid var(--color-brand);
+  margin: 0 calc(var(--numbers-6) * -1) calc(var(--numbers-4) * -1);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+}
+
+.bar-title :slotted(.title-input:hover),
+.bar-title :slotted(.title-input:focus) {
+  background: var(--background-hover);
+}
+
+.bar-title :slotted(.title-input::placeholder) {
+  color: var(--content-muted);
+  opacity: 1;
+}
+
+.bar-title-icon {
+  flex-shrink: 0;
+  color: inherit;
+  font-size: var(--text-size-nav-relative);
+}
+
+.bar-detail {
+  flex-shrink: 0;
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-overline);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--tracking-label);
+}
+
+.tabs {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  flex-flow: row wrap;
+  align-items: stretch;
+  gap: var(--numbers-16);
+}
+
+.tab-slot {
+  display: inline-flex;
+  align-items: center;
+}
+
+.bar-action {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  padding: var(--numbers-4) var(--numbers-9);
+  border: none;
+  border-radius: var(--radius-sm);
+  margin-left: auto;
+  background: transparent;
+  color: var(--content-tertiary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-nav-relative);
+  gap: var(--numbers-6);
+  transition:
+    color 0.12s ease,
+    background 0.12s ease;
+  white-space: nowrap;
+}
+
+.bar-action:disabled {
+  color: var(--content-muted);
+  cursor: default;
+}
+
+.bar-action:hover:not(:disabled) {
+  background: var(--background-hover);
+  color: var(--content-brand);
+}
+
+.tab {
+  display: inline-flex;
+  min-height: var(--workspace-tab-height);
+  align-items: center;
+  padding: 0 var(--numbers-4);
+  border: none;
+  border-bottom: var(--stroke-width-lg) solid transparent;
+  background: transparent;
+  color: var(--content-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-control-lg);
+  gap: var(--numbers-8);
+  transition:
+    color var(--workspace-collapse-duration) var(--workspace-collapse-easing),
+    border-color var(--workspace-collapse-duration) var(--workspace-collapse-easing);
+  white-space: nowrap;
+}
+
+.tab:disabled {
+  color: var(--content-muted);
+  cursor: default;
+}
+
+.tab:hover:not(:disabled) {
+  color: var(--content-brand);
+}
+
+.tab.active {
+  border-bottom-color: var(--border-brand);
+  color: var(--content-brand);
+}
+
+.tab-icon,
+.panel-icon {
+  display: inline-flex;
+  width: 1.05em;
+  justify-content: center;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-nav-relative);
+}
+
+.tab.active .tab-icon {
+  color: var(--color-brand);
+}
+
+.workspace-body {
+  position: relative;
+  display: grid;
+  min-height: 0;
+  flex: 1 1 auto;
+  grid-template-columns: 1fr;
+  transition: grid-template-columns var(--workspace-collapse-duration)
+    var(--workspace-collapse-easing);
+}
+
+.workspace-body.with-panel {
+  grid-template-columns:
+    calc(
+      max(var(--workspace-panel-width), var(--workspace-panel-min-width)) +
+        var(--workspace-panel-chrome)
+    )
+    minmax(0, 1fr);
+}
+
+.workspace-body.with-panel.panel-collapsed {
+  grid-template-columns:
+    calc(var(--workspace-panel-rail-width) + var(--workspace-panel-chrome))
+    minmax(0, 1fr);
+}
+
+/* Content-height card: it hugs its panes and only scrolls the TOC once the
+ * whole card would outgrow the body. */
+.workspace-panel {
+  display: flex;
+  width: 100%;
+  min-height: 0;
+  max-height: 100%;
+  flex-direction: column;
+  align-self: start;
+  padding: var(--page-padding) 0 var(--page-padding) var(--page-padding);
+  overflow-x: hidden;
+  transition: width var(--workspace-collapse-duration) var(--workspace-collapse-easing);
+}
+
+.panel-card {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 0 1 auto;
+  flex-direction: column;
+  padding: var(--numbers-4);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-lg);
+  background: var(--background-tertiary);
+  gap: var(--numbers-8);
+  overflow-x: hidden;
+}
+
+.pane {
+  min-width: 0;
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-lg);
+  background: var(--background-card);
+}
+
+.pane.toc {
+  display: flex;
+  min-height: 0;
+  flex: 0 1 auto;
+  flex-direction: column;
+  padding-top: var(--numbers-10);
+}
+
+.pane.stats {
+  max-width: var(--workspace-panel-max-width);
+  padding: var(--numbers-10) var(--numbers-12);
+}
+
+.pane.stats,
+.pane.collapse {
+  flex: 0 0 auto;
+}
+
+.pane-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+  gap: var(--numbers-6);
+  letter-spacing: var(--tracking-overline);
+  text-transform: uppercase;
+}
+
+.pane.toc .pane-title {
+  padding: 0 var(--numbers-18);
+}
+
+.pane.stats .pane-title {
+  margin-bottom: var(--numbers-8);
+}
+
+.pane-title-icon {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-tiny);
+}
+
+/* This box, the stats pane, and .panel-footer are measured at their content
+ * width and fed back as the panel width, so entries and the toggle always fit. */
+.panel-items {
+  display: flex;
+  max-width: var(--workspace-panel-max-width);
+  flex-direction: column;
+  padding: var(--numbers-8) 0;
+}
+
+.panel-scroller {
+  width: 100%;
+  min-height: 0;
+  flex: 0 1 auto;
+}
+
+.panel-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  padding: var(--numbers-6) var(--numbers-18) var(--numbers-6)
+    calc(var(--numbers-18) - var(--numbers-1));
+  border: none;
+  border-left: 3px solid transparent;
+  background: transparent;
+  color: var(--content-tertiary);
+  font: inherit;
+  font-size: var(--text-size-control);
+  gap: var(--numbers-10);
+  text-align: left;
+  transition:
+    color 0.12s ease,
+    background 0.12s ease,
+    border-color 0.12s ease;
+  white-space: nowrap;
+}
+
+.panel-item span {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+/* Entries of a submenu entry, e.g. the sections behind a card's "See more". */
+.panel-item.nested {
+  padding-left: calc(var(--numbers-36) - var(--numbers-1));
+  font-size: var(--text-size-supporting);
+}
+
+.panel-item:disabled {
+  color: var(--content-muted);
+  cursor: default;
+}
+
+.panel-item:hover:not(:disabled) {
+  background: var(--background-hover);
+  color: var(--content-primary);
+}
+
+.panel-item.active {
+  border-left-color: var(--color-brand);
+  color: var(--content-primary);
+  font-weight: var(--font-weight-semibold);
+}
+
+.panel-item.active .panel-icon {
+  color: var(--color-brand);
+}
+
+/* Folded rail: only the icons remain, so entries centre inside the 48px strip. */
+.workspace-panel.collapsed .panel-item {
+  justify-content: center;
+  padding: var(--numbers-8) 0;
+}
+
+.panel-footer {
+  display: flex;
+  max-width: var(--workspace-panel-max-width);
+  padding: var(--numbers-6) var(--numbers-8);
+}
+
+.footer-toggle {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 0 var(--numbers-10);
+  font: inherit;
+  font-size: var(--text-size-control);
+  gap: var(--numbers-10);
+  white-space: nowrap;
+}
+
+.workspace-panel.collapsed .pane.toc,
+.workspace-panel.collapsed .pane.stats {
+  padding: var(--numbers-4) 0;
+}
+
+/* Inset on every side: the toggle fills the pane, so without side padding its
+ * hover fill would spill past the pane's larger corner radius. */
+.workspace-panel.collapsed .pane.collapse {
+  padding: var(--numbers-4);
+}
+
+.workspace-panel.collapsed .footer-toggle {
+  justify-content: center;
+  padding: 0;
+}
+
+.workspace-main {
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+  background: var(--background-secondary);
+}
+
+.workspace-scroller {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+.workspace-content {
+  padding: 0 var(--page-padding);
+}
+
+.workspace-panel.drawer {
+  position: absolute;
+  z-index: 901;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(
+    max(var(--workspace-panel-width), var(--workspace-panel-min-width)) +
+      var(--workspace-panel-chrome)
+  );
+  max-width: 80vw;
+  background: var(--background-secondary);
+  box-shadow: var(--shadow-large);
+}
+
+.workspace-backdrop {
+  position: absolute;
+  z-index: 900;
+  background: var(--background-overlay);
+  inset: 0;
+}
+</style>
