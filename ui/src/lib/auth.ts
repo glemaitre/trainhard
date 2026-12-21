@@ -45,22 +45,35 @@ async function parseError(resp: Response, method: string, path: string): Promise
   return msg;
 }
 
+// Shared in-flight refresh: the refresh token is single-use, so parallel 401s
+// must spend it once instead of racing and logging the loser out.
+let refreshInFlight: Promise<Response> | null = null;
+
 // Raw fetch, not fetchAuthed: refreshing the refresh call would recurse.
-async function refreshAccessToken(): Promise<boolean> {
-  const resp = await fetch(apiUrl("/api/auth/token/refresh"), {
+function refreshAccessToken(): Promise<Response> {
+  refreshInFlight ??= fetch(apiUrl("/api/auth/token/refresh"), {
     method: "POST",
     credentials: "include",
+  }).finally(() => {
+    refreshInFlight = null;
   });
-  return resp.ok;
+  return refreshInFlight;
 }
 
+// Request bodies must be replayable: a 401 re-sends init, and a ReadableStream cannot be.
 export async function fetchAuthed(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   const send = () => fetch(apiUrl(path), { ...init, headers, credentials: "include" });
   let resp = await send();
-  // One retry at most: a second 401 means the session is really gone.
-  if (resp.status === 401 && (await refreshAccessToken())) {
-    resp = await send();
+  // One retry at most: a second 401 after a fresh token means logout.
+  if (resp.status === 401) {
+    const refresh = await refreshAccessToken();
+    if (refresh.ok) {
+      resp = await send();
+    } else if (refresh.status !== 401) {
+      // A transient failure is not a dead session; leave the cookies alone.
+      throw new Error(`POST /api/auth/token/refresh -> HTTP ${refresh.status}`);
+    }
   }
   if (resp.status === 401) {
     await logout();
@@ -72,7 +85,13 @@ export async function fetchAuthed(path: string, init: RequestInit = {}): Promise
 }
 
 export async function loadCurrentUser(): Promise<UserSummary | null> {
-  const resp = await fetch(apiUrl("/api/users/me"), { credentials: "include" });
+  const send = () => fetch(apiUrl("/api/users/me"), { credentials: "include" });
+  let resp = await send();
+  // Bootstrap must not go through fetchAuthed: a logout redirect here would fight
+  // the guard that is still deciding where to send the browser.
+  if (resp.status === 401 && (await refreshAccessToken()).ok) {
+    resp = await send();
+  }
   if (!resp.ok) {
     currentUser.value = null;
     authReady.value = true;

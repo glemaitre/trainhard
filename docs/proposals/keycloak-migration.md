@@ -54,11 +54,11 @@ Keycloak's source. Several are places where the obvious approach is wrong.
    *Included Client Audience* is that client. A separate `trainhard-api` audience
    would 401 every authenticated request.
 
-3. **Match Hydra's session lifetimes.** The UI never calls
-   `/api/auth/token/refresh` and treats any 401 as logout (`ui/src/lib/auth.ts`), so
-   Keycloak's 5-minute default access token would log users out constantly. Set
-   `accessTokenLifespan` to 3600 and SSO idle and max to at least 24h to keep
-   today's behaviour.
+3. **Match Hydra's session lifetimes.** The UI refreshes an expired access token on
+   401 (`ui/src/lib/auth.ts`), so Keycloak's 5-minute default no longer logs users
+   out constantly. Keep `accessTokenLifespan` at 3600 and SSO idle and max at at
+   least 24h for behavioural parity with Hydra; a shorter access token TTL is now
+   safe if faster revocation matters more than refresh traffic.
 
 4. **Drop `offline_access`.** Hydra needed it for refresh tokens; Keycloak does
    not. Keeping it is harmful: with an offline token, a logout POST ends only the
