@@ -1,6 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 vi.mock("../lib/api", () => ({
   api: {
@@ -336,7 +336,7 @@ function panelItem(wrapper: VueWrapper, label: string) {
   return wrapper.findAll(".panel-item").find((candidate) => candidate.text() === label)!;
 }
 
-let scrollIntoView: ReturnType<typeof vi.fn>;
+let scrollIntoView: Mock;
 
 beforeEach(() => {
   scrollIntoView = vi.fn();
