@@ -1,7 +1,10 @@
 [tool.pytest.ini_options]
 testpaths = ["hub/tests"]
 pythonpath = ["hub/src", "trainhard/src"]
-markers = ["ory: tests that need the local Ory stack"]
+markers = [
+    "ory: tests that need the local Ory stack",
+    "keycloak: tests that need the local Keycloak stack",
+]
 
 [tool.ruff]
 target-version = "py312"

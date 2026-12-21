@@ -1,4 +1,4 @@
-"""Polar OAuth state persistence (separate from Hydra login state)."""
+"""Polar OAuth state persistence (separate from the OIDC login state)."""
 
 from __future__ import annotations
 

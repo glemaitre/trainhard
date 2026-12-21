@@ -178,10 +178,7 @@ def end_idp_session(settings: Settings, *, refresh_token: str) -> None:
         try:
             response = client.post(
                 oidc.end_session_endpoint,
-                data={
-                    "client_id": settings.idp.client_id.get_secret_value(),
-                    "refresh_token": refresh_token,
-                },
+                data={"refresh_token": refresh_token},
                 headers=_basic_auth_headers(settings),
             )
         except httpx.HTTPError:

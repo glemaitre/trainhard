@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 import jwt
 from fastapi import Request
 from jwt import PyJWKClient
-from jwt.exceptions import InvalidTokenError
+from jwt.exceptions import PyJWTError
 from pwdlib import PasswordHash
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -73,7 +73,9 @@ def decode_oidc_token(token: str, settings: Settings, *, check_active: bool = Tr
             audience=settings.idp.client_id.get_secret_value(),
             issuer=oidc.issuer,
         )
-    except (InvalidTokenError, ValueError) as exc:
+    # PyJWTError also covers PyJWKClientError: a key id absent from the JWKS (a Keycloak
+    # refresh token) and an unreachable JWKS must be the same 401, not a 500.
+    except (PyJWTError, ValueError) as exc:
         raise UnauthorizedError("Could not validate credentials") from exc
     # Keycloak sets ``typ`` to ``Bearer`` on access tokens and ``ID``/``Refresh`` on the others.
     if payload.get("typ") != "Bearer":

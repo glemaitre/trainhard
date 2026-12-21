@@ -1,7 +1,7 @@
 # Keycloak identity provider
 
-Status: **Proposed.** Gated on the proof of concept in Phase 1 — if that fails, this
-proposal is dropped.
+Status: **Accepted.** The Phase 1 gate passed (PR #17). Phase 2 is in review; Phases
+3-5 follow.
 
 Replaces the Ory stack that [Auth & Access](../architecture/auth-and-access.md)
 describes today, and would supersede [ADR 0005](../adr/2026-12-21-ory-oidc-and-api-keys.md).
@@ -80,14 +80,20 @@ Keycloak's source. Several are places where the obvious approach is wrong.
    session really ending, so tests must assert the session ended, not that the call
    returned success. The POST needs the `refresh_token` cookie: without it nothing
    ends the SSO session, since there is no service account and no `id_token_hint`.
+   Decision: the automatic 401 logout ends the session too. After the UI refresh
+   change, `fetchAuthed` reaches logout only when the refresh token itself is
+   rejected or a fresh access token is still refused, so the session is already
+   dead; the old guard keyed off decoding the access token and so skipped the end
+   exactly when that token had expired.
 
-6. **Token validation is mandatory, not hardening.** `decode_oidc_token` currently
-   sets `verify_aud=False` and accepts whatever algorithms discovery advertises.
-   Pin RS256, verify the audience against the client id, and require
-   `typ == "Bearer"`. Keycloak advertises HS256/384/512, so the pin rejects the
-   HMAC-signed refresh token; and a Keycloak ID token carries the realm issuer with
-   `aud` = client id and introspects as active, so only the `typ` check keeps it
-   from being accepted as a bearer.
+6. **Token validation is mandatory, not hardening.** Pin RS256, verify the audience
+   against the client id, and require `typ == "Bearer"`. The `typ` check is what
+   rejects an ID token presented as a bearer: it carries the realm issuer with
+   `aud` = client id and introspects as active. The algorithm pin is defence in
+   depth rather than the thing that rejects the refresh token — a real refresh token
+   has an unknown `kid`, so the JWKS lookup fails first, and its `aud` and `typ`
+   reject it too; the pin keeps PyJWT from trying HMAC with an RSA key, which would
+   otherwise be a 500.
 
 7. **Introspection stays, and must fail closed.** Local-only JWT validation would
    leave revoked or logged-out tokens valid until expiry, and
@@ -146,6 +152,10 @@ lifetimes, registration, a dev user with a fixed id). Point a local
 - Tests: `test_idp_service.py` fakes assert the Hydra admin path and take no
   `headers`; `test_auth.py` patches `delete_user_sessions`. Add coverage for
   `prompt=create`, audience rejection and non-bearer rejection.
+- Interim: every config default now points at the Keycloak realm, but `pixi run up`
+  still starts only Ory, so local login through the documented dev stack is broken
+  until Phase 3. Run `docker compose -f docker/docker-compose.keycloak.yml up -d
+  --wait` (its own DB on `:5436`, realm on `:9090`) alongside the dev stack.
 
 ### 3. Dev stack, docs and CI
 

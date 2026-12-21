@@ -226,6 +226,9 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
 - **Bump the curve contract carefully.** `DURATIONS_S` and the power/HR bin edges
   are baked into stored `histogram` columns; changing them invalidates existing
   rows and needs a backfill.
+- **Disable is not a session kill in Keycloak.** Introspection returns `active:
+  false` for a disabled user, but re-enabling the user makes their old, unexpired
+  tokens active again; the sessions are not deleted by the disable.
 - **The hub sends no email.** Invitation links are copied by hand, so an invitation
   expires unnoticed if nobody passes it on. Kratos's own recovery and verification
   codes *do* go through its SMTP courier, which is Mailpit in dev.

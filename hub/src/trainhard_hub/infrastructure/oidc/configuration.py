@@ -23,7 +23,6 @@ class OIDCConfig(BaseModel):
     revocation_endpoint: str | None = None
     end_session_endpoint: str | None = None
     scopes_supported: list[str] = []
-    id_token_signing_alg_values_supported: list[str] = ["RS256"]
 
 
 @dataclass

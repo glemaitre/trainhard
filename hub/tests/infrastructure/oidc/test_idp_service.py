@@ -9,6 +9,7 @@ import httpx
 import jwt as pyjwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.exceptions import PyJWKClientError
 from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.exceptions import UnauthorizedError
 from trainhard_hub.infrastructure.auth import token_handlers
@@ -51,7 +52,6 @@ def _fake_oidc(**overrides: object) -> object:
         "introspection_endpoint": _INTROSPECTION_ENDPOINT,
         "revocation_endpoint": f"{_REALM}/protocol/openid-connect/revoke",
         "end_session_endpoint": f"{_REALM}/protocol/openid-connect/logout",
-        "id_token_signing_alg_values_supported": ["RS256"],
     }
     fields.update(overrides)
     return type("OIDC", (), fields)()
@@ -140,6 +140,32 @@ def test_token_is_inactive_when_the_endpoint_is_missing(
     assert idp_service.token_is_active(test_config, "access-1") is False
 
 
+def test_end_idp_session_posts_the_refresh_token(
+    test_config: Settings, monkeypatch: pytest.MonkeyPatch, discovered
+) -> None:
+    discovered()
+    seen: dict[str, str] = {}
+
+    class _Client:
+        def __enter__(self) -> _Client:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def post(self, url: str, data: dict[str, str], headers: dict[str, str]) -> _FakeResponse:
+            seen["url"] = url
+            seen["refresh_token"] = data["refresh_token"]
+            seen["auth"] = headers["Authorization"]
+            return _FakeResponse(204)
+
+    monkeypatch.setattr(idp_service.httpx, "Client", lambda **_: _Client())
+    idp_service.end_idp_session(test_config, refresh_token="refresh-1")
+    assert seen["url"] == f"{_REALM}/protocol/openid-connect/logout"
+    assert seen["refresh_token"] == "refresh-1"
+    assert seen["auth"].startswith("Basic ")
+
+
 def test_authorization_url_uses_prompt_create(test_config: Settings, discovered) -> None:
     config = discovered()
     url, state = idp_service.get_authorization_url(
@@ -158,7 +184,7 @@ def signing_key() -> rsa.RSAPrivateKey:
 
 @pytest.fixture
 def verifiable_tokens(monkeypatch: pytest.MonkeyPatch, signing_key: rsa.RSAPrivateKey) -> None:
-    config = _fake_oidc(id_token_signing_alg_values_supported=["RS256", "HS256", "HS384", "HS512"])
+    config = _fake_oidc()
     monkeypatch.setattr(token_handlers, "fetch_oidc_config", lambda settings: config)
     monkeypatch.setattr(
         token_handlers,
@@ -220,9 +246,12 @@ def test_decode_oidc_token_rejects_a_foreign_audience(
         )
 
 
-def test_decode_oidc_token_rejects_an_advertised_hs_algorithm(
+def test_decode_oidc_token_rejects_an_hs_signed_token(
     test_config: Settings, verifiable_tokens: None
 ) -> None:
+    # Defence in depth: without the RS256 pin PyJWT would try HMAC with the RSA key
+    # and raise an uncaught TypeError. A real Keycloak refresh token is rejected
+    # before this by its unknown kid (see the test below).
     now = int(time.time())
     token = pyjwt.encode(
         {
@@ -235,6 +264,38 @@ def test_decode_oidc_token_rejects_an_advertised_hs_algorithm(
         },
         "shared-secret" * 8,
         algorithm="HS512",
+    )
+    with pytest.raises(UnauthorizedError):
+        token_handlers.decode_oidc_token(token, test_config)
+
+
+def test_decode_oidc_token_rejects_a_refresh_token_with_an_unknown_kid(
+    test_config: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A real Keycloak refresh token is HS512 with a kid absent from the JWKS."""
+    monkeypatch.setattr(token_handlers, "fetch_oidc_config", lambda settings: _fake_oidc())
+
+    def _unknown_kid(self: object, token: str) -> object:
+        raise PyJWKClientError("Unable to find a signing key that matches")
+
+    monkeypatch.setattr(
+        token_handlers,
+        "_jwks_client",
+        lambda uri: type("C", (), {"get_signing_key_from_jwt": _unknown_kid})(),
+    )
+    now = int(time.time())
+    token = pyjwt.encode(
+        {
+            "iss": _REALM,
+            "aud": _REALM,
+            "sub": "9e57b8e0-8339-4992-a5cb-75c3ca7a201c",
+            "typ": "Refresh",
+            "iat": now,
+            "exp": now + 300,
+        },
+        "shared-secret" * 8,
+        algorithm="HS512",
+        headers={"kid": "not-in-the-jwks"},
     )
     with pytest.raises(UnauthorizedError):
         token_handlers.decode_oidc_token(token, test_config)
@@ -344,6 +405,7 @@ def _form_action(html_body: str) -> str:
     return unescape(match.group(1))
 
 
+@pytest.mark.keycloak
 def test_logout_post_ends_the_sso_session(test_config: Settings) -> None:
     """Drive a real Keycloak login, then assert the logout POST ends the SSO session.
 
@@ -387,14 +449,22 @@ def test_logout_post_ends_the_sso_session(test_config: Settings) -> None:
 
     # Alive before: the same SSO cookie gets a code without asking for credentials.
     before = httpx.get(
-        auth_url, params=params, headers=_cookie_header(cookies), follow_redirects=False
+        auth_url,
+        params=params,
+        headers=_cookie_header(cookies),
+        follow_redirects=False,
+        timeout=10.0,
     )
     assert before.status_code == 302 and "code=" in before.headers["location"]
 
     idp_service.end_idp_session(test_config, refresh_token=refresh_token)
 
     after = httpx.get(
-        auth_url, params=params, headers=_cookie_header(cookies), follow_redirects=False
+        auth_url,
+        params=params,
+        headers=_cookie_header(cookies),
+        follow_redirects=False,
+        timeout=10.0,
     )
     assert after.status_code == 200
     assert "kc-form-login" in after.text

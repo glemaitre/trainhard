@@ -82,12 +82,16 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   `[encryption].key`; `require_secret_key()` fails loudly when it is missing.
 - **Never leak which check failed.** All credential failures return the same
   message, and the token is never logged.
-- **Logout ends the Keycloak SSO session with a server-to-server POST before
-  revoking the tokens.** The POST must come first so the refresh token is still
-  valid, and it needs the `refresh_token` cookie: revoking alone leaves the session
-  alive, and a logout after revocation is a silent 204 that ends nothing, so the
-  next authorization request silently mints new tokens. Re-enabling a disabled user
-  revives tokens minted before the disable.
+- **Logout ends the Keycloak SSO session before revoking the tokens.** The
+  server-to-server POST needs the `refresh_token` cookie; without it nothing ends
+  the SSO session, since there is no service account and no `id_token_hint`.
+  Revoking first still returns 204 but leaves the SSO session alive when another
+  client (the account console) shares it, so the order matters.
+- **The automatic 401 logout ends the SSO session too.** Deliberate, not a side
+  effect: after the UI refresh change `fetchAuthed` reaches logout only when the
+  refresh token itself is rejected or a fresh access token is still refused, so the
+  session is already dead. The earlier guard keyed off decoding the access token,
+  which skipped the session end exactly when that token had expired.
 - **OAuth state is single-use and expiring.** A replayed or stale `state` stays a
   400; it never degrades into "no state".
 - **Cookies are `HttpOnly`,** so the SPA never reads the token; browser calls need
