@@ -39,7 +39,12 @@ presentation, chart series, and route guards — no domain logic beyond that.
    Auth rides on the OIDC `HttpOnly` cookies, so requests send
    `credentials: "include"` against the API origin. In development the Vite server
    proxies `/api/*` to the API, keeping cookies same-origin; in production nginx
-   does the same.
+   does the same. `fetchAuthed` answers a 401 by refreshing the access token once
+   (`POST /api/auth/token/refresh`) and replaying the request; it logs out and sends
+   the browser to the landing route when the refresh itself is rejected with a 401,
+   and also when the replayed request still answers 401. `loadCurrentUser` refreshes
+   and retries `/api/users/me` the same way, but stays anonymous instead of
+   redirecting, because the router guard is still deciding where to send the browser.
 4. **Smart/dumb split:** only `views/` (or a view-private composable under
    `views/`) calls `api.*`; `components/` take props, emit events, and use models.
 5. **Charts and maps** go through the existing wrappers on chart.js and leaflet.
@@ -53,6 +58,17 @@ presentation, chart series, and route guards — no domain logic beyond that.
   lie. Type-only imports from `lib/api.ts` are fine.
 - **No shared store.** State lives in a view or a view-private composable; there is
   no Pinia. Adopt one only when a second view genuinely needs the same client state.
+- **One refresh per token, one replay per request.** `lib/auth.ts` shares a single
+  in-flight `POST /api/auth/token/refresh` across concurrent 401s, because the
+  refresh token is single-use and two racing refreshes would log the loser out.
+  The refresh and logout calls use raw `fetch`, never `fetchAuthed`, so neither can
+  refresh itself; a request is replayed at most once, so a broken API cannot loop;
+  and a `fetchAuthed` body must be replayable, since a `ReadableStream` cannot be
+  re-sent. The retry is safe because a 401 means the handler never ran: the hub
+  raises it only from `get_current_user`
+  (`hub/src/trainhard_hub/interfaces/http/deps.py`), so replaying a 401'd POST
+  cannot duplicate a side effect. Only a 401 from the refresh logs out; any other
+  refresh failure surfaces as an error and leaves the session intact.
 - **Scoped CSS is mandatory,** nested under one root class with short semantic
   names, and styled from theme tokens. Use the `--numbers-N` primitives for spacing
   and absolute sizes rather than ad-hoc values.
