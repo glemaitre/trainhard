@@ -56,10 +56,9 @@ Keycloak's source. Several are places where the obvious approach is wrong.
 
 3. **Match Hydra's session lifetimes.** The UI refreshes an expired access token on
    401 (`ui/src/lib/auth.ts`), so Keycloak's 5-minute default no longer logs users
-   out constantly. Keep `accessTokenLifespan` at 3600 and SSO idle and max at at
-   least 24h for behavioural parity with Hydra; a shorter access token TTL is safe
-   within one tab, but two tabs sharing a session can still log one of them out
-   (see the known limit in [`docs/README.md`](../README.md)).
+   out constantly within one tab. Keep `accessTokenLifespan` at 3600 and SSO idle
+   and max at at least 24h for behavioural parity with Hydra; a shorter TTL needs
+   the cross-tab race in [`docs/README.md`](../README.md) solved first.
 
 4. **Drop `offline_access`.** Hydra needed it for refresh tokens; Keycloak does
    not. Keeping it is harmful: with an offline token, a logout POST ends only the

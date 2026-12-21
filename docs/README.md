@@ -233,10 +233,13 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   prescription or threshold change forces a recompute at sync or on `/track`.
 - **The UI has no shared store.** Cross-view state needs a new composable under
   `views/`, and every new API shape must be typed in `lib/api.ts` by hand.
-- **The refresh-on-401 guard is per page.** `refreshInFlight` in `ui/src/lib/auth.ts`
-  is module state, so two browser tabs that hit an expired access token at the same
-  time still refresh the single-use token concurrently: one wins and the loser logs
-  out. A shorter access token TTL is therefore safe within one tab, not across tabs.
+- **The refresh-on-401 guard is per page, not per session.** `refreshInFlight` in
+  `ui/src/lib/auth.ts` is module state, so two browser tabs that hit an expired
+  access token still race the single-use token. Hydra's reuse detection revokes the
+  whole token family, signing out every tab on that session rather than just the
+  racer, and because overlapping refreshes can both return 200 the browser may keep
+  a dead token and get signed out up to one access-token TTL later. A shorter access
+  token TTL is safe within one tab, not across tabs.
 - **Dev ports collide with other workspaces.** The Orca workspace's dev tab runs
   the UI on 5177 because 5173–5176 belong to the `sk` dev stack
   ([`../orca.yaml`](../orca.yaml)). `ui_url` and the CORS origins still default to

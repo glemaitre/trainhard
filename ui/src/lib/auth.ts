@@ -45,8 +45,9 @@ async function parseError(resp: Response, method: string, path: string): Promise
   return msg;
 }
 
-// Shared in-flight refresh: the refresh token is single-use, so parallel 401s
-// must spend it once instead of racing and logging the loser out.
+// Shared in-flight refresh: the refresh token is single-use, and a second use trips
+// Hydra's reuse detection, which revokes the whole token family. Parallel 401s must
+// spend it once.
 let refreshInFlight: Promise<Response> | null = null;
 
 // Raw fetch, not fetchAuthed: refreshing the refresh call would recurse.
