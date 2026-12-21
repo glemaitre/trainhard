@@ -1,0 +1,72 @@
+# Keycloak proof of concept (issue #7). Standalone: it does not reuse the
+# `trainhard-dev` project name or its host ports. It joins that project's network
+# only because the realm's SMTP points at the shared `mail` service, so run
+# `pixi run up` (or at least `docker compose up -d mail`) first.
+#
+#   docker compose -f docker/docker-compose.keycloak.yml up -d --wait
+#
+# See docs/proposals/keycloak-poc.md for the verification walkthrough.
+name: trainhard-keycloak
+
+services:
+  keycloak-db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: keycloak
+      POSTGRES_DB: keycloak
+    volumes:
+      - keycloak-postgres-data:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:${TH_KEYCLOAK_DB_PORT:-5436}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak -d keycloak"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: ["start-dev", "--import-realm"]
+    depends_on:
+      keycloak-db:
+        condition: service_healthy
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://keycloak-db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: keycloak
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      # Full public URL: it is the issuer, so it must be reachable from the host.
+      KC_HOSTNAME: "http://localhost:${TH_KEYCLOAK_PORT:-9090}/"
+      # Backchannel URLs in discovery follow the request host (e.g. keycloak:8080
+      # from a container) while the issuer stays on the public URL.
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_HTTP_PORT: "8080"
+    ports:
+      - "${TH_KEYCLOAK_PORT:-9090}:8080"
+      - "127.0.0.1:${TH_KEYCLOAK_HEALTH_PORT:-9091}:9000"
+    volumes:
+      - ./keycloak/trainhard-realm.json:/opt/keycloak/data/import/trainhard-realm.json:ro
+    healthcheck:
+      # The image has no curl/wget, so probe the management port with bash /dev/tcp.
+      test:
+        [
+          "CMD-SHELL",
+          "exec 3<>/dev/tcp/127.0.0.1/9000; printf 'GET /health/ready HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\nConnection: close\\r\\n\\r\\n' >&3; grep -q UP <&3",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 30s
+
+volumes:
+  keycloak-postgres-data:
+
+networks:
+  # The shared dev stack's network, so `mail:1025` resolves. Never remove it here.
+  default:
+    name: trainhard-dev_default
+    external: true
