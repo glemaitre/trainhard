@@ -1,0 +1,166 @@
+# Lexicon
+
+One word per concept. Use these words in code, CLI, docs, and UI text.
+
+This repo overloads "session" four ways and "template" two ways. The lexicon
+fixes that: pick the word these tables give you, and never use a bare
+"session" or "template" in new prose.
+
+## Words to avoid
+
+| Never say                                        | Say instead                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------------ |
+| session (for a recorded activity)                 | **ride** (one parsed FIT `session` message)                        |
+| session (for a scheduled workout)                 | **planned workout**                                                |
+| session (for a browser sign-in)                   | **web session** (OIDC cookie) or the **SQLAlchemy session**        |
+| template (unqualified)                            | **ride type** (catalog entry) or **legacy template** (in-code)     |
+| workout (when you mean the parsed file)           | **ride**, or **workout file** for the FIT/GPX bytes                |
+| athlete (when you mean the storage/ownership unit) | **workspace** (the `athletes` row that owns everything)           |
+| file / data / blob (unqualified)                  | **workout file**                                                   |
+| job / task / run (for ingest)                     | **sync**                                                           |
+
+## Domain
+
+- **athlete**: a person a coach trains. The `athletes` row is simultaneously the
+  **workspace**: it owns workouts, planned workouts, saved routes, threshold
+  events, and recovery days. Say *athlete* for the person, *workspace* when you
+  mean the row that scopes data. The API field is `athlete_id` either way.
+- **user**: a local account (`users`), created by the first OIDC login (or by a
+  test/admin helper), never by accepting an invitation — acceptance only sets
+  flags and links. Carries `is_coach` and `is_athlete` role flags, never a role list.
+- **coach**: a user who may read and write the workspaces they are linked to.
+- **coach link**: the `coach_athletes` row that grants one coach access to one
+  workspace. Access is "owner or linked coach", nothing else.
+- **invitation**: a single-use token that grants a coach link or a workspace on
+  acceptance (`invitations`). Two kinds: `coach_invites_athlete` and
+  `athlete_invites_coach`.
+- **workout**: what TrainingPeaks reports for one date — planned and actual
+  summary numbers, comments, `workout_id` primary key (`workouts`).
+- **ride**: one parsed FIT `session` message belonging to a workout (`rides`).
+  A workout can have several rides (a brick, a multi-file upload).
+- **lap**: one FIT `lap` message of a ride (`ride_laps`).
+- **detected lap**: a ride window aligned to one prescribed step group
+  (`ride_detected_laps`). Not a FIT lap.
+- **workout file**: the FIT/GPX bytes a ride is parsed from
+  (`workout_files`), stored as `content` BYTEA by default.
+- **storage backend**: where workout file bytes live — `db` (default), `file`
+  (legacy on-disk path), or `s3` (protocol only, no implementation yet).
+- **ride type**: the catalog entry describing how a workout is prescribed —
+  steps, durations, targets, environment (`workout_session_templates`). The UI
+  says "ride type"; the API path is `/api/workout-templates`. A workout's ride
+  type is `resolved_template_id`: the linked planned workout wins over the
+  workout's own `template_id`.
+- **legacy template**: the older in-code `WorkoutTemplate` / `TemplateSegment`
+  tuples in `domain.workouts.templates`, expressed in %FTP and kept only so old
+  `planned_workouts` rows still resolve. New prescriptions use block layouts.
+- **block layout**: the typed prescription of a ride type or override: ordered
+  steps and repeats, ends that are a duration, a distance, or open, and native
+  targets that are power (FTP/MAP/watts), cadence, or heart rate. A measurement
+  interval can restrict a target to part of a step.
+- **step** / **repeat**: the two block layout elements. A repeat expands into
+  its child steps.
+- **expanded step**: a step after resolution against the athlete's thresholds,
+  with concrete watts and a duration. Alignment and TSS estimation work on
+  expanded steps.
+- **snapshot**: the frozen prescription of one planned workout, stored in
+  `planned_workouts.params.snapshot` (name, source layout, expanded steps,
+  metadata). Editing the catalog never rewrites it.
+- **planned workout**: one prescription on one calendar day
+  (`planned_workouts`), with `estimated_tss`, `estimated_duration_h`,
+  `estimated_if`, and the `ftp_used` / `map_used` it was estimated with.
+- **planned route**: the persisted geometry of a planned workout
+  (`planned_workouts.planned_route`), validated by `domain.planning.route`.
+- **saved route**: a reusable route geometry owned by a workspace
+  (`saved_routes`). Duplicates are allowed; only `upsert_from_planned` reuses an
+  existing row with the same `geometry_hash`.
+- **threshold event**: a date-effective FTP, MAP, or HRmax value
+  (`athlete_threshold_events`). The `ftp_watts` / `map_watts` / `hr_max_bpm`
+  columns on `athletes` are a cache of the latest event, not the source of truth.
+- **recovery day**: one workspace+date of Polar sleep, Nightly Recharge, and
+  daily activity (`athlete_recovery_days`).
+- **integration**: an external source named in sync progress — `TrainingPeaks`
+  or `Polar`.
+- **sync**: one run that pulls TrainingPeaks workouts and files and/or Polar
+  recovery days into Postgres.
+
+## Analytics
+
+- **1 Hz series**: a per-second array resampled from FIT records with gaps
+  filled (`build_1hz_power_series`, `_hr_series`, `_cadence_series`,
+  `_altitude_series`, `_distance_series`). Curves, alignment, and window
+  summaries all work on 1 Hz series, never on raw records.
+- **gap fill**: `GAP_FILL_S` (5 s) — the longest run of missing seconds that is
+  forward-filled. Longer runs stay NaN, except in the power series, which by
+  default fills every missing second with 0 W.
+- **MMP**: mean maximal power — the maximum of the rolling-mean series for one
+  duration. It is the `max_power` of a power curve point.
+- **power curve** / **HR curve**: per duration, the MMP/peak plus a histogram of
+  the whole rolling-mean series. Power uses 200 bins of 10 W over 0–2000 W;
+  HR uses 1 bpm bins over 0–250 bpm. Durations are the 25 fixed
+  `DURATIONS_S` values from 1 s to 4 h.
+- **histogram aggregation**: summing bin counts across rides aggregates curves,
+  which is why percentiles (`p50`, `p90`, `p95`, `p99`) are possible for a date
+  range. Changing the bin edges or durations is a breaking change for stored
+  histograms.
+- **outlier fence**: a Tukey fence per duration over the athlete's ride history,
+  used to drop sensor spikes from aggregated curves
+  (`exclude_outliers=true` by default).
+- **NP** / **IF** / **TSS**: normalized power (4th-power mean), intensity
+  factor (NP/FTP), and training stress score, per the Coggan formulas.
+- **FTP**: functional threshold power. Four estimates are exposed: 20-min ×
+  0.95, 60-min direct, 2-parameter CP, 3-parameter CP.
+- **MAP**: maximal aerobic power, via the Pinot & Grappe (2014) regression.
+- **CP**: critical power.
+- **PMC**: the Performance Manager Chart — `ctl` (fitness, 42-day EWMA), `atl`
+  (fatigue, 7-day), `tsb` (form, CTL − ATL).
+- **alignment**: placing a prescribed block layout onto a ride's 1 Hz power.
+  **rigid** alignment searches a single offset; **elastic** alignment lets
+  segments stretch within `MIN_SLACK_S`–`MAX_SLACK_S`.
+- **offset**: the seconds into the ride where the prescription starts
+  (`rides.layout_offset_s`).
+- **match score**: the alignment quality (`rides.layout_match_score`).
+  `MIN_ALIGN_SCORE` (0.4) decides `layout_matched`.
+
+## Persistence & platform
+
+- **config layering**: `hub/config.local.toml` (tracked defaults) →
+  `hub/config.toml` (git-ignored) → `TRAINHARD__*` environment variables,
+  lowest to highest priority.
+- **SQLAlchemy session**: the unit of work from `session_scope()`. Say it in
+  full; never "session".
+- **migration**: one Alembic revision under `infrastructure/database/migrations/versions/`.
+- **stub migration**: a revision whose `upgrade()` is still `pass` or
+  `raise NotImplementedError`. Its presence aborts the whole pending upgrade, so
+  nothing on the path is applied or stamped — the stub included.
+- **Orca workspace**: the IDE-level checkout and its dev tabs and VM recipe
+  ([`../orca.yaml`](../orca.yaml)). Not a workspace.
+- **workspace creation recipe**: the Orca `environmentRecipes` entry in
+  `orca.yaml` that provisions a disposable Scaleway VM per workspace.
+
+## Access
+
+- **web session**: an OIDC sign-in against Ory Hydra, carried by the
+  `access_token` / `refresh_token` HttpOnly cookies. Not a ride, and not a
+  SQLAlchemy session.
+- **access token** / **refresh token**: the Hydra-issued JWTs in those cookies.
+  The access token is introspected against Hydra's admin API on every request.
+- **API key**: the `base64(uuid):secret` credential in `user_api_keys`, sent as
+  `X-API-Key` or `Authorization: Bearer`. Only its argon2 hash is stored.
+- **OAuth state**: a single-use `auth_oauth_states` row that carries the
+  post-login redirect and an optional invitation token through the IDP round trip.
+
+## UI
+
+- **api client**: `ui/src/lib/api.ts`, plus the auth calls in `ui/src/lib/auth.ts`
+  (`/api/users/me`, roles, `/api/auth/*`) — together, the only modules that talk
+  to the backend.
+- **workspace layout**: the full-height, non-scrolling page chrome a route opts
+  into with `meta.workspace`. Not a workspace.
+- **dumb component**: a component under `ui/src/components/` that receives props
+  and emits events. It may import types from `lib/api.ts`, never `api.*`.
+- **view-private composable**: shared state under `ui/src/views/` (for example
+  `useAppShell.ts`) that components never import.
+- **playground**: the DEV-only `/components` view listing dumb components.
+- **theme token**: a `--*` variable from `ui/src/styles/_theme.css`.
+- **numbers primitive**: the `--numbers-N` tokens used for spacing and absolute
+  sizes, where `N` tracks the pixel-equivalent size at a 16px root.
