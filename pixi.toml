@@ -2,7 +2,7 @@
 authors = ["Guillaume Lemaitre <guillaume@probabl.ai>"]
 channels = ["conda-forge"]
 name = "training-peaks"
-platforms = ["osx-arm64"]
+platforms = ["osx-arm64", "linux-64"]
 version = "0.1.0"
 
 [tasks]

@@ -12,3 +12,17 @@ defaultTabs:
   # pixi eating one and npm needing one to forward --port to vite.
   - title: ui
     command: pixi run ui -- -- --port 5177 --strictPort
+
+# Scaleway per-workspace VM (one disposable machine per Orca workspace), from
+# ~/orca-recipes. The id selects the provider/profile in orca-vm.sh; a create
+# boots the baked `orca-base` image and connects over SSH as `sk`.
+environmentRecipes:
+  - id: scaleway-orca
+    name: Scaleway pi workspace
+    create: ./scripts/orca-vm/orca-vm.sh create
+    suspend: ./scripts/orca-vm/orca-vm.sh suspend
+    resume: ./scripts/orca-vm/orca-vm.sh resume
+    destroy: ./scripts/orca-vm/orca-vm.sh destroy
+    timeoutSeconds:
+      create: 900
+      destroy: 900
