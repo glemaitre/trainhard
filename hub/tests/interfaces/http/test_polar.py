@@ -75,6 +75,38 @@ def test_polar_connect_purges_expired_states(
         assert sess.get(PolarOauthState, "polar-expired") is None
 
 
+def test_polar_callback_that_errors_still_burns_the_state(
+    client: TestClient, registered_user: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard_hub.common.config import reset_settings_cache
+
+    monkeypatch.setenv("TRAINHARD__POLAR__CLIENT_ID", "")
+    reset_settings_cache()
+    athlete_id = uuid.UUID(registered_user["owned_athlete_id"])
+    with session_scope() as sess:
+        save_polar_oauth_state(
+            sess,
+            state="polar-replay",
+            athlete_id=athlete_id,
+            user_id=uuid.UUID(registered_user["id"]),
+        )
+
+    first = client.get(
+        "/oauth2/callback",
+        params={"code": "auth-code", "state": "polar-replay"},
+        follow_redirects=False,
+    )
+    assert first.status_code == 503
+
+    replay = client.get(
+        "/oauth2/callback",
+        params={"code": "auth-code", "state": "polar-replay"},
+        follow_redirects=False,
+    )
+    assert replay.status_code == 400
+    assert replay.json()["detail"] == "Unknown or expired Polar OAuth state"
+
+
 def test_polar_callback_stores_token(
     client: TestClient, registered_user: dict[str, str], fake_polar: type
 ) -> None:
