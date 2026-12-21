@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import re
 import time
 from html import unescape
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse
 
 import httpx
 import jwt as pyjwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
+from fastapi.testclient import TestClient
 from jwt.exceptions import PyJWKClientError
 from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.exceptions import UnauthorizedError
@@ -171,15 +173,51 @@ def test_end_idp_session_posts_the_refresh_token(
     assert seen["auth"] == f"Basic {base64.b64encode(credentials.encode()).decode()}"
 
 
+def _s256_challenge(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
 def test_authorization_url_uses_prompt_create(test_config: Settings, discovered) -> None:
     config = discovered()
-    url, state = idp_service.get_authorization_url(
+    url, state, verifier = idp_service.get_authorization_url(
         test_config, redirect_uri=_REDIRECT_URI, display_registration=True
     )
     assert url.startswith(config.authorization_endpoint)
     assert "prompt=create" in url
     assert "prompt=registration" not in url
     assert state
+
+    query = parse_qs(urlparse(url).query)
+    assert query["code_challenge_method"] == ["S256"]
+    assert query["code_challenge"] == [_s256_challenge(verifier)]
+    assert 43 <= len(verifier) <= 128
+
+
+def test_exchange_code_for_token_sends_the_verifier(
+    test_config: Settings, monkeypatch: pytest.MonkeyPatch, discovered
+) -> None:
+    discovered()
+    seen: dict[str, str] = {}
+
+    class _Client:
+        def __enter__(self) -> _Client:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def post(self, url: str, data: dict[str, str], headers: dict[str, str]) -> _FakeResponse:
+            seen.update(data)
+            return _FakeResponse(200, {"access_token": "access-1", "expires_in": 60})
+
+    monkeypatch.setattr(idp_service.httpx, "Client", lambda **_: _Client())
+    token = idp_service.exchange_code_for_token(
+        test_config, code="code-1", redirect_uri=_REDIRECT_URI, code_verifier="verifier-1"
+    )
+    assert seen["code"] == "code-1"
+    assert seen["code_verifier"] == "verifier-1"
+    assert token.access_token == "access-1"
 
 
 @pytest.fixture(scope="module")
@@ -410,6 +448,24 @@ def _form_action(html_body: str) -> str:
     return unescape(match.group(1))
 
 
+def _login_code(auth_url: str) -> tuple[str, dict[str, str]]:
+    """Drive the Keycloak login form and return the authorization code and SSO cookies."""
+    cookies: dict[str, str] = {}
+    page = httpx.get(auth_url, follow_redirects=False, timeout=10.0)
+    assert page.status_code == 200, page.text[:500]
+    _remember_cookies(cookies, page)
+    login = httpx.post(
+        _form_action(page.text),
+        data={"username": _DEV_USER, "password": _DEV_PASSWORD},
+        headers=_cookie_header(cookies),
+        follow_redirects=False,
+        timeout=10.0,
+    )
+    assert login.status_code == 302, login.text[:500]
+    _remember_cookies(cookies, login)
+    return parse_qs(urlparse(login.headers["location"]).query)["code"][0], cookies
+
+
 @pytest.mark.keycloak
 def test_logout_post_ends_the_sso_session(test_config: Settings) -> None:
     """Drive a real Keycloak login, then assert the logout POST ends the SSO session.
@@ -421,31 +477,22 @@ def test_logout_post_ends_the_sso_session(test_config: Settings) -> None:
         pytest.skip("Keycloak is not running")
     clear_oidc_cache()
     auth_url = f"{_REALM}/protocol/openid-connect/auth"
-    params = {
-        "response_type": "code",
-        "client_id": _CLIENT_ID,
-        "redirect_uri": _REDIRECT_URI,
-        "scope": "openid profile email",
-        "state": "state-1",
-    }
-    cookies: dict[str, str] = {}
-    page = httpx.get(auth_url, params=params, follow_redirects=False, timeout=10.0)
-    assert page.status_code == 200
-    _remember_cookies(cookies, page)
-    login = httpx.post(
-        _form_action(page.text),
-        data={"username": _DEV_USER, "password": _DEV_PASSWORD},
-        headers=_cookie_header(cookies),
-        follow_redirects=False,
-        timeout=10.0,
+    # Use the application's own authorization URL, PKCE included, so the realm's
+    # client policy is exercised as the app sends it.
+    authorization_url, _state, verifier = idp_service.get_authorization_url(
+        test_config, redirect_uri=_REDIRECT_URI
     )
-    assert login.status_code == 302, login.text[:500]
-    _remember_cookies(cookies, login)
-    code = parse_qs(urlparse(login.headers["location"]).query)["code"][0]
+    params = dict(parse_qsl(urlparse(authorization_url).query))
+    code, cookies = _login_code(f"{auth_url}?{urlencode(params)}")
 
     token = httpx.post(
         f"{_REALM}/protocol/openid-connect/token",
-        data={"grant_type": "authorization_code", "code": code, "redirect_uri": _REDIRECT_URI},
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "redirect_uri": _REDIRECT_URI,
+            "code_verifier": verifier,
+        },
         auth=(_CLIENT_ID, _CLIENT_SECRET),
         timeout=10.0,
     )
@@ -473,3 +520,53 @@ def test_logout_post_ends_the_sso_session(test_config: Settings) -> None:
     )
     assert after.status_code == 200
     assert "kc-form-login" in after.text
+
+
+@pytest.mark.keycloak
+def test_login_works_end_to_end_through_the_app(client: TestClient, test_config: Settings) -> None:
+    """The app's own authorization URL logs in against the real IDP, PKCE included."""
+    if not _keycloak_reachable():
+        pytest.skip("Keycloak is not running")
+    clear_oidc_cache()
+    login = client.get("/api/auth/login", follow_redirects=False)
+    assert login.status_code == 302
+    query = parse_qs(urlparse(login.headers["location"]).query)
+    assert query["code_challenge_method"] == ["S256"]
+
+    code, _cookies = _login_code(login.headers["location"])
+    callback = client.get(
+        "/api/auth/callback",
+        params={"code": code, "state": query["state"][0]},
+        follow_redirects=False,
+    )
+
+    assert callback.status_code == 302
+    assert callback.cookies.get("access_token")
+
+
+@pytest.mark.keycloak
+def test_pkce_flow_rejects_a_tampered_verifier(test_config: Settings) -> None:
+    """The real IDP enforces S256: the matching verifier exchanges, a wrong one does not."""
+    if not _keycloak_reachable():
+        pytest.skip("Keycloak is not running")
+    clear_oidc_cache()
+    authorization_url, _state, verifier = idp_service.get_authorization_url(
+        test_config, redirect_uri=_REDIRECT_URI
+    )
+    assert "code_challenge_method=S256" in authorization_url
+    code, _cookies = _login_code(authorization_url)
+
+    token = idp_service.exchange_code_for_token(
+        test_config, code=code, redirect_uri=_REDIRECT_URI, code_verifier=verifier
+    )
+    assert token.access_token
+
+    other_url, _other_state, other_verifier = idp_service.get_authorization_url(
+        test_config, redirect_uri=_REDIRECT_URI
+    )
+    assert other_verifier != verifier
+    other_code, _other_cookies = _login_code(other_url)
+    with pytest.raises(idp_service.TokenExchangeError):
+        idp_service.exchange_code_for_token(
+            test_config, code=other_code, redirect_uri=_REDIRECT_URI, code_verifier=verifier
+        )

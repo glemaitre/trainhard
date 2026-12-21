@@ -16,12 +16,14 @@ def save_oauth_state(
     session: Session,
     *,
     state: str,
+    code_verifier: str,
     success_uri: str | None,
     invitation_token_hash: str | None,
 ) -> None:
     session.merge(
         AuthOauthState(
             state=state,
+            code_verifier=code_verifier,
             success_uri=success_uri,
             invitation_token_hash=invitation_token_hash,
             expires_at=datetime.now(UTC) + _TTL,

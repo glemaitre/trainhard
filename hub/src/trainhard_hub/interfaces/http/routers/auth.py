@@ -98,7 +98,7 @@ def oauth_login(
 ) -> Response:
     redirect_uri = f"{settings.api_url.rstrip('/')}/api/auth/callback"
     try:
-        authorization_url, state = get_authorization_url(
+        authorization_url, state, code_verifier = get_authorization_url(
             settings,
             redirect_uri=redirect_uri,
             display_registration=display_registration,
@@ -109,6 +109,7 @@ def oauth_login(
     save_oauth_state(
         session,
         state=state,
+        code_verifier=code_verifier,
         success_uri=_safe_success_uri(settings, success_uri),
         invitation_token_hash=hash_invite_token(invitation) if invitation else None,
     )
@@ -133,9 +134,13 @@ def oauth_callback(
     stored = pop_oauth_state(session, state)
     if stored is None:
         raise HTTPException(status_code=400, detail="Invalid or expired OAuth state")
+    if not stored.code_verifier:
+        raise HTTPException(status_code=400, detail="Missing PKCE verifier")
     redirect_uri = f"{settings.api_url.rstrip('/')}/api/auth/callback"
     try:
-        token = exchange_code_for_token(settings, code=code, redirect_uri=redirect_uri)
+        token = exchange_code_for_token(
+            settings, code=code, redirect_uri=redirect_uri, code_verifier=stored.code_verifier
+        )
         info = fetch_user_info(settings, access_token=token.access_token)
         user = provision_user_from_oidc(session, user_id=uuid.UUID(info.sub), email=info.email)
         if stored.invitation_token_hash:

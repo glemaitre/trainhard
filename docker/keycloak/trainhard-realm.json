@@ -40,7 +40,8 @@
       ],
       "webOrigins": ["http://localhost:5173"],
       "attributes": {
-        "post.logout.redirect.uris": "http://localhost:5173/*"
+        "post.logout.redirect.uris": "http://localhost:5173/*",
+        "pkce.code.challenge.method": "S256"
       },
       "protocolMappers": [
         {

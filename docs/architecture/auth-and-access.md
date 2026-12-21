@@ -14,6 +14,9 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   `exchange_code_for_token`, `refresh_access_token`, `revoke_token`,
   `token_is_active` (discovery introspection), `end_idp_session`
   (server-to-server logout), `fetch_user_info`.
+- **`infrastructure/auth/oauth_state.py`:** `save_oauth_state` (state, PKCE
+  verifier, success URI, invitation hash), `pop_oauth_state`,
+  `purge_expired_oauth_states`.
 - **`infrastructure/auth/token_handlers.py`:** `resolve_request_user_id`,
   `looks_like_api_key`, `bearer_token`, `presented_credential`,
   `decode_oidc_token`, `verify_api_key`.
@@ -33,14 +36,17 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
 
 ## How it works today
 
-1. **Login** is Authorization Code against Keycloak, which owns identities,
-   passwords and the login, account and admin pages. Registration opens with
-   `prompt=create`; the realm asks for the email, first name and last name, and
+1. **Login** is Authorization Code with PKCE (S256) against Keycloak, which owns
+   identities, passwords and the login, account and admin pages. Registration opens
+   with `prompt=create`; the realm asks for the email, first name and last name, and
    `provision_user_from_oidc` uses only `sub` and `email`. `GET /api/auth/login`
-   returns a redirect (or the URL as JSON), and `GET /api/auth/callback` consumes
-   the single-use `auth_oauth_states` row, provisions the user, accepts a carried
-   invitation if there is one, sets the cookies, and redirects to a validated
-   in-app URI ([ADR 0005](../adr/2026-12-21-ory-oidc-and-api-keys.md)).
+   generates a verifier with `secrets.token_urlsafe(64)`, sends its S256 challenge,
+   stores the verifier on the single-use `auth_oauth_states` row, and returns a
+   redirect (or the URL as JSON). `GET /api/auth/callback` consumes that row, refuses
+   a state with no verifier, replays the verifier at the token endpoint, provisions
+   the user, accepts a carried invitation if there is one, sets the cookies, and
+   redirects to a validated in-app URI
+   ([ADR 0005](../adr/2026-12-21-ory-oidc-and-api-keys.md)).
 2. **The OIDC `sub` is the local `users.id`** (a UUID). `provision_user_from_oidc`
    creates the row on first login and enforces email uniqueness by raising rather
    than merging two identities.
@@ -100,6 +106,15 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   automatic logout ends a live session.
 - **OAuth state is single-use and expiring.** A replayed or stale `state` stays a
   400; it never degrades into "no state".
+- **PKCE binds the authorization code to the state it was issued for.** The verifier
+  lives only on the `auth_oauth_states` row and dies with it, so a callback whose
+  state has no verifier is a 400 (`Missing PKCE verifier`) rather than a code
+  exchange without one. The challenge is always `S256` — never `plain`, which adds
+  nothing — and the `trainhard-local` client in
+  `docker/keycloak/trainhard-realm.json` requires it
+  (`pkce.code.challenge.method: S256`), so an authorization request without a
+  challenge is rejected by the IDP with `error=invalid_request`. That client
+  requirement is only safe because the server always sends a challenge.
 - **Cookies are `HttpOnly`,** so the SPA never reads the token; browser calls need
   `credentials: "include"` against the API origin, and CORS needs explicit origins
   with `allow_credentials = true` — never `*`.
@@ -122,6 +137,10 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   infrastructure, and an invite-driven deployment is what coaches actually need.
 - **Fernet for the stored upstream credentials instead of a KMS or plaintext:**
   two secrets, one deployment, and one key that must be backed up anyway.
+- **PKCE on a confidential client instead of the client secret alone:** the secret
+  protects the token exchange but not a code stolen from the browser or a redirect
+  URI, and PKCE costs one column and one generated string. The client secret stays,
+  because introspection and the end-session POST authenticate with it.
 - **Two boolean role flags instead of a role table:** the product has exactly two
   roles and one authorization rule, so a grant table would be unearned machinery.
 - **The first credential present wins instead of trying each in turn:** fallback
