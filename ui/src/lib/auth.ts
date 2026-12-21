@@ -45,9 +45,23 @@ async function parseError(resp: Response, method: string, path: string): Promise
   return msg;
 }
 
+// Raw fetch, not fetchAuthed: refreshing the refresh call would recurse.
+async function refreshAccessToken(): Promise<boolean> {
+  const resp = await fetch(apiUrl("/api/auth/token/refresh"), {
+    method: "POST",
+    credentials: "include",
+  });
+  return resp.ok;
+}
+
 export async function fetchAuthed(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
-  const resp = await fetch(apiUrl(path), { ...init, headers, credentials: "include" });
+  const send = () => fetch(apiUrl(path), { ...init, headers, credentials: "include" });
+  let resp = await send();
+  // One retry at most: a second 401 means the session is really gone.
+  if (resp.status === 401 && (await refreshAccessToken())) {
+    resp = await send();
+  }
   if (resp.status === 401) {
     await logout();
     if (router.currentRoute.value.name !== "landing") {

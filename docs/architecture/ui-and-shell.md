@@ -39,7 +39,9 @@ presentation, chart series, and route guards — no domain logic beyond that.
    Auth rides on the OIDC `HttpOnly` cookies, so requests send
    `credentials: "include"` against the API origin. In development the Vite server
    proxies `/api/*` to the API, keeping cookies same-origin; in production nginx
-   does the same.
+   does the same. `fetchAuthed` answers a 401 by refreshing the access token once
+   (`POST /api/auth/token/refresh`) and retrying; when the refresh also fails it
+   logs out and sends the browser to the landing route.
 4. **Smart/dumb split:** only `views/` (or a view-private composable under
    `views/`) calls `api.*`; `components/` take props, emit events, and use models.
 5. **Charts and maps** go through the existing wrappers on chart.js and leaflet.
