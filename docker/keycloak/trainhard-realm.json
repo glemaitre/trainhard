@@ -11,6 +11,7 @@
   "verifyEmail": false,
   "editUsernameAllowed": false,
   "accessTokenLifespan": 3600,
+  "revokeRefreshToken": true,
   "ssoSessionIdleTimeout": 86400,
   "ssoSessionMaxLifespan": 86400,
   "smtpServer": {

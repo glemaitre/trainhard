@@ -45,7 +45,8 @@ services:
       - ./keycloak/trainhard-realm.json:/opt/keycloak/data/import/trainhard-realm.json:ro
     healthcheck:
       # The image has no curl/wget, so probe the management port with bash /dev/tcp.
-      # A JVM start plus realm import takes about 50 s, so allow a long start period.
+      # `start_period` only delays failure counting; the ~50 s JVM start plus realm
+      # import is covered by 60 retries of 5 s.
       test:
         [
           "CMD-SHELL",

@@ -52,6 +52,30 @@ pixi run pre-commit install
 Lint the whole tree with `pixi run lint` (same checks as CI). First-time UI
 lint needs `pixi run ui-install`.
 
+### Upgrading an older checkout
+
+**A database from the Ory era.** Kratos generated a random id per developer, so
+the fixed dev-user id from the realm cannot match the old row and
+`dev@trainhard.local` fails with `Email already registered`. Delete that row and
+log in again:
+
+```bash
+docker exec trainhard-dev-db-1 psql -U postgres -d trainhard \
+  -c "DELETE FROM users WHERE email = 'dev@trainhard.local';"
+```
+
+The foreign keys cascade or set null, so that row's API keys and coach links go
+and any workspace it owned becomes unowned. `pixi run clean` also works, but it
+wipes all local data.
+
+**The Keycloak PoC stack from PR #17.** If you ran the standalone
+`trainhard-keycloak` project, remove it before `pixi run up`; it binds the same
+ports (9090, 9091, 5436):
+
+```bash
+docker compose -p trainhard-keycloak -f docker/docker-compose.keycloak.yml down -v
+```
+
 ## Daily usage (hub)
 
 ```bash
@@ -193,7 +217,8 @@ pixi run trainhard files migrate-to-db --delete-source   # remove disk copies af
 ## Auth notes
 
 App login is OAuth2/OIDC via Keycloak, with PKCE. `pixi run up` imports the
-`trainhard` realm with a fixed dev user, `dev@trainhard.local` / `dev-password`.
+`trainhard` realm with a fixed dev user, `dev@trainhard.local` / `dev-password`,
+and publishes the admin console at http://localhost:9090/admin (`admin` / `admin`).
 The API sets `HttpOnly` cookies after `/api/auth/callback`. Create API keys at
 `/coach/profile` for the Python SDK (`Client(api_key=...)` or
 `TRAINHARD_API_KEY`).

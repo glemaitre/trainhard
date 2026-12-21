@@ -247,11 +247,15 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   `views/`, and every new API shape must be typed in `lib/api.ts` by hand.
 - **The refresh-on-401 guard is per page, not per session.** `refreshInFlight` in
   `ui/src/lib/auth.ts` is module state, so two browser tabs that hit an expired
-  access token still race the single-use token. Keycloak's reuse detection revokes
-  the whole token family, signing out every tab on that session rather than just the
-  racer, and because overlapping refreshes can both return 200 the browser may keep
-  a dead token and get signed out up to one access-token TTL later. A shorter access
-  token TTL is safe within one tab, not across tabs.
+  access token still race the single-use token. Keycloak rotates refresh tokens
+  (`revokeRefreshToken`), and two racing refreshes get one 200 and one 400
+  (`invalid_grant`), which revokes the whole token family: every tab on that session
+  is signed out, not just the racer. A shorter access token TTL is safe within one
+  tab, not across tabs (cross-tab coordination is #19).
+- **A database from before the Keycloak switch cannot log in as the dev user.**
+  Kratos assigned a random id per developer, so the realm's fixed dev-user id
+  cannot match the old row and provisioning fails with `Email already registered`.
+  Delete that row or reset the database (see the README upgrade note).
 - **Dev ports collide with other workspaces.** The Orca workspace's dev tab runs
   the UI on 5177 because 5173–5176 belong to the `sk` dev stack
   ([`../orca.yaml`](../orca.yaml)). `ui_url` and the CORS origins still default to
