@@ -18,7 +18,7 @@ Applies repo-wide. Child files (`trainhard/AGENTS.md`, `hub/AGENTS.md`, `ui/AGEN
 - `trainhard/` — standalone library, import `trainhard` (FIT/GPX parse, analytics). Rules: [`trainhard/AGENTS.md`](trainhard/AGENTS.md).
 - `hub/` — application package, import `trainhard_hub` (FastAPI, CLI named `trainhard`, SDK, ingest). Rules: [`hub/AGENTS.md`](hub/AGENTS.md).
 - `ui/` — Vue 3 + TypeScript + Vite app. Rules: [`ui/AGENTS.md`](ui/AGENTS.md).
-- `docs/` — current-truth knowledge base: [`docs/README.md`](docs/README.md) (subsystem map, data flow, traps, tests, known limits), `docs/lexicon.md`, `docs/architecture/`, `docs/adr/`. Details live in the maps, not here.
+- `docs/` — current-truth knowledge base: [`docs/README.md`](docs/README.md) (subsystem map, data flow, traps, tests, known limits), `docs/lexicon.md`, `docs/architecture/`, `docs/adr/`. Details live in the maps, not here. [`docs/proposals/`](docs/proposals/README.md) holds not-yet-accepted plans, which are not current truth.
 
 ## Testing
 

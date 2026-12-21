@@ -44,6 +44,16 @@ The six maps, each owning one subsystem:
 - [UI & Shell](architecture/ui-and-shell.md) — routing and guards, the api client,
   dumb components, theme tokens, the playground, Vitest.
 
+## Proposals
+
+Not-yet-accepted plans for work larger than one PR. Unlike the maps and the ADRs,
+these are **not current truth** — they describe work that has not been done, and
+are folded into the affected map and then deleted once implemented. See
+[`proposals/`](proposals/README.md).
+
+- [Keycloak identity provider](proposals/keycloak-migration.md) — replace the Ory
+  stack; proposed, gated on a proof of concept.
+
 ## Data flow of one sync
 
 1. `pixi run trainhard sync --email you@example.com --athlete "Jane Doe" --start … --end …`,
