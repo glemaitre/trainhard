@@ -855,9 +855,7 @@ def test_measurement_block_does_not_block_interval_detection(
     body = track.json()
     assert body["layout_matched"] is True
     assert body["layout_offset_s"] == 12
-    assert [
-        (row["start_t"], row["end_t"], row["step_group"]) for row in body["detected_laps"]
-    ] == [
+    assert [(row["start_t"], row["end_t"], row["step_group"]) for row in body["detected_laps"]] == [
         (0.0, 12.0, None),
         (12.0, 20.0, 0),
         (20.0, 28.0, 1),
