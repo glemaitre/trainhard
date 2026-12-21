@@ -280,7 +280,9 @@ onMounted(load);
 
       <ExpandableCard title="API keys" icon="fa-solid fa-key">
         <p class="empty">
-          Keys authenticate the Python SDK. The secret is shown once when you create a key.
+          Use API keys to let Python scripts and notebooks read your athletes, workouts, and ride
+          data through the SDK. Each key has the same access as your account, so revoke keys you no
+          longer need. The secret is shown only once.
         </p>
         <p v-if="apiKeysError" class="error">{{ apiKeysError }}</p>
         <p v-if="revealedApiKey" class="help-box">
