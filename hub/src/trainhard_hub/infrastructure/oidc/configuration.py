@@ -19,10 +19,10 @@ class OIDCConfig(BaseModel):
     token_endpoint: str
     userinfo_endpoint: str
     jwks_uri: str
+    introspection_endpoint: str | None = None
     revocation_endpoint: str | None = None
     end_session_endpoint: str | None = None
     scopes_supported: list[str] = []
-    id_token_signing_alg_values_supported: list[str] = ["RS256"]
 
 
 @dataclass
@@ -56,8 +56,12 @@ def fetch_oidc_config(settings: Settings | None = None, *, clear_cache: bool = F
     cfg.token_endpoint = _rewrite(cfg.token_endpoint, public, internal)
     cfg.jwks_uri = _rewrite(cfg.jwks_uri, public, internal)
     cfg.userinfo_endpoint = _rewrite(cfg.userinfo_endpoint, public, internal)
+    if cfg.introspection_endpoint:
+        cfg.introspection_endpoint = _rewrite(cfg.introspection_endpoint, public, internal)
     if cfg.revocation_endpoint:
         cfg.revocation_endpoint = _rewrite(cfg.revocation_endpoint, public, internal)
+    if cfg.end_session_endpoint:
+        cfg.end_session_endpoint = _rewrite(cfg.end_session_endpoint, public, internal)
     _cache.config = cfg
     log.info("OIDC configuration fetched from %s", url)
     return cfg

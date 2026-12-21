@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 import uuid
-from contextlib import suppress
 from typing import Annotated
 from urllib.parse import urlparse
 
@@ -15,18 +14,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trainhard_hub.common.config import Settings
-from trainhard_hub.domain.exceptions import UnauthorizedError
 from trainhard_hub.domain.identity.service import (
     hash_invite_token,
     provision_user_from_oidc,
 )
 from trainhard_hub.domain.invitations.service import accept_invitation
 from trainhard_hub.infrastructure.auth.oauth_state import pop_oauth_state, save_oauth_state
-from trainhard_hub.infrastructure.auth.token_handlers import decode_oidc_token
 from trainhard_hub.infrastructure.database.models import Invitation
 from trainhard_hub.infrastructure.oidc.idp_service import (
     TokenExchangeError,
-    delete_user_sessions,
+    end_idp_session,
     exchange_code_for_token,
     fetch_user_info,
     get_authorization_url,
@@ -185,15 +182,11 @@ def oauth_logout(
 ) -> None:
     refresh = request.cookies.get("refresh_token")
     access = request.cookies.get("access_token")
+    # End-session first: it needs a still-valid refresh token, and without that cookie
+    # nothing ends the SSO session, so the next authorization request silently re-authenticates.
+    if refresh:
+        end_idp_session(settings, refresh_token=refresh)
     for token in (access, refresh):
         if token:
             revoke_token(settings, token=token)
-    # Revoking tokens leaves the Kratos session alive, and the next authorization
-    # request would silently mint new ones without asking for credentials.
-    if access:
-        with suppress(UnauthorizedError):
-            delete_user_sessions(
-                settings,
-                user_id=decode_oidc_token(access, settings, check_active=False),
-            )
     clear_auth_cookies(response)

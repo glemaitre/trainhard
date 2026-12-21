@@ -54,23 +54,21 @@ def test_api_key_authenticates(client: TestClient, registered_user: dict[str, st
     assert me.json()["email"] == registered_user["email"]
 
 
-def test_logout_revokes_tokens_and_ends_idp_session(
+def test_logout_ends_idp_session_before_revoking_tokens(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from trainhard_hub.interfaces.http.routers import auth as auth_routes
 
-    user_id = uuid.uuid4()
-    revoked: list[str] = []
-    ended: list[uuid.UUID] = []
-
-    monkeypatch.setattr(
-        auth_routes, "revoke_token", lambda settings, *, token: revoked.append(token)
-    )
-    monkeypatch.setattr(auth_routes, "decode_oidc_token", lambda token, settings, **_: user_id)
+    events: list[tuple[str, str]] = []
     monkeypatch.setattr(
         auth_routes,
-        "delete_user_sessions",
-        lambda settings, *, user_id: ended.append(user_id),
+        "end_idp_session",
+        lambda settings, *, refresh_token: events.append(("end", refresh_token)),
+    )
+    monkeypatch.setattr(
+        auth_routes,
+        "revoke_token",
+        lambda settings, *, token: events.append(("revoke", token)),
     )
 
     client.cookies.set("access_token", "access-1")
@@ -78,11 +76,36 @@ def test_logout_revokes_tokens_and_ends_idp_session(
     resp = client.post("/api/auth/logout")
 
     assert resp.status_code == 204
-    assert revoked == ["access-1", "refresh-1"]
-    assert ended == [user_id]
+    assert events == [
+        ("end", "refresh-1"),
+        ("revoke", "access-1"),
+        ("revoke", "refresh-1"),
+    ]
     cleared = resp.headers.get_list("set-cookie")
     assert [c for c in cleared if c.startswith("access_token=") and "Max-Age=0" in c]
     assert [c for c in cleared if c.startswith("refresh_token=") and "Max-Age=0" in c]
+
+
+def test_logout_without_refresh_cookie_does_not_end_session(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard_hub.interfaces.http.routers import auth as auth_routes
+
+    events: list[str] = []
+    monkeypatch.setattr(
+        auth_routes,
+        "end_idp_session",
+        lambda settings, *, refresh_token: events.append(refresh_token),
+    )
+    monkeypatch.setattr(
+        auth_routes, "revoke_token", lambda settings, *, token: events.append(token)
+    )
+
+    client.cookies.set("access_token", "access-1")
+    resp = client.post("/api/auth/logout")
+
+    assert resp.status_code == 204
+    assert events == ["access-1"]
 
 
 def test_me_accepts_reserved_email_domain(
