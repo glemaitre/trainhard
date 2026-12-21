@@ -61,28 +61,43 @@ Keycloak's source. Several are places where the obvious approach is wrong.
    the cross-tab race in [`docs/README.md`](../README.md) solved first.
 
 4. **Drop `offline_access`.** Hydra needed it for refresh tokens; Keycloak does
-   not. Keeping it is harmful: with an offline token, a logout POST ends only the
-   offline session (`LogoutEndpoint.logoutToken` branches on `TOKEN_TYPE_OFFLINE`),
-   leaving the browser SSO session alive so silent re-authentication still works and
-   logout is defeated.
+   not, and this realm does not offer it, so requesting it fails login with
+   `error=invalid_scope`. The real reason to drop it is lifetime, not logout: an
+   offline refresh token outlives the SSO session (`offlineSessionIdleTimeout`,
+   30 days), so a session ended elsewhere (account console, admin, SSO expiry) does
+   not end the app's cookie. The earlier claim that an offline-token logout ends
+   only the offline session is wrong: `AuthenticationManager` removes the online
+   user session too, and a fresh `offline_access` login can have no online session
+   at all (PR #17 review, F1).
 
 5. **Logout stays a server-side POST.** Today logout revokes tokens and deletes the
    Kratos session. The Keycloak equivalent is a server-to-server POST to
    `end_session_endpoint` with the refresh token and Basic client auth — no
    ID-token cookie, no UI change, and no `manage-users` service account. It must run
-   **before** token revocation, or the refresh token fails verification.
+   **before** token revocation, but not because revocation breaks it: revoking first
+   makes the later logout a **silent 204** that leaves the SSO session alive when it
+   has another client (for example the account console). Ordering is about the
+   session really ending, so tests must assert the session ended, not that the call
+   returned success. The POST needs the `refresh_token` cookie: without it nothing
+   ends the SSO session, since there is no service account and no `id_token_hint`.
 
-6. **Harden token validation.** `decode_oidc_token` currently sets
-   `verify_aud=False` and accepts whatever algorithms discovery advertises. Pin the
-   algorithm, verify the audience, and require a bearer token type so a Keycloak ID
-   token (same issuer, `aud` = client) cannot be presented as a bearer.
+6. **Token validation is mandatory, not hardening.** `decode_oidc_token` currently
+   sets `verify_aud=False` and accepts whatever algorithms discovery advertises.
+   Pin RS256, verify the audience against the client id, and require
+   `typ == "Bearer"`. Keycloak advertises HS256/384/512, so the pin rejects the
+   HMAC-signed refresh token; and a Keycloak ID token carries the realm issuer with
+   `aud` = client id and introspects as active, so only the `typ` check keeps it
+   from being accepted as a bearer.
 
 7. **Introspection stays, and must fail closed.** Local-only JWT validation would
    leave revoked or logged-out tokens valid until expiry, and
    `hub/tests/infrastructure/oidc/test_idp_service.py` asserts revoked tokens are
    rejected. Keep introspection, take the endpoint from discovery, and authenticate
    as the confidential client. The current fail-open when `idp.admin_url` is empty
-   must become fail-closed.
+   must become fail-closed. Introspection answers for more than access tokens — it
+   reports the ID token and the refresh token as active too — so it cannot be the
+   only check. Disable is not a session kill either: re-enabling a user makes their
+   old, unexpired tokens active again.
 
 ### Keycloak-specific traps
 
@@ -194,8 +209,10 @@ provider list before relying on hash import.
 - Whether `authorization_endpoint` stays on the public hostname under
   `hostname-backchannel-dynamic=true` when discovery is fetched internally. Check
   with `hostname-debug`.
-- Whether Keycloak's default user profile requires `firstName`/`lastName` at
-  registration; the Ory identity schema requires only `email`.
+- Answered: Keycloak's default user profile requires `firstName`/`lastName` for
+  role `user`. Phase 2 sets `registrationEmailAsUsername` and accepts the extra
+  fields, rather than copying Keycloak's default profile into the realm JSON and
+  keeping it in sync.
 - Whether partial import preserves supplied ids the way full realm import does.
 - Whether realm import supports environment placeholders for secrets.
 - Long-term status of the refresh-token logout POST: Keycloak's source calls it the

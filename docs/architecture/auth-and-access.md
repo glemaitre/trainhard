@@ -2,17 +2,18 @@
 
 Two credentials (OIDC cookies for the browser, API keys for scripts), two roles
 (coach and athlete, as booleans), and one authorization rule ("owner or linked
-coach"). The hub stores no passwords and sends no mail of its own — Kratos owns both.
+coach"). The hub stores no passwords and sends no mail of its own — Keycloak owns both.
 
 ## Owns
 
 - **`infrastructure/oidc/configuration.py`:** the discovery document and JWKS
-  cache, and the rewrite from `idp.base_url` (browser) to
+  cache, and the rewrite of the token, JWKS, userinfo, introspection, revocation
+  and end-session URLs from `idp.base_url` (browser) to
   `idp_internal_base_url` (in-container).
 - **`infrastructure/oidc/idp_service.py`:** `get_authorization_url`,
   `exchange_code_for_token`, `refresh_access_token`, `revoke_token`,
-  `token_is_active` (Hydra admin introspection), `delete_user_sessions` (Kratos
-  admin), `fetch_user_info`.
+  `token_is_active` (discovery introspection), `end_idp_session`
+  (server-to-server logout), `fetch_user_info`.
 - **`infrastructure/auth/token_handlers.py`:** `resolve_request_user_id`,
   `looks_like_api_key`, `bearer_token`, `presented_credential`,
   `decode_oidc_token`, `verify_api_key`.
@@ -32,8 +33,10 @@ coach"). The hub stores no passwords and sends no mail of its own — Kratos own
 
 ## How it works today
 
-1. **Login** is Authorization Code against Ory Hydra (Kratos owns the identity and
-   password, `kratos-selfservice-ui-node` serves the pages). `GET /api/auth/login`
+1. **Login** is Authorization Code against Keycloak, which owns identities,
+   passwords and the login, account and admin pages. Registration opens with
+   `prompt=create`; the realm asks for the email, first name and last name, and
+   `provision_user_from_oidc` uses only `sub` and `email`. `GET /api/auth/login`
    returns a redirect (or the URL as JSON), and `GET /api/auth/callback` consumes
    the single-use `auth_oauth_states` row, provisions the user, accepts a carried
    invitation if there is one, sets the cookies, and redirects to a validated
@@ -46,18 +49,26 @@ coach"). The hub stores no passwords and sends no mail of its own — Kratos own
    other Bearer token as OIDC, then the `access_token` cookie. The first one present
    decides — a bad `X-API-Key` fails the request even when a valid cookie is also sent.
 4. **OIDC tokens are verified then introspected.** `decode_oidc_token` checks the
-   signature against Hydra's JWKS, checks the issuer, deliberately does not verify
-   the audience, and then asks Hydra's admin API whether the token is still active,
-   so revocation takes effect immediately. Every failure is the same
+   signature against Keycloak's JWKS pinned to RS256, checks the issuer, requires
+   `aud` to contain the client id, and requires `typ == "Bearer"`, then asks the
+   discovered introspection endpoint whether the token is still active, so
+   revocation takes effect immediately. The pin and the `typ` check are mandatory:
+   Keycloak also advertises HS256/384/512, and an ID token carries the realm issuer
+   with `aud` = client id and introspects as active. Every failure is the same
    `UnauthorizedError("Could not validate credentials")`.
-5. **API keys** are `base64(uuid):base64(64 random bytes)`; only an argon2 hash is
+5. **Logout** POSTs the refresh token to the discovered `end_session_endpoint`
+   with Basic client auth **before** revoking either token, so the SSO session ends
+   and the next authorization request asks for credentials; then both cookies are
+   cleared. The POST needs the refresh cookie: without it nothing ends the SSO
+   session, because there is no service account and no `id_token_hint`.
+6. **API keys** are `base64(uuid):base64(64 random bytes)`; only an argon2 hash is
    stored and the cleartext is shown once. `verify_api_key` skips revoked and
    expired keys and stamps `last_used_at` on success. Revocation is a soft delete.
-6. **Authorization** is `require_athlete_access`: owner, or a `coach_athletes` link.
+7. **Authorization** is `require_athlete_access`: owner, or a `coach_athletes` link.
    `coach_can_manage_workspace` additionally lets any coach claim an *unclaimed*
    workspace, which is how a coach takes over an athlete they synced. There is no
    admin role and no cross-workspace read.
-7. **Invitations** store only the SHA-256 of a 32-byte token, expire (seven days by
+8. **Invitations** store only the SHA-256 of a 32-byte token, expire (seven days by
    default), can be bound to an email, and are single-use. `athlete_invites_coach`
    adds a coach link and sets `is_coach`; `coach_invites_athlete` claims the
    workspace as owner and sets `is_athlete`, refusing when it already has an owner
@@ -71,26 +82,32 @@ coach"). The hub stores no passwords and sends no mail of its own — Kratos own
   `[encryption].key`; `require_secret_key()` fails loudly when it is missing.
 - **Never leak which check failed.** All credential failures return the same
   message, and the token is never logged.
-- **Logout revokes both tokens *and* deletes the Kratos session.** Revoking tokens
-  alone leaves the session alive, and the next authorization request silently mints
-  new ones without asking for credentials.
+- **Logout ends the Keycloak SSO session with a server-to-server POST before
+  revoking the tokens.** The POST must come first so the refresh token is still
+  valid, and it needs the `refresh_token` cookie: revoking alone leaves the session
+  alive, and a logout after revocation is a silent 204 that ends nothing, so the
+  next authorization request silently mints new tokens. Re-enabling a disabled user
+  revives tokens minted before the disable.
 - **OAuth state is single-use and expiring.** A replayed or stale `state` stays a
   400; it never degrades into "no state".
 - **Cookies are `HttpOnly`,** so the SPA never reads the token; browser calls need
   `credentials: "include"` against the API origin, and CORS needs explicit origins
   with `allow_credentials = true` — never `*`.
-- **An empty `idp.admin_url` disables introspection** and `token_is_active` returns
-  `True` for any correctly signed token. Keep it set outside throwaway setups.
+- **A missing introspection endpoint fails closed.** `token_is_active` returns
+  `False` when discovery does not advertise `introspection_endpoint`, so a
+  misconfigured identity provider rejects tokens instead of accepting them.
+- **An ID or refresh token is never accepted as a bearer.** RS256 is pinned, the
+  audience is verified against the client id, and `typ` must be `Bearer`.
 - **`users.email` comes from the IDP and is not re-validated on read** (dev setups
   use `.local`), so stricter validation would turn a valid stored row into a 500.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")
 
-- **Ory OIDC for the browser plus local API keys for scripts instead of local
+- **Keycloak OIDC for the browser plus local API keys for scripts instead of local
   passwords or JWT-only validation
-  ([ADR 0005](../adr/2026-12-21-ory-oidc-and-api-keys.md)):** Kratos already owns
-  identities, reset, and lockout, and per-request introspection makes revocation
-  immediate instead of waiting for expiry.
+  ([ADR 0005](../adr/2026-12-21-ory-oidc-and-api-keys.md), whose OIDC half this
+  supersedes):** one server owns identities, reset and lockout, and per-request
+  introspection makes revocation immediate instead of waiting for expiry.
 - **Invitations by link instead of emailed self-service:** there is no mail
   infrastructure, and an invite-driven deployment is what coaches actually need.
 - **Fernet for the stored upstream credentials instead of a KMS or plaintext:**

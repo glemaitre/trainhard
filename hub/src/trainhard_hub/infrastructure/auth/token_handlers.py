@@ -64,15 +64,20 @@ def decode_oidc_token(token: str, settings: Settings, *, check_active: bool = Tr
     oidc = fetch_oidc_config(settings)
     try:
         signing_key = _jwks_client(oidc.jwks_uri).get_signing_key_from_jwt(token)
+        # Pin RS256 and verify the audience: Keycloak advertises HS256/384/512 too, and
+        # an ID token carries the realm issuer with ``aud`` = client id.
         payload = jwt.decode(
             token,
             signing_key.key,
-            algorithms=oidc.id_token_signing_alg_values_supported or ["RS256"],
+            algorithms=["RS256"],
+            audience=settings.idp.client_id.get_secret_value(),
             issuer=oidc.issuer,
-            options={"verify_aud": False},
         )
     except (InvalidTokenError, ValueError) as exc:
         raise UnauthorizedError("Could not validate credentials") from exc
+    # Keycloak sets ``typ`` to ``Bearer`` on access tokens and ``ID``/``Refresh`` on the others.
+    if payload.get("typ") != "Bearer":
+        raise UnauthorizedError("Could not validate credentials")
     if check_active and not token_is_active(settings, token):
         raise UnauthorizedError("Could not validate credentials")
     sub = payload.get("sub")

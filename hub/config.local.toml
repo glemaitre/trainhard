@@ -11,12 +11,10 @@ port = 5435
 name = "trainhard"
 
 [idp]
-base_url = "http://localhost:4444"
-admin_url = "http://localhost:4445"
-kratos_admin_url = "http://localhost:4434"
+base_url = "http://localhost:9090/realms/trainhard"
 client_id = "trainhard-local"
 client_secret = "trainhard-local-secret"
-scope = "openid offline_access profile email"
+scope = "openid profile email"
 
 [cookie]
 httponly = true

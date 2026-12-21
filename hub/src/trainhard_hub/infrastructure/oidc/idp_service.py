@@ -1,4 +1,4 @@
-"""Ory Hydra OAuth2 client (sync)."""
+"""OIDC client (sync)."""
 
 from __future__ import annotations
 
@@ -100,7 +100,7 @@ def get_authorization_url(
         "state": state,
     }
     if display_registration:
-        params["prompt"] = "registration"
+        params["prompt"] = "create"
     return f"{oidc.authorization_endpoint}?{urlencode(params)}", state
 
 
@@ -148,15 +148,17 @@ def revoke_token(settings: Settings, *, token: str) -> None:
 
 
 def token_is_active(settings: Settings, token: str) -> bool:
-    """Ask Hydra whether ``token`` is still active (not revoked or expired)."""
-    admin_url = settings.idp.admin_url.rstrip("/")
-    if not admin_url:
-        return True
+    """Ask the identity provider whether ``token`` is still active (not revoked or expired)."""
+    oidc = fetch_oidc_config(settings)
+    if not oidc.introspection_endpoint:
+        log.warning("Introspection endpoint missing from discovery; rejecting token")
+        return False
     try:
         with httpx.Client(timeout=5.0) as client:
             response = client.post(
-                f"{admin_url}/admin/oauth2/introspect",
+                oidc.introspection_endpoint,
                 data={"token": token, "token_type_hint": "access_token"},
+                headers=_basic_auth_headers(settings),
             )
             response.raise_for_status()
     except httpx.HTTPError:
@@ -166,19 +168,27 @@ def token_is_active(settings: Settings, token: str) -> bool:
     return isinstance(payload, dict) and payload.get("active") is True
 
 
-def delete_user_sessions(settings: Settings, *, user_id: uuid.UUID) -> None:
-    """Drop every Kratos session so the IDP cannot silently re-authenticate."""
-    admin_url = settings.idp.kratos_admin_url.rstrip("/")
-    if not admin_url:
+def end_idp_session(settings: Settings, *, refresh_token: str) -> None:
+    """End the SSO session server-to-server so the IDP cannot silently re-authenticate."""
+    oidc = fetch_oidc_config(settings)
+    if not oidc.end_session_endpoint:
+        log.warning("End-session endpoint missing from discovery; SSO session left alive")
         return
     with httpx.Client(timeout=10.0) as client:
         try:
-            response = client.delete(f"{admin_url}/admin/identities/{user_id}/sessions")
+            response = client.post(
+                oidc.end_session_endpoint,
+                data={
+                    "client_id": settings.idp.client_id.get_secret_value(),
+                    "refresh_token": refresh_token,
+                },
+                headers=_basic_auth_headers(settings),
+            )
         except httpx.HTTPError:
-            log.warning("Could not reach the identity provider to end sessions", exc_info=True)
+            log.warning("Could not reach the identity provider to end the session", exc_info=True)
             return
-    if response.status_code not in (204, 404):
-        log.warning("Failed to delete identity sessions: %s", response.text)
+    if response.status_code not in (200, 204):
+        log.warning("Failed to end identity provider session: %s", response.text)
 
 
 def fetch_user_info(settings: Settings, *, access_token: str) -> UserInfo:

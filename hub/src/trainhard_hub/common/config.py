@@ -34,19 +34,17 @@ class DatabaseConfig(FrozenBaseModel):
 
 
 class IdentityProviderConfiguration(FrozenBaseModel):
-    """Ory Hydra / Kratos endpoints.
+    """Keycloak OIDC endpoints.
 
     ``base_url`` is the public issuer the browser sees (and the JWT ``iss`` claim).
     ``internal_base_url`` is used from inside Docker to fetch discovery, JWKS, and tokens.
     """
 
-    base_url: str = "http://localhost:4444"
+    base_url: str = "http://localhost:9090/realms/trainhard"
     internal_base_url: str = ""
     client_id: SecretStr = SecretStr("trainhard-local")
     client_secret: SecretStr = SecretStr("trainhard-local-secret")
-    scope: str = "openid offline_access profile email"
-    admin_url: str = "http://localhost:4445"
-    kratos_admin_url: str = "http://localhost:4434"
+    scope: str = "openid profile email"
     cache_exp: int = 3600
 
 

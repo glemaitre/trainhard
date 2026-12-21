@@ -25,7 +25,7 @@ These maps are the primary current-truth reference for this repo. Read
 | [Hub & Persistence](./hub-and-persistence.md)         | `hub/src/trainhard_hub/` — `common/` · `domain/` · `infrastructure/`                                                       | Layering, config, schema, session rules, FIT blob storage, Alembic, CLI, SDK    |
 | [Ingest & Integrations](./ingest-and-integrations.md) | `hub/src/trainhard_hub/` — `domain/ingest/` · `infrastructure/trainingpeaks/` · `infrastructure/polar/`                    | TrainingPeaks cookie→bearer flow, sync pipeline, Polar OAuth, test fakes        |
 | [Planning & Alignment](./planning-and-alignment.md)   | `hub/src/trainhard_hub/` — `domain/planning/` · `domain/workouts/` · `domain/athletes/`                                     | Ride-type catalog, frozen snapshots, thresholds, plan matching, detected laps   |
-| [Auth & Access](./auth-and-access.md)                 | `hub/src/trainhard_hub/` — `domain/identity/` · `domain/invitations/` · `infrastructure/auth/` · `infrastructure/oidc/`     | Ory Hydra/Kratos login, cookies, API keys, invitations, workspace authorization |
+| [Auth & Access](./auth-and-access.md)                 | `hub/src/trainhard_hub/` — `domain/identity/` · `domain/invitations/` · `infrastructure/auth/` · `infrastructure/oidc/`     | Keycloak OIDC login, cookies, API keys, invitations, workspace authorization |
 | [UI & Shell](./ui-and-shell.md)                       | `ui/src/`                                                                                                                 | Vue 3 SPA, routing and guards, api client, dumb components, theme tokens        |
 
 ## Map template

@@ -31,13 +31,11 @@ port = 5435
 name = "trainhard"
 
 [idp]
-base_url = "http://localhost:4444"
-# internal_base_url = "http://hydra:4444"
+base_url = "http://localhost:9090/realms/trainhard"
+# internal_base_url = "http://keycloak:8080/realms/trainhard"
 client_id = "trainhard-local"
 client_secret = "trainhard-local-secret"
-scope = "openid offline_access profile email"
-admin_url = "http://localhost:4445"
-kratos_admin_url = "http://localhost:4434"
+scope = "openid profile email"
 
 [cors]
 allow_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
