@@ -8,5 +8,7 @@ defaultTabs:
     command: pixi run up && pixi run migrate
   - title: api
     command: pixi run api
+  # 5177: 5173-5176 are taken by the sk workspace's dev stack. The double `--` is
+  # pixi eating one and npm needing one to forward --port to vite.
   - title: ui
-    command: pixi run ui
+    command: pixi run ui -- -- --port 5177 --strictPort
