@@ -51,6 +51,7 @@ Backend tests in `hub/tests/` are **integration tests** against Postgres on `:54
 
 - Mirror the source layout under `hub/tests/`.
 - Reuse fixtures in [`tests/conftest.py`](tests/conftest.py) (`client`, `session`, `test_config`, `make_user`).
-- Tests set `TRAINHARD__ENV=test` so they do not read `hub/config.toml`.
+- Tests point `TRAINHARD_CONFIG_FILE` at a missing file so they do not read
+  `hub/config.toml`, and set `TRAINHARD__ENV=test` so `hub/config.local.toml` is skipped.
 - Library unit tests: `pixi run test-lib` (no Compose).
 - Prefer a subset (`pytest -k …`) while iterating; run the full suite before a PR.

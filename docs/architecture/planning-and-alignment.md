@@ -1,0 +1,104 @@
+# Planning & Alignment
+
+How a prescription becomes a planned workout, how a recorded ride is matched to
+it, and how the recorded power is measured against the prescription.
+
+## Owns
+
+- **`domain/workouts/templates.py`:** the block-layout types (`BlockLayout`,
+  `BlockLayoutStep`, `BlockLayoutRepeat`, `ExpandedBlockLayoutStep`, the target and
+  end models), `expand_block_layout`, `estimate_block_layout`, `parse_block_layout`,
+  `FTP_OVER_MAP`, and the legacy in-code `TEMPLATES` / `WorkoutTemplate` /
+  `TemplateSegment` tuples.
+- **`domain/planning/snapshot.py`:** `PlannedSnapshot`, `SnapshotMetadata`,
+  `build_snapshot`, `parse_planned_snapshot`, `snapshot_dict`,
+  `PRESCRIPTION_PATCH_FIELDS`, `patch_requires_rebuild`, `source_layout_for_patch`.
+- **`domain/planning/{resolve,match,route,saved_route}.py`:**
+  `resolved_template_id`; `match_workouts_to_plans`, `MatchAmbiguity`;
+  `PlannedRoute` and `parse_planned_route`; `upsert_from_planned` and the saved-route helpers.
+- **`domain/athletes/service.py`:** `threshold_event_effective_on`,
+  `upsert_threshold_events`, `delete_threshold_event`, `recompute_threshold_cache`.
+- **`domain/workouts/align.py`:** `source_layout_for_workout`,
+  `expanded_steps_for_workout`, `rasterize_expanded_steps`, `align_workout_layout`,
+  `persist_detected_intervals(_from_file)`, `LayoutMatch`, `DetectedInterval`, and
+  the alignment thresholds (`MIN_ELASTIC_STEP_S`, `SIGMA_OVER_MAP`).
+- **`interfaces/http/routers/{planned,workouts}.py`:** catalog CRUD
+  (`/api/workout-templates`), planned-workout CRUD plus link/unlink, and
+  `PATCH /api/workouts/{id}` for title, ride type, and per-ride layout overrides.
+
+## How it works today
+
+1. **The chain:** ride type (catalog) → block layout → planned workout with a
+   frozen snapshot and estimates → matched recorded workout → alignment → detected
+   laps.
+2. **Ride types live in Postgres** (`workout_session_templates`, slug primary key),
+   with `group` and `environment` check constraints. `archived_at` retires one;
+   deleting would orphan plans, which reference it by slug rather than by foreign key.
+3. **TSS comes from the resolved power profile,** not a stored number:
+   `estimate_block_layout` computes NP as the 4th-power mean over the segment
+   durations, then `IF = NP/FTP` and `TSS = (Σt/3600)·IF²·100` (Coggan). Grappe
+   prescriptions are authored in %MAP and converted with `FTP_OVER_MAP` (0.79),
+   which is duplicated in the frontend as `MAP_FROM_FTP_RATIO` and `FTP_OVER_MAP`.
+4. **Plans freeze their prescription.** `params.snapshot` holds the name, the
+   `source_block_layout` as authored, the **expanded** steps resolved against the
+   athlete's thresholds at planning time, and metadata. `estimated_tss`,
+   `estimated_duration_h`, `estimated_if`, and the `ftp_used` / `map_used` that
+   produced them live on the row, so a later FTP change cannot silently move a
+   stored planned TSS.
+5. **Thresholds are date-effective.** `athlete_threshold_events` holds one row per
+   `(athlete, metric, effective_on)`; a lookup takes the latest event at or before
+   the date and falls back to the earliest one when nothing precedes it, so a ride
+   predating the first record still gets a value
+   ([ADR 0006](../adr/2026-12-21-date-effective-threshold-history.md)).
+6. **Matching happens once per workspace sync.** A day with exactly one unlinked
+   plan and one unlinked workout is linked automatically and its intervals are
+   persisted immediately; a day with unlinked plans *and* unlinked workouts in any
+   other count is reported as a `MatchAmbiguity` for the human to resolve.
+7. **Alignment** places the prescription on the ride's 1 Hz power: rigid searches a
+   single offset and always runs; elastic also runs when there are at least two
+   structured steps, each at least `MIN_ELASTIC_STEP_S` (300 s) long, with at least
+   two distinct watt levels, and lets each block stretch by `SLACK_FRAC` (25%)
+   clamped to `MIN_SLACK_S`–`MAX_SLACK_S`. The higher score wins, and a
+   single-level prescription comes back matched at offset 0 with no scoring.
+
+## Invariants & protected boundaries
+
+- **Read the frozen snapshot, never re-expand a plan at read time.** Re-expanding
+  against today's thresholds makes old plans report new TSS.
+- **Thresholds change only through `upsert_threshold_events`.** The `ftp_watts`,
+  `map_watts`, and `hr_max_bpm` columns on `athletes` are a cache of the latest
+  event, maintained by `recompute_threshold_cache`; writing them directly
+  desynchronises them from the history. Saving the same `effective_on` date updates
+  that row in place, and an event can be deleted — this is a dated history, not an
+  append-only audit log ([ADR 0006](../adr/2026-12-21-date-effective-threshold-history.md)).
+- **Matching never crosses calendar days,** and ambiguity is a question for the
+  human, not a guess. Plans already carrying a `completed_workout_id` are left
+  alone, and that column is unique: a workout fulfils one plan.
+- **Alignment precedence is fixed** (`source_layout_for_workout`): the per-ride
+  override, else the linked plan's frozen source layout with the plan's own
+  thresholds, else the non-archived catalog layout resolved at the ride day's
+  thresholds. A missing or archived ride type yields no layout, not an error.
+- **Detected laps are not FIT laps.** `ride_laps` comes from the device;
+  `ride_detected_laps` comes from alignment and carries its `step_group`.
+- **A linked workout's ride type is owned by the plan.** `PATCH /api/workouts/{id}`
+  answers `409` when the workout fulfils a plan, and adopting a different ride type
+  drops a now-stale override unless the request sends its own layout.
+- **`layout_fingerprint` is the alignment cache key.** When the prescription or the
+  thresholds change the fingerprint changes, and the intervals are recomputed.
+
+## Key decisions & rejected alternatives ("Why we didn't do X")
+
+- **A dated threshold history with a cached current value instead of one mutable
+  column ([ADR 0006](../adr/2026-12-21-date-effective-threshold-history.md)):
+  one mutable FTP would rewrite the past every time the athlete retests.
+- **Frozen snapshots instead of resolving the catalog on read:** a coach editing a
+  ride type must not silently change the TSS of plans already on the calendar.
+- **Archiving ride types instead of deleting them:** plans reference them by slug,
+  and a deleted catalog entry would leave calendar days with no prescription.
+- **Rigid plus elastic alignment instead of one method:** rigid is right for steady
+  blocks, elastic is what real interval sessions need, and scoring both lets the
+  better fit win instead of guessing from the prescription alone.
+- **Matching reported as ambiguity instead of resolved heuristically:** pairing the
+  wrong ride to a plan corrupts every downstream comparison, so the human decides.
+- **A slug `template_id` instead of a foreign key:** renaming or archiving a ride
+  type must not orphan or block the plans that reference it.

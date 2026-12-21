@@ -1,0 +1,83 @@
+# UI & Shell
+
+The Vue 3 + TypeScript + Vite app in `ui/`. A client of the hub API that owns
+presentation, chart series, and route guards — no domain logic beyond that.
+
+## Owns
+
+- **`main.ts`, `App.vue`:** `loadCurrentUser()` before mount, then the shell
+  (`TopNav` + `router-view`) whose class switches to full-height, non-scrolling
+  workspace layout when the route carries `meta.workspace`.
+- **`router.ts`:** the route table, `publicRouteNames`, the DEV-only `/components`
+  route, and the `beforeEach` auth guard.
+- **`lib/api.ts`:** the typed wrapper over `/api/*` — the runtime API surface.
+- **`lib/auth.ts`:** `currentUser`, `authReady`, `resolveViewMode`,
+  `defaultRouteForUser`, `startLogin` / `requestLogin` (with the `loginJustAttempted`
+  loop guard), `loadCurrentUser`, `fetchAuthed`, `logout`.
+- **`lib/*.ts`:** pure presentation helpers (`metrics`, `pmc`, `zones`,
+  `blockLayout`, `meanMax`, `powerCurveWindows`, `recovery*`, `routeServices`,
+  `savedRouteMap`, `timeWindow`, `format`, `markdown`, `track`, `useTrack`).
+- **`composables/`:** shared composables (`useBreadcrumb`, `useStoredPlotHeight`,
+  `useTheme`). **`views/`:** the smart views and their view-private composables
+  (`useAppShell.ts`, `views/activities/`, `views/planning/`, `views/components/`).
+- **`components/`:** the dumb components, each with a colocated `*.spec.ts`.
+- **`styles/_theme.css`:** the design tokens (colors, type, the `--numbers-N`
+  spacing primitives).
+
+## How it works today
+
+1. **Bootstrap:** `main.ts` resolves the current user *before* mounting, so the
+   guard never renders a half-known shell.
+2. **The guard** lets `landing`, `register`, `invite`, and `components` through;
+   sends an unauthenticated visitor straight to the IDP (`requestLogin`), falling
+   back to the landing page if a login redirect was already attempted in the last
+   10 s — there is deliberately no intermediate login page; sends a roleless
+   account to `coach-profile`, the only place a role can be picked; keeps
+   non-coaches off `coach-profile`; and in athlete view mode redirects the roster
+   and athlete routes to the user's own workspace.
+3. **The api client** is the single place that knows URLs, headers, and shapes.
+   Auth rides on the OIDC `HttpOnly` cookies, so requests send
+   `credentials: "include"` against the API origin. In development the Vite server
+   proxies `/api/*` to the API, keeping cookies same-origin; in production nginx
+   does the same.
+4. **Smart/dumb split:** only `views/` (or a view-private composable under
+   `views/`) calls `api.*`; `components/` take props, emit events, and use models.
+5. **Charts and maps** go through the existing wrappers on chart.js and leaflet.
+6. **The playground** at `/components` renders the dumb components from fixtures so
+   they can be developed without a backend; it exists only in DEV builds.
+
+## Invariants & protected boundaries
+
+- **Smart/dumb is mandatory.** A component importing `api.*` or a store, or a
+  component importing a view composable, breaks the split and makes the playground
+  lie. Type-only imports from `lib/api.ts` are fine.
+- **No shared store.** State lives in a view or a view-private composable; there is
+  no Pinia. Adopt one only when a second view genuinely needs the same client state.
+- **Scoped CSS is mandatory,** nested under one root class with short semantic
+  names, and styled from theme tokens. Use the `--numbers-N` primitives for spacing
+  and absolute sizes rather than ad-hoc values.
+- **Keep the `<script setup>` declaration order:** props & emits → composable calls
+  → injected values → refs → template refs → computed → functions → lifecycle hooks
+  → watchers → `defineExpose`.
+- **The playground never calls the API,** and every new dumb component gets a tab
+  (`ComponentsViewX.vue`, imported in `ComponentsView.vue`, with a parentless
+  `WorkspaceNavItem`).
+- **The client formats, it does not recompute.** TSS, NP, IF, PMC, and curves come
+  from the API; duplicated constants (the 0.79 FTP/MAP ratio) must move together.
+- **Markdown is sanitized with `dompurify`,** and a relative image resolves against
+  the SPA route rather than the file's folder, so previews need absolute URLs.
+
+## Key decisions & rejected alternatives ("Why we didn't do X")
+
+- **One `api.ts` plus `auth.ts` instead of fetch calls in components:** a single
+  typed surface is what keeps the dumb components testable from fixtures.
+- **View-private composables instead of Pinia:** one view owns its state today;
+  a store would add indirection with nothing to share.
+- **Wrappers on chart.js, leaflet, marked, and simplebar instead of raw calls or a
+  second library:** one place owns theme integration, resizing, and sanitizing.
+- **A DEV-only playground instead of Storybook:** components already render from
+  props, so a route plus fixtures is enough and adds no dependency.
+- **Route meta instead of per-view layout classes:** the shell decides overflow and
+  height once, from `meta.workspace`.
+- **Credentials as `HttpOnly` cookies instead of tokens in JavaScript:** the SPA
+  never holds a credential, so an XSS cannot exfiltrate one.
