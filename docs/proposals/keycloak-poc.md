@@ -292,25 +292,33 @@ docker compose -f docker/docker-compose.keycloak.yml up -d --wait
    browser SSO session alive. The logout does end the browser session: `LogoutEndpoint`
    branches to `findOfflineUserSession`, and `AuthenticationManager` (26.8.4, lines
    367-378) then removes the online session too (source reading from the adversarial
-   review, not re-derived here). The fresh-login step is weaker evidence than the review's
-   isolation: a fresh `offline_access` login has no separate online session to observe,
-   because `OAuth2GrantTypeBase` (lines 127-134) deletes the online session at code
-   exchange (source reading from the adversarial review). In my probe that step still
-   reproduced — the browser session was alive after the code exchange, so "silent re-auth
-   already fails before any logout" did not reproduce here — and with no refresh in
-   between, only the logout separates the last "alive" check from the login page (A1-A5):
+   review, not re-derived here).
+
+   **On a fresh `offline_access` login the online session is already gone at code exchange.**
+   `AuthenticationProcessor.java:1234-1242` sets `FIRST_OFFLINE_ACCESS` only when the new
+   user session has no client sessions, and `OAuth2GrantTypeBase.java:127-134` then deletes
+   the online session (source reading from the adversarial review, not re-derived here).
+   With nothing between the credentials POST and the exchange:
 
    ```console
-   === A. fresh login requesting offline_access ===
-   A1 silent re-auth BEFORE the code exchange: 302 with code (SSO session alive)
-   A2 refresh token typ: Offline
-   A3 silent re-auth AFTER the code exchange: 302 with code (SSO session alive)
-   A4 offline logout POST: 204
-   A5 silent re-auth after the offline logout: 200 login page (asks for credentials)
+   === E. fresh offline_access login, nothing between the login and the exchange ===
+   E1 credentials POST -> 302 with a code
+   E2 online sessions after the login, before the exchange: ['kpK-83r6']
+   E3 refresh token typ: Offline
+   E4 online sessions after the code exchange: []
+   E5 silent re-auth, no logout yet: 200 login page (asks for credentials)
+   E6 refresh with the offline token: HTTP 200 {"access_token": "eyJhbGci...", ...}
+   E7 browser cookie names: ['AUTH_SESSION_ID', 'KC_AUTH_SESSION_HASH', 'KC_RESTART']
    ```
 
-   The review's isolation, with an online and an offline session in the same browser
-   session (B1-B7):
+   That sequence is **not a valid logout test at all**: silent re-auth already asks for
+   credentials before the logout runs, so it cannot show what the logout does. An earlier
+   version of this file checked silent re-auth before the exchange and so reported the wrong
+   sequence, with the session ending attributed to the logout.
+
+   **The valid test starts from a session that exists.** Silent re-auth returns 302 before
+   the offline logout, the offline logout returns 204, and the next authorization request
+   returns the login page (B1-B7):
 
    ```console
    === B. online session then offline_access in the same browser session ===
@@ -322,6 +330,21 @@ docker compose -f docker/docker-compose.keycloak.yml up -d --wait
    B6 silent re-auth after the offline logout: 200 login page (asks for credentials)
    B7 refresh with the offline token: (400, "{'error': 'invalid_grant', 'error_description': 'Offline user session not found'}")
    ```
+
+   **The difference is a sequence effect, not a client configuration effect.** An extra
+   authorization request between the login and the exchange leaves an online session alive,
+   so the session then survives the exchange:
+
+   ```console
+   === F. same login, but a silent re-auth check between the login and the exchange ===
+   F1 credentials POST -> 302 with a code
+   F2 silent re-auth before the exchange: 302 http://localhost:8000/api/auth/callback?...&code=... (SSO session alive)
+   F3 refresh token typ: Offline
+   F4 online sessions after the code exchange: ['Y0MGJ63R']
+   F5 silent re-auth after the exchange: 302 http://localhost:8000/api/auth/callback?...&code=... (SSO session alive)
+   ```
+
+   Run the login and the exchange back to back; any request in between changes the result.
 
    **The real reason to drop `offline_access` is that an offline refresh token outlives the
    SSO session** (`offlineSessionIdleTimeout`, 30 days). When the session ends somewhere
