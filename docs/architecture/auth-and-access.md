@@ -1,130 +1,101 @@
 # Auth & Access
 
-Two credentials (OIDC cookies and API keys), two roles (coach, athlete), and one
-authorization rule ("owner or linked coach"). The hub stores no passwords of its
-own and sends no mail of its own — Kratos owns both.
+Two credentials (OIDC cookies for the browser, API keys for scripts), two roles
+(coach and athlete, as booleans), and one authorization rule ("owner or linked
+coach"). The hub stores no passwords and sends no mail of its own — Kratos owns both.
 
-## Identity provider
+## Owns
 
-Ory Hydra is the OAuth2/OIDC provider; Ory Kratos owns identities and passwords,
-with `kratos-selfservice-ui-node` serving the login pages. The whole stack is
-part of the dev Compose stack — see `pixi run up` and `docker/docker-compose.ory.yml`
-for its ports and versions.
+- **`infrastructure/oidc/configuration.py`:** the discovery document and JWKS
+  cache, and the rewrite from `idp.base_url` (browser) to
+  `idp_internal_base_url` (in-container).
+- **`infrastructure/oidc/idp_service.py`:** `get_authorization_url`,
+  `exchange_code_for_token`, `refresh_access_token`, `revoke_token`,
+  `token_is_active` (Hydra admin introspection), `delete_user_sessions` (Kratos
+  admin), `fetch_user_info`.
+- **`infrastructure/auth/token_handlers.py`:** `resolve_request_user_id`,
+  `looks_like_api_key`, `bearer_token`, `presented_credential`,
+  `decode_oidc_token`, `verify_api_key`.
+- **`domain/identity/service.py`:** `provision_user_from_oidc`,
+  `create_user_with_roles`, `create_workspace`, `user_summary`,
+  `accessible_athlete_ids`, `require_athlete_access`,
+  `coach_can_manage_workspace`, `resolve_tp_cookie`.
+- **`domain/identity/api_keys.py`:** `generate_api_key`, `create_api_key`,
+  `list_api_keys`, `revoke_api_key`.
+- **`domain/invitations/service.py`:** `create_invitation` (`generate_invite_token`,
+  `hash_invite_token`) and `accept_invitation`.
+- **`infrastructure/crypto.py`:** `encrypt` / `decrypt` (Fernet) and
+  `SecretCryptoError`.
+- **`interfaces/http/routers/{auth,users,api_keys,invitations}.py`:** the
+  `/api/auth/*` login flow, `/api/users/me*`, `/api/users/me/api-keys`, and
+  `/api/invitations*`.
 
-- `infrastructure/oidc/configuration.py` fetches and caches the discovery document
-  and rewrites public URLs to `idp_internal_base_url` so the API can reach Hydra
-  from inside Docker while the browser keeps using `base_url`.
-- `infrastructure/oidc/idp_service.py` does the authorization URL, code exchange
-  (HTTP Basic with the client credentials), refresh, revocation, token
-  introspection, and Kratos session deletion.
-- The `sub` claim **is** the local `users.id` (a UUID). `provision_user_from_oidc`
-  creates the row on first login and enforces email uniqueness, raising rather
-  than merging two identities.
+## How it works today
 
-Flow: `GET /api/auth/login` returns a redirect (or the URL as JSON) →
-Hydra → `GET /api/auth/callback`, which consumes the single-use
-`auth_oauth_states` row, provisions the user, accepts a carried invitation if
-there is one, sets the cookies, and redirects to a validated in-app success URI.
+1. **Login** is Authorization Code against Ory Hydra (Kratos owns the identity and
+   password, `kratos-selfservice-ui-node` serves the pages). `GET /api/auth/login`
+   returns a redirect (or the URL as JSON), and `GET /api/auth/callback` consumes
+   the single-use `auth_oauth_states` row, provisions the user, accepts a carried
+   invitation if there is one, sets the cookies, and redirects to a validated
+   in-app URI ([ADR 0005](../adr/2026-12-21-ory-oidc-and-api-keys.md)).
+2. **The OIDC `sub` is the local `users.id`** (a UUID). `provision_user_from_oidc`
+   creates the row on first login and enforces email uniqueness by raising rather
+   than merging two identities.
+3. **Credential resolution is ordered and exclusive:** `X-API-Key`, then a Bearer
+   token that *looks like* an API key (one `:`, base64 user part, no `.`), then any
+   other Bearer token as OIDC, then the `access_token` cookie. The first one present
+   decides — a bad `X-API-Key` fails the request even when a valid cookie is also sent.
+4. **OIDC tokens are verified then introspected.** `decode_oidc_token` checks the
+   signature against Hydra's JWKS, checks the issuer, deliberately does not verify
+   the audience, and then asks Hydra's admin API whether the token is still active,
+   so revocation takes effect immediately. Every failure is the same
+   `UnauthorizedError("Could not validate credentials")`.
+5. **API keys** are `base64(uuid):base64(64 random bytes)`; only an argon2 hash is
+   stored and the cleartext is shown once. `verify_api_key` skips revoked and
+   expired keys and stamps `last_used_at` on success. Revocation is a soft delete.
+6. **Authorization** is `require_athlete_access`: owner, or a `coach_athletes` link.
+   `coach_can_manage_workspace` additionally lets any coach claim an *unclaimed*
+   workspace, which is how a coach takes over an athlete they synced. There is no
+   admin role and no cross-workspace read.
+7. **Invitations** store only the SHA-256 of a 32-byte token, expire (seven days by
+   default), can be bound to an email, and are single-use. `athlete_invites_coach`
+   adds a coach link and sets `is_coach`; `coach_invites_athlete` claims the
+   workspace as owner and sets `is_athlete`, refusing when it already has an owner
+   or when the invitee owns a different workspace.
 
-See [Ory OIDC and API keys](../adr/2026-12-21-ory-oidc-and-api-keys.md).
+## Invariants & protected boundaries
 
-## Getting a user id out of a request
+- **Secrets at rest go through `crypto.py`.** The TrainingPeaks coach cookie
+  (`users.tp_cookie_encrypted`) and the Polar access token
+  (`athletes.polar_access_token_encrypted`) are Fernet-encrypted with
+  `[encryption].key`; `require_secret_key()` fails loudly when it is missing.
+- **Never leak which check failed.** All credential failures return the same
+  message, and the token is never logged.
+- **Logout revokes both tokens *and* deletes the Kratos session.** Revoking tokens
+  alone leaves the session alive, and the next authorization request silently mints
+  new ones without asking for credentials.
+- **OAuth state is single-use and expiring.** A replayed or stale `state` stays a
+  400; it never degrades into "no state".
+- **Cookies are `HttpOnly`,** so the SPA never reads the token; browser calls need
+  `credentials: "include"` against the API origin, and CORS needs explicit origins
+  with `allow_credentials = true` — never `*`.
+- **An empty `idp.admin_url` disables introspection** and `token_is_active` returns
+  `True` for any correctly signed token. Keep it set outside throwaway setups.
+- **`users.email` comes from the IDP and is not re-validated on read** (dev setups
+  use `.local`), so stricter validation would turn a valid stored row into a 500.
 
-`infrastructure/auth/token_handlers.py` — `resolve_request_user_id`, in order:
+## Key decisions & rejected alternatives ("Why we didn't do X")
 
-1. `X-API-Key` header → `verify_api_key`.
-2. `Authorization: Bearer` that *looks like* an API key (one `:`, base64
-   user part, no `.`) → `verify_api_key`.
-3. Any other Bearer token → `decode_oidc_token`.
-4. `access_token` cookie → `decode_oidc_token`.
-
-**The first credential present decides, with no fallback.** A bad `X-API-Key`
-fails the request even when a valid session cookie is also present.
-
-`decode_oidc_token` verifies the signature against Hydra's JWKS (client cached
-per URI), checks the issuer, deliberately does **not** verify the audience, and
-then introspects the token through Hydra's admin API so a revoked or expired
-token fails even if its signature is fine. Failure is always the same
-`UnauthorizedError("Could not validate credentials")` — do not leak which check
-failed.
-
-`verify_api_key` tries the caller's non-revoked, non-expired keys with argon2
-verification and stamps `last_used_at` on success.
-
-## API keys
-
-`domain/identity/api_keys.py`. Format: `base64(uuid):base64(64 random bytes)`.
-Only the argon2 hash of the secret is stored; the cleartext is returned exactly
-once at creation. Management is `/api/users/me/api-keys` (list, create, revoke),
-and the SDK and scripts send the key as `X-API-Key`.
-
-An expired key is skipped during verification, and `expires_at` must be in the
-future when set. Revoking is a soft delete (`revoked_at`).
-
-## Roles and authorization
-
-Roles are two booleans on `users` (`is_coach`, `is_athlete`), chosen on the
-profile page; there is no role table.
-
-- `accessible_athlete_ids` = owned workspace (if any) ∪ linked coach workspaces.
-- `require_athlete_access(session, athlete_id, user)` is the single gate: owner,
-  or a `coach_athletes` link. Everything activity-related goes through it —
-  routers use the `_require_workout_access` helper, which resolves the workout
-  and then defers to it.
-- `coach_can_manage_workspace` additionally allows any coach to manage an
-  *unclaimed* workspace (`owner_user_id is None`), which is how a coach claims an
-  athlete they synced from TrainingPeaks.
-- Requests are scoped to what the user may see; there is no admin role and no
-  cross-workspace read.
-
-## Invitations
-
-`domain/invitations/service.py`. `invitations.token_hash` stores the SHA-256 of a
-`secrets.token_urlsafe(32)` token; the raw token is shown once from the API/CLI.
-Two kinds:
-
-- `athlete_invites_coach` — accepting adds a `coach_athletes` link and sets
-  `is_coach`.
-- `coach_invites_athlete` — accepting claims the workspace as owner and sets
-  `is_athlete`. Refuses when the workspace already has another owner, or when the
-  invitee already owns a different workspace.
-
-An invited `invitee_email` is enforced on acceptance, and expiry is checked.
-**There is no SMTP**: the accept URL is printed/copied by hand and pasted to the
-invitee.
-
-## Secrets at rest
-
-`infrastructure/crypto.py` is Fernet only (`encrypt` / `decrypt`, with
-`SecretCryptoError` on a bad key or token). It protects the TrainingPeaks coach
-cookie (`users.tp_cookie_encrypted`) and the Polar access token
-(`athletes.polar_access_token_encrypted`). The key comes from
-`[encryption].key` / `TRAINHARD__ENCRYPTION__KEY`, and
-`Settings.require_secret_key()` fails loudly with the generation command when it
-is missing.
-
-## Traps
-
-- Cookies are `HttpOnly`; the SPA never reads the token. Browser calls must send
-  `credentials: "include"` against the API origin, and CORS must keep
-  `allow_credentials = true` with explicit origins (never `*`).
-- **An empty `idp.admin_url` disables introspection** and `token_is_active`
-  returns `True` unconditionally — revocations then stop taking effect until the
-  token expires. Keep `admin_url` set outside throwaway setups.
-- Introspection and discovery fail **closed on token checks but open on
-  transport**: an unreachable Hydra during discovery raises out of
-  `fetch_oidc_config` as a 500, not a 401. Do not "fix" that by returning an
-  unauthenticated user.
-- The SPA never calls `/api/auth/token/refresh`: on any 401 the fetch wrapper logs
-  the user out and sends them to the landing page. Refresh only helps clients that
-  call it explicitly.
-- Logout revokes both tokens **and** deletes the Kratos session. Revoking tokens
-  alone leaves the Kratos session alive, and the next authorization request
-  silently mints new tokens without asking for credentials.
-- `pop_oauth_state` is single-use and expiring. A replayed or stale `state` must
-  stay a 400, not a fallback to "no state".
-- The OIDC discovery/JWKS caches are process-global; tests that change IDP
-  settings must clear them and the settings cache.
-- `users.email` comes from the IDP and is deliberately not re-validated on read
-  (dev setups use `.local`). Do not add stricter validation that turns a valid
-  stored row into a 500.
+- **Ory OIDC for the browser plus local API keys for scripts instead of local
+  passwords or JWT-only validation
+  ([ADR 0005](../adr/2026-12-21-ory-oidc-and-api-keys.md)):** Kratos already owns
+  identities, reset, and lockout, and per-request introspection makes revocation
+  immediate instead of waiting for expiry.
+- **Invitations by link instead of emailed self-service:** there is no mail
+  infrastructure, and an invite-driven deployment is what coaches actually need.
+- **Fernet for the stored upstream credentials instead of a KMS or plaintext:**
+  two secrets, one deployment, and one key that must be backed up anyway.
+- **Two boolean role flags instead of a role table:** the product has exactly two
+  roles and one authorization rule, so a grant table would be unearned machinery.
+- **The first credential present wins instead of trying each in turn:** fallback
+  would let a stale cookie silently outrank an explicit key.

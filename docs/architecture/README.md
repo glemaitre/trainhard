@@ -7,88 +7,69 @@ These maps are the primary current-truth reference for this repo. Read
 
 - **Git history (undo log):** commit history for `revert`, `bisect`, and `blame`.
 - **Living Subsystem Maps (`docs/architecture/`):** a fixed set of six
-  up-to-date maps describing how the repo works today, its invariants, protected
-  boundaries, and distilled "why we didn't do X" choices.
+  up-to-date maps describing how the repo works today, plus its invariants,
+  protected boundaries, and distilled "why we didn't do X" choices.
 - **Rare ADRs (`docs/adr/`):** major, cross-cutting decisions and durable
   engineering memory. Do not add micro-ADRs for routine changes; update the
-  affected map instead.
-- **`README.md` (root and per package) and `trainhard/doc/`:** user-facing setup,
-  usage, and the Sphinx API reference. Those are for humans choosing a command;
-  the maps are for understanding behavior.
+  affected map instead. **When an ADR and a map disagree, the map is current truth.**
+- **`docs/README.md`, package READMEs, and `trainhard/doc/`:** navigation, data
+  flow, commands, how-to recipes, traps, known limits, and the Sphinx API
+  reference. Those are for getting something done; the maps are for understanding
+  behavior.
 
 ## Subsystems
 
-| Subsystem                                                 | Paths                                                  | Covers                                                                            |
-| --------------------------------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------------------- |
-| [Library & Analytics](./library-and-analytics.md)         | `trainhard/src/trainhard/`                             | FIT/GPX parsing, 1 Hz series, curves, thresholds, PMC, alignment, public API       |
-| [Hub & Persistence](./hub-and-persistence.md)             | `hub/src/trainhard_hub/{domain,infrastructure,common}` | Layering, Postgres schema, FIT blob storage, config layering, Alembic, CLI         |
-| [Ingest & Integrations](./ingest-and-integrations.md)     | `hub/src/trainhard_hub/domain/ingest/`, `infrastructure/{trainingpeaks,polar}/` | TrainingPeaks cookie→bearer flow, sync pipeline, Polar OAuth, recovery days, test fakes |
-| [Planning & Alignment](./planning-and-alignment.md)       | `hub/src/trainhard_hub/domain/{planning,workouts,athletes}/` | Ride-type catalog, snapshots, date-effective thresholds, plan matching, detected laps |
-| [Auth & Access](./auth-and-access.md)                     | `hub/src/trainhard_hub/domain/identity/`, `infrastructure/{auth,oidc,crypto}.py`, `interfaces/http/routers/{auth,users,api_keys,invitations}.py` | Ory Hydra/Kratos login, cookies, API keys, invitations, workspace authorization |
-| [UI & Shell](./ui-and-shell.md)                           | `ui/src/`                                              | Vue 3 SPA, routing and route guards, api client, dumb components, theme tokens     |
+| Subsystem                                             | Paths                                                                                                                    | Covers                                                                         |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| [Library & Analytics](./library-and-analytics.md)     | `trainhard/src/trainhard/`                                                                                                | FIT/GPX parsing, 1 Hz series, curves, thresholds, PMC, alignment, public API    |
+| [Hub & Persistence](./hub-and-persistence.md)         | `hub/src/trainhard_hub/` — `common/` · `domain/` · `infrastructure/`                                                       | Layering, config, schema, session rules, FIT blob storage, Alembic, CLI, SDK    |
+| [Ingest & Integrations](./ingest-and-integrations.md) | `hub/src/trainhard_hub/` — `domain/ingest/` · `infrastructure/trainingpeaks/` · `infrastructure/polar/`                    | TrainingPeaks cookie→bearer flow, sync pipeline, Polar OAuth, test fakes        |
+| [Planning & Alignment](./planning-and-alignment.md)   | `hub/src/trainhard_hub/` — `domain/planning/` · `domain/workouts/` · `domain/athletes/`                                     | Ride-type catalog, frozen snapshots, thresholds, plan matching, detected laps   |
+| [Auth & Access](./auth-and-access.md)                 | `hub/src/trainhard_hub/` — `domain/identity/` · `domain/invitations/` · `infrastructure/auth/` · `infrastructure/oidc/`     | Ory Hydra/Kratos login, cookies, API keys, invitations, workspace authorization |
+| [UI & Shell](./ui-and-shell.md)                       | `ui/src/`                                                                                                                 | Vue 3 SPA, routing and guards, api client, dumb components, theme tokens        |
 
-## System picture
+## Map template
 
-```
-                    ┌──────────────── ui/ (Vue 3) ────────────────┐
-                    │ api.ts → /api/* (Vite proxy in dev)         │
-                    └──────────────────────┬──────────────────────┘
-                                           │ HTTP + HttpOnly OIDC cookies
-┌──────────────┐                ┌──────────▼───────────────────────────────────┐
-│ trainhard CLI│──python -m────▶│ hub: interfaces/http + interfaces/cli        │
-│  (typer)     │                │   FastAPI routers · Typer app · SSE progress │
-└──────────────┘                └──────────┬───────────────────────────────────┘
-                                           │
-                    ┌──────────────────────▼──────────────────────┐
-                    │ domain: identity · athletes · planning ·     │
-                    │         workouts · ingest (use cases)        │
-                    └──────────────────────┬──────────────────────┘
-                                           │
-     ┌─────────────────────────────────────▼──────────────────────────────────┐
-     │ infrastructure: database (ORM, Alembic, session) · storage (BYTEA) ·    │
-     │                 trainingpeaks · polar · oidc · auth · crypto            │
-     └───────┬─────────────────────────┬───────────────────────┬──────────────┘
-             │                         │                       │
-      Postgres :5435            tpapi.trainingpeaks.com   Polar AccessLink
-             │
-             └──▶ trainhard library (`trainhard.io`, `trainhard.analytics`)
-```
+Every map has the same four sections, in this order. Keep the whole map to about
+one to two pages — commands, repo layout, how-to recipes, traps, and known limits
+belong in [`../README.md`](../README.md), not here.
 
-The library has no FastAPI, SQLAlchemy, httpx, or `trainhard_hub` dependency.
-The hub imports the library; the library never imports the hub.
+1. **`## Owns`** — a bullet per package or folder, naming the file and the symbols
+   it owns. This is the file→symbol index, not a file tree.
+2. **`## How it works today`** — a numbered list of flows, each one dense
+   paragraph, with concrete numbers where a reader would otherwise guess.
+3. **`## Invariants & protected boundaries`** — the rules a change must not break,
+   each with its reason, citing the ADR it came from where one exists.
+4. **`## Key decisions & rejected alternatives ("Why we didn't do X")`** — one
+   bullet per decision, of the form **what we did instead of what we rejected
+   (ADR n): reason**.
 
 ## Data flow of one sync
 
-1. `pixi run trainhard sync --email … --athlete … --start … --end …`, or the
-   UI's sync action, which streams the same events over SSE.
-2. The stored `Production_tpAuth` cookie is decrypted (Fernet) and exchanged at
-   `GET /users/v3/token` for a short-lived access token.
-3. TP's roster and workout list are fetched for the window; details are fetched
-   eight at a time, then each batch is written serially on one SQLAlchemy session.
-4. For every workout: a `workouts` stub is upserted, and each FIT/GPX file is
-   downloaded and stored in `workout_files.content` (BYTEA, TOAST-compressed).
-5. The library parses the blob into a `rides` row plus `ride_laps`,
-   `ride_power_curve`, `ride_hr_curve`, and `ride_detected_laps`.
-6. Same-day 1:1 plan links are made automatically; ambiguous days are reported
-   to the user instead of guessed.
-7. Linked Polar workspaces then ingest sleep, Nightly Recharge, and daily
-   activity into `athlete_recovery_days`.
-8. The UI reads `workouts` for summaries and re-parses the stored blob on demand
-   for `/api/workouts/{id}/track`; per-second samples are never stored as rows.
+1. `pixi run trainhard sync …` or the UI's sync action, which streams the same
+   progress events over SSE.
+2. The encrypted `Production_tpAuth` cookie is exchanged for a short-lived Bearer token.
+3. The window's workout list and details are fetched, and each workout stub is
+   upserted by `workout_id`.
+4. Each FIT/GPX file is stored as a `workout_files` blob and parsed by the library
+   into a ride with laps, curve histograms, and aligned detected laps.
+5. Same-day 1:1 plan links happen automatically; ambiguous days are reported.
+6. Polar-linked workspaces ingest sleep, Nightly recharge, and daily activity.
+7. The UI reads summary rows for lists and re-parses the blob on demand for
+   `/api/workouts/{id}/track`. Per-second samples are never rows.
 
 ## Maintenance rules
 
-1. **Update in the same PR.** Any change that alters a subsystem's entry points,
-   state ownership, invariants, security boundaries, or enduring trade-offs must
-   update its map in the same PR.
+1. **Update in the same PR.** Any change to a subsystem's entry points, state
+   ownership, invariants, security boundaries, or enduring trade-offs must update
+   its map in the same PR.
 2. **Keep the set fixed.** Prefer updating one of the six maps over adding a
    seventh. Split a map only when a new top-level boundary cannot fit cleanly.
-3. **Describe current truth, not history.** Edit maps in place so a reader never
-   reconstructs behavior from a chain of amendments. Keep each map concise
-   (~1–2 pages).
-4. **Use the lexicon.** If you need a new term, add it to `../lexicon.md`.
-5. **Point at the owning file.** For versions, ports, and tunable limits, name the
+3. **Describe current truth, not history.** Edit maps in place; a reader must never
+   have to reconstruct behavior from a chain of amendments.
+4. **Point at the owning file.** For versions, ports, and tunable limits, name the
    file that owns the value (`pixi.toml`, `hub/config.local.toml`,
    `trainhard/analytics/`, `orca.yaml`) instead of restating a number that will
-   drift. Behavioral constants that readers must know inline (curve bins, alignment
-   floors) may be restated, but say where they come from.
+   drift. Behavioral constants readers must know inline may be restated, with the
+   owning module named.
+5. **Use the lexicon.** If you need a new term, add it to [`../lexicon.md`](../lexicon.md).

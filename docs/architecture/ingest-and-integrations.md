@@ -1,132 +1,96 @@
 # Ingest & Integrations
 
 Pulling TrainingPeaks workouts and files, and Polar recovery data, into Postgres.
+Neither provider offers a supported public API: both are reverse-engineered, can
+break without warning, and are kept behind one client class each.
 
-Neither integration has a public supported API. Both are reverse-engineered and
-can break without warning; keep each one isolated behind its client class.
+## Owns
 
-## TrainingPeaks
+- **`infrastructure/trainingpeaks/client.py`:** `TPClient` (async, `TPAPIError` /
+  `TPAuthError`), the token cache, the request throttle, and the high-level
+  helpers `get_user`, `list_athletes`, `get_workouts`, `get_workout_details`,
+  `get_athlete_settings`, `download_workout_file`. `TP_API_BASE`,
+  `MIN_REQUEST_INTERVAL`, `TOKEN_REFRESH_BUFFER_S` live here.
+- **`infrastructure/polar/client.py`:** `PolarClient` (AccessLink v3),
+  `PolarToken`, `authorization_url`, `exchange_authorization_code`,
+  `register_user` / `deregister_user`, `list_sleep`, `list_nightly_recharge`,
+  `list_activities`.
+- **`domain/ingest/sync.py`:** `sync_athlete_window`, the `SyncProgress` event
+  shape and `OnProgress` callback, `upsert_athlete`, `_ensure_workout_stub`,
+  `sync_workout_files`, `_store_ride`, `backfill_power_curves`,
+  `backfill_hr_curves`, `DETAIL_BATCH_SIZE`.
+- **`domain/ingest/polar_sync.py`:** `sync_polar_athlete`, `apply_sleep` /
+  `apply_recharge` / `apply_activity`, `iso_duration_seconds`, `_activity_windows`.
+- **`interfaces/http/routers/{sync,polar}.py`:** `POST /api/athletes/{id}/sync`,
+  `POST /api/athletes/{id}/sync/stream` (SSE), the Polar connect redirect,
+  `/oauth2/callback`, and disconnect.
+- **`hub/tests/infrastructure/fakes.py`:** `FakeTPClient`, `FakePolarClient`, and
+  the fixed payloads every integration test runs against.
 
-`infrastructure/trainingpeaks/client.py` — `TPClient`, an async context manager
-against `https://tpapi.trainingpeaks.com`.
+## How it works today
 
-Auth flow (mirrors the open-source `trainingpeaks-mcp` server):
+1. **TrainingPeaks auth.** The coach's `Production_tpAuth` cookie is exchanged at
+   `GET /users/v3/token` for a short-lived Bearer token, cached in memory for one
+   client lifetime, refreshed 60 s before expiry under an `asyncio.Lock`
+   ([ADR 0004](../adr/2026-12-21-trainingpeaks-cookie-to-bearer-auth.md)). A `401`
+   clears the cache and retries exactly once; a `401` on the exchange itself raises
+   `TPAuthError` asking for a fresh cookie.
+2. **Throttle.** Serial requests are spaced at least `MIN_REQUEST_INTERVAL`
+   (150 ms) apart. The throttle is not concurrency-safe, so the
+   `DETAIL_BATCH_SIZE` (8) requests launched in one `asyncio.gather` read the same
+   elapsed time and then fire almost together.
+3. **Sync pipeline.** `sync_athlete_window` resolves targets from the roster
+   (all, one name/id, or one workspace UUID), fetches the window's workout list,
+   then details eight at a time, and for each workout: upserts the `workouts` stub,
+   downloads each FIT/GPX file into `workout_files.content`, parses it, and writes
+   the ride with its laps, curves, and detected laps. Database work stays serial on
+   one session, because most workouts in a window are already synced and the run is
+   dominated by the read-only detail round trip.
+4. **Idempotency and failure handling.** Files are matched on `(workout_id, file_id)`
+   plus `storage.exists`, so a re-sync skips what it holds. A parse failure is
+   logged and skipped; it never aborts the run. `_copy_ride_metrics_to_workout`
+   only fills `tss_actual` (if null), `avg_hr` (if null), and `max_hr` (if higher).
+5. **Progress is one stream.** `SyncProgress` events (`start`, `listed`, `item`,
+   `done`, `error`) drive both the CLI output and the SSE endpoint; `done` carries
+   the plan-matching ambiguities.
+6. **Backfills** recompute stored curves without re-downloading
+   (`power-curve backfill`, `hr-curve backfill`, each skipping unless `--force`).
+7. **Polar** is Authorization Code with scope `accesslink.read_all`. The callback
+   exchanges the code, registers the user (`409` means already registered, not an
+   error), refuses a Polar account already linked elsewhere, and stores the
+   encrypted token with its expiry. A sync then merges sleep, Nightly Recharge, and
+   daily activity into one `athlete_recovery_days` row per workspace+date; activity
+   is fetched in 28-day windows over the last 364 days.
 
-1. The coach's `Production_tpAuth` browser cookie is the only long-lived
-   credential. It is stored Fernet-encrypted in `users.tp_cookie_encrypted`.
-2. `GET /users/v3/token` with that cookie returns a short-lived Bearer token.
-3. The token is cached in memory for one client lifetime, refreshed 60 s before
-   expiry (`TOKEN_REFRESH_BUFFER_S`), guarded by an `asyncio.Lock`.
-4. Any `401` clears the cache and retries the request exactly once. A `401` on
-   the token exchange itself raises `TPAuthError` telling the user to paste a
-   fresh cookie.
+## Invariants & protected boundaries
 
-See [cookie → bearer auth](../adr/2026-12-21-trainingpeaks-cookie-to-bearer-auth.md).
+- **The TrainingPeaks cookie is the only long-lived credential** and is stored
+  Fernet-encrypted in `users.tp_cookie_encrypted`. The Bearer token is never
+  persisted, and the cookie is never logged
+  ([ADR 0004](../adr/2026-12-21-trainingpeaks-cookie-to-bearer-auth.md)).
+- **Upstream failures are surfaced, never swallowed.** `TPAuthError` /
+  `TPAPIError` / `PolarAuthError` / `PolarAPIError` reach the caller with an
+  actionable message; there is no silent retry beyond the single 401 retry.
+- **Only workspaces already linked to TrainingPeaks sync.** A roster entry never
+  creates a workspace implicitly, and an unlinked `workspace_id` raises.
+- **Tests never touch the network.** `fake_tp` / `fake_polar` monkeypatch both the
+  router and the ingest module. A new integration call must be added to the fake in
+  the same change, or every sync test breaks.
+- **Polar has no refresh flow.** An expired token is reported in the progress
+  stream and the workspace must reconnect; deregistration failures are logged, not fatal.
 
-Endpoints used: `/users/v3/user` (roster), `/fitness/v6/athletes/{id}/workouts/{start}/{end}`,
-`…/workouts/{workout_id}/details` (file infos), `/fitness/v1/athletes/{id}/settings`
-(FTP, zones, weight), and `…/workouts/{workout_id}/rawfiledata/{file_id}` (bytes).
-Serial requests are spaced at least `MIN_REQUEST_INTERVAL` (150 ms) apart.
-**The throttle is not concurrency-safe** (no lock around `_last_request`), so the
-`DETAIL_BATCH_SIZE` requests launched in one `asyncio.gather` all read the same
-elapsed time, sleep together, and then go out almost simultaneously. Treat 150 ms
-as a spacing for sequential calls, not as a global rate limit. `TPAPIError` means
-a non-auth upstream failure; both error types are logged and surfaced, never
-swallowed.
+## Key decisions & rejected alternatives ("Why we didn't do X")
 
-## Sync pipeline
-
-`domain/ingest/sync.py` — `sync_athlete_window(cookie, athlete_id, athlete_name,
-start, end, settings, *, workspace_id, on_progress)`.
-
-1. Resolve targets from the TP roster (all coached athletes, one `--athlete`
-   name/id, or one workspace UUID).
-2. Only workspaces already linked to TrainingPeaks are synced; an unlinked
-   `workspace_id` raises. Never create a workspace from a roster entry implicitly.
-3. Fetch the workout list for the window, then details in batches of
-   `DETAIL_BATCH_SIZE` (8) via `asyncio.gather`. The database work that follows
-   stays serial on the single SQLAlchemy session, because most workouts in a
-   window are already synced and the run is dominated by the read-only `details`
-   round trip.
-4. `_ensure_workout_stub` upserts the `workouts` row by `workout_id`, filling in
-   `tss_actual` / `completed` if they were missing.
-5. `sync_workout_files` downloads each file, stores the bytes through
-   `FitFileStorage`, and parses them into a ride. File-level idempotency is
-   `(workout_id, file_id)` plus `storage.exists`: a re-sync skips files already held.
-6. `_store_ride` replaces any ride for that workout file and writes the ride,
-   its FIT laps, its power and HR curves, and its detected laps. A parse failure
-   is logged and the file is skipped; it never aborts the run.
-7. `_copy_ride_metrics_to_workout` backfills `tss_actual` (only if null), `max_hr`
-   (only if higher), and `avg_hr` (only if null) from the ride.
-8. Once per workspace, `match_workouts_to_plans` links same-day 1:1 pairs and
-   returns the ambiguous days for the user to resolve.
-9. Then, for the same workspace, `sync_polar_athlete` runs if Polar is linked.
-
-Progress is reported through `SyncProgress` events (`start`, `listed`, `item`,
-`done`, `error`) so the CLI and the SSE endpoint share one stream. `done`
-carries the ambiguity list.
-
-Backfills recompute stored curves without re-downloading: `backfill_power_curves`
-and `backfill_hr_curves` (`pixi run trainhard power-curve backfill` /
-`hr-curve backfill`), each skipping work unless `--force`.
-
-## Polar
-
-`infrastructure/polar/client.py` — `PolarClient`, AccessLink v3.
-
-- OAuth is Authorization Code, scope `accesslink.read_all`. `GET
-  /api/athletes/{id}/polar/connect` returns the authorization URL after
-  validating workspace access and that `[polar]` credentials exist; the state is
-  stored in `polar_oauth_states` and consumed once by `/oauth2/callback`.
-- The callback exchanges the code (`x_user_id` names the Polar user),
-  **registers** the user with AccessLink (`POST /v3/users`, `member-id` = the
-  workspace UUID; a `409` means already registered and is not an error), and
-  refuses a Polar account already linked to another workspace.
-- The access token is stored Fernet-encrypted on the workspace row with its
-  expiry and `polar_connected_at`. Unlike TrainingPeaks there is no refresh
-  flow: an expired token is reported in the sync stream and the user reconnects.
-- `DELETE /api/athletes/{id}/polar` deregisters upstream and clears every Polar
-  column. A failed deregistration is logged, not fatal.
-
-`domain/ingest/polar_sync.py` — `sync_polar_athlete(workspace_id, settings)`:
-
-1. Skip when there is no token; emit an `error` progress event when it expired.
-2. Decrypt the token, then fetch sleep, Nightly Recharge, and daily activity.
-   Activity is fetched in 28-day windows over the last 364 days
-   (`_activity_windows`).
-3. Merge the three payloads into one `athlete_recovery_days` row per
-   workspace+date, keyed on each payload's date. Each payload is also kept
-   verbatim under `raw["sleep" | "nightly_recharge" | "activity"]`.
-4. `apply_sleep` / `apply_recharge` / `apply_activity` fill the typed columns:
-   durations, sleep stages and hypnogram, HRV / beat-to-beat / overnight HR,
-   breathing rate, steps, calories, and the ISO-8601 duration via
-   `iso_duration_seconds`.
-5. Stamp `synced_at` and `athletes.polar_last_synced_at`.
-
-## Tests
-
-`hub/tests/infrastructure/fakes.py` holds `FakeTPClient` and `FakePolarClient`
-with fixed payloads. The `fake_tp` / `fake_polar` fixtures monkeypatch both the
-router and the ingest module, so **tests never touch the network**. When you add
-an integration call, add it to the fake too — otherwise every test that
-exercises a sync path breaks.
-
-## Traps
-
-- The TrainingPeaks cookie expires in about a week. When it does, `TPAuthError`
-  propagates with the "paste a fresh value" message; do not add silent retry
-  loops or a longer-lived credential.
-- Two sync endpoints exist and both cover the same window (2010-01-01 → today,
-  not a caller-supplied range): `POST /api/athletes/{id}/sync` runs the sync
-  inside the request, and `POST /api/athletes/{id}/sync/stream` streams the same
-  `SyncProgress` events over SSE. The stream is a **POST**, so `EventSource`
-  cannot consume it — the UI reads it with `fetch` plus a stream reader. Prefer
-  the stream for anything long; do not add a third variant.
-- `sync` on the CLI without `--cookie` / `--email` degrades to a Polar-only run
-  and errors when no workspace has Polar linked. Keep that path explicit.
-- Polar activity dates come from `start_time` with a `date` fallback, and the
-  keys arrive hyphenated in the raw payload (`active-steps`, `daily-activity`).
-  Both spellings are handled; do not drop the fallbacks.
-- `MIN_RIDES_FOR_FENCE` and the outlier fences are computed over the athlete's
-  whole history — a new integration that writes rides must not write partial
-  rides, or fences will be wrong for everyone.
+- **The browser cookie exchanged for a Bearer token instead of a password or a
+  stored token ([ADR 0004](../adr/2026-12-21-trainingpeaks-cookie-to-bearer-auth.md)):**
+  TrainingPeaks has no third-party OAuth, and the cookie is the credential the
+  coach already holds.
+- **In-memory fakes for the whole suite instead of recorded fixtures or live
+  calls:** recorded payloads go stale silently, and hitting a private API from CI
+  is neither allowed nor reproducible.
+- **An eight-request detail batch instead of one-at-a-time:** the window is
+  dominated by that round trip, and the database work that follows is serial anyway.
+- **One `SyncProgress` stream for CLI and SSE instead of two output paths:** the
+  UI and the terminal then report the same thing by construction.
+- **Recovery data merged per day instead of one table per Polar payload:** the UI
+  reads a single day, and the raw payloads are kept alongside it.

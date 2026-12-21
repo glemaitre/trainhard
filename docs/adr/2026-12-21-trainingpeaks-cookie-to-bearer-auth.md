@@ -1,4 +1,4 @@
-# TrainingPeaks cookie → bearer authentication
+# 0004. TrainingPeaks cookie → bearer authentication
 
 Status: Accepted
 

@@ -1,4 +1,4 @@
-# Refuse unfinished migrations instead of stamping them
+# 0007. Refuse unfinished migrations instead of stamping them
 
 Status: Accepted
 

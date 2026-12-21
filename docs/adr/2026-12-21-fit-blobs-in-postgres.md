@@ -1,4 +1,4 @@
-# FIT blobs in Postgres
+# 0002. FIT blobs in Postgres
 
 Status: Accepted
 
