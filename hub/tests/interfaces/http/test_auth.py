@@ -5,8 +5,11 @@ import hashlib
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from http.cookies import SimpleCookie
+from types import SimpleNamespace
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
@@ -15,6 +18,22 @@ from sqlalchemy.orm import Session
 def _s256_challenge(verifier: str) -> str:
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
+def _raise(exc: Exception) -> Callable[..., object]:
+    def _raiser(*args: object, **kwargs: object) -> object:
+        raise exc
+
+    return _raiser
+
+
+def _assert_auth_cookies_cleared(resp: httpx.Response) -> None:
+    cookies = SimpleCookie()
+    for header in resp.headers.get_list("set-cookie"):
+        cookies.load(header)
+    for name in ("access_token", "refresh_token"):
+        assert cookies[name]["max-age"] == "0"
+        assert cookies[name]["path"] == "/"
 
 
 def test_login_redirects_to_idp(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -203,7 +222,7 @@ def test_a_failed_token_exchange_still_burns_the_state(
         params={"code": "the-code", "state": state},
         follow_redirects=False,
     )
-    assert first.status_code == 401
+    assert first.status_code == 503
 
     replay = client.get(
         "/api/auth/callback",
@@ -287,9 +306,7 @@ def test_logout_ends_idp_session_before_revoking_tokens(
         ("revoke", "access-1"),
         ("revoke", "refresh-1"),
     ]
-    cleared = resp.headers.get_list("set-cookie")
-    assert [c for c in cleared if c.startswith("access_token=") and "Max-Age=0" in c]
-    assert [c for c in cleared if c.startswith("refresh_token=") and "Max-Age=0" in c]
+    _assert_auth_cookies_cleared(resp)
 
 
 def test_logout_without_refresh_cookie_does_not_end_session(
@@ -321,3 +338,260 @@ def test_me_accepts_reserved_email_domain(
     me = client.get("/api/users/me", headers={"Authorization": f"Bearer {user['token']}"})
     assert me.status_code == 200
     assert me.json()["email"] == user["email"]
+
+
+def _stub_idp(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    token_status: int = 200,
+    token_payload: dict[str, object] | None = None,
+    token_content: bytes | None = None,
+    token_error: Exception | None = None,
+    userinfo_status: int = 200,
+    userinfo_payload: dict[str, object] | None = None,
+    userinfo_error: Exception | None = None,
+    discovery_error: Exception | None = None,
+    end_session_error: Exception | None = None,
+) -> list[httpx.Request]:
+    """Route the real ``idp_service`` calls through an HTTP transport stub."""
+    from trainhard_hub.infrastructure.oidc import idp_service
+
+    config = SimpleNamespace(
+        authorization_endpoint="http://idp.example/auth",
+        token_endpoint="http://idp.example/token",
+        userinfo_endpoint="http://idp.example/userinfo",
+        end_session_endpoint="http://idp.example/logout",
+    )
+    monkeypatch.setattr(
+        idp_service,
+        "fetch_oidc_config",
+        _raise(discovery_error) if discovery_error else lambda settings: config,
+    )
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if request.url.path == "/token":
+            if token_error is not None:
+                raise token_error
+            if token_content is not None:
+                return httpx.Response(token_status, content=token_content)
+            payload = {"access_token": "access-1"} if token_payload is None else token_payload
+            return httpx.Response(token_status, json=payload)
+        if request.url.path == "/userinfo":
+            if userinfo_error is not None:
+                raise userinfo_error
+            return httpx.Response(userinfo_status, json=userinfo_payload)
+        if request.url.path == "/logout":
+            if end_session_error is not None:
+                raise end_session_error
+            return httpx.Response(204)
+        raise AssertionError(f"Unexpected IDP request: {request.url}")
+
+    transport = httpx.MockTransport(handle)
+    client_class = httpx.Client
+    monkeypatch.setattr(
+        idp_service.httpx,
+        "Client",
+        lambda **kwargs: client_class(transport=transport, **kwargs),
+    )
+    return requests
+
+
+def _http_status_error() -> httpx.HTTPStatusError:
+    request = httpx.Request("GET", "http://idp.example/discovery")
+    return httpx.HTTPStatusError(
+        "discovery unavailable",
+        request=request,
+        response=httpx.Response(503, request=request),
+    )
+
+
+def _refresh_cookies(client: TestClient) -> None:
+    client.cookies.set("access_token", "access-1")
+    client.cookies.set("refresh_token", "refresh-1")
+
+
+def _callback_with_state(client: TestClient, session: Session) -> httpx.Response:
+    from trainhard_hub.infrastructure.database.models import AuthOauthState
+
+    state = f"state-{uuid.uuid4().hex[:8]}"
+    session.add(
+        AuthOauthState(
+            state=state,
+            code_verifier="verifier-1",
+            success_uri=None,
+            invitation_token_hash=None,
+            expires_at=datetime.now(UTC) + timedelta(minutes=5),
+        )
+    )
+    session.commit()
+    return client.get(
+        "/api/auth/callback",
+        params={"code": "the-code", "state": state},
+        follow_redirects=False,
+    )
+
+
+def test_an_invalid_grant_on_refresh_attempts_sso_logout_and_clears_both_cookies(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    requests = _stub_idp(
+        monkeypatch,
+        token_status=400,
+        token_payload={"error": "invalid_grant"},
+        end_session_error=httpx.ConnectError("end-session unavailable"),
+    )
+    _refresh_cookies(client)
+
+    resp = client.post("/api/auth/token/refresh")
+
+    assert resp.status_code == 401
+    assert resp.json() == {"detail": "Session expired or authorization invalid"}
+    logout_requests = [request for request in requests if request.url.path == "/logout"]
+    assert len(logout_requests) == 1
+    assert parse_qs(logout_requests[0].content.decode()) == {"refresh_token": ["refresh-1"]}
+    _assert_auth_cookies_cleared(resp)
+
+
+@pytest.mark.parametrize(
+    ("status_code", "payload"),
+    [(400, {"error": "unauthorized_client"}), (500, {"error": "server_error"})],
+)
+def test_any_other_provider_failure_on_refresh_is_retryable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, status_code: int, payload: dict[str, str]
+) -> None:
+    _stub_idp(monkeypatch, token_status=status_code, token_payload=payload)
+    _refresh_cookies(client)
+
+    resp = client.post("/api/auth/token/refresh")
+
+    assert resp.status_code == 503
+    assert resp.json() == {"detail": "Token refresh failed"}
+    assert resp.headers.get_list("set-cookie") == []
+
+
+def test_an_unreachable_idp_on_refresh_is_retryable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_idp(monkeypatch, token_error=httpx.ConnectError("connection refused"))
+    _refresh_cookies(client)
+
+    resp = client.post("/api/auth/token/refresh")
+
+    assert resp.status_code == 503
+    assert resp.headers.get_list("set-cookie") == []
+
+
+def test_a_discovery_outage_on_refresh_is_retryable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_idp(monkeypatch, discovery_error=_http_status_error())
+    _refresh_cookies(client)
+
+    resp = client.post("/api/auth/token/refresh")
+
+    assert resp.status_code == 503
+    assert resp.json() == {"detail": "Token refresh failed"}
+    assert resp.headers.get_list("set-cookie") == []
+
+
+def test_a_non_json_token_response_on_refresh_is_retryable(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_idp(monkeypatch, token_content=b"<html>temporarily unavailable</html>")
+    _refresh_cookies(client)
+
+    resp = client.post("/api/auth/token/refresh")
+
+    assert resp.status_code == 503
+    assert resp.json() == {"detail": "Token refresh failed"}
+    assert resp.headers.get_list("set-cookie") == []
+
+
+def test_a_discovery_outage_on_callback_is_retryable(
+    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_idp(monkeypatch, discovery_error=_http_status_error())
+
+    resp = _callback_with_state(client, session)
+
+    assert resp.status_code == 503
+    assert resp.json() == {"detail": "Token exchange failed"}
+
+
+def test_an_unreachable_idp_during_code_exchange_is_retryable(
+    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_idp(monkeypatch, token_error=httpx.ConnectError("connection refused"))
+
+    resp = _callback_with_state(client, session)
+
+    assert resp.status_code == 503
+    assert resp.json() == {"detail": "Token exchange failed"}
+
+
+@pytest.mark.parametrize(
+    ("userinfo_status", "userinfo_error"),
+    [(200, httpx.ConnectError("connection refused")), (503, None)],
+)
+def test_a_userinfo_outage_on_callback_is_retryable(
+    client: TestClient,
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    userinfo_status: int,
+    userinfo_error: Exception | None,
+) -> None:
+    _stub_idp(
+        monkeypatch,
+        userinfo_status=userinfo_status,
+        userinfo_payload={"error": "server_error"},
+        userinfo_error=userinfo_error,
+    )
+
+    resp = _callback_with_state(client, session)
+
+    assert resp.status_code == 503
+    assert resp.json() == {"detail": "Userinfo request failed"}
+
+
+def test_a_userinfo_response_without_required_claims_is_a_bad_gateway(
+    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stub_idp(monkeypatch, userinfo_payload={"sub": str(uuid.uuid4())})
+
+    resp = _callback_with_state(client, session)
+
+    assert resp.status_code == 502
+    assert resp.json() == {"detail": "Userinfo response missing sub or email"}
+
+
+def test_callback_treats_a_rejected_code_as_a_dead_session(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard_hub.infrastructure.oidc import idp_service
+    from trainhard_hub.infrastructure.oidc.idp_service import TokenExchangeError
+    from trainhard_hub.interfaces.http.routers import auth as auth_routes
+
+    monkeypatch.setattr(
+        idp_service,
+        "fetch_oidc_config",
+        lambda settings: SimpleNamespace(authorization_endpoint="http://idp.example/auth"),
+    )
+    monkeypatch.setattr(
+        auth_routes,
+        "exchange_code_for_token",
+        _raise(TokenExchangeError("Session expired or authorization invalid", invalid_grant=True)),
+    )
+
+    login = client.get("/api/auth/login", follow_redirects=False)
+    state = parse_qs(urlparse(login.headers["location"]).query)["state"][0]
+
+    resp = client.get(
+        "/api/auth/callback",
+        params={"code": "the-code", "state": state},
+        follow_redirects=False,
+    )
+
+    assert resp.status_code == 401
+    assert resp.json() == {"detail": "Session expired or authorization invalid"}

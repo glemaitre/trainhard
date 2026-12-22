@@ -254,9 +254,12 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   Whether realm import supports environment placeholders for secrets is untested.
 - **Partial realm import is unverified.** Only full import was tested for preserving
   supplied user ids; whether partial import keeps them is unknown.
-- **A provider outage can end a live SSO session.** `token_is_active` fails closed
-  when introspection errors or is unreachable, and a JWKS miss on a cold cache is a
-  401 too, so the UI's automatic logout can end a session that was still valid.
+- **A provider outage can still end a live SSO session.** A failed refresh now
+  answers 503 and keeps the cookies, so an outage during the refresh itself no
+  longer logs anyone out. The retried request after a successful refresh can still
+  be refused: `token_is_active` fails closed when introspection errors or is
+  unreachable, and a JWKS miss on a cold cache is a 401 too, so the UI's automatic
+  logout can end a session that was still valid.
 - **The hub sends no email.** Invitation links are copied by hand, so an invitation
   expires unnoticed if nobody passes it on. Keycloak's own recovery and verification
   emails *do* go through its SMTP server, which is Mailpit in dev.

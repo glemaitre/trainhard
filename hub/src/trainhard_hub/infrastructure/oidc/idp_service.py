@@ -20,9 +20,12 @@ log = logging.getLogger(__name__)
 
 
 class TokenExchangeError(RuntimeError):
-    def __init__(self, message: str, *, invalid_grant: bool = False) -> None:
+    def __init__(
+        self, message: str, *, invalid_grant: bool = False, retryable: bool = True
+    ) -> None:
         super().__init__(message)
         self.invalid_grant = invalid_grant
+        self.retryable = retryable
 
 
 @dataclass
@@ -121,32 +124,41 @@ def get_authorization_url(
 def exchange_code_for_token(
     settings: Settings, *, code: str, redirect_uri: str, code_verifier: str
 ) -> OAuthToken:
-    oidc = fetch_oidc_config(settings)
-    with httpx.Client(timeout=15.0) as client:
-        response = client.post(
-            oidc.token_endpoint,
-            data={
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": redirect_uri,
-                "code_verifier": code_verifier,
-            },
-            headers=_basic_auth_headers(settings),
-        )
+    try:
+        oidc = fetch_oidc_config(settings)
+        with httpx.Client(timeout=15.0) as client:
+            response = client.post(
+                oidc.token_endpoint,
+                data={
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": redirect_uri,
+                    "code_verifier": code_verifier,
+                },
+                headers=_basic_auth_headers(settings),
+            )
         _raise_for_token_error(response, "Token exchange failed")
         return _token_from_response(response)
+    except (httpx.HTTPError, ValueError) as exc:
+        log.warning("Token exchange failed: %s", exc)
+        raise TokenExchangeError("Token exchange failed") from exc
 
 
 def refresh_access_token(settings: Settings, *, refresh_token: str) -> OAuthToken:
-    oidc = fetch_oidc_config(settings)
-    with httpx.Client(timeout=15.0) as client:
-        response = client.post(
-            oidc.token_endpoint,
-            data={"grant_type": "refresh_token", "refresh_token": refresh_token},
-            headers=_basic_auth_headers(settings),
-        )
+    try:
+        oidc = fetch_oidc_config(settings)
+        with httpx.Client(timeout=15.0) as client:
+            response = client.post(
+                oidc.token_endpoint,
+                data={"grant_type": "refresh_token", "refresh_token": refresh_token},
+                headers=_basic_auth_headers(settings),
+            )
         _raise_for_token_error(response, "Token refresh failed")
         return _token_from_response(response)
+    except (httpx.HTTPError, ValueError) as exc:
+        # An unreachable or timed-out provider is retryable, so it must not read as a dead session.
+        log.warning("Token refresh failed: %s", exc)
+        raise TokenExchangeError("Token refresh failed") from exc
 
 
 def revoke_token(settings: Settings, *, token: str) -> None:
@@ -187,35 +199,39 @@ def token_is_active(settings: Settings, token: str) -> bool:
 
 def end_idp_session(settings: Settings, *, refresh_token: str) -> None:
     """End the SSO session server-to-server so the IDP cannot silently re-authenticate."""
-    oidc = fetch_oidc_config(settings)
-    if not oidc.end_session_endpoint:
-        log.warning("End-session endpoint missing from discovery; SSO session left alive")
-        return
-    with httpx.Client(timeout=10.0) as client:
-        try:
+    try:
+        oidc = fetch_oidc_config(settings)
+        if not oidc.end_session_endpoint:
+            log.warning("End-session endpoint missing from discovery; SSO session left alive")
+            return
+        with httpx.Client(timeout=10.0) as client:
             response = client.post(
                 oidc.end_session_endpoint,
                 data={"refresh_token": refresh_token},
                 headers=_basic_auth_headers(settings),
             )
-        except httpx.HTTPError:
-            log.warning("Could not reach the identity provider to end the session", exc_info=True)
-            return
+    except httpx.HTTPError:
+        log.warning("Could not reach the identity provider to end the session", exc_info=True)
+        return
     if response.status_code not in (200, 204):
         log.warning("Failed to end identity provider session: %s", response.text)
 
 
 def fetch_user_info(settings: Settings, *, access_token: str) -> UserInfo:
-    oidc = fetch_oidc_config(settings)
-    with httpx.Client(timeout=10.0) as client:
-        response = client.get(
-            oidc.userinfo_endpoint,
-            headers={"Authorization": f"Bearer {access_token}"},
-        )
-        response.raise_for_status()
-        payload = response.json()
+    try:
+        oidc = fetch_oidc_config(settings)
+        with httpx.Client(timeout=10.0) as client:
+            response = client.get(
+                oidc.userinfo_endpoint,
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except httpx.HTTPError as exc:
+        log.warning("Userinfo request failed: %s", exc)
+        raise TokenExchangeError("Userinfo request failed") from exc
     sub = payload.get("sub")
     email = payload.get("email")
     if not sub or not email:
-        raise TokenExchangeError("Userinfo response missing sub or email")
+        raise TokenExchangeError("Userinfo response missing sub or email", retryable=False)
     return UserInfo(sub=str(sub), email=str(email).lower())
