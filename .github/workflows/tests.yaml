@@ -82,7 +82,7 @@ jobs:
             trainhard-api:ci
           # Poll the observable condition; never wait a fixed time.
           for _ in $(seq 90); do
-            if curl -fsS -o /dev/null http://127.0.0.1:8000/openapi.json; then
+            if curl -fs -o /dev/null http://127.0.0.1:8000/openapi.json; then
               echo "GET /openapi.json returned 200"
               exit 0
             fi
