@@ -39,7 +39,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
 2. **Configuration layering,** lowest priority first: `hub/config.local.toml`
    (tracked, only when `TRAINHARD__ENV=local` *and* `TRAINHARD_CONFIG_FILE` is
    unset), `hub/config.toml` (git-ignored), then `TRAINHARD__*` environment
-   variables nested with `__`. Secrets are `SecretStr`.
+   variables nested with `__`. Secrets are `SecretStr`. The API image sets
+   `TRAINHARD__ENV=production`, and `.dockerignore` keeps `hub/config.toml` and
+   `hub/config.local.toml` out of every image.
 3. **Schema:** 19 tables in `models.py`, grouped as identity (`users`,
    `user_api_keys`, `auth_oauth_states`), workspace (`athletes`, `coach_athletes`,
    `invitations`, `polar_oauth_states`), activity (`workouts`, `workout_files`,
