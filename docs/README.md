@@ -245,8 +245,10 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
 - **Object storage is opt-in and incomplete.** `S3FitFileStorage` works behind
   `[storage] backend = "s3"`, but `db` remains the default. `files migrate-to-s3`
   copies existing rows after verifying their objects; `files gc` is the only
-  command that removes unreferenced objects, and only after the grace period.
-  `delete()` clears row fields and leaves the object in the bucket.
+  command that removes unreferenced objects, only after the grace period, and
+  only under the `activity-files/` prefix. Do not run it while `sync` or
+  `files migrate-to-s3` is writing. `delete()` clears row fields and leaves the
+  object in the bucket.
 - **Bump the curve contract carefully.** `DURATIONS_S` and the power/HR bin edges
   are baked into stored `histogram` columns; changing them invalidates existing
   rows and needs a backfill.

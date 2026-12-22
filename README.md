@@ -244,8 +244,15 @@ pixi run trainhard files gc            # report what would be deleted
 pixi run trainhard files gc --delete   # delete it
 ```
 
-The command keeps objects newer than `--min-age` whole hours (default 24), so an
-in-flight upload is never removed, and keeps any object a row still references.
+The command keeps objects newer than `--min-age` whole hours (default 24) and
+keeps any object a row still references. It owns the whole `activity-files/`
+prefix: any unreferenced object under it older than the grace period is deleted,
+including nested keys such as `activity-files/tmp/x`. If no row references any
+object, `--delete` is refused unless `--force` is passed. Do not run
+`files gc --delete` while `sync` or `files migrate-to-s3` is running: gc decides
+from a listing, and a concurrent re-upload of the same key can be removed. A
+failed `delete_objects` call stops the run with one `error: …` line (exit 2) and
+prints no counters; re-run or dry-run to see what remains.
 
 ## Auth notes
 
