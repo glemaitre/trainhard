@@ -24,8 +24,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   dependencies), `errors.py` (`DomainError` → HTTP), `schemas.py` (response models
   and shared authorization helpers), `routers/` (11 routers).
 - **`interfaces/cli/app.py`:** the Typer app — sub-apps `db`, `athletes`,
-  `power-curve`, `hr-curve`, `users`, `files` (`migrate-to-db`, `migrate-to-s3`),
-  plus `serve` and `sync`.
+  `power-curve`, `hr-curve`, `users`, `files` (`migrate-to-db`, `migrate-to-s3`,
+  `gc`), plus `serve` and `sync`.
 - **`sdk.py`:** the HTTP-only notebook client (`Client`, `Ride`,
   `NoFitFileError`). `api.py` and `cli.py` are compatibility shims.
 
@@ -69,7 +69,17 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    row, and commits once per batch so an interrupted run can resume. `--dry-run`
    only counts eligible rows; legacy `data/` files remain on disk. It takes no
    row locks, so `sync` should be stopped while it runs: a concurrent re-sync of
-   the same row can be overwritten.
+   the same row can be overwritten. It exits 1 when any row failed and 2 on a
+   fatal error. `files gc` lists `activity-files/` one page at a time, keeps every
+   key a row still references or that is younger than `--min-age` whole hours
+   (default 24), and owns the whole prefix, including nested keys such as
+   `activity-files/tmp/x`. It is a dry run unless `--delete` is passed, and it
+   refuses `--delete` when no row references any object unless `--force` is
+   passed. A failed `delete_objects` call stops the run with one `error: …` line
+   (exit 2) and prints no counters; re-run or dry-run to see what remains. Do not
+   run `files gc --delete` while `sync` or `files migrate-to-s3` is running: gc
+   decides from a listing, and a concurrent re-upload of the same key can be
+   removed.
 6. **Migrations** run from the repo-root `alembic.ini`, with the URL taken from
    `Settings`. If any pending revision's `upgrade()` is still a stub, the whole
    upgrade aborts before anything is applied; the API warns and starts on the old
@@ -87,7 +97,11 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   `[storage] backend`. `S3FitFileStorage` uploads before the caller's commit, so
   a failed commit leaves an orphan object, never a row pointing at nothing;
   `delete()` clears row fields only and never removes an object, because one
-  content-addressed object can back several rows. `exists()` trusts
+  content-addressed object can back several rows. `files gc` is the only deleter:
+  it keeps any key a row references and any object inside the grace period. Do not
+  run `files gc --delete` while `sync` or `files migrate-to-s3` is running: gc
+  decides from a listing, so a concurrent re-upload of the same key can be
+  removed. `exists()` trusts
   `storage_key` and makes no network call. `files migrate-to-db` is the
   exception: it always writes into Postgres with `DatabaseFitFileStorage`.
   Conversely, `files migrate-to-s3` always writes into S3, even when the

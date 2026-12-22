@@ -38,6 +38,7 @@ from trainhard_hub.infrastructure.database.session import (
 from trainhard_hub.infrastructure.storage import (
     DatabaseFitFileStorage,
     S3FitFileStorage,
+    gc_activity_files,
     get_fit_storage,
 )
 from trainhard_hub.infrastructure.trainingpeaks.client import TPClient
@@ -309,6 +310,72 @@ def files_migrate_to_s3(
     )
     if stats["failed"] > 0:
         raise typer.Exit(code=1)
+
+
+@files_app.command("gc")
+def files_gc(
+    min_age: int = typer.Option(
+        24,
+        "--min-age",
+        min=0,
+        help="Keep objects newer than this many whole hours (grace period)",
+    ),
+    delete: bool = typer.Option(
+        False, "--delete", help="Delete eligible objects; without it the command only reports"
+    ),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help="Allow --delete when no workout_files row references any S3 object",
+    ),
+) -> None:
+    """Delete S3 objects under activity-files/ that no workout_files row references.
+
+    A dry run unless --delete is passed. Objects younger than --min-age hours are
+    kept. If no row references any object, --delete is refused unless --force is
+    passed, so an empty or misconfigured database cannot empty the bucket.
+    """
+
+    def referenced_for(keys: list[str]) -> set[str]:
+        with session_scope() as session:
+            return set(
+                session.scalars(
+                    select(WorkoutFile.storage_key)
+                    .where(WorkoutFile.storage_key.in_(keys))
+                    .distinct()
+                )
+            )
+
+    try:
+        init_schema()
+        settings = Settings.load()
+        with session_scope() as session:
+            referenced = set(
+                session.scalars(
+                    select(WorkoutFile.storage_key)
+                    .where(WorkoutFile.storage_key.is_not(None))
+                    .distinct()
+                )
+            )
+        if delete and not referenced and not force:
+            raise RuntimeError(
+                "no workout_files row references an S3 object; refusing --delete without --force"
+            )
+        stats = gc_activity_files(
+            S3FitFileStorage(settings).client,
+            settings.storage.bucket,
+            referenced,
+            referenced_for,
+            min_age_hours=min_age,
+            delete=delete,
+        )
+    except Exception as exc:
+        log.debug("CLI command failed", exc_info=True)
+        message = " ".join(str(exc).split()) or type(exc).__name__
+        typer.secho(f"error: {message}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
+    label = "deleted" if delete else "would_delete"
+    typer.echo(f"{label}={stats['count']} bytes={stats['bytes']}")
 
 
 @athletes_app.command("list")

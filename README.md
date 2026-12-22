@@ -232,9 +232,27 @@ pixi run trainhard files migrate-to-db --delete-source   # remove disk copies af
 
 To use the S3 backend instead, `pixi run trainhard files migrate-to-s3` copies `db`
 and legacy `file` rows into the bucket after verifying each object. The command
-exits non-zero if any row failed, and re-running it retries failed and missing
-rows. It leaves the on-disk files in place but nulls `file_path`, so they become
-unreferenced and deleting them stays a manual step.
+exits 1 if any row failed and 2 on a fatal error, and re-running it retries
+failed and missing rows. It leaves the on-disk files in place but nulls
+`file_path`, so they become unreferenced and deleting them stays a manual step.
+
+Once files live in S3, objects that no `workout_files` row references are removed
+only by `files gc`. It is a dry run by default:
+
+```bash
+pixi run trainhard files gc            # report what would be deleted
+pixi run trainhard files gc --delete   # delete it
+```
+
+The command keeps objects newer than `--min-age` whole hours (default 24) and
+keeps any object a row still references. It owns the whole `activity-files/`
+prefix: any unreferenced object under it older than the grace period is deleted,
+including nested keys such as `activity-files/tmp/x`. If no row references any
+object, `--delete` is refused unless `--force` is passed. Do not run
+`files gc --delete` while `sync` or `files migrate-to-s3` is running: gc decides
+from a listing, and a concurrent re-upload of the same key can be removed. A
+failed `delete_objects` call stops the run with one `error: …` line (exit 2) and
+prints no counters; re-run or dry-run to see what remains.
 
 ## Auth notes
 
