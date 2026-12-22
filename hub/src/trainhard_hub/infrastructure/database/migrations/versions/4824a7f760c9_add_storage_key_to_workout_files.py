@@ -3,6 +3,8 @@
 Revision ID: 4824a7f760c9
 Revises: b78b45f708a9
 Create Date: 2026-12-22 14:39:42.900236
+
+Downgrading drops storage_key, so every ``s3`` row becomes unreadable until a re-sync.
 """
 from __future__ import annotations
 

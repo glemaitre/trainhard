@@ -9,6 +9,7 @@ description = "TrainingPeaks ingest, FastAPI hub, CLI, and HTTP SDK."
 requires-python = ">=3.12"
 dependencies = [
     "trainhard",
+    "boto3",
     "httpx",
     "pydantic",
     "sqlalchemy",

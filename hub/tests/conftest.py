@@ -26,11 +26,11 @@ os.environ["TRAINHARD__API_URL"] = "http://localhost:8000"
 os.environ["TRAINHARD__UI_URL"] = "http://localhost:5173"
 os.environ["TRAINHARD__POLAR__CLIENT_ID"] = "test-polar-client"
 os.environ["TRAINHARD__POLAR__CLIENT_SECRET"] = "test-polar-secret"
-os.environ.setdefault("TRAINHARD__STORAGE__ENDPOINT_URL", "http://localhost:9000")
-os.environ.setdefault("TRAINHARD__STORAGE__REGION", "us-east-1")
-os.environ.setdefault("TRAINHARD__STORAGE__BUCKET", "trainhard-activity-files-test")
-os.environ.setdefault("TRAINHARD__STORAGE__ACCESS_KEY", "trainhard")
-os.environ.setdefault("TRAINHARD__STORAGE__SECRET_KEY", "trainhard-dev")
+os.environ["TRAINHARD__STORAGE__ENDPOINT_URL"] = "http://localhost:9000"
+os.environ["TRAINHARD__STORAGE__REGION"] = "us-east-1"
+os.environ["TRAINHARD__STORAGE__BUCKET"] = "trainhard-activity-files-test"
+os.environ["TRAINHARD__STORAGE__ACCESS_KEY"] = "trainhard"
+os.environ["TRAINHARD__STORAGE__SECRET_KEY"] = "trainhard-dev"
 
 from trainhard_hub.common.config import Settings, reset_settings_cache  # noqa: E402
 from trainhard_hub.domain.identity.api_keys import create_api_key  # noqa: E402

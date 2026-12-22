@@ -6245,6 +6245,7 @@ packages:
   name: trainhard-hub
   requires_dist:
   - trainhard
+  - boto3
   - httpx
   - pydantic
   - sqlalchemy

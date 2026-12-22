@@ -7,10 +7,15 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from trainhard_hub.common.config import Settings, reset_settings_cache
-from trainhard_hub.domain.ingest.sync import sync_workout_files
+from trainhard_hub.domain.ingest.sync import (
+    backfill_hr_curves,
+    backfill_power_curves,
+    sync_workout_files,
+)
 from trainhard_hub.infrastructure.database.models import Ride, Workout, WorkoutFile
 from trainhard_hub.infrastructure.database.session import session_scope
 from trainhard_hub.infrastructure.storage import S3FitFileStorage, get_fit_storage
@@ -107,8 +112,10 @@ def test_missing_s3_object_raises_and_track_returns_410(
     with session_scope() as session:
         wf = session.scalar(select(WorkoutFile).where(WorkoutFile.workout_id == workout_id))
         assert wf is not None
-        with pytest.raises(FileNotFoundError):
+        with pytest.raises(FileNotFoundError) as exc_info:
             get_fit_storage().get(wf)
+        # Chained from botocore, so a broken read-by-row dispatch also fails this test.
+        assert isinstance(exc_info.value.__cause__, ClientError)
 
     track = client.get(f"/api/workouts/{workout_id}/track", headers=_headers(registered_user))
     assert track.status_code == 410, track.text
@@ -200,6 +207,15 @@ def test_synced_s3_workout_stores_no_bytes_and_still_serves_track(
     body = track.json()
     assert body["points"]
     assert [row["step_group"] for row in body["detected_laps"]] == [None, 0, 1, None]
+
+    # Already-computed rides are skipped before any object GET.
+    def _boom(self: S3FitFileStorage) -> None:
+        raise AssertionError("a skipped backfill must not reach the object store")
+
+    monkeypatch.setattr(S3FitFileStorage, "client", property(_boom))
+    for backfill in (backfill_power_curves, backfill_hr_curves):
+        stats = backfill(workout_ids=[workout_id])
+        assert stats == {"considered": 1, "computed": 0, "skipped": 1, "missing": 0}
 
 
 def test_mixed_backends_read_side_by_side(
