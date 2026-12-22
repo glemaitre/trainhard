@@ -29,6 +29,10 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   database `OperationalError` that escapes a command to the one-line error
   contract; `files migrate-to-s3` and `files gc` keep their own top-level
   handlers, and `serve` is not covered (uvicorn handles its startup failure).
+- **`devtools/`:** test-data tooling only. `synthetic.py` turns a `RideProfile`
+  into deterministic 1 Hz gzipped GPX rides (`generate_gpx`), including an
+  intervals profile driven by a block layout passed as data. No production path
+  imports this package and it never opens a database.
 - **`sdk.py`:** the HTTP-only notebook client (`Client`, `Ride`,
   `NoFitFileError`). `api.py` and `cli.py` are compatibility shims.
 
