@@ -11,6 +11,11 @@ Postgres 18, unmodified `hub/src/` on branch `glemaitre/keycloak-poc`, 2026-12-2
 
 ## How to run it
 
+> **Historical.** Phase 3 folded this stack into `pixi run up`, so the standalone
+> `trainhard-keycloak` project no longer exists and the commands below would fail.
+> The endpoints and the admin login still match; current setup lives in
+> [`../../README.md`](../../README.md).
+
 The realm's SMTP points at the shared `mail` service, so start the existing dev stack
 first (`pixi run up`), then this one:
 
@@ -257,14 +262,11 @@ before: trainhard (dev)
 after restart with the edited file: trainhard (dev)
 ```
 
-The reset is to
-drop this stack's volume and start again; it re-imports the file, keeps the fixed user id
-and leaves the shared stack alone:
-
-```bash
-docker compose -f docker/docker-compose.keycloak.yml down -v
-docker compose -f docker/docker-compose.keycloak.yml up -d --wait
-```
+The reset is to drop the realm's volume and start again; with the stack folded into
+`trainhard-dev` that is `pixi run down`, then
+`docker volume rm trainhard-dev_keycloak-postgres-data`, then `pixi run up`. It
+re-imports the file and keeps the fixed user id. See
+[`docs/README.md`](../README.md).
 
 ## What I could not verify
 

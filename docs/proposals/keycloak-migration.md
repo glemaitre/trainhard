@@ -1,12 +1,12 @@
 # Keycloak identity provider
 
-Status: **Accepted.** The Phase 1 gate passed (PR #17). Phase 2 is in review; Phases
-3-5 follow.
+Status: **Accepted.** Phases 1-3 landed (PR #17, #20, #21, and the dev-stack PR):
+Keycloak is the default dev stack. Phase 4 (decommission Ory) is the next ticket.
 
-Replaces the Ory stack that [Auth & Access](../architecture/auth-and-access.md)
-describes today, and would supersede [ADR 0005](../adr/2026-12-21-ory-oidc-and-api-keys.md).
-Read that map first; this file records only what would change and what is easy to
-get wrong.
+Replaced the Ory stack that [Auth & Access](../architecture/auth-and-access.md)
+described, and superseded [ADR 0005](../adr/2026-12-21-ory-oidc-and-api-keys.md)
+with [ADR 0008](../adr/2026-12-21-keycloak-oidc-and-api-keys.md). Read that map
+first; this file records only what changed and what is easy to get wrong.
 
 ## Context
 
@@ -158,9 +158,13 @@ lifetimes, registration, a dev user with a fixed id). Point a local
 - Interim: every config default now points at the Keycloak realm, but `pixi run up`
   still starts only Ory, so local login through the documented dev stack is broken
   until Phase 3. Run `docker compose -f docker/docker-compose.keycloak.yml up -d
-  --wait` (its own DB on `:5436`, realm on `:9090`) alongside the dev stack.
+  --wait` (its own DB on `:5436`, realm on `:9090`) alongside the dev stack. Phase 3
+  folds that stack into `pixi run up`; a checkout still running the standalone
+  `trainhard-keycloak` project must remove it first, because it binds the same ports
+  (`docker compose -p trainhard-keycloak -f docker/docker-compose.keycloak.yml down
+  -v`).
 
-### 3. Dev stack, docs and CI
+### 3. Dev stack, docs and CI (done)
 
 - `docker/scripts/up.sh`: new service list, no setup jobs (realm import replaces
   them), new banner.
@@ -179,11 +183,11 @@ lifetimes, registration, a dev user with a fixed id). Point a local
 Delete `docker/docker-compose.ory.yml` and `docker/ory/`, and drop the Ory volume
 reference. Keep the Kratos database until the change has soaked.
 
-### 5. Hardening (separate PRs)
+### 5. Hardening (done)
 
-- PKCE. Needs a verifier column on `auth_oauth_states`, so it is a schema change;
-  the verifier is stored on the state row and replayed at the token endpoint.
-- Refresh-then-retry on 401 in the UI, which would allow a shorter access token TTL.
+- PKCE (#21). The verifier lives on the `auth_oauth_states` row and is replayed at
+  the token endpoint.
+- Refresh-then-retry on 401 in the UI (#15).
 
 ## Documentation obligations
 

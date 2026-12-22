@@ -1,13 +1,6 @@
-# Keycloak proof of concept (issue #7). Standalone: it does not reuse the
-# `trainhard-dev` project name or its host ports. It joins that project's network
-# only because the realm's SMTP points at the shared `mail` service, so run
-# `pixi run up` (or at least `docker compose up -d mail`) first.
-#
-#   docker compose -f docker/docker-compose.keycloak.yml up -d --wait
-#
-# See docs/proposals/keycloak-poc.md for the verification walkthrough.
-name: trainhard-keycloak
-
+# Keycloak dev stack (issue #9). An overlay on docker/docker-compose.yml: start
+# both with `pixi run up`, which owns the `trainhard-dev` project and network that
+# `keycloak` shares with `db` and `mail`.
 services:
   keycloak-db:
     image: postgres:18-alpine
@@ -52,6 +45,8 @@ services:
       - ./keycloak/trainhard-realm.json:/opt/keycloak/data/import/trainhard-realm.json:ro
     healthcheck:
       # The image has no curl/wget, so probe the management port with bash /dev/tcp.
+      # `start_period` only delays failure counting; the ~50 s JVM start plus realm
+      # import is covered by 60 retries of 5 s.
       test:
         [
           "CMD-SHELL",
@@ -64,9 +59,3 @@ services:
 
 volumes:
   keycloak-postgres-data:
-
-networks:
-  # The shared dev stack's network, so `mail:1025` resolves. Never remove it here.
-  default:
-    name: trainhard-dev_default
-    external: true

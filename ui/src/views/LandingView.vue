@@ -90,7 +90,7 @@ const features: Feature[] = [
           <pre
             class="code-block"
           ><code>pixi install                       <span class="comment"># env from pixi.lock</span>
-pixi run up                        <span class="comment"># Compose: API, UI, Postgres, Ory</span>
+pixi run up                        <span class="comment"># Compose: API, UI, Postgres, Keycloak</span>
 pixi run trainhard sync --email you@example.com --all \
   --start 2026-01-01 --end 2026-12-31   <span class="comment"># pull every coached athlete</span></code></pre>
         </Simplebar>

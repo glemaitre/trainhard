@@ -46,7 +46,7 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
    a state with no verifier, replays the verifier at the token endpoint, provisions
    the user, accepts a carried invitation if there is one, sets the cookies, and
    redirects to a validated in-app URI
-   ([ADR 0005](../adr/2026-12-21-ory-oidc-and-api-keys.md)).
+   ([ADR 0008](../adr/2026-12-21-keycloak-oidc-and-api-keys.md)).
 2. **The OIDC `sub` is the local `users.id`** (a UUID). `provision_user_from_oidc`
    creates the row on first login and enforces email uniqueness by raising rather
    than merging two identities.
@@ -135,9 +135,9 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
 
 - **Keycloak OIDC for the browser plus local API keys for scripts instead of local
   passwords or JWT-only validation
-  ([ADR 0005](../adr/2026-12-21-ory-oidc-and-api-keys.md), whose OIDC half this
-  supersedes):** one server owns identities, reset and lockout, and per-request
-  introspection makes revocation immediate instead of waiting for expiry.
+  ([ADR 0008](../adr/2026-12-21-keycloak-oidc-and-api-keys.md)):** one server owns
+  identities, reset and lockout, and per-request introspection makes revocation
+  immediate instead of waiting for expiry.
 - **Invitations by link instead of emailed self-service:** there is no mail
   infrastructure, and an invite-driven deployment is what coaches actually need.
 - **Fernet for the stored upstream credentials instead of a KMS or plaintext:**

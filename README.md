@@ -12,7 +12,7 @@ The **library** has no FastAPI, database, or TrainingPeaks dependency. Install i
 
 The **hub** pulls TrainingPeaks athletes' workouts and recorded files into local PostgreSQL for offline analysis. It uses `trainhard` to parse FIT/GPX and to compute ride statistics. The product CLI is still named `trainhard` (`pixi run trainhard …`); that entry point lives in `trainhard_hub`.
 
-Local development runs **supporting services in Docker Compose** (app Postgres, Mailpit, Ory Kratos, Ory Hydra, and the Kratos self-service UI). The API and Vue app run on the host with pixi.
+Local development runs **supporting services in Docker Compose** (app Postgres, Mailpit, and Keycloak, which owns identities and issues tokens). The API and Vue app run on the host with pixi.
 
 ## Library (`trainhard`)
 
@@ -42,24 +42,47 @@ API reference and gallery examples live in the library docs (`pixi run docs`). T
 # 1. Install env (one-time)
 pixi install
 
-# 2. Optional Kratos dev user (copied automatically by `pixi run up` if missing)
-pixi run ory-prepare
-# Edit docker/ory/dev-user.json if you want a different email/password.
-
-# 3. Optional secrets: copy hub/config.sample.toml to hub/config.toml
+# 2. Optional secrets: copy hub/config.sample.toml to hub/config.toml
 #    (git-ignored). Local defaults live in hub/config.local.toml.
 
-# 4. Optional: install git hooks (ruff, prettier, eslint, stylelint, vue-tsc)
+# 3. Optional: install git hooks (ruff, prettier, eslint, stylelint, vue-tsc)
 pixi run pre-commit install
 ```
 
 Lint the whole tree with `pixi run lint` (same checks as CI). First-time UI
 lint needs `pixi run ui-install`.
 
+### Upgrading an older checkout
+
+**A database from the Ory era.** Kratos generated a random id per developer, so
+the fixed dev-user id from the realm cannot match the old row and
+`dev@trainhard.local` fails with `Email already registered`. Delete that row and
+log in again:
+
+```bash
+docker exec trainhard-dev-db-1 psql -U postgres -d trainhard \
+  -c "DELETE FROM users WHERE email = 'dev@trainhard.local';"
+```
+
+Deleting that row also deletes the stored TrainingPeaks cookie (a column on
+`users`), its API keys, the coach links and the invitations it sent, so you must
+reconnect TrainingPeaks at `/coach/profile` after logging in again. A workspace
+it owned is **not** handed to the new dev user — that is a different row — so the
+workspace is left orphaned and unreachable, not restored. `pixi run clean` also
+works, but it wipes all local data.
+
+**The Keycloak PoC stack from PR #17.** If you ran the standalone
+`trainhard-keycloak` project, remove it before `pixi run up`; it binds the same
+ports (9090, 9091, 5436):
+
+```bash
+docker compose -p trainhard-keycloak -f docker/docker-compose.keycloak.yml down -v
+```
+
 ## Daily usage (hub)
 
 ```bash
-# Start supporting containers (Postgres :5435, Hydra :4444, Kratos UI :4455, Mailpit :8025)
+# Start supporting containers (Postgres :5435, Keycloak :9090, Mailpit :8025)
 pixi run up
 
 # Start the API and UI on the host
@@ -196,8 +219,10 @@ pixi run trainhard files migrate-to-db --delete-source   # remove disk copies af
 
 ## Auth notes
 
-App login is OAuth2/OIDC via Ory Hydra (Kratos owns passwords). The API sets
-`HttpOnly` cookies after `/api/auth/callback`. Create API keys at
+App login is OAuth2/OIDC via Keycloak, with PKCE. `pixi run up` imports the
+`trainhard` realm with a fixed dev user, `dev@trainhard.local` / `dev-password`,
+and publishes the admin console at http://localhost:9090/admin (`admin` / `admin`).
+The API sets `HttpOnly` cookies after `/api/auth/callback`. Create API keys at
 `/coach/profile` for the Python SDK (`Client(api_key=...)` or
 `TRAINHARD_API_KEY`).
 

@@ -37,7 +37,7 @@ hub/src/trainhard_hub/
 
 Data flow: CLI or HTTP → ingest use case → `TPClient` → upsert ORM rows → `trainhard.io` parse → `FitFileStorage.put` (BYTEA in `workout_files.content`). Per-second FIT records are not stored as rows; `/track` re-parses the blob.
 
-Auth: OIDC (Ory Hydra) with HttpOnly cookies, plus user API keys. TrainingPeaks is optional, linked via `athletes.tp_athlete_id`. Coaches store an encrypted `Production_tpAuth` cookie. No SMTP — invite links are copied by hand.
+Auth: OIDC (Keycloak) with HttpOnly cookies, plus user API keys. TrainingPeaks is optional, linked via `athletes.tp_athlete_id`. Coaches store an encrypted `Production_tpAuth` cookie. No SMTP — invite links are copied by hand.
 
 Schema changes: Alembic revision under `migrations/versions/`. API startup
 runs `alembic upgrade head`, but skips (does not stamp) unfinished revisions

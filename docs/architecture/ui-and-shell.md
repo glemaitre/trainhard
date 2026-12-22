@@ -60,7 +60,8 @@ presentation, chart series, and route guards — no domain logic beyond that.
   no Pinia. Adopt one only when a second view genuinely needs the same client state.
 - **One refresh per token, one replay per request.** `lib/auth.ts` shares a single
   in-flight `POST /api/auth/token/refresh` across concurrent 401s, because the
-  refresh token is single-use and two racing refreshes would log the loser out.
+  refresh token is single-use and a racing refresh revokes the whole token family,
+  signing out every tab on the session.
   The refresh and logout calls use raw `fetch`, never `fetchAuthed`, so neither can
   refresh itself; a request is replayed at most once, so a broken API cannot loop;
   and a `fetchAuthed` body must be replayable, since a `ReadableStream` cannot be
