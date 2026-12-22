@@ -1,6 +1,8 @@
 # Development variant of the API image: the `default` pixi environment (dev tools
 # included) and uvicorn `--reload` over the repo sources. Same layout as
 # `Dockerfile`: editable installs need `trainhard/` and `hub/` at their /app paths.
+# It sets no USER: run it with `--user "$(id -u):$(id -g)"`, or root-owned
+# `__pycache__` files land in the bind-mounted checkout.
 FROM ghcr.io/prefix-dev/pixi:0.87.0 AS build
 
 WORKDIR /app

@@ -10,6 +10,7 @@ hub/config.local.toml
 
 **/__pycache__/
 **/*.py[cod]
+trainhard/doc/_build/
 **/.pytest_cache/
 **/.mypy_cache/
 **/.ruff_cache/

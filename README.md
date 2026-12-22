@@ -208,6 +208,9 @@ docker run --rm --network host --user "$(id -u):$(id -g)" \
   -v "$PWD/hub:/app/hub" -v "$PWD/trainhard:/app/trainhard" trainhard-api:dev
 ```
 
+Keep `--user "$(id -u):$(id -g)"`: without it the container runs as root and
+leaves root-owned `__pycache__` files in your bind-mounted checkout.
+
 ## Python SDK (`trainhard_hub.sdk`)
 
 For notebooks / scripts that talk to a **running hub API**, a tiny sync client
