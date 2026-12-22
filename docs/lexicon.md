@@ -44,7 +44,9 @@ fixes that: pick the word these tables give you, and never use a bare
 - **workout file**: the FIT/GPX bytes a ride is parsed from
   (`workout_files`), stored as `content` BYTEA by default.
 - **storage backend**: where workout file bytes live — `db` (default), `file`
-  (legacy on-disk path), or `s3` (protocol only, no implementation yet).
+  (legacy on-disk path), or `s3` (any S3-compatible object store, keyed by
+  `workout_files.storage_key`). Each row's `storage_backend` decides where it is
+  read; `[storage] backend` in config decides where new files are written.
 - **ride type**: the catalog entry describing how a workout is prescribed —
   steps, durations, targets, environment (`workout_session_templates`). The UI
   says "ride type"; the API path is `/api/workout-templates`. A workout's ride

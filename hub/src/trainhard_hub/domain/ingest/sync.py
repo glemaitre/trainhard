@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 from trainhard.analytics import (
     build_1hz_hr_series,
     build_1hz_power_series,
@@ -363,28 +363,31 @@ def backfill_power_curves(
 ) -> dict[str, int]:
     """Recompute power-curve histograms for already-synced rides.
 
-    Iterates rides that have a FIT blob (DB or legacy disk); if `force` is False,
-    skips rides that already have power-curve rows. Returns counts.
+    Iterates rides that have a FIT blob (DB, legacy disk or S3); if `force` is False,
+    skips rides that already have power-curve rows without loading their bytes, so an
+    already-computed ride with missing bytes counts as `skipped`, not `missing`.
+    Returns counts.
     """
     stats = {"considered": 0, "computed": 0, "skipped": 0, "missing": 0}
     storage = get_fit_storage()
 
     with session_scope() as session:
-        stmt = select(Ride, WorkoutFile).join(
-            WorkoutFile,
-            WorkoutFile.id == Ride.workout_file_id,
+        stmt = (
+            select(Ride, WorkoutFile)
+            .join(WorkoutFile, WorkoutFile.id == Ride.workout_file_id)
+            .options(defer(WorkoutFile.content))
         )
         if workout_ids:
             stmt = stmt.where(Ride.workout_id.in_(workout_ids))
         for ride, wf in session.execute(stmt).all():
             stats["considered"] += 1
+            if not force and ride.power_curve:
+                stats["skipped"] += 1
+                continue
             try:
                 raw = storage.get(wf)
             except FileNotFoundError:
                 stats["missing"] += 1
-                continue
-            if not force and ride.power_curve:
-                stats["skipped"] += 1
                 continue
             try:
                 parsed = parse_activity_from_bytes(raw)
@@ -411,22 +414,23 @@ def backfill_hr_curves(
     storage = get_fit_storage()
 
     with session_scope() as session:
-        stmt = select(Ride, WorkoutFile).join(
-            WorkoutFile,
-            WorkoutFile.id == Ride.workout_file_id,
+        stmt = (
+            select(Ride, WorkoutFile)
+            .join(WorkoutFile, WorkoutFile.id == Ride.workout_file_id)
+            .options(defer(WorkoutFile.content))
         )
         if workout_ids:
             stmt = stmt.where(Ride.workout_id.in_(workout_ids))
         for ride, wf in session.execute(stmt).all():
             stats["considered"] += 1
             _copy_ride_metrics_to_workout(session, ride.workout_id, ride)
+            if not force and ride.hr_curve:
+                stats["skipped"] += 1
+                continue
             try:
                 raw = storage.get(wf)
             except FileNotFoundError:
                 stats["missing"] += 1
-                continue
-            if not force and ride.hr_curve:
-                stats["skipped"] += 1
                 continue
             try:
                 parsed = parse_activity_from_bytes(raw)

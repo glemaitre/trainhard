@@ -59,6 +59,7 @@ pytest = ">=8,<9"
 cryptography = ">=44,<47"
 ruff = ">=0.8.0"
 pre-commit = ">=4.0.1"
+boto3 = ">=1.45.3,<2"
 
 [pypi-dependencies]
 fitparse = ">=1.2.0, <2"

@@ -30,6 +30,17 @@ host = "localhost"
 port = 5435
 name = "trainhard"
 
+[storage]
+# Workout-file storage: "db" (Postgres BYTEA, default) or "s3" (any S3-compatible
+# service). Rows are always read from the backend recorded on the row; this value
+# selects where new files are written.
+# backend = "s3"
+endpoint_url = ""
+region = "us-east-1"
+bucket = ""
+access_key = ""
+secret_key = ""
+
 [idp]
 base_url = "http://localhost:9090/realms/trainhard"
 # internal_base_url = "http://keycloak:8080/realms/trainhard"

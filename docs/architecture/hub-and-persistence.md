@@ -16,7 +16,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   truth), `session.py` (`get_engine`, `reset_engine`, `session_scope`,
   `init_schema`), `migrations/` (`env.py`, `unfinished.py`, `versions/`).
 - **`infrastructure/storage.py`:** the `FitFileStorage` protocol,
-  `DatabaseFitFileStorage`, `get_fit_storage`.
+  `DatabaseFitFileStorage`, `S3FitFileStorage`, the read-by-row / write-by-config
+  `ConfiguredFitFileStorage`, and `get_fit_storage`.
 - **`infrastructure/{crypto, oidc, auth, trainingpeaks, polar}/`:** secrets at
   rest, the OIDC client, credential resolution, and the two external API clients.
 - **`interfaces/http/`:** `app.py` (`create_app`, `serve`), `deps.py` (request
@@ -51,11 +52,16 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    rolls back on exception, and always closes. The engine is a lazily built
    singleton with `expire_on_commit=False`. Route handlers take the session from
    `Depends(get_session)`.
-5. **FIT bytes are one row.** `DatabaseFitFileStorage` puts bytes in
-   `workout_files.content` (BYTEA, TOAST-compressed) and sets `storage_backend` to
-   `db`; `get()` still falls back to `file_path` for legacy rows, and
-   `files migrate-to-db` copies those into the database
-   ([ADR 0002](../adr/2026-12-21-fit-blobs-in-postgres.md)).
+5. **Workout-file bytes go through one storage seam.** `get_fit_storage()`
+   returns `ConfiguredFitFileStorage`: `get`/`exists`/`delete` pick the backend
+   from the row's `storage_backend` (`s3` → `S3FitFileStorage`, `db`/`file` →
+   `DatabaseFitFileStorage`), while `put` uses `[storage] backend` from config
+   (`db` by default). `DatabaseFitFileStorage` writes `workout_files.content`
+   (BYTEA, TOAST-compressed) and still falls back to `file_path` for legacy rows;
+   `files migrate-to-db` copies those into the database with that class directly
+   ([ADR 0002](../adr/2026-12-21-fit-blobs-in-postgres.md)). `S3FitFileStorage`
+   uploads to `activity-files/<sha256>`, then sets `storage_key`, `content=None`
+   and `file_path=None`; a missing object raises `FileNotFoundError`.
 6. **Migrations** run from the repo-root `alembic.ini`, with the URL taken from
    `Settings`. If any pending revision's `upgrade()` is still a stub, the whole
    upgrade aborts before anything is applied; the API warns and starts on the old
@@ -67,6 +73,14 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
 
 ## Invariants & protected boundaries
 
+- **Workout-file bytes move through `get_fit_storage()`.** Rows with `db`, `file`
+  and `s3` backends coexist: a read always follows the row, a write follows
+  `[storage] backend`. `S3FitFileStorage` uploads before the caller's commit, so
+  a failed commit leaves an orphan object, never a row pointing at nothing;
+  `delete()` clears row fields only and never removes an object, because one
+  content-addressed object can back several rows. `exists()` trusts
+  `storage_key` and makes no network call. `files migrate-to-db` is the
+  exception: it always writes into Postgres with `DatabaseFitFileStorage`.
 - **`models.py` is the only schema definition.** Migrations describe how to reach
   it; nothing else declares columns.
 - **Use `Depends(get_session)` in handlers.** Opening `session_scope()` inside a

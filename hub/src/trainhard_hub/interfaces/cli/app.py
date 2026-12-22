@@ -33,7 +33,7 @@ from trainhard_hub.infrastructure.database.session import (
     init_schema,
     session_scope,
 )
-from trainhard_hub.infrastructure.storage import get_fit_storage
+from trainhard_hub.infrastructure.storage import DatabaseFitFileStorage
 from trainhard_hub.infrastructure.trainingpeaks.client import TPClient
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
@@ -180,7 +180,8 @@ def files_migrate_to_db(
     """Copy legacy on-disk FIT files into workout_files.content (BYTEA)."""
     init_schema()
     _ensure_workout_files_blob_columns()
-    storage = get_fit_storage()
+    # Copying into Postgres is this command's job, whatever the configured write backend is.
+    storage = DatabaseFitFileStorage()
     stats = {"migrated": 0, "missing": 0, "skipped": 0}
 
     with session_scope() as session:
