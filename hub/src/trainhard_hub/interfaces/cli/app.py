@@ -49,20 +49,26 @@ from trainhard_hub.infrastructure.trainingpeaks.client import TPClient
 log = logging.getLogger(__name__)
 
 
-def _db_unreachable_message() -> str:
-    db = Settings.load().db
-    return f"cannot reach Postgres at {db.host}:{db.port}; is `pixi run up` running?"
+def _db_error_line(exc: OperationalError) -> str:
+    """One-line reason from the driver's first line; never `str(exc)` (SQL + parameters)."""
+    orig = str(exc.orig) if exc.orig is not None else ""
+    reason = " ".join(next(iter(orig.splitlines()), "").split()) or type(exc).__name__
+    # `FATAL:` marks a server that answered and rejected us (bad password, missing
+    # database); only a connection that never completed gets the hint.
+    unreachable = exc.statement is None and "FATAL:" not in reason
+    hint = "; is `pixi run up` running?" if unreachable else ""
+    return f"error: Postgres: {reason}{hint}"
 
 
 class _DbErrorGroup(TyperGroup):
-    """Map a Postgres connection failure to the CLI's one-line error contract."""
+    """Map an escaping Postgres `OperationalError` to the CLI's one-line error contract."""
 
     def invoke(self, ctx: click.Context) -> Any:
         try:
             return super().invoke(ctx)
-        except OperationalError:
+        except OperationalError as exc:
             log.debug("CLI command failed", exc_info=True)
-            typer.secho(f"error: {_db_unreachable_message()}", fg=typer.colors.RED, err=True)
+            typer.secho(_db_error_line(exc), fg=typer.colors.RED, err=True)
             raise typer.Exit(code=2) from None
 
 

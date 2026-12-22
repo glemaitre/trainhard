@@ -1,4 +1,4 @@
-"""Postgres unreachable: one-line `error:` on stderr, exit 2, no traceback."""
+"""A Postgres `OperationalError` is one `error:` line on stderr with exit 2."""
 
 from __future__ import annotations
 
@@ -7,10 +7,13 @@ import os
 import socket
 import subprocess
 import sys
+import uuid
 from collections.abc import Iterator
 
 import pytest
-from trainhard_hub.common.config import reset_settings_cache
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Engine
+from trainhard_hub.common.config import Settings, reset_settings_cache
 from trainhard_hub.infrastructure.database.session import reset_engine
 from trainhard_hub.interfaces.cli.app import app
 from typer.testing import CliRunner
@@ -18,6 +21,7 @@ from typer.testing import CliRunner
 runner = CliRunner()
 
 PASSWORD = "s3cret-db-password"
+HINT = "; is `pixi run up` running?"
 
 
 def _closed_port() -> str:
@@ -27,27 +31,69 @@ def _closed_port() -> str:
 
 
 @pytest.fixture()
-def unreachable_db(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    """Point the database at a closed local port and rebuild engine + settings."""
+def db_env() -> Iterator[None]:
+    """Reset the settings and engine caches around a test that redirects the database."""
+    reset_settings_cache()
+    reset_engine()
+    yield
+    reset_settings_cache()
+    reset_engine()
+
+
+@pytest.fixture()
+def unreachable_db(monkeypatch: pytest.MonkeyPatch, db_env: None) -> str:
     port = _closed_port()
     monkeypatch.setenv("TRAINHARD__DB__HOST", "127.0.0.1")
     monkeypatch.setenv("TRAINHARD__DB__PORT", port)
     monkeypatch.setenv("TRAINHARD__DB__PASSWORD", PASSWORD)
-    reset_settings_cache()
-    reset_engine()
-    yield port
-    reset_settings_cache()
-    reset_engine()
+    return port
 
 
-def _expected(port: str) -> str:
-    return f"error: cannot reach Postgres at 127.0.0.1:{port}; is `pixi run up` running?"
+def _admin_url(settings: Settings) -> str:
+    password = settings.db.password.get_secret_value()
+    auth = f"{settings.db.user}:{password}@" if password else f"{settings.db.user}@"
+    return f"postgresql+psycopg://{auth}{settings.db.host}:{settings.db.port}/postgres"
 
 
-def _one_error_line(stderr: str, expected: str) -> None:
-    assert [line for line in stderr.splitlines() if line.startswith("error:")] == [expected]
+@pytest.fixture()
+def scratch_role(engine: Engine, test_config: Settings) -> Iterator[tuple[str, str]]:
+    """A throwaway login role with lock_timeout and read access, dropped at teardown."""
+    _ = engine
+    role = f"pr56_{uuid.uuid4().hex[:10]}"
+    password = uuid.uuid4().hex
+    admin = create_engine(_admin_url(test_config), isolation_level="AUTOCOMMIT")
+    target = create_engine(test_config.db_url, isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        conn.execute(text(f"CREATE ROLE \"{role}\" LOGIN PASSWORD '{password}'"))
+        conn.execute(text(f"ALTER ROLE \"{role}\" SET lock_timeout = '250ms'"))
+    with target.connect() as conn:
+        conn.execute(text(f'GRANT USAGE ON SCHEMA public TO "{role}"'))
+        conn.execute(text(f'GRANT SELECT ON TABLE users TO "{role}"'))
+    try:
+        yield role, password
+    finally:
+        with target.connect() as conn:
+            conn.execute(text(f'DROP OWNED BY "{role}"'))
+        with admin.connect() as conn:
+            conn.execute(text(f'DROP ROLE "{role}"'))
+        target.dispose()
+        admin.dispose()
+
+
+def _one_error_line(stderr: str) -> str:
+    """The single `error:` line, with no traceback, SQL text or bound parameters."""
+    lines = [line for line in stderr.splitlines() if line.startswith("error:")]
+    assert len(lines) == 1, stderr
     assert "Traceback" not in stderr
-    assert PASSWORD not in stderr
+    assert "[SQL:" not in stderr
+    assert "[parameters:" not in stderr
+    assert "(psycopg" not in stderr
+    return lines[0]
+
+
+def _assert_no_leak(stderr: str, *secrets: str) -> None:
+    for secret in (PASSWORD, *secrets):
+        assert secret not in stderr
 
 
 @pytest.mark.parametrize(
@@ -63,7 +109,11 @@ def test_unreachable_postgres_is_one_line_error(unreachable_db: str, args: list[
 
     assert result.exit_code == 2, result.output
     assert result.stdout == ""
-    _one_error_line(result.stderr, _expected(unreachable_db))
+    line = _one_error_line(result.stderr)
+    assert line.startswith("error: Postgres: ")
+    assert "Connection refused" in line
+    assert line.endswith(HINT)
+    _assert_no_leak(result.stderr)
 
 
 def test_real_entry_point_is_one_line_error(unreachable_db: str) -> None:
@@ -83,7 +133,11 @@ def test_real_entry_point_is_one_line_error(unreachable_db: str) -> None:
 
     assert result.returncode == 2, result.stdout
     assert result.stdout == ""
-    _one_error_line(result.stderr, _expected(unreachable_db))
+    line = _one_error_line(result.stderr)
+    assert line.startswith("error: Postgres: ")
+    assert "Connection refused" in line
+    assert line.endswith(HINT)
+    _assert_no_leak(result.stderr)
 
 
 def test_unreachable_postgres_verbose_shows_traceback(
@@ -101,7 +155,7 @@ def test_unreachable_postgres_verbose_shows_traceback(
         monkeypatch.setattr(logger, "level", logging.NOTSET)
 
     plain = runner.invoke(app, ["users", "list"])
-    _one_error_line(plain.stderr, _expected(unreachable_db))
+    assert _one_error_line(plain.stderr).endswith(HINT)
 
     root.handlers.clear()
     verbose = runner.invoke(app, ["-v", "users", "list"])
@@ -110,4 +164,56 @@ def test_unreachable_postgres_verbose_shows_traceback(
     assert "DEBUG trainhard_hub.interfaces.cli.app: CLI command failed" in verbose.stderr
     assert "Traceback (most recent call last)" in verbose.stderr
     assert "sqlalchemy.exc.OperationalError" in verbose.stderr
-    assert verbose.stderr.splitlines()[-1] == _expected(unreachable_db)
+    last = verbose.stderr.splitlines()[-1]
+    assert last.startswith("error: Postgres: ")
+    assert last.endswith(HINT)
+
+
+def test_wrong_password_is_one_line_without_hint(
+    scratch_role: tuple[str, str], monkeypatch: pytest.MonkeyPatch, db_env: None
+) -> None:
+    role, _ = scratch_role
+    wrong_password = "wrongpass-SECRET"
+    monkeypatch.setenv("TRAINHARD__DB__USER", role)
+    monkeypatch.setenv("TRAINHARD__DB__PASSWORD", wrong_password)
+
+    result = runner.invoke(app, ["users", "list"])
+
+    assert result.exit_code == 2, result.output
+    assert result.stdout == ""
+    line = _one_error_line(result.stderr)
+    assert line.startswith("error: Postgres: ")
+    assert "password authentication failed" in line
+    assert "pixi run up" not in line
+    _assert_no_leak(result.stderr, wrong_password)
+
+
+def test_mid_command_operational_error_is_one_line_without_hint(
+    scratch_role: tuple[str, str],
+    test_config: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    db_env: None,
+) -> None:
+    _ = db_env
+    role, password = scratch_role
+    monkeypatch.setenv("TRAINHARD__DB__USER", role)
+    monkeypatch.setenv("TRAINHARD__DB__PASSWORD", password)
+
+    holder_engine = create_engine(test_config.db_url)
+    holder = holder_engine.connect()
+    try:
+        # The blocked SELECT conflicts with ACCESS EXCLUSIVE and trips the role's lock_timeout.
+        holder.execute(text("LOCK TABLE users IN ACCESS EXCLUSIVE MODE"))
+        result = runner.invoke(app, ["athletes", "list", "--email", "nobody@example.com"])
+    finally:
+        holder.rollback()
+        holder.close()
+        holder_engine.dispose()
+
+    assert result.exit_code == 2, result.output
+    assert result.stdout == ""
+    line = _one_error_line(result.stderr)
+    assert line.startswith("error: Postgres: ")
+    assert "lock timeout" in line
+    assert "pixi run up" not in line
+    _assert_no_leak(result.stderr)
