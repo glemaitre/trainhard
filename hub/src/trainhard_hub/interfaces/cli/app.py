@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 import typer
 from sqlalchemy import func, select, text
+from sqlalchemy.orm import defer
 
 from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.identity.service import (
@@ -250,6 +251,7 @@ def files_migrate_to_s3(
             with session_scope() as session:
                 rows = session.scalars(
                     select(WorkoutFile)
+                    .options(defer(WorkoutFile.content))
                     .where(WorkoutFile.id > last_id, eligible)
                     .order_by(WorkoutFile.id)
                     .limit(batch_size)
@@ -258,34 +260,33 @@ def files_migrate_to_s3(
                     break
 
                 for wf in rows:
-                    if wf.storage_backend == "s3":
-                        stats["skipped"] += 1
-                        continue
                     try:
                         data = reader.get(wf)
                     except FileNotFoundError:
                         stats["missing"] += 1
                         continue
-                    except Exception:
+                    except Exception as exc:
                         stats["failed"] += 1
-                        log.warning("Could not read workout_file %s", wf.id, exc_info=True)
+                        log.warning("workout_file %s: %s", wf.id, " ".join(str(exc).split()))
                         continue
 
-                    try:
-                        key = destination.upload(data)
-                        head = destination.client.head_object(
-                            Bucket=settings.storage.bucket, Key=key
-                        )
-                        if head["ContentLength"] != len(data):
-                            raise ValueError("S3 object size does not match the source")
-                        object_data = destination.client.get_object(
-                            Bucket=settings.storage.bucket, Key=key
-                        )["Body"].read()
-                        if hashlib.sha256(object_data).digest() != hashlib.sha256(data).digest():
-                            raise ValueError("S3 object SHA-256 does not match the source")
-                    except Exception:
+                    # Destination errors are fatal: a broken bucket must not look like bad rows.
+                    key = destination.upload(data)
+                    head = destination.client.head_object(Bucket=settings.storage.bucket, Key=key)
+                    if head["ContentLength"] != len(data):
                         stats["failed"] += 1
-                        log.warning("Could not migrate workout_file %s", wf.id, exc_info=True)
+                        log.warning(
+                            "workout_file %s: S3 object size does not match the source", wf.id
+                        )
+                        continue
+                    object_data = destination.client.get_object(
+                        Bucket=settings.storage.bucket, Key=key
+                    )["Body"].read()
+                    if hashlib.sha256(object_data).digest() != hashlib.sha256(data).digest():
+                        stats["failed"] += 1
+                        log.warning(
+                            "workout_file %s: S3 object SHA-256 does not match the source", wf.id
+                        )
                         continue
 
                     wf.storage_backend = "s3"
@@ -306,6 +307,8 @@ def files_migrate_to_s3(
         f"migrated={stats['migrated']} skipped={stats['skipped']} "
         f"missing={stats['missing']} failed={stats['failed']}"
     )
+    if stats["failed"] > 0:
+        raise typer.Exit(code=1)
 
 
 @athletes_app.command("list")

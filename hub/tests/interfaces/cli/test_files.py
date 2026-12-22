@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -17,7 +18,11 @@ from sqlalchemy.orm import Session
 from trainhard_hub.common.config import Settings, reset_settings_cache
 from trainhard_hub.infrastructure.database.models import Workout, WorkoutFile
 from trainhard_hub.infrastructure.database.session import session_scope
-from trainhard_hub.infrastructure.storage import S3FitFileStorage
+from trainhard_hub.infrastructure.storage import (
+    ConfiguredFitFileStorage,
+    DatabaseFitFileStorage,
+    S3FitFileStorage,
+)
 from trainhard_hub.interfaces.cli.app import app
 from typer.testing import CliRunner
 
@@ -379,7 +384,7 @@ def test_files_migrate_to_s3_counts_missing_and_verification_failures(
     monkeypatch.setattr(S3FitFileStorage, "upload", corrupt_upload)
     result = runner.invoke(app, ["files", "migrate-to-s3"])
 
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output
     assert result.stdout.splitlines() == ["migrated=1 skipped=0 missing=1 failed=1"]
     rows = {wf.file_id: wf for wf in _rows_for_workout(workout_id)}
     assert rows["good"].storage_backend == "s3"
@@ -412,3 +417,282 @@ def test_files_migrate_to_s3_reports_bucket_failure_without_traceback(
     assert len(result.stderr.splitlines()) == 1
     assert result.stderr.startswith("error: ")
     assert "Traceback" not in result.output
+
+
+def test_files_migrate_to_s3_counts_wrong_object_size_as_failed(
+    session: Session,
+    make_user: Callable[..., dict[str, str]],
+    test_config: Settings,
+    s3_bucket: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _clear_eligible_files(session)
+    user = make_user()
+    workout_id = _add_workout(session, user)
+    data = f"truncated {uuid.uuid4().hex}".encode()
+    session.add(
+        WorkoutFile(workout_id=workout_id, file_id="truncated", content=data, storage_backend="db")
+    )
+    session.commit()
+
+    def truncated_upload(self: S3FitFileStorage, data: bytes) -> str:
+        key = _s3_key(data)
+        self.client.put_object(Bucket=s3_bucket, Key=key, Body=data[: len(data) // 2])
+        return key
+
+    monkeypatch.setattr(S3FitFileStorage, "upload", truncated_upload)
+    with caplog.at_level(logging.WARNING, logger="trainhard_hub.interfaces.cli.app"):
+        result = runner.invoke(app, ["files", "migrate-to-s3"])
+
+    assert result.exit_code == 1, result.output
+    assert result.stdout.splitlines() == ["migrated=0 skipped=0 missing=0 failed=1"]
+    assert "S3 object size does not match the source" in caplog.text
+    row = _rows_for_workout(workout_id)[0]
+    assert row.storage_backend == "db"
+    assert row.content == data
+    assert row.file_path is None
+    assert row.storage_key is None
+
+
+def test_files_migrate_to_s3_counts_source_read_errors_as_failed(
+    session: Session,
+    make_user: Callable[..., dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_eligible_files(session)
+    user = make_user()
+    workout_id = _add_workout(session, user)
+    data = f"unreadable {uuid.uuid4().hex}".encode()
+    session.add(
+        WorkoutFile(workout_id=workout_id, file_id="unreadable", content=data, storage_backend="db")
+    )
+    session.commit()
+
+    def broken_get(self: DatabaseFitFileStorage, wf: WorkoutFile) -> bytes:
+        _ = self, wf
+        raise OSError("disk on fire")
+
+    monkeypatch.setattr(DatabaseFitFileStorage, "get", broken_get)
+    result = runner.invoke(app, ["files", "migrate-to-s3"])
+
+    assert result.exit_code == 1, result.output
+    assert result.stdout.splitlines() == ["migrated=0 skipped=0 missing=0 failed=1"]
+    assert "Traceback" not in result.output
+    row = _rows_for_workout(workout_id)[0]
+    assert row.storage_backend == "db"
+    assert row.content == data
+    assert row.storage_key is None
+
+
+def test_files_migrate_to_s3_leaves_s3_rows_untouched(
+    session: Session,
+    make_user: Callable[..., dict[str, str]],
+    test_config: Settings,
+    s3_bucket: str,
+) -> None:
+    _clear_eligible_files(session)
+    user = make_user()
+    workout_id = _add_workout(session, user)
+    data = f"migrate me {uuid.uuid4().hex}".encode()
+    s3_data = f"already in s3 {uuid.uuid4().hex}".encode()
+    client = _s3_client(test_config)
+    client.put_object(Bucket=s3_bucket, Key=_s3_key(s3_data), Body=s3_data)
+    session.add_all(
+        [
+            WorkoutFile(workout_id=workout_id, file_id="db", content=data, storage_backend="db"),
+            WorkoutFile(
+                workout_id=workout_id,
+                file_id="s3",
+                storage_backend="s3",
+                storage_key=_s3_key(s3_data),
+            ),
+        ]
+    )
+    session.commit()
+    before = {wf.file_id: wf for wf in _rows_for_workout(workout_id)}
+    s3_before = (before["s3"].storage_key, before["s3"].content, before["s3"].file_path)
+
+    result = runner.invoke(app, ["files", "migrate-to-s3"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == ["migrated=1 skipped=0 missing=0 failed=0"]
+    rows = {wf.file_id: wf for wf in _rows_for_workout(workout_id)}
+    assert rows["db"].storage_backend == "s3"
+    assert rows["db"].storage_key == _s3_key(data)
+    assert rows["s3"].storage_backend == "s3"
+    assert (rows["s3"].storage_key, rows["s3"].content, rows["s3"].file_path) == s3_before
+
+
+def test_files_migrate_to_s3_advances_past_a_batch_where_every_row_fails(
+    session: Session,
+    make_user: Callable[..., dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_eligible_files(session)
+    user = make_user()
+    workout_id = _add_workout(session, user)
+    session.add_all(
+        [
+            WorkoutFile(
+                workout_id=workout_id,
+                file_id=f"db-{index}",
+                content=f"fail {uuid.uuid4().hex} {index}".encode(),
+                storage_backend="db",
+            )
+            for index in range(3)
+        ]
+    )
+    session.commit()
+    real_get = ConfiguredFitFileStorage.get
+    broken = {"on": True}
+
+    def flaky_get(self: ConfiguredFitFileStorage, wf: WorkoutFile) -> bytes:
+        if broken["on"]:
+            raise OSError("disk on fire")
+        return real_get(self, wf)
+
+    monkeypatch.setattr(ConfiguredFitFileStorage, "get", flaky_get)
+    first = runner.invoke(app, ["files", "migrate-to-s3", "--batch-size", "2"])
+
+    assert first.exit_code == 1, first.output
+    assert first.stdout.splitlines() == ["migrated=0 skipped=0 missing=0 failed=3"]
+    assert [wf.storage_backend for wf in _rows_for_workout(workout_id)] == ["db"] * 3
+
+    broken["on"] = False
+    second = runner.invoke(app, ["files", "migrate-to-s3", "--batch-size", "2"])
+
+    assert second.exit_code == 0, second.output
+    assert second.stdout.splitlines() == ["migrated=3 skipped=0 missing=0 failed=0"]
+
+
+def test_files_migrate_to_s3_retries_a_failure_in_the_last_row_of_a_batch(
+    session: Session,
+    make_user: Callable[..., dict[str, str]],
+    test_config: Settings,
+    s3_bucket: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_eligible_files(session)
+    user = make_user()
+    workout_id = _add_workout(session, user)
+    payloads = [f"batch {uuid.uuid4().hex} {index}".encode() for index in range(3)]
+    session.add_all(
+        [
+            WorkoutFile(
+                workout_id=workout_id,
+                file_id=f"db-{index}",
+                content=data,
+                storage_backend="db",
+            )
+            for index, data in enumerate(payloads)
+        ]
+    )
+    session.commit()
+    real_get = ConfiguredFitFileStorage.get
+    failing = {"file_id": "db-1"}
+
+    def flaky_get(self: ConfiguredFitFileStorage, wf: WorkoutFile) -> bytes:
+        if wf.file_id == failing["file_id"]:
+            raise OSError("disk on fire")
+        return real_get(self, wf)
+
+    monkeypatch.setattr(ConfiguredFitFileStorage, "get", flaky_get)
+    first = runner.invoke(app, ["files", "migrate-to-s3", "--batch-size", "2"])
+
+    assert first.exit_code == 1, first.output
+    assert first.stdout.splitlines() == ["migrated=2 skipped=0 missing=0 failed=1"]
+    assert {wf.file_id: wf.storage_backend for wf in _rows_for_workout(workout_id)} == {
+        "db-0": "s3",
+        "db-1": "db",
+        "db-2": "s3",
+    }
+
+    failing["file_id"] = ""
+    second = runner.invoke(app, ["files", "migrate-to-s3", "--batch-size", "2"])
+
+    assert second.exit_code == 0, second.output
+    assert second.stdout.splitlines() == ["migrated=1 skipped=0 missing=0 failed=0"]
+    client = _s3_client(test_config)
+    for wf, data in zip(_rows_for_workout(workout_id), payloads, strict=True):
+        assert wf.storage_backend == "s3"
+        assert wf.storage_key == _s3_key(data)
+        assert client.get_object(Bucket=s3_bucket, Key=wf.storage_key)["Body"].read() == data
+
+
+def test_files_migrate_to_s3_counts_empty_db_row_as_missing(
+    session: Session,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    _clear_eligible_files(session)
+    user = make_user()
+    workout_id = _add_workout(session, user)
+    session.add(WorkoutFile(workout_id=workout_id, file_id="empty", storage_backend="db"))
+    session.commit()
+
+    result = runner.invoke(app, ["files", "migrate-to-s3"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == ["migrated=0 skipped=0 missing=1 failed=0"]
+    row = _rows_for_workout(workout_id)[0]
+    assert row.storage_backend == "db"
+    assert row.content is None
+    assert row.file_path is None
+    assert row.storage_key is None
+
+
+def test_files_migrate_to_s3_rolls_back_a_batch_interrupted_midway(
+    session: Session,
+    make_user: Callable[..., dict[str, str]],
+    test_config: Settings,
+    s3_bucket: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_eligible_files(session)
+    user = make_user()
+    workout_id = _add_workout(session, user)
+    payloads = [f"crash {uuid.uuid4().hex} {index}".encode() for index in range(5)]
+    session.add_all(
+        [
+            WorkoutFile(
+                workout_id=workout_id,
+                file_id=f"db-{index}",
+                content=data,
+                storage_backend="db",
+            )
+            for index, data in enumerate(payloads)
+        ]
+    )
+    session.commit()
+    real_upload = S3FitFileStorage.upload
+    fail = {"on": True}
+    uploads: list[bytes] = []
+
+    def flaky_upload(self: S3FitFileStorage, data: bytes) -> str:
+        if fail["on"] and data == payloads[2]:
+            raise ClientError({"Error": {"Code": "AccessDenied", "Message": "nope"}}, "PutObject")
+        uploads.append(data)
+        return real_upload(self, data)
+
+    monkeypatch.setattr(S3FitFileStorage, "upload", flaky_upload)
+    first = runner.invoke(app, ["files", "migrate-to-s3", "--batch-size", "3"])
+
+    assert first.exit_code == 2
+    assert first.stdout == ""
+    assert len(first.stderr.splitlines()) == 1
+    assert first.stderr.startswith("error: ")
+    assert "Traceback" not in first.output
+    assert [wf.storage_backend for wf in _rows_for_workout(workout_id)] == ["db"] * 5
+
+    fail["on"] = False
+    uploads.clear()
+    second = runner.invoke(app, ["files", "migrate-to-s3", "--batch-size", "3"])
+
+    assert second.exit_code == 0, second.output
+    assert second.stdout.splitlines() == ["migrated=5 skipped=0 missing=0 failed=0"]
+    assert uploads == payloads
+    client = _s3_client(test_config)
+    for wf, data in zip(_rows_for_workout(workout_id), payloads, strict=True):
+        assert wf.storage_backend == "s3"
+        assert wf.storage_key == _s3_key(data)
+        assert client.get_object(Bucket=s3_bucket, Key=wf.storage_key)["Body"].read() == data
