@@ -67,7 +67,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    but always writes through `S3FitFileStorage` directly. It processes keyset-
    paginated batches, verifies each object's size and SHA-256 before flipping its
    row, and commits once per batch so an interrupted run can resume. `--dry-run`
-   only counts eligible rows; legacy `data/` files remain on disk.
+   only counts eligible rows; legacy `data/` files remain on disk. It takes no
+   row locks, so `sync` should be stopped while it runs: a concurrent re-sync of
+   the same row can be overwritten.
 6. **Migrations** run from the repo-root `alembic.ini`, with the URL taken from
    `Settings`. If any pending revision's `upgrade()` is still a stub, the whole
    upgrade aborts before anything is applied; the API warns and starts on the old
