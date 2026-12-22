@@ -26,6 +26,10 @@ Consequences).
 | [0007 · 2026-12-21: Refuse unfinished migrations](2026-12-21-refuse-unfinished-migrations.md) | One stub `upgrade()` aborts the whole pending upgrade, so nothing is stamped.                            |
 | [0008 · 2026-12-21: Keycloak OIDC and API keys](2026-12-21-keycloak-oidc-and-api-keys.md)   | Keycloak owns identities and tokens for browser login, plus local argon2-hashed API keys for scripts.     |
 
+Historical production-migration notes, including the password-hash findings, are
+available with `git show afd0394:docs/proposals/keycloak-migration.md`; consult
+them before migrating non-dev data.
+
 ## Add an ADR
 
 Add an ADR only for a major, cross-cutting decision or durable engineering

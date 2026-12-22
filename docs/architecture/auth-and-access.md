@@ -126,6 +126,12 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
 - **A missing introspection endpoint fails closed.** `token_is_active` returns
   `False` when discovery does not advertise `introspection_endpoint`, so a
   misconfigured identity provider rejects tokens instead of accepting them.
+- **Internal discovery still needs selected URL rewrites.** With
+  `KC_HOSTNAME_BACKCHANNEL_DYNAMIC=true`, only the token, userinfo, introspection
+  and JWKS endpoints follow the internal host; `authorization_endpoint`,
+  `revocation_endpoint` and `end_session_endpoint` stay public, so the
+  `configuration.py` rewrite is still needed for revocation and logout in a
+  container.
 - **An ID or refresh token is never accepted as a bearer.** RS256 is pinned, the
   audience is verified against the client id, and `typ` must be `Bearer`.
 - **`users.email` comes from the IDP and is not re-validated on read** (dev setups
@@ -138,6 +144,23 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   ([ADR 0008](../adr/2026-12-21-keycloak-oidc-and-api-keys.md)):** one server owns
   identities, reset and lockout, and per-request introspection makes revocation
   immediate instead of waiting for expiry.
+- **Realm import, not Admin REST `POST /users`, preserves a supplied user `id`:**
+  import honours the id; the Admin REST call ignores it, so existing ids must be
+  imported rather than created through that endpoint.
+- **The realm Audience mapper must name `trainhard-local` itself:** since Keycloak
+  26.6.2, introspection returns `{"active": false}` unless the introspecting client
+  is in `aud`; a separate `trainhard-api` audience would 401 every authenticated
+  request.
+- **Do not request `offline_access`:** an offline refresh token outlives the SSO
+  session (`offlineSessionIdleTimeout`, 30 days), so a session ended elsewhere (the
+  account console, the admin API, or SSO expiry) does not end the app's cookie. The
+  realm does not offer the scope, so requesting it fails with `invalid_scope`. When
+  re-testing it, run login and code exchange back to back: a fresh `offline_access`
+  login deletes the online session at code exchange, and an intervening request
+  changes the result.
+- **Logout uses Keycloak's legacy refresh-token endpoint:** if a Keycloak upgrade
+  removes it, the fallback is RP-initiated logout with `id_token_hint`, which needs
+  an ID-token cookie and a UI redirect.
 - **Invitations by link instead of emailed self-service:** there is no mail
   infrastructure, and an invite-driven deployment is what coaches actually need.
 - **Fernet for the stored upstream credentials instead of a KMS or plaintext:**
