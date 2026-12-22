@@ -266,7 +266,7 @@ The reset is to drop the realm's volume and start again; with the stack folded i
 `trainhard-dev` that is `pixi run down`, then
 `docker volume rm trainhard-dev_keycloak-postgres-data`, then `pixi run up`. It
 re-imports the file and keeps the fixed user id. See
-[`docs/README.md`](../../README.md).
+[`docs/README.md`](../README.md).
 
 ## What I could not verify
 

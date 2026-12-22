@@ -64,9 +64,12 @@ docker exec trainhard-dev-db-1 psql -U postgres -d trainhard \
   -c "DELETE FROM users WHERE email = 'dev@trainhard.local';"
 ```
 
-The foreign keys cascade or set null, so that row's API keys and coach links go
-and any workspace it owned becomes unowned. `pixi run clean` also works, but it
-wipes all local data.
+Deleting that row also deletes the stored TrainingPeaks cookie (a column on
+`users`), its API keys, the coach links and the invitations it sent, so you must
+reconnect TrainingPeaks at `/coach/profile` after logging in again. A workspace
+it owned is **not** handed to the new dev user — that is a different row — so the
+workspace is left orphaned and unreachable, not restored. `pixi run clean` also
+works, but it wipes all local data.
 
 **The Keycloak PoC stack from PR #17.** If you ran the standalone
 `trainhard-keycloak` project, remove it before `pixi run up`; it binds the same
