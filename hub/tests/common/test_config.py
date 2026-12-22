@@ -1,6 +1,29 @@
 from __future__ import annotations
 
+import os
+import shutil
+from pathlib import Path
+
+from trainhard_hub.common import config as config_module
 from trainhard_hub.common.config import Settings, reset_settings_cache
+
+REAL_HUB_DIR = Path(config_module.__file__).resolve().parents[3]
+
+
+def test_sample_copy_keeps_local_values(monkeypatch, tmp_path) -> None:
+    """Copying the sample over `config.local.toml` must change no effective setting."""
+    for key in [key for key in os.environ if key.startswith("TRAINHARD")]:
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("TRAINHARD__ENV", "local")
+    monkeypatch.setattr(config_module, "_HUB_DIR", tmp_path)
+    shutil.copy(REAL_HUB_DIR / "config.local.toml", tmp_path / "config.local.toml")
+
+    reset_settings_cache()
+    local_only = Settings.load()
+
+    shutil.copy(REAL_HUB_DIR / "config.sample.toml", tmp_path / "config.toml")
+    reset_settings_cache()
+    assert Settings.load() == local_only
 
 
 def test_env_overrides_toml(monkeypatch, tmp_path) -> None:
