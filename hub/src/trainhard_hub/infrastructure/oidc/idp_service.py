@@ -121,32 +121,41 @@ def get_authorization_url(
 def exchange_code_for_token(
     settings: Settings, *, code: str, redirect_uri: str, code_verifier: str
 ) -> OAuthToken:
-    oidc = fetch_oidc_config(settings)
-    with httpx.Client(timeout=15.0) as client:
-        response = client.post(
-            oidc.token_endpoint,
-            data={
-                "grant_type": "authorization_code",
-                "code": code,
-                "redirect_uri": redirect_uri,
-                "code_verifier": code_verifier,
-            },
-            headers=_basic_auth_headers(settings),
-        )
+    try:
+        oidc = fetch_oidc_config(settings)
+        with httpx.Client(timeout=15.0) as client:
+            response = client.post(
+                oidc.token_endpoint,
+                data={
+                    "grant_type": "authorization_code",
+                    "code": code,
+                    "redirect_uri": redirect_uri,
+                    "code_verifier": code_verifier,
+                },
+                headers=_basic_auth_headers(settings),
+            )
         _raise_for_token_error(response, "Token exchange failed")
         return _token_from_response(response)
+    except httpx.RequestError as exc:
+        log.warning("Token exchange failed: %s", exc)
+        raise TokenExchangeError("Token exchange failed") from exc
 
 
 def refresh_access_token(settings: Settings, *, refresh_token: str) -> OAuthToken:
-    oidc = fetch_oidc_config(settings)
-    with httpx.Client(timeout=15.0) as client:
-        response = client.post(
-            oidc.token_endpoint,
-            data={"grant_type": "refresh_token", "refresh_token": refresh_token},
-            headers=_basic_auth_headers(settings),
-        )
+    try:
+        oidc = fetch_oidc_config(settings)
+        with httpx.Client(timeout=15.0) as client:
+            response = client.post(
+                oidc.token_endpoint,
+                data={"grant_type": "refresh_token", "refresh_token": refresh_token},
+                headers=_basic_auth_headers(settings),
+            )
         _raise_for_token_error(response, "Token refresh failed")
         return _token_from_response(response)
+    except httpx.RequestError as exc:
+        # An unreachable or timed-out provider is retryable, so it must not read as a dead session.
+        log.warning("Token refresh failed: %s", exc)
+        raise TokenExchangeError("Token refresh failed") from exc
 
 
 def revoke_token(settings: Settings, *, token: str) -> None:

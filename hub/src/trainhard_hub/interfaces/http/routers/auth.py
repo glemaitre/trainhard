@@ -72,6 +72,17 @@ def clear_auth_cookies(response: Response) -> None:
     response.delete_cookie("refresh_token", path="/")
 
 
+def _token_failure(exc: TokenExchangeError, *, clear_cookies: bool = False) -> JSONResponse:
+    """A rejected grant is a dead session (401); any other provider failure is retryable (503)."""
+    response = JSONResponse(
+        status_code=401 if exc.invalid_grant else 503,
+        content={"detail": str(exc)},
+    )
+    if clear_cookies and exc.invalid_grant:
+        clear_auth_cookies(response)
+    return response
+
+
 def _safe_success_uri(settings: Settings, success_uri: str | None) -> str:
     fallback = settings.ui_url.rstrip("/") + "/"
     if not success_uri:
@@ -150,7 +161,7 @@ def oauth_callback(
             if invitation is not None:
                 accept_invitation(session, invitation=invitation, user=user)
     except TokenExchangeError as exc:
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
+        return _token_failure(exc)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -165,15 +176,16 @@ def oauth_refresh(
     request: Request,
     response: Response,
     settings: Annotated[Settings, Depends(get_settings)],
-) -> RefreshOut:
+) -> Response | RefreshOut:
     refresh = request.cookies.get("refresh_token")
     if not refresh:
         raise HTTPException(status_code=401, detail="Missing refresh token")
     try:
         token = refresh_access_token(settings, refresh_token=refresh)
     except TokenExchangeError as exc:
-        clear_auth_cookies(response)
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
+        # The injected response is discarded when an exception propagates, so the
+        # deletion headers must ride on the response that is actually returned.
+        return _token_failure(exc, clear_cookies=True)
     set_auth_cookies(settings, response, token.access_token, token.refresh_token or refresh)
     expires_at = token.expires_at.isoformat() if token.expires_at else None
     return RefreshOut(expires_at=expires_at)

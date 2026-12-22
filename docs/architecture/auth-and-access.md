@@ -98,12 +98,24 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   client (the account console) shares it, so the order matters.
 - **The automatic 401 logout ends the SSO session too.** Deliberate, not a side
   effect: after the UI refresh change `fetchAuthed` reaches logout only when the
-  refresh is rejected or the retried request is still refused. That normally means
+  refresh answers 401 or the retried request is still refused. That normally means
   the session is gone — the earlier guard keyed off decoding the access token, which
-  skipped the session end exactly when that token had expired — but a provider
-  outage, an unreachable introspection endpoint or a JWKS miss on a cold cache, can
-  also refuse the retried request while the SSO session is still valid, and then the
-  automatic logout ends a live session.
+  skipped the session end exactly when that token had expired — but an unreachable
+  introspection endpoint or a JWKS miss on a cold cache can also refuse the retried
+  request while the SSO session is still valid, and then the automatic logout ends a
+  live session.
+- **A refresh answers 401 only for `invalid_grant`, and the 401 clears the cookies
+  on the response it returns.** An expired, revoked or reused refresh token is a
+  401 with both auth cookies deleted, because Keycloak rotates refresh tokens and
+  reports reuse detection as `invalid_grant`. Every other provider failure — a 5xx,
+  a non-`invalid_grant` 4xx such as `invalid_client`, a timeout, an unreachable
+  Keycloak — is a 503 that keeps the cookies, because only the first means the
+  session is dead while the rest are worth retrying. The deletions must ride on the
+  returned `JSONResponse`: FastAPI builds a new response for a raised
+  `HTTPException` and discards the injected `Response`, so
+  `clear_auth_cookies(Response)` followed by a raise sends no `Set-Cookie` at all.
+  `/api/auth/callback` splits its code exchange the same way: a bad or replayed
+  code is a 401, an outage during the exchange is a 503.
 - **OAuth state is single-use, and the consumption is durable before anything can
   raise.** `pop_oauth_state` commits the delete itself, because every callback path
   after it can raise (`Missing PKCE verifier`, a failed exchange) and
