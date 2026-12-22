@@ -25,7 +25,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   and shared authorization helpers), `routers/` (11 routers).
 - **`interfaces/cli/app.py`:** the Typer app — sub-apps `db`, `athletes`,
   `power-curve`, `hr-curve`, `users`, `files` (`migrate-to-db`, `migrate-to-s3`,
-  `gc`), plus `serve` and `sync`.
+  `gc`), plus `serve` and `sync`. Its top-level `TyperGroup` subclass maps an
+  unreachable Postgres to the one-line error contract for every command.
 - **`sdk.py`:** the HTTP-only notebook client (`Client`, `Ride`,
   `NoFitFileError`). `api.py` and `cli.py` are compatibility shims.
 
@@ -148,7 +149,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   API installs its WARNING handler and applies `Settings.log_level`; `-v` has
   no effect in the worker. Uvicorn keeps its own handlers in every API path.
 - **CLI errors are one line.** Print `error: …` and exit 2; never let a
-  `RuntimeError` or `httpx` transport error reach the user as a traceback.
+  `RuntimeError`, `httpx` transport error, or a Postgres connection failure
+  (`sqlalchemy.exc.OperationalError`) reach the user as a traceback. The Postgres
+  failure names the configured host:port and never the URL or the password.
   TrainingPeaks and Polar client failures use the same path. Messages collapse
   whitespace and exclude upstream response bodies. `-v` logs the traceback at
   DEBUG before printing the one-line error.
