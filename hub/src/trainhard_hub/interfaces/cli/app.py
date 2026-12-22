@@ -323,12 +323,29 @@ def files_gc(
     delete: bool = typer.Option(
         False, "--delete", help="Delete eligible objects; without it the command only reports"
     ),
+    force: bool = typer.Option(
+        False,
+        "--force",
+        help="Allow --delete when no workout_files row references any S3 object",
+    ),
 ) -> None:
     """Delete S3 objects under activity-files/ that no workout_files row references.
 
     A dry run unless --delete is passed. Objects younger than --min-age hours are
-    kept, so an in-flight upload is never removed.
+    kept. If no row references any object, --delete is refused unless --force is
+    passed, so an empty or misconfigured database cannot empty the bucket.
     """
+
+    def referenced_for(keys: list[str]) -> set[str]:
+        with session_scope() as session:
+            return set(
+                session.scalars(
+                    select(WorkoutFile.storage_key)
+                    .where(WorkoutFile.storage_key.in_(keys))
+                    .distinct()
+                )
+            )
+
     try:
         init_schema()
         settings = Settings.load()
@@ -340,10 +357,15 @@ def files_gc(
                     .distinct()
                 )
             )
+        if delete and not referenced and not force:
+            raise RuntimeError(
+                "no workout_files row references an S3 object; refusing --delete without --force"
+            )
         stats = gc_activity_files(
             S3FitFileStorage(settings).client,
             settings.storage.bucket,
             referenced,
+            referenced_for,
             min_age_hours=min_age,
             delete=delete,
         )

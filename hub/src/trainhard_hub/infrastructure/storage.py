@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Protocol
@@ -19,10 +20,22 @@ _MISSING_OBJECT_CODES = {"NoSuchKey", "404"}
 _ACTIVITY_FILES_PREFIX = "activity-files/"
 
 
+def _object_is_older_than(client: BaseClient, bucket: str, key: str, cutoff: datetime) -> bool:
+    """Re-read ``LastModified``; a concurrent 404 means there is nothing to delete."""
+    try:
+        head = client.head_object(Bucket=bucket, Key=key)
+    except ClientError as exc:
+        if exc.response.get("Error", {}).get("Code") in _MISSING_OBJECT_CODES:
+            return False
+        raise
+    return head["LastModified"] < cutoff
+
+
 def gc_activity_files(
     client: BaseClient,
     bucket: str,
     referenced_keys: set[str],
+    referenced_for: Callable[[list[str]], set[str]],
     *,
     min_age_hours: int,
     delete: bool = False,
@@ -30,9 +43,11 @@ def gc_activity_files(
 ) -> dict[str, int]:
     """Count or delete objects under ``activity-files/`` that no row references.
 
-    Objects younger than ``min_age_hours`` survive, so an in-flight upload is never
-    removed. One page is listed at a time: a page holds at most 1000 objects, the
-    ``delete_objects`` limit.
+    Per page, candidates are re-queried in the database and HEADead, so an object
+    re-uploaded after the listing is kept. Objects younger than ``min_age_hours``
+    are kept. One page is listed at a time: a page holds at most 1000 objects, the
+    ``delete_objects`` limit. ``referenced_for`` is the CLI's per-page database
+    lookup for exactly the candidate keys.
     """
     cutoff = (now or datetime.now(UTC)) - timedelta(hours=min_age_hours)
     stats = {"count": 0, "bytes": 0}
@@ -47,9 +62,19 @@ def gc_activity_files(
             for obj in page.get("Contents", [])
             if obj["Key"] not in referenced_keys and obj["LastModified"] < cutoff
         ]
+        if candidates:
+            keys = [obj["Key"] for obj in candidates]
+            now_referenced = referenced_for(keys)
+            candidates = [obj for obj in candidates if obj["Key"] not in now_referenced]
+            candidates = [
+                obj
+                for obj in candidates
+                if _object_is_older_than(client, bucket, obj["Key"], cutoff)
+            ]
         stats["count"] += len(candidates)
         stats["bytes"] += sum(obj["Size"] for obj in candidates)
         if delete and candidates:
+            # An upload that completes between this HEAD and delete_objects is still removed.
             response = client.delete_objects(
                 Bucket=bucket, Delete={"Objects": [{"Key": obj["Key"]} for obj in candidates]}
             )
