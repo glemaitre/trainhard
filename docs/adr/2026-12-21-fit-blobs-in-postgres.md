@@ -1,6 +1,6 @@
 # 0002. FIT blobs in Postgres
 
-Status: Accepted
+Status: Superseded by 2026-12-22-activity-files-in-s3.md
 
 ## Context
 

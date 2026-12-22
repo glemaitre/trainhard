@@ -19,9 +19,10 @@ READMEs and `trainhard/doc/` stay the human-facing setup and API reference.
                                         ├─ interfaces/cli   typer app (`trainhard`)
                                         ├─ domain           identity, invitations, athletes,
                                         │                   planning, workouts, ingest
-                                        └─ infrastructure   Postgres ORM + Alembic, BYTEA
-                                                            FIT storage, TrainingPeaks,
-                                                            Polar, Keycloak OIDC, Fernet
+                                        └─ infrastructure   Postgres ORM + Alembic, FIT
+                                                            storage (BYTEA or S3),
+                                                            TrainingPeaks, Polar,
+                                                            Keycloak OIDC, Fernet
                                         │
         Postgres :5435 ◀────────────────┘──▶ tpapi.trainingpeaks.com · Polar AccessLink
                                         │
@@ -60,9 +61,9 @@ are folded into the affected map and then deleted once implemented. See
 3. Workouts in the window are listed, their details fetched in batches of eight,
    and each workout stub is upserted by `workout_id`.
 4. Every FIT/GPX file is downloaded and written through `get_fit_storage()`
-   (Postgres BYTEA by default, S3 when `[storage] backend = "s3"`) and parsed by
-   the library into a `rides` row with laps, power/HR curve histograms, and
-   aligned detected laps.
+   (S3 in local development, otherwise the `db` code default) and parsed by the
+   library into a `rides` row with laps, power/HR curve histograms, and aligned
+   detected laps.
 5. Same-day 1:1 plan links happen automatically; ambiguous days are reported
    instead of guessed.
 6. Workspaces linked to Polar then ingest sleep, Nightly Recharge, and daily
@@ -170,6 +171,13 @@ with an autouse fixture. Reuse the fixtures (`client`, `session`, `test_config`,
 **no test reaches the network**. Tests marked `keycloak` need the local Keycloak stack.
 Prefer `pytest -k …` while iterating; run the full suite before a PR.
 
+**The suite keeps the `db` write backend.** `hub/tests/conftest.py` sets no
+`TRAINHARD__STORAGE__BACKEND`, so the hub suite runs on the code default and stays
+runnable against Postgres alone. The S3 write path is covered by the integration
+tests that talk to Silo directly
+([`../hub/tests/infrastructure/test_storage.py`](../hub/tests/infrastructure/test_storage.py)),
+which skip only when the endpoint is unreachable.
+
 **A skip is not a pass.** The `engine` fixture skips the whole DB-backed suite
 when Postgres is unreachable *or* when migrations cannot be applied — including a
 pending stub revision. CI does not fail on skips, so check the skip count before
@@ -242,13 +250,23 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   and the missing column surfaces as a runtime error rather than a startup failure.
   CLI commands that call `init_schema()` fail outright with `EmptyUpgradeError`
   ([ADR 0007](adr/2026-12-21-refuse-unfinished-migrations.md)).
-- **Object storage is opt-in and incomplete.** `S3FitFileStorage` works behind
-  `[storage] backend = "s3"`, but `db` remains the default. `files migrate-to-s3`
-  copies existing rows after verifying their objects; `files gc` is the only
-  command that removes unreferenced objects, only after the grace period, and
-  only under the `activity-files/` prefix. Do not run it while `sync` or
-  `files migrate-to-s3` is writing. `delete()` clears row fields and leaves the
-  object in the bucket.
+- **S3 is the local-development default, not the code default.**
+  `hub/config.local.toml` sets `[storage] backend = "s3"`, so a fresh dev checkout
+  writes new files to Silo, while the code-level default in
+  `common/config.py` stays `db` for any environment whose config omits the key.
+  Reads always follow the row's `storage_backend`, so `db`, `file` and `s3` rows
+  coexist until every environment has migrated. The hub suite keeps the `db`
+  default (see Tests above).
+- **Orphaned objects wait for `files gc`.** Upload happens before the row commit
+  and `delete()` never removes an object, so unreferenced objects accumulate in
+  the bucket; only `files gc` removes them, only under the `activity-files/`
+  prefix, and only after the `--min-age` grace period (default 24 h). It is a dry
+  run by default. Do not run `--delete` while `sync` or `files migrate-to-s3` is
+  writing: gc decides from a listing, and a concurrent re-upload of the same key
+  can be removed.
+- **A backup now covers two stores: Postgres and the bucket.** `pg_dump` no
+  longer contains the activity files, and dropping the Postgres volume leaves the
+  objects in place. A restore needs both, and the two must be kept consistent.
 - **Bump the curve contract carefully.** `DURATIONS_S` and the power/HR bin edges
   are baked into stored `histogram` columns; changing them invalidates existing
   rows and needs a backfill.

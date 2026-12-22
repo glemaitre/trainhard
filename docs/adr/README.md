@@ -18,13 +18,14 @@ Consequences).
 | ADR                                                                                     | Summary                                                                                                   |
 | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | [0001 · 2026-12-21: Library/hub boundary](2026-12-21-library-hub-boundary.md)              | `trainhard` stays a standalone 3-dependency library; the hub depends on it, never the reverse.              |
-| [0002 · 2026-12-21: FIT blobs in Postgres](2026-12-21-fit-blobs-in-postgres.md)            | Keep FIT/GPX bytes as one BYTEA per file; never expand per-second samples into rows.                       |
+| [0002 · 2026-12-21: FIT blobs in Postgres](2026-12-21-fit-blobs-in-postgres.md)            | Superseded by 0009. Keep FIT/GPX bytes as one BYTEA per file; never expand per-second samples into rows.   |
 | [0003 · 2026-12-21: Per-ride curve histograms](2026-12-21-per-ride-histogram-curves.md)     | Store a binned histogram per ride and duration so a range aggregates by summing bins.                      |
 | [0004 · 2026-12-21: TrainingPeaks cookie → bearer](2026-12-21-trainingpeaks-cookie-to-bearer-auth.md) | The coach's browser cookie is the only long-lived TP credential; exchange it for a short-lived token. |
 | [0005 · 2026-12-21: Ory OIDC and API keys](2026-12-21-ory-oidc-and-api-keys.md)            | Superseded by 0008. Hydra/Kratos for browser login, plus local argon2-hashed API keys for scripts.         |
 | [0006 · 2026-12-21: Date-effective thresholds](2026-12-21-date-effective-threshold-history.md) | FTP/MAP/HRmax are a dated history; the athlete row holds only a cache of the latest event.                 |
 | [0007 · 2026-12-21: Refuse unfinished migrations](2026-12-21-refuse-unfinished-migrations.md) | One stub `upgrade()` aborts the whole pending upgrade, so nothing is stamped.                            |
 | [0008 · 2026-12-21: Keycloak OIDC and API keys](2026-12-21-keycloak-oidc-and-api-keys.md)   | Keycloak owns identities and tokens for browser login, plus local argon2-hashed API keys for scripts.     |
+| [0009 · 2026-12-22: Activity files in S3](2026-12-22-activity-files-in-s3.md)               | Move FIT/GPX bytes to S3-compatible object storage; content-addressed keys, cleanup by `files gc`.        |
 
 Historical production-migration notes, including the password-hash findings, are
 available with `git show afd0394:docs/proposals/keycloak-migration.md`; consult

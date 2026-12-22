@@ -11,6 +11,7 @@ port = 5435
 name = "trainhard"
 
 [storage]
+backend = "s3"
 endpoint_url = "http://localhost:9000"
 bucket = "trainhard-activity-files"
 access_key = "trainhard"
