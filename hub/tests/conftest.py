@@ -26,6 +26,11 @@ os.environ["TRAINHARD__API_URL"] = "http://localhost:8000"
 os.environ["TRAINHARD__UI_URL"] = "http://localhost:5173"
 os.environ["TRAINHARD__POLAR__CLIENT_ID"] = "test-polar-client"
 os.environ["TRAINHARD__POLAR__CLIENT_SECRET"] = "test-polar-secret"
+os.environ.setdefault("TRAINHARD__STORAGE__ENDPOINT_URL", "http://localhost:9000")
+os.environ.setdefault("TRAINHARD__STORAGE__REGION", "us-east-1")
+os.environ.setdefault("TRAINHARD__STORAGE__BUCKET", "trainhard-activity-files-test")
+os.environ.setdefault("TRAINHARD__STORAGE__ACCESS_KEY", "trainhard")
+os.environ.setdefault("TRAINHARD__STORAGE__SECRET_KEY", "trainhard-dev")
 
 from trainhard_hub.common.config import Settings, reset_settings_cache  # noqa: E402
 from trainhard_hub.domain.identity.api_keys import create_api_key  # noqa: E402
@@ -87,6 +92,29 @@ def engine(test_config: Settings) -> Iterator[Engine]:
     eng = get_engine(test_config)
     yield eng
     reset_engine()
+
+
+@pytest.fixture(scope="session")
+def s3_bucket(test_config: Settings) -> str:
+    import boto3
+    from botocore.config import Config
+
+    storage = test_config.storage
+    client = boto3.client(
+        "s3",
+        endpoint_url=storage.endpoint_url,
+        region_name=storage.region,
+        aws_access_key_id=storage.access_key.get_secret_value(),
+        aws_secret_access_key=storage.secret_key.get_secret_value(),
+        config=Config(s3={"addressing_style": "path"}),
+    )
+    try:
+        client.list_buckets()
+    except Exception as exc:
+        pytest.skip(f"S3 endpoint not available: {exc}")
+    # A reachable endpoint with a missing bucket is a broken test setup, not a skip.
+    client.head_bucket(Bucket=storage.bucket)
+    return storage.bucket
 
 
 @pytest.fixture()

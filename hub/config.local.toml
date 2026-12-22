@@ -10,6 +10,12 @@ host = "localhost"
 port = 5435
 name = "trainhard"
 
+[storage]
+endpoint_url = "http://localhost:9000"
+bucket = "trainhard-activity-files"
+access_key = "trainhard"
+secret_key = "trainhard-dev"
+
 [idp]
 base_url = "http://localhost:9090/realms/trainhard"
 client_id = "trainhard-local"

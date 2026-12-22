@@ -363,7 +363,7 @@ def backfill_power_curves(
 ) -> dict[str, int]:
     """Recompute power-curve histograms for already-synced rides.
 
-    Iterates rides that have a FIT blob (DB or legacy disk); if `force` is False,
+    Iterates rides that have a FIT blob (DB, legacy disk or S3); if `force` is False,
     skips rides that already have power-curve rows. Returns counts.
     """
     stats = {"considered": 0, "computed": 0, "skipped": 0, "missing": 0}

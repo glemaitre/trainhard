@@ -374,6 +374,7 @@ class WorkoutFile(Base):
     file_id: Mapped[str] = mapped_column(String(80))
     file_name: Mapped[str | None] = mapped_column(String(255))
     file_path: Mapped[str | None] = mapped_column(Text)
+    storage_key: Mapped[str | None] = mapped_column(Text)
     content: Mapped[bytes | None] = mapped_column(LargeBinary)
     storage_backend: Mapped[str] = mapped_column(String(16), default="db", server_default="db")
     content_type: Mapped[str | None] = mapped_column(String(120))

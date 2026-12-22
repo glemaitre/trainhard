@@ -33,6 +33,17 @@ class DatabaseConfig(FrozenBaseModel):
     name: str = "trainhard"
 
 
+class StorageConfiguration(FrozenBaseModel):
+    """Where workout-file bytes live. `db` is the default; `s3` is any S3-compatible service."""
+
+    backend: Literal["db", "s3"] = "db"
+    endpoint_url: str = ""
+    region: str = "us-east-1"
+    bucket: str = ""
+    access_key: SecretStr = SecretStr("")
+    secret_key: SecretStr = SecretStr("")
+
+
 class IdentityProviderConfiguration(FrozenBaseModel):
     """Keycloak OIDC endpoints.
 
@@ -90,6 +101,7 @@ class Settings(BaseSettings):
     api_url: str = "http://localhost:8000"
     data_dir: Path = Field(default_factory=lambda: Path("./data").resolve())
     db: DatabaseConfig = DatabaseConfig()
+    storage: StorageConfiguration = StorageConfiguration()
     idp: IdentityProviderConfiguration = IdentityProviderConfiguration()
     cookie: CookiePolicy = CookiePolicy()
     cors: CorsConfiguration = CorsConfiguration()
