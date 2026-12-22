@@ -12,7 +12,7 @@ The **library** has no FastAPI, database, or TrainingPeaks dependency. Install i
 
 The **hub** pulls TrainingPeaks athletes' workouts and recorded files into local PostgreSQL for offline analysis. It uses `trainhard` to parse FIT/GPX and to compute ride statistics. The product CLI is still named `trainhard` (`pixi run trainhard …`); that entry point lives in `trainhard_hub`.
 
-Local development runs **supporting services in Docker Compose** (app Postgres, Mailpit, and Keycloak, which owns identities and issues tokens). The API and Vue app run on the host with pixi.
+Local development runs **supporting services in Docker Compose** (app Postgres, Mailpit, Keycloak, which owns identities and issues tokens, and Silo for S3-compatible object storage). The API and Vue app run on the host with pixi.
 
 ## Library (`trainhard`)
 
@@ -95,7 +95,7 @@ docker volume rm trainhard-dev_ory-postgres-data
 ## Daily usage (hub)
 
 ```bash
-# Start supporting containers (Postgres :5435, Keycloak :9090, Mailpit :8025)
+# Start supporting containers (Postgres :5435, Keycloak :9090, Mailpit :8025, S3 :9000, S3 console :9001)
 pixi run up
 
 # Start the API and UI on the host

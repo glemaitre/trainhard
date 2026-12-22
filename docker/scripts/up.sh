@@ -14,11 +14,20 @@ dump_container_diagnostics() {
   "${COMPOSE[@]}" logs --tail 50 >&2 2>/dev/null || true
 }
 
+# Run a one-shot service to completion, failing when it exits nonzero.
+wait_for_container_success() {
+  "${COMPOSE[@]}" run --rm "$1"
+}
+
 # 300 s covers the Keycloak JVM start and realm import (~50 s to healthy).
-if ! "${COMPOSE[@]}" up -d --wait --wait-timeout 300 db mail keycloak-db keycloak; then
+if ! "${COMPOSE[@]}" up -d --wait --wait-timeout 300 db mail keycloak-db keycloak storage; then
   dump_container_diagnostics
   exit 1
 fi
-echo "Dev stack is up. Postgres: localhost:${TH_DB_PORT:-5435}  Keycloak: http://localhost:${TH_KEYCLOAK_PORT:-9090}  Mailpit: :${TH_MAIL_UI_PORT:-8025}"
+if ! wait_for_container_success storage-setup; then
+  dump_container_diagnostics
+  exit 1
+fi
+echo "Dev stack is up. Postgres: localhost:${TH_DB_PORT:-5435}  Keycloak: http://localhost:${TH_KEYCLOAK_PORT:-9090}  Mailpit: :${TH_MAIL_UI_PORT:-8025}  S3: http://localhost:${TH_S3_PORT:-9000}  S3 console: http://localhost:${TH_S3_CONSOLE_PORT:-9001} (trainhard / trainhard-dev)"
 echo "Log in as dev@trainhard.local / dev-password (realm trainhard)."
 echo "Start the app on the host with: pixi run api    and    pixi run ui"
