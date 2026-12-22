@@ -10,13 +10,18 @@ catalog.
 from __future__ import annotations
 
 import gzip
+import math
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import numpy as np
 
-from trainhard_hub.domain.workouts.templates import BlockLayout, expand_block_layout
+from trainhard_hub.domain.workouts.templates import (
+    BlockLayout,
+    CadenceTarget,
+    expand_block_layout,
+)
 
 __all__ = ["ProfileName", "RideProfile", "generate_gpx"]
 
@@ -75,7 +80,37 @@ class RideProfile:
     include_heart_rate: bool = True
 
 
-def _interval_power(profile: RideProfile) -> np.ndarray:
+def _lead_in(first_watts: float, ftp: float, lead_in_s: int) -> np.ndarray:
+    """Warm-up ramping to 60% of the first step, then holding, so it has an edge."""
+    if lead_in_s <= 0:
+        return np.array([], dtype=np.float64)
+    hold_s = min(60, lead_in_s)
+    hold_watts = 0.6 * first_watts
+    return np.concatenate(
+        [
+            np.linspace(0.45 * ftp, hold_watts, lead_in_s - hold_s, endpoint=False),
+            np.full(hold_s, hold_watts),
+        ]
+    )
+
+
+def _cadence_rpm(cadence: CadenceTarget | None) -> float:
+    """Prescribed rpm, with the field precedence `align.rasterize_expanded_steps` uses."""
+    if cadence is None:
+        return float("nan")
+    if cadence.target is not None:
+        return float(cadence.target)
+    if cadence.min is not None and cadence.max is not None:
+        return 0.5 * (cadence.min + cadence.max)
+    if cadence.min is not None:
+        return float(cadence.min)
+    if cadence.max is not None:
+        return float(cadence.max)
+    return float("nan")
+
+
+def _interval_targets(profile: RideProfile) -> tuple[np.ndarray, np.ndarray]:
+    """Power target and prescribed-cadence target (NaN outside a cadence step)."""
     if profile.block_layout is None:
         raise ValueError("the intervals profile needs a block_layout")
     ftp = profile.ftp_watts
@@ -88,19 +123,25 @@ def _interval_power(profile: RideProfile) -> np.ndarray:
         )
     fallback = ftp * _BASE_INTENSITY["endurance"]
     watts: list[float] = []
+    cadence = np.full(profile.duration_s, np.nan)
+    cursor = profile.lead_in_s
     for step in steps:
         if step.resolved_watts is None and step.power.basis == "map":
             raise ValueError("the block layout targets MAP but map_watts is None")
         watts.append(step.resolved_watts if step.resolved_watts is not None else fallback)
+        rpm = _cadence_rpm(step.cadence)
+        if not math.isnan(rpm):
+            cadence[cursor : cursor + step.duration_s] = rpm
+        cursor += step.duration_s
     first = watts[0] if watts else fallback
     planned = np.concatenate(
-        [np.linspace(0.45 * ftp, first, profile.lead_in_s, endpoint=False)]
+        [_lead_in(first, ftp, profile.lead_in_s)]
         + [np.full(step.duration_s, watt) for step, watt in zip(steps, watts, strict=True)]
     )
     if planned.size < profile.duration_s:
         tail = np.full(profile.duration_s - planned.size, fallback)
         planned = np.concatenate([planned, tail])
-    return planned[: profile.duration_s]
+    return planned[: profile.duration_s], cadence
 
 
 def _sprint_power(profile: RideProfile) -> np.ndarray:
@@ -112,17 +153,17 @@ def _sprint_power(profile: RideProfile) -> np.ndarray:
     return power
 
 
-def _target_power(profile: RideProfile) -> np.ndarray:
+def _targets(profile: RideProfile) -> tuple[np.ndarray, np.ndarray | None]:
+    """1 Hz power target plus a prescribed cadence target when the layout sets one."""
     if profile.name == "intervals":
-        return _interval_power(profile)
+        return _interval_targets(profile)
     if profile.name == "sprints":
-        return _sprint_power(profile)
-    return np.full(profile.duration_s, _BASE_INTENSITY[profile.name] * profile.ftp_watts)
+        return _sprint_power(profile), None
+    return np.full(profile.duration_s, _BASE_INTENSITY[profile.name] * profile.ftp_watts), None
 
 
-def _power(profile: RideProfile, rng: np.random.Generator) -> np.ndarray:
-    target = _target_power(profile)
-    sigma = max(4.0, 0.05 * profile.ftp_watts)
+def _power(target: np.ndarray, ftp: float, rng: np.random.Generator) -> np.ndarray:
+    sigma = max(4.0, 0.05 * ftp)
     return np.clip(target + rng.normal(0.0, sigma, target.size), 0.0, None)
 
 
@@ -137,9 +178,15 @@ def _heart_rate(power: np.ndarray, ftp: float, rng: np.random.Generator) -> np.n
     return np.clip(np.round(heart_rate), _HR_REST_BPM, 220.0)
 
 
-def _cadence(power: np.ndarray, ftp: float, rng: np.random.Generator) -> np.ndarray:
+def _cadence(
+    power: np.ndarray, ftp: float, target: np.ndarray | None, rng: np.random.Generator
+) -> np.ndarray:
     ratio = np.clip(power / ftp, 0.0, 2.0)
-    cadence = _CADENCE_AT_FTP_RPM + 18.0 * (ratio - 0.7) + rng.normal(0.0, 1.8, power.size)
+    cadence = _CADENCE_AT_FTP_RPM + 18.0 * (ratio - 0.7)
+    if target is not None:
+        prescribed = np.isfinite(target)
+        cadence[prescribed] = target[prescribed]
+    cadence = cadence + rng.normal(0.0, 1.8, power.size)
     return np.clip(np.round(cadence), 45.0, 125.0)
 
 
@@ -194,6 +241,8 @@ def _validate(profile: RideProfile) -> None:
         raise ValueError(f"duration_s must be positive, got {profile.duration_s}")
     if profile.ftp_watts <= 0:
         raise ValueError(f"ftp_watts must be positive, got {profile.ftp_watts}")
+    if profile.lead_in_s < 0:
+        raise ValueError(f"lead_in_s must not be negative, got {profile.lead_in_s}")
 
 
 def generate_gpx(profile: RideProfile, *, start: datetime, seed: int) -> bytes:
@@ -218,6 +267,7 @@ def generate_gpx(profile: RideProfile, *, start: datetime, seed: int) -> bytes:
     if start.tzinfo is None:
         raise ValueError("start must be timezone-aware")
     _validate(profile)
+    power_target, cadence_target = _targets(profile)
     start = start.astimezone(UTC)
     rng = np.random.default_rng(seed)
 
@@ -225,9 +275,9 @@ def generate_gpx(profile: RideProfile, *, start: datetime, seed: int) -> bytes:
     lat, lon = _loop_latlon(profile.duration_s)
     elevation = _elevation(distance_m, rng)
 
-    power = _power(profile, rng)
+    power = _power(power_target, profile.ftp_watts, rng)
     heart_rate = _heart_rate(power, profile.ftp_watts, rng)
-    cadence = _cadence(power, profile.ftp_watts, rng)
+    cadence = _cadence(power, profile.ftp_watts, cadence_target, rng)
     xml = _gpx_xml(
         profile,
         start,

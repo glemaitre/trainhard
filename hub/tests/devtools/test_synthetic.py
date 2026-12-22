@@ -207,6 +207,7 @@ def test_heart_rate_lags_a_power_step() -> None:
         pytest.param(_profile(ftp_watts=0.0), "ftp_watts", id="zero-or-negative-ftp"),
         pytest.param(_profile(ftp_watts=-50.0), "ftp_watts", id="negative-ftp"),
         pytest.param(_profile(duration_s=0), "duration_s", id="zero-duration"),
+        pytest.param(_profile(lead_in_s=-5), "lead_in_s", id="negative-lead-in"),
     ],
 )
 def test_invalid_profile_raises_value_error(profile: RideProfile, match: str) -> None:
