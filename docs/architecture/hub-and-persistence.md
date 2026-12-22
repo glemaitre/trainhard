@@ -79,9 +79,13 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   `planning.saved_route.upsert_from_planned`), so editing those changes what an
   old migration does on a fresh database.
 - **Log through `logging.getLogger(__name__)`**, never the root logger.
-- **Alembic logging preserves existing loggers.** Pass
-  `disable_existing_loggers=False` to `fileConfig` so migrations cannot silence
-  application or uvicorn loggers.
+- **Entry points own logging; `init_schema()` must not touch the root logger.**
+  It passes `configure_logger=False`, so `env.py` calls `fileConfig` with
+  `disable_existing_loggers=False` only for standalone Alembic. The CLI keeps
+  its INFO/DEBUG handler and the existing Alembic migration format. API startup
+  configures a WARNING root handler, applies `Settings.log_level` only to
+  `trainhard_hub`, and keeps `sqlalchemy` at WARNING; uvicorn keeps its own
+  handlers.
 - **CLI errors are one line.** Print `error: …` and exit 2; never let a
   `RuntimeError` reach the user as a traceback.
 - **The SDK stays HTTP-only.** It must not import `domain` or `infrastructure`.

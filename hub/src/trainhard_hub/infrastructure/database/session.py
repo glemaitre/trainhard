@@ -56,5 +56,5 @@ def init_schema() -> None:
     from alembic import command
     from alembic.config import Config
 
-    cfg = Config(str(_REPO_ROOT / "alembic.ini"))
+    cfg = Config(str(_REPO_ROOT / "alembic.ini"), attributes={"configure_logger": False})
     command.upgrade(cfg, "head")

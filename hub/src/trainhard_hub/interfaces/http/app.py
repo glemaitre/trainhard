@@ -28,8 +28,18 @@ from trainhard_hub.interfaces.http.routers import workouts as workouts_router
 log = logging.getLogger(__name__)
 
 
+def _configure_logging(settings: Settings) -> None:
+    logging.basicConfig(
+        level=logging.WARNING,
+        format="%(levelname)s [%(name)s] %(message)s",
+    )
+    logging.getLogger("trainhard_hub").setLevel(settings.log_level)
+    logging.getLogger("sqlalchemy").setLevel(logging.WARNING)
+
+
 @asynccontextmanager
 async def _lifespan(_api: FastAPI) -> AsyncIterator[None]:
+    _configure_logging(Settings.load())
     try:
         init_schema()
     except EmptyUpgradeError as exc:
