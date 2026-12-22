@@ -77,7 +77,8 @@ are folded into the affected map and then deleted once implemented. See
 - `ui/` — Vue 3 + TypeScript + Vite app. Rules: [`../ui/AGENTS.md`](../ui/AGENTS.md).
 - `docker/` — Compose files for app Postgres, Mailpit, Keycloak, and Silo, plus
   the `up.sh` provisioning script and the API/UI container images.
-- `data/` — legacy on-disk FIT root, kept only for `files migrate-to-db`.
+- `data/` — legacy on-disk FIT root, read by `files migrate-to-db` and
+  `files migrate-to-s3`; the S3 migration leaves these files in place.
 - `orca.yaml` — Orca workspace setup, dev tabs, and the per-workspace VM recipe.
 - `pixi.toml` — every task and dependency; `pixi.lock` is authoritative.
 
@@ -242,10 +243,10 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   CLI commands that call `init_schema()` fail outright with `EmptyUpgradeError`
   ([ADR 0007](adr/2026-12-21-refuse-unfinished-migrations.md)).
 - **Object storage is opt-in and incomplete.** `S3FitFileStorage` works behind
-  `[storage] backend = "s3"`, but `db` remains the default and existing rows are
-  not copied yet (#34). `delete()` clears row fields and leaves the object in the
-  bucket; `files gc` is the only command that removes unreferenced objects, and
-  only after the grace period.
+  `[storage] backend = "s3"`, but `db` remains the default. `files migrate-to-s3`
+  copies existing rows after verifying their objects; `files gc` is the only
+  command that removes unreferenced objects, and only after the grace period.
+  `delete()` clears row fields and leaves the object in the bucket.
 - **Bump the curve contract carefully.** `DURATIONS_S` and the power/HR bin edges
   are baked into stored `histogram` columns; changing them invalidates existing
   rows and needs a backfill.

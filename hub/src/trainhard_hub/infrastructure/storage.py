@@ -122,10 +122,14 @@ class S3FitFileStorage:
             )
         return self._client
 
-    def put(self, wf: WorkoutFile, data: bytes) -> None:
+    def upload(self, data: bytes) -> str:
         key = f"activity-files/{hashlib.sha256(data).hexdigest()}"
-        # Upload before the caller's commit: failure leaves an orphan object, never a dangling row.
         self.client.put_object(Bucket=self._storage.bucket, Key=key, Body=data)
+        return key
+
+    def put(self, wf: WorkoutFile, data: bytes) -> None:
+        # Upload before the caller's commit: failure leaves an orphan object, never a dangling row.
+        key = self.upload(data)
         wf.storage_backend = "s3"
         wf.storage_key = key
         wf.content = None
