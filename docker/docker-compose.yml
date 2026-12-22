@@ -47,8 +47,9 @@ services:
       timeout: 5s
       retries: 10
 
-  # One-shot bucket provisioning. `mcli mb --ignore-existing` keeps a re-run a
-  # no-op, so `pixi run up` stays idempotent.
+  # Idempotent bucket provisioning: create only what is missing, because `mcli mb
+  # --ignore-existing` logs "Bucket created successfully" even when it changed
+  # nothing. `$$bucket` reaches the shell as `$bucket`; compose expands one `$`.
   storage-setup:
     image: docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z
     depends_on:
@@ -57,11 +58,16 @@ services:
     environment:
       MC_HOST_storage: "http://trainhard:trainhard-dev@storage:9000"
     command:
-      [
-        "/bin/sh",
-        "-c",
-        "mcli mb --ignore-existing storage/trainhard-activity-files && mcli mb --ignore-existing storage/trainhard-activity-files-test",
-      ]
+      - /bin/sh
+      - -c
+      - |
+        for bucket in trainhard-activity-files trainhard-activity-files-test; do
+          if mcli ls "storage/$$bucket" >/dev/null 2>&1; then
+            echo "bucket $$bucket already present"
+          else
+            mcli mb "storage/$$bucket" >/dev/null && echo "created bucket $$bucket" || exit 1
+          fi
+        done
 
 volumes:
   trainhard-postgres-data:
