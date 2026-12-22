@@ -30,5 +30,39 @@ services:
       timeout: 5s
       retries: 5
 
+  storage:
+    image: docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+    command: server /data --console-address :9001
+    ports:
+      - "${TH_S3_PORT:-9000}:9000"
+      - "${TH_S3_CONSOLE_PORT:-9001}:9001"
+    environment:
+      MINIO_ROOT_USER: trainhard
+      MINIO_ROOT_PASSWORD: trainhard-dev
+    volumes:
+      - trainhard-object-data:/data
+    healthcheck:
+      test: ["CMD", "silo", "healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # One-shot bucket provisioning. `mcli mb --ignore-existing` keeps a re-run a
+  # no-op, so `pixi run up` stays idempotent.
+  storage-setup:
+    image: docker.io/pgsty/silo:RELEASE.2026-12-07T07-00-00Z
+    depends_on:
+      storage:
+        condition: service_healthy
+    environment:
+      MC_HOST_storage: "http://trainhard:trainhard-dev@storage:9000"
+    command:
+      [
+        "/bin/sh",
+        "-c",
+        "mcli mb --ignore-existing storage/trainhard-activity-files && mcli mb --ignore-existing storage/trainhard-activity-files-test",
+      ]
+
 volumes:
   trainhard-postgres-data:
+  trainhard-object-data:

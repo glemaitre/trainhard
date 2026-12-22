@@ -74,8 +74,8 @@ are folded into the affected map and then deleted once implemented. See
 - `trainhard/` — standalone library, import `trainhard`. Rules: [`../trainhard/AGENTS.md`](../trainhard/AGENTS.md).
 - `hub/` — application package, import `trainhard_hub`, CLI `trainhard`. Rules: [`../hub/AGENTS.md`](../hub/AGENTS.md).
 - `ui/` — Vue 3 + TypeScript + Vite app. Rules: [`../ui/AGENTS.md`](../ui/AGENTS.md).
-- `docker/` — Compose files for app Postgres, Mailpit, and Keycloak, plus the
-  `up.sh` provisioning script and the API/UI container images.
+- `docker/` — Compose files for app Postgres, Mailpit, Keycloak, and Silo, plus
+  the `up.sh` provisioning script and the API/UI container images.
 - `data/` — legacy on-disk FIT root, kept only for `files migrate-to-db`.
 - `orca.yaml` — Orca workspace setup, dev tabs, and the per-workspace VM recipe.
 - `pixi.toml` — every task and dependency; `pixi.lock` is authoritative.
@@ -88,7 +88,7 @@ is the source of truth. Do not add a `justfile` or a second task runner.
 | Task                                             | Does                                                                                          |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | `pixi install`                                   | Create the environment (once per worktree; `orca.yaml` does it on setup)                        |
-| `pixi run up` / `down` / `clean`                  | Start / stop / wipe the Compose stack (app Postgres, Mailpit, Keycloak)                        |
+| `pixi run up` / `down` / `clean`                  | Start / stop / wipe the Compose stack (app Postgres, Mailpit, Keycloak, Silo)                  |
 | `pixi run migrate`                                | `python -m trainhard_hub db init` — Alembic to head                                             |
 | `pixi run api`                                    | FastAPI on `127.0.0.1:8000`                                                                     |
 | `pixi run ui` / `ui-build` / `ui-test` / `ui-install` | Vite dev server / production build / vitest / `npm install`                                 |
