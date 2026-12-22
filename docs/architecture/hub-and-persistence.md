@@ -79,9 +79,19 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   `planning.saved_route.upsert_from_planned`), so editing those changes what an
   old migration does on a fresh database.
 - **Log through `logging.getLogger(__name__)`**, never the root logger.
-- **Alembic logging preserves existing loggers.** Pass
-  `disable_existing_loggers=False` to `fileConfig` so migrations cannot silence
-  application or uvicorn loggers.
+- **Entry points own logging; `init_schema()` must not touch the root logger.**
+  It passes `configure_logger=False`, so `env.py` calls `fileConfig` with
+  `disable_existing_loggers=False` only for standalone Alembic, which keeps the
+  `alembic.ini` configuration. `pixi run api` has no root handler yet, so API
+  startup installs a WARNING handler with level and logger names, applies
+  `Settings.log_level` to `trainhard_hub`, and sets
+  `alembic.runtime.migration` to INFO for startup context and applied-migration
+  messages. `trainhard serve` without `--reload` keeps the CLI's root handler
+  and format: INFO applies normally, `-v` selects DEBUG regardless of
+  `Settings.log_level`, and without `-v` the local DEBUG setting is not applied.
+  With `--reload`, uvicorn spawns a fresh worker without that handler, so the
+  API installs its WARNING handler and applies `Settings.log_level`; `-v` has
+  no effect in the worker. Uvicorn keeps its own handlers in every API path.
 - **CLI errors are one line.** Print `error: …` and exit 2; never let a
   `RuntimeError` reach the user as a traceback.
 - **The SDK stays HTTP-only.** It must not import `domain` or `infrastructure`.

@@ -28,8 +28,21 @@ from trainhard_hub.interfaces.http.routers import workouts as workouts_router
 log = logging.getLogger(__name__)
 
 
+def _configure_logging(settings: Settings) -> None:
+    root = logging.getLogger()
+    if root.handlers:
+        return
+    logging.basicConfig(
+        level=logging.WARNING,
+        format="%(levelname)s [%(name)s] %(message)s",
+    )
+    logging.getLogger("trainhard_hub").setLevel(settings.log_level)
+    logging.getLogger("alembic.runtime.migration").setLevel(logging.INFO)
+
+
 @asynccontextmanager
 async def _lifespan(_api: FastAPI) -> AsyncIterator[None]:
+    _configure_logging(Settings.load())
     try:
         init_schema()
     except EmptyUpgradeError as exc:
