@@ -86,10 +86,12 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   startup installs a WARNING handler with level and logger names, applies
   `Settings.log_level` to `trainhard_hub`, and sets
   `alembic.runtime.migration` to INFO for startup context and applied-migration
-  messages. `trainhard serve` already has the CLI's root handler, so API startup
-  leaves logging unchanged: the CLI format and INFO level apply normally, `-v`
-  selects DEBUG regardless of `Settings.log_level`, and without `-v` the local
-  DEBUG setting is not applied. Uvicorn keeps its own handlers in both API paths.
+  messages. `trainhard serve` without `--reload` keeps the CLI's root handler
+  and format: INFO applies normally, `-v` selects DEBUG regardless of
+  `Settings.log_level`, and without `-v` the local DEBUG setting is not applied.
+  With `--reload`, uvicorn spawns a fresh worker without that handler, so the
+  API installs its WARNING handler and applies `Settings.log_level`; `-v` has
+  no effect in the worker. Uvicorn keeps its own handlers in every API path.
 - **CLI errors are one line.** Print `error: …` and exit 2; never let a
   `RuntimeError` reach the user as a traceback.
 - **The SDK stays HTTP-only.** It must not import `domain` or `infrastructure`.
