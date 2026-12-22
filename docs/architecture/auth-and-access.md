@@ -103,19 +103,26 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   skipped the session end exactly when that token had expired — but an unreachable
   introspection endpoint or a JWKS miss on a cold cache can also refuse the retried
   request while the SSO session is still valid, and then the automatic logout ends a
-  live session.
+  live session. A refresh 401 ends SSO in `oauth_refresh` before deleting the
+  cookies, so the UI's follow-up logout does not need the refresh cookie it just
+  lost.
 - **A refresh answers 401 only for `invalid_grant`, and the 401 clears the cookies
   on the response it returns.** An expired, revoked or reused refresh token is a
   401 with both auth cookies deleted, because Keycloak rotates refresh tokens and
-  reports reuse detection as `invalid_grant`. Every other provider failure — a 5xx,
-  a non-`invalid_grant` 4xx such as `invalid_client`, a timeout, an unreachable
-  Keycloak — is a 503 that keeps the cookies, because only the first means the
-  session is dead while the rest are worth retrying. The deletions must ride on the
-  returned `JSONResponse`: FastAPI builds a new response for a raised
-  `HTTPException` and discards the injected `Response`, so
+  reports reuse detection as `invalid_grant`. Before returning that 401,
+  `oauth_refresh` passes the presented refresh token to `end_idp_session`; reuse can
+  invalidate the grant while leaving SSO alive, and cookie deletion must not strand
+  that live SSO session. Every other provider failure — a 5xx, a non-`invalid_grant`
+  4xx such as `unauthorized_client`, a discovery failure, a non-JSON token response,
+  a timeout, an unreachable Keycloak — is a 503 that keeps the cookies, because only
+  the first rejects the presented grant while the rest are worth retrying. The
+  deletions must ride on the returned `JSONResponse`: FastAPI builds a new response
+  for a raised `HTTPException` and discards the injected `Response`, so
   `clear_auth_cookies(Response)` followed by a raise sends no `Set-Cookie` at all.
-  `/api/auth/callback` splits its code exchange the same way: a bad or replayed
-  code is a 401, an outage during the exchange is a 503.
+  `/api/auth/callback` maps a bad or replayed code to 401, and discovery, code
+  exchange, or userinfo transport and 5xx failures to 503. A userinfo 200 response
+  missing `sub` or `email` is a permanent malformed upstream response, so it is a
+  502 rather than a retryable 503; it is not a rejected grant and must not be a 401.
 - **OAuth state is single-use, and the consumption is durable before anything can
   raise.** `pop_oauth_state` commits the delete itself, because every callback path
   after it can raise (`Missing PKCE verifier`, a failed exchange) and

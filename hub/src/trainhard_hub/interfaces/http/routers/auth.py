@@ -73,9 +73,15 @@ def clear_auth_cookies(response: Response) -> None:
 
 
 def _token_failure(exc: TokenExchangeError, *, clear_cookies: bool = False) -> JSONResponse:
-    """A rejected grant is a dead session (401); any other provider failure is retryable (503)."""
+    """Map rejected grants, temporary outages, and malformed upstream responses."""
+    if exc.invalid_grant:
+        status_code = 401
+    elif exc.retryable:
+        status_code = 503
+    else:
+        status_code = 502
     response = JSONResponse(
-        status_code=401 if exc.invalid_grant else 503,
+        status_code=status_code,
         content={"detail": str(exc)},
     )
     if clear_cookies and exc.invalid_grant:
@@ -183,6 +189,9 @@ def oauth_refresh(
     try:
         token = refresh_access_token(settings, refresh_token=refresh)
     except TokenExchangeError as exc:
+        if exc.invalid_grant:
+            # The UI's follow-up logout no longer has the refresh cookie to end SSO.
+            end_idp_session(settings, refresh_token=refresh)
         # The injected response is discarded when an exception propagates, so the
         # deletion headers must ride on the response that is actually returned.
         return _token_failure(exc, clear_cookies=True)
