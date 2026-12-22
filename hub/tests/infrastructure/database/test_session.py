@@ -18,6 +18,8 @@ def _restore_log_levels() -> Iterator[None]:
         logging.getLogger(),
         logging.getLogger("trainhard_hub"),
         logging.getLogger("alembic.runtime.migration"),
+        logging.getLogger("httpx"),
+        logging.getLogger("httpcore"),
     )
     levels = [(logger, logger.level) for logger in loggers]
     yield
@@ -66,6 +68,26 @@ def test_init_schema_preserves_cli_logging(
     captured = capfd.readouterr()
     assert "INFO trainhard_hub.test_cli: info after migration" in captured.err
     assert "DEBUG trainhard_hub.test_cli: debug after migration" in captured.err
+
+
+def test_cli_verbose_suppresses_transport_logs(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    _isolate_logger(monkeypatch, level=logging.WARNING)
+    _isolate_logger(monkeypatch, "trainhard_hub")
+    _isolate_logger(monkeypatch, "httpx")
+    _isolate_logger(monkeypatch, "httpcore")
+
+    cli_app._configure_logging(verbose=True)
+
+    logging.getLogger("httpcore.test").debug("response Set-Cookie=secret")
+    logging.getLogger("httpx.test").info("GET https://example.test/?token=secret")
+    logging.getLogger("trainhard_hub.test_cli").debug("application debug")
+
+    captured = capfd.readouterr()
+    assert "DEBUG trainhard_hub.test_cli: application debug" in captured.err
+    assert "Set-Cookie=secret" not in captured.err
+    assert "token=secret" not in captured.err
 
 
 def test_api_logging_survives_init_schema(

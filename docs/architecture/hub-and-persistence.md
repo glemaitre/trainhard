@@ -86,9 +86,13 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   startup installs a WARNING handler with level and logger names, applies
   `Settings.log_level` to `trainhard_hub`, and sets
   `alembic.runtime.migration` to INFO for startup context and applied-migration
-  messages. `trainhard serve` without `--reload` keeps the CLI's root handler
-  and format: INFO applies normally, `-v` selects DEBUG regardless of
-  `Settings.log_level`, and without `-v` the local DEBUG setting is not applied.
+  messages. The CLI pins `httpcore` and `httpx` to WARNING, so `-v` never enables
+  transport-level header logging or httpx request lines whose URLs can contain
+  query-string secrets. The API's WARNING root likewise keeps transport loggers
+  quiet when `trainhard_hub` uses DEBUG. `trainhard serve` without `--reload`
+  keeps the CLI's root handler and format: INFO applies normally, `-v` selects
+  DEBUG regardless of `Settings.log_level`, and without `-v` the local DEBUG
+  setting is not applied.
   With `--reload`, uvicorn spawns a fresh worker without that handler, so the
   API installs its WARNING handler and applies `Settings.log_level`; `-v` has
   no effect in the worker. Uvicorn keeps its own handlers in every API path.
