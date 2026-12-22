@@ -81,14 +81,17 @@ def scratch_role(engine: Engine, test_config: Settings) -> Iterator[tuple[str, s
 
 
 def _one_error_line(stderr: str) -> str:
-    """The single `error:` line, with no traceback, SQL text or bound parameters."""
-    lines = [line for line in stderr.splitlines() if line.startswith("error:")]
-    assert len(lines) == 1, stderr
+    """The single, final `error:` line, with no traceback, SQL text or bound parameters."""
+    lines = stderr.splitlines()
+    matches = [line for line in lines if line.startswith("error:")]
+    assert len(matches) == 1, stderr
+    line = matches[0]
+    assert lines[-1] == line, stderr
     assert "Traceback" not in stderr
     assert "[SQL:" not in stderr
     assert "[parameters:" not in stderr
     assert "(psycopg" not in stderr
-    return lines[0]
+    return line
 
 
 def _assert_no_leak(stderr: str, *secrets: str) -> None:
@@ -202,6 +205,8 @@ def test_mid_command_operational_error_is_one_line_without_hint(
     holder_engine = create_engine(test_config.db_url)
     holder = holder_engine.connect()
     try:
+        # Bound the holder from its own side, so a broken lock_timeout cannot hang the test.
+        holder.execute(text("SET idle_in_transaction_session_timeout = '5s'"))
         # The blocked SELECT conflicts with ACCESS EXCLUSIVE and trips the role's lock_timeout.
         holder.execute(text("LOCK TABLE users IN ACCESS EXCLUSIVE MODE"))
         result = runner.invoke(app, ["athletes", "list", "--email", "nobody@example.com"])

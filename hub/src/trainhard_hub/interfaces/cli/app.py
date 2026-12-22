@@ -53,9 +53,8 @@ def _db_error_line(exc: OperationalError) -> str:
     """One-line reason from the driver's first line; never `str(exc)` (SQL + parameters)."""
     orig = str(exc.orig) if exc.orig is not None else ""
     reason = " ".join(next(iter(orig.splitlines()), "").split()) or type(exc).__name__
-    # `FATAL:` marks a server that answered and rejected us (bad password, missing
-    # database); only a connection that never completed gets the hint.
-    unreachable = exc.statement is None and "FATAL:" not in reason
+    # Text match: psycopg exposes no sqlstate for connect failures, so a miss only adds a hint.
+    unreachable = exc.statement is None and "FATAL" not in reason
     hint = "; is `pixi run up` running?" if unreachable else ""
     return f"error: Postgres: {reason}{hint}"
 

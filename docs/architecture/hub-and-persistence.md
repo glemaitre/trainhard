@@ -154,11 +154,12 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   `RuntimeError` or `httpx` transport error reach the user as a traceback.
   TrainingPeaks and Polar client failures use the same path. A database
   `OperationalError` that escapes a command is mapped at the group level to
-  `error: Postgres: <first line of the driver error>`, plus an
+  `error: Postgres: <first line of the driver error>`, plus a best-effort
   ``is `pixi run up` running?`` hint when the connection could not be reached at
-  all (a refused or unresolvable connection), never for a rejected credential, a
-  missing database or a mid-command failure. It never prints the URL, SQL,
-  parameters or password. `files migrate-to-s3` and `files gc` keep
+  all: a refused or unresolvable connection gets it, a rejected credential or a
+  missing database does not, but a localized message or a commit-time disconnect
+  can still receive it. It never prints the URL, SQL, parameters or password.
+  `files migrate-to-s3` and `files gc` keep
   their own handlers, and `serve` is not covered. Messages collapse whitespace
   and exclude upstream response bodies. `-v` logs the traceback at DEBUG before
   printing the one-line error.
