@@ -54,10 +54,10 @@ lint needs `pixi run ui-install`.
 
 ### Upgrading an older checkout
 
-**A database from the Ory era.** Kratos generated a random id per developer, so
-the fixed dev-user id from the realm cannot match the old row and
-`dev@trainhard.local` fails with `Email already registered`. Delete that row and
-log in again:
+**A database from before the Keycloak switch.** The old identity provider assigned
+a random id per developer, so the fixed dev-user id from the realm cannot match
+the old row and `dev@trainhard.local` fails with `Email already registered`.
+Delete that row and log in again:
 
 ```bash
 docker exec trainhard-dev-db-1 psql -U postgres -d trainhard \
@@ -77,6 +77,15 @@ ports (9090, 9091, 5436):
 
 ```bash
 docker compose -p trainhard-keycloak -f docker/docker-compose.keycloak.yml down -v
+```
+
+**The pre-Keycloak identity stack.** Its compose file is gone, so `pixi run clean`
+no longer removes the old identity database. The
+`trainhard-dev_ory-postgres-data` volume is still on the host and nothing reads
+it; reclaim the space by hand:
+
+```bash
+docker volume rm trainhard-dev_ory-postgres-data
 ```
 
 ## Daily usage (hub)

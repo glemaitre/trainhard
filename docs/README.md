@@ -51,9 +51,6 @@ these are **not current truth** — they describe work that has not been done, a
 are folded into the affected map and then deleted once implemented. See
 [`proposals/`](proposals/README.md).
 
-- [Keycloak identity provider](proposals/keycloak-migration.md) — Phases 1-3 landed
-  (Keycloak is the default stack); Phase 4 (decommission Ory) is pending.
-
 ## Data flow of one sync
 
 1. `pixi run trainhard sync --email you@example.com --athlete "Jane Doe" --start … --end …`,
@@ -205,6 +202,17 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   down` then `docker volume rm trainhard-dev_keycloak-postgres-data` — before
   `pixi run up`. Without that the running realm keeps the old settings and silently
   does not enforce the change.
+- **The Keycloak healthcheck probes its management port with bash `/dev/tcp`.** The
+  image ships no `curl`/`wget`, so `KC_HEALTH_ENABLED=true` and port 9000 are what
+  `docker/docker-compose.keycloak.yml` waits on, and the ~50 s JVM start plus realm
+  import is covered by 60 retries of 5 s, not by `start_period`.
+- **The admin console is separate from the dev user.** `http://localhost:9090/admin`
+  (`admin` / `admin`) administers the realm; the app logs in as `dev@trainhard.local`
+  / `dev-password`. Both are the same browser SSO session.
+- **Keycloak's cookies are large.** The `access_token` cookie is ~1.4 KB of value
+  (a ~1.48 KB `Set-Cookie` header) and the refresh cookie ~0.7 KB, so both together
+  are ~2.2 KB. That fits the 4 KB browser limit, but extra claims or scopes spend
+  the headroom.
 
 ## Known limits
 
@@ -253,8 +261,9 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   is signed out, not just the racer. A shorter access token TTL is safe within one
   tab, not across tabs (cross-tab coordination is #19).
 - **A database from before the Keycloak switch cannot log in as the dev user.**
-  Kratos assigned a random id per developer, so the realm's fixed dev-user id
-  cannot match the old row and provisioning fails with `Email already registered`.
+  The old identity provider assigned a random id per developer, so the realm's
+  fixed dev-user id cannot match the old row and provisioning fails with
+  `Email already registered`.
   Delete that row or reset the database (see the README upgrade note).
 - **Dev ports collide with other workspaces.** The Orca workspace's dev tab runs
   the UI on 5177 because 5173–5176 belong to the `sk` dev stack

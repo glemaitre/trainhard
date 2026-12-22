@@ -4,8 +4,8 @@ Status: Accepted
 
 ## Context
 
-[ADR 0005](2026-12-21-ory-oidc-and-api-keys.md) put sign-in on Ory: Kratos owned
-identities, Hydra issued tokens, and a third container served the pages. Three
+[ADR 0005](2026-12-21-ory-oidc-and-api-keys.md) put sign-in on three containers:
+one owned identities, one issued tokens, and a third served the pages. Three
 services for one sign-in is weight a development-first product should not carry.
 
 ## Decision
@@ -23,9 +23,10 @@ services for one sign-in is weight a development-first product should not carry.
   before revoking either token, so the SSO session ends; **refresh tokens
   rotate** (`revokeRefreshToken`). Scripts keep local API keys.
 
-Rejected: keeping Ory; JWT-only validation (revocation lags until expiry); sharing
-the app Postgres (a second database keeps realm data out of the app volume, with
-no schema plumbing); an `idp_issuer`/`idp_subject` mapping instead of import.
+Rejected: keeping the three-service stack; JWT-only validation (revocation lags
+until expiry); sharing the app Postgres (a second database keeps realm data out of
+the app volume, with no schema plumbing); an `idp_issuer`/`idp_subject` mapping
+instead of import.
 
 ## Consequences
 
