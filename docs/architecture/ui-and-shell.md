@@ -27,7 +27,9 @@ presentation, chart series, and route guards — no domain logic beyond that.
 ## How it works today
 
 1. **Bootstrap:** `main.ts` resolves the current user *before* mounting, so the
-   guard never renders a half-known shell.
+   guard never renders a half-known shell. A refresh network error or timeout resolves
+   as anonymous and marks auth ready, so the app still mounts without clearing cookies
+   or leaving an unhandled rejection.
 2. **The guard** lets `landing`, `register`, `invite`, and `components` through;
    sends an unauthenticated visitor straight to the IDP (`requestLogin`), falling
    back to the landing page if a login redirect was already attempted in the last
@@ -45,6 +47,10 @@ presentation, chart series, and route guards — no domain logic beyond that.
    and also when the replayed request still answers 401. `loadCurrentUser` refreshes
    and retries `/api/users/me` the same way, but stays anonymous instead of
    redirecting, because the router guard is still deciding where to send the browser.
+   Every refresh runs inside the Web Lock `trainhard.auth.token-refresh`, so tabs of
+   one origin never spend the single-use refresh token at once; a tab that waited for
+   the lock sends the token the previous holder just rotated into the shared cookie
+   jar, so the provider sees a valid token, not a reuse.
 4. **Smart/dumb split:** only `views/` (or a view-private composable under
    `views/`) calls `api.*`; `components/` take props, emit events, and use models.
 5. **Charts and maps** go through the existing wrappers on chart.js and leaflet.
@@ -61,9 +67,17 @@ presentation, chart series, and route guards — no domain logic beyond that.
 - **One refresh per token, one replay per request.** `lib/auth.ts` shares a single
   in-flight `POST /api/auth/token/refresh` across concurrent 401s, because the
   refresh token is single-use and a racing refresh revokes the whole token family,
-  signing out every tab on the session.
-  The refresh and logout calls use raw `fetch`, never `fetchAuthed`, so neither can
-  refresh itself; a request is replayed at most once, so a broken API cannot loop;
+  signing out every tab on the session. The per-page in-flight promise cannot cover
+  other tabs, so the refresh itself runs under the `trainhard.auth.token-refresh`
+  Web Lock: tabs of one origin refresh one at a time, and a tab that waited sends the
+  refresh token the previous holder just rotated into the shared cookie jar. Where
+  `navigator.locks` is missing, the refresh keeps the per-page promise and does not
+  throw. The refresh aborts after 30 s using `AbortSignal.timeout`, or an
+  `AbortController` timer where that API is unavailable; rejection clears the in-flight
+  promise and releases the lock without logging out. The refresh and logout calls use
+  raw `fetch`, never `fetchAuthed`, so
+  neither can refresh itself; a request is replayed at most once, so a broken API
+  cannot loop;
   and a `fetchAuthed` body must be replayable, since a `ReadableStream` cannot be
   re-sent. The retry is safe because a 401 means the handler never ran: the hub
   raises it only from `get_current_user`
@@ -98,3 +112,9 @@ presentation, chart series, and route guards — no domain logic beyond that.
   height once, from `meta.workspace`.
 - **Credentials as `HttpOnly` cookies instead of tokens in JavaScript:** the SPA
   never holds a credential, so an XSS cannot exfiltrate one.
+- **A `navigator.locks` lock around the refresh instead of a `BroadcastChannel` or a
+  server-side single-flight:** Web Locks serializes refreshes across tabs of one origin
+  in one call, with no leader election or message protocol to race. A `BroadcastChannel`
+  would still need one tab to win the role of refresher. A server-side single-flight
+  would also cover non-browser clients, but it is a larger change and interacts with the
+  cookie-clearing bug (#16); the browser lock fixes the reported multi-tab sign-out.

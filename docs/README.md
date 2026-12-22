@@ -267,13 +267,18 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   prescription or threshold change forces a recompute at sync or on `/track`.
 - **The UI has no shared store.** Cross-view state needs a new composable under
   `views/`, and every new API shape must be typed in `lib/api.ts` by hand.
-- **The refresh-on-401 guard is per page, not per session.** `refreshInFlight` in
-  `ui/src/lib/auth.ts` is module state, so two browser tabs that hit an expired
-  access token still race the single-use token. Keycloak rotates refresh tokens
-  (`revokeRefreshToken`), and two racing refreshes get one 200 and one 400
-  (`invalid_grant`), which revokes the whole token family: every tab on that session
-  is signed out, not just the racer. A shorter access token TTL is safe within one
-  tab, not across tabs (cross-tab coordination is #19).
+- **Cross-tab refresh coordination needs Web Locks.** `refreshInFlight` in
+  `ui/src/lib/auth.ts` is module state, so it shares one refresh per page only.
+  A `trainhard.auth.token-refresh` Web Lock serializes refreshes across tabs of one
+  origin: a tab that waited sends the token the previous holder rotated in, because
+  tabs share one cookie jar. Each refresh aborts after 30 s, so a stalled request
+  releases the lock instead of blocking every tab indefinitely. Browsers without
+  `navigator.locks` keep the per-page promise, and two tabs there still race the
+  single-use token: Keycloak rotates
+  refresh tokens (`revokeRefreshToken`), the losing refresh is rejected
+  (`invalid_grant`), and the whole token family is revoked, so every tab on that
+  session is signed out. A shorter access token TTL is safe within one tab, not
+  across tabs.
 - **A database from before the Keycloak switch cannot log in as the dev user.**
   Kratos assigned a random id per developer, so the realm's fixed dev-user id
   cannot match the old row and provisioning fails with `Email already registered`.

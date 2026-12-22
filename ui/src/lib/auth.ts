@@ -45,17 +45,42 @@ async function parseError(resp: Response, method: string, path: string): Promise
   return msg;
 }
 
-// Shared in-flight refresh: the refresh token is single-use, and a second use trips
-// Keycloak's reuse detection, which revokes the whole token family. Parallel 401s
-// must spend it once.
-let refreshInFlight: Promise<Response> | null = null;
+// Two tabs must not spend the refresh token at once: it is single-use, and a second use
+// trips Keycloak's reuse detection, which revokes the whole token family and signs out
+// every tab on the session. Web Locks serializes refreshes across tabs of one origin, and
+// a tab that waited sends the token the previous holder just rotated in, because tabs
+// share one cookie jar. Browsers without Web Locks fall back to the per-page promise.
+const REFRESH_LOCK = "trainhard.auth.token-refresh";
+const REFRESH_TIMEOUT_MS = 30_000;
 
 // Raw fetch, not fetchAuthed: refreshing the refresh call would recurse.
-function refreshAccessToken(): Promise<Response> {
-  refreshInFlight ??= fetch(apiUrl("/api/auth/token/refresh"), {
+function sendRefreshRequest(): Promise<Response> {
+  const controller = typeof AbortSignal.timeout === "function" ? undefined : new AbortController();
+  const timeout = controller ? setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS) : undefined;
+  const signal = controller?.signal ?? AbortSignal.timeout(REFRESH_TIMEOUT_MS);
+
+  return fetch(apiUrl("/api/auth/token/refresh"), {
     method: "POST",
     credentials: "include",
+    signal,
   }).finally(() => {
+    if (timeout !== undefined) clearTimeout(timeout);
+  });
+}
+
+// happy-dom and browsers that predate Web Locks expose no usable `navigator.locks`.
+async function serializeRefresh(): Promise<Response> {
+  const locks = navigator.locks as LockManager | null | undefined;
+  if (typeof locks?.request !== "function") return sendRefreshRequest();
+  // Web Locks holds the lock until the callback settles and resolves with its result.
+  return await locks.request(REFRESH_LOCK, sendRefreshRequest);
+}
+
+// Shared in-flight refresh: parallel 401s in one tab must spend the token once.
+let refreshInFlight: Promise<Response> | null = null;
+
+function refreshAccessToken(): Promise<Response> {
+  refreshInFlight ??= serializeRefresh().finally(() => {
     refreshInFlight = null;
   });
   return refreshInFlight;
@@ -87,11 +112,18 @@ export async function fetchAuthed(path: string, init: RequestInit = {}): Promise
 
 export async function loadCurrentUser(): Promise<UserSummary | null> {
   const send = () => fetch(apiUrl("/api/users/me"), { credentials: "include" });
-  let resp = await send();
-  // Bootstrap must not go through fetchAuthed: a logout redirect here would fight
-  // the guard that is still deciding where to send the browser.
-  if (resp.status === 401 && (await refreshAccessToken()).ok) {
+  let resp: Response;
+  try {
     resp = await send();
+    // Bootstrap must not go through fetchAuthed: a logout redirect here would fight
+    // the guard that is still deciding where to send the browser.
+    if (resp.status === 401 && (await refreshAccessToken()).ok) {
+      resp = await send();
+    }
+  } catch {
+    currentUser.value = null;
+    authReady.value = true;
+    return null;
   }
   if (!resp.ok) {
     currentUser.value = null;
