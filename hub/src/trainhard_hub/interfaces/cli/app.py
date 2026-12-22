@@ -11,10 +11,13 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import click
 import httpx
 import typer
 from sqlalchemy import func, select, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import defer
+from typer.core import TyperGroup
 
 from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.identity.service import (
@@ -43,15 +46,43 @@ from trainhard_hub.infrastructure.storage import (
 )
 from trainhard_hub.infrastructure.trainingpeaks.client import TPClient
 
-app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
+log = logging.getLogger(__name__)
+
+
+def _db_error_line(exc: OperationalError) -> str:
+    """One-line reason from the driver's first line; never `str(exc)` (SQL + parameters)."""
+    orig = str(exc.orig) if exc.orig is not None else ""
+    reason = " ".join(next(iter(orig.splitlines()), "").split()) or type(exc).__name__
+    # Text match: psycopg exposes no sqlstate for connect failures, so a miss only adds a hint.
+    unreachable = exc.statement is None and "FATAL" not in reason
+    hint = "; is `pixi run up` running?" if unreachable else ""
+    return f"error: Postgres: {reason}{hint}"
+
+
+class _DbErrorGroup(TyperGroup):
+    """Map an escaping Postgres `OperationalError` to the CLI's one-line error contract."""
+
+    def invoke(self, ctx: click.Context) -> Any:
+        try:
+            return super().invoke(ctx)
+        except OperationalError as exc:
+            log.debug("CLI command failed", exc_info=True)
+            typer.secho(_db_error_line(exc), fg=typer.colors.RED, err=True)
+            raise typer.Exit(code=2) from None
+
+
+app = typer.Typer(
+    cls=_DbErrorGroup,
+    no_args_is_help=True,
+    add_completion=False,
+    pretty_exceptions_show_locals=False,
+)
 db_app = typer.Typer(no_args_is_help=True, help="Database lifecycle helpers")
 athletes_app = typer.Typer(no_args_is_help=True, help="Coached athletes")
 pc_app = typer.Typer(no_args_is_help=True, help="Power-curve maintenance")
 hr_app = typer.Typer(no_args_is_help=True, help="Heart-rate curve maintenance")
 users_app = typer.Typer(no_args_is_help=True, help="User accounts")
 files_app = typer.Typer(no_args_is_help=True, help="FIT file storage maintenance")
-
-log = logging.getLogger(__name__)
 
 
 def _run_async[T](awaitable: Coroutine[Any, Any, T]) -> T:
