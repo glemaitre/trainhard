@@ -44,9 +44,10 @@ break without warning, and are kept behind one client class each.
 3. **Sync pipeline.** `sync_athlete_window` resolves targets from the roster
    (all, one name/id, or one workspace UUID), fetches the window's workout list,
    then details eight at a time, and for each workout: upserts the `workouts` stub,
-   downloads each FIT/GPX file into `workout_files.content`, then calls
-   `store_activity_file`, which parses it and writes the ride with its laps,
-   curves, and detected laps. Database work stays serial on
+   downloads each FIT/GPX file, then calls `store_activity_file`, which writes
+   the bytes through `get_fit_storage()` (the Postgres `content` column or the S3
+   object store), parses them, and writes the ride with its laps, curves, and
+   detected laps. Database work stays serial on
    one session, because most workouts in a window are already synced and the run is
    dominated by the read-only detail round trip.
 4. **Idempotency and failure handling.** Files are matched on `(workout_id, file_id)`

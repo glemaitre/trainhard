@@ -10,12 +10,25 @@ from sqlalchemy.orm import Session
 from trainhard_hub.domain.ingest.sync import store_activity_file
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
+    Ride,
     RideHrCurve,
     RidePowerCurve,
     Workout,
     WorkoutFile,
 )
 from trainhard_hub.infrastructure.storage import get_fit_storage
+
+
+def _workout(session: Session) -> Workout:
+    athlete = Athlete(id=uuid4(), first_name="Demo")
+    session.add(athlete)
+    session.flush()
+    workout = Workout(
+        workout_id=uuid4().int % 10**9, athlete_id=athlete.id, workout_day=date(2026, 3, 12)
+    )
+    session.add(workout)
+    session.flush()
+    return workout
 
 
 def _gpx_1hz(samples: list[tuple[float, float]]) -> bytes:
@@ -35,13 +48,7 @@ def _gpx_1hz(samples: list[tuple[float, float]]) -> bytes:
 
 
 def test_store_activity_file_persists_ride_curves_and_bytes(session: Session) -> None:
-    athlete = Athlete(id=uuid4(), first_name="Demo")
-    session.add(athlete)
-    session.flush()
-    workout_id = uuid4().int % 10**9
-    workout = Workout(workout_id=workout_id, athlete_id=athlete.id, workout_day=date(2026, 3, 12))
-    session.add(workout)
-    session.flush()
+    workout = _workout(session)
 
     samples = [(100.0 + index % 40, 120.0 + index % 30) for index in range(60)]
     content = _gpx_1hz(samples)
@@ -57,7 +64,7 @@ def test_store_activity_file_persists_ride_curves_and_bytes(session: Session) ->
 
     stored = session.scalar(
         select(WorkoutFile).where(
-            WorkoutFile.workout_id == workout_id, WorkoutFile.file_id == "gpx-1"
+            WorkoutFile.workout_id == workout.workout_id, WorkoutFile.file_id == "gpx-1"
         )
     )
     assert stored is not None
@@ -75,3 +82,56 @@ def test_store_activity_file_persists_ride_curves_and_bytes(session: Session) ->
     # The ride metrics land on the workout, as sync does today.
     assert workout.max_hr == max(hr for _, hr in samples)
     assert workout.avg_hr is not None
+
+
+def test_store_activity_file_keeps_file_when_parse_fails(session: Session) -> None:
+    workout = _workout(session)
+    content = b"not an activity file"
+
+    ride = store_activity_file(
+        session, workout, file_id="gpx-1", file_name="broken.gpx", content=content
+    )
+    assert ride is None
+
+    stored = session.scalar(
+        select(WorkoutFile).where(
+            WorkoutFile.workout_id == workout.workout_id, WorkoutFile.file_id == "gpx-1"
+        )
+    )
+    assert stored is not None
+    assert get_fit_storage().get(stored) == content
+
+
+def test_store_activity_file_replaces_row_and_ride(session: Session) -> None:
+    workout = _workout(session)
+    content = _gpx_1hz([(100.0 + index % 40, 120.0 + index % 30) for index in range(60)])
+    first = store_activity_file(
+        session, workout, file_id="gpx-1", file_name="ride.gpx", content=content
+    )
+    assert first is not None
+    power_rows = len(first.power_curve)
+    hr_rows = len(first.hr_curve)
+    assert power_rows and hr_rows
+
+    second = store_activity_file(
+        session,
+        workout,
+        file_id="gpx-1",
+        file_name="ride-2.gpx",
+        content=content,
+        content_type="application/gpx+xml",
+    )
+    assert second is not None
+
+    files = session.scalars(
+        select(WorkoutFile).where(
+            WorkoutFile.workout_id == workout.workout_id, WorkoutFile.file_id == "gpx-1"
+        )
+    ).all()
+    assert len(files) == 1
+    assert files[0].file_name == "ride-2.gpx"
+
+    rides = session.scalars(select(Ride).where(Ride.workout_id == workout.workout_id)).all()
+    assert len(rides) == 1
+    assert len(second.power_curve) == power_rows
+    assert len(second.hr_curve) == hr_rows

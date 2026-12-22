@@ -282,7 +282,7 @@ def _copy_ride_metrics_to_workout(session: Session, workout_id: int, ride: Ride)
 
 def store_parsed_ride(
     session: Session, workout_id: int, workout_file_id: int, parsed: ParsedFit
-) -> Ride | None:
+) -> Ride:
     """Persist the ride parsed from one workout file, replacing any existing one."""
     # Replace existing ride for this file
     existing = session.scalar(select(Ride).where(Ride.workout_file_id == workout_file_id))
@@ -305,7 +305,7 @@ def store_parsed_ride(
     if workout is not None:
         persist_detected_intervals(session, workout, parsed.records, parsed.start_time, ride=ride)
     _copy_ride_metrics_to_workout(session, workout_id, ride)
-    return session.scalar(select(Ride).where(Ride.workout_file_id == workout_file_id))
+    return ride
 
 
 def store_activity_file(
