@@ -18,6 +18,7 @@ from trainhard_hub.infrastructure.database.models import WorkoutFile
 
 _MISSING_OBJECT_CODES = {"NoSuchKey", "404"}
 _ACTIVITY_FILES_PREFIX = "activity-files/"
+_GC_CHUNK = 50
 
 
 def _object_is_older_than(client: BaseClient, bucket: str, key: str, cutoff: datetime) -> bool:
@@ -43,11 +44,13 @@ def gc_activity_files(
 ) -> dict[str, int]:
     """Count or delete objects under ``activity-files/`` that no row references.
 
-    Per page, candidates are re-queried in the database and HEADead, so an object
-    re-uploaded after the listing is kept. Objects younger than ``min_age_hours``
-    are kept. One page is listed at a time: a page holds at most 1000 objects, the
-    ``delete_objects`` limit. ``referenced_for`` is the CLI's per-page database
-    lookup for exactly the candidate keys.
+    Per page, candidates are re-queried in the database, then a HEAD check runs
+    on each ``_GC_CHUNK``-sized chunk immediately before that chunk is deleted.
+    A re-upload is kept when it lands before that object's HEAD; an upload that
+    completes between the HEAD and ``delete_objects`` is still removed. Objects
+    younger than ``min_age_hours`` are kept. One page is listed at a time: a page
+    holds at most 1000 objects, the ``delete_objects`` limit. ``referenced_for``
+    is the CLI's per-page database lookup for exactly the candidate keys.
     """
     cutoff = (now or datetime.now(UTC)) - timedelta(hours=min_age_hours)
     stats = {"count": 0, "bytes": 0}
@@ -66,25 +69,26 @@ def gc_activity_files(
             keys = [obj["Key"] for obj in candidates]
             now_referenced = referenced_for(keys)
             candidates = [obj for obj in candidates if obj["Key"] not in now_referenced]
-            candidates = [
+        for start in range(0, len(candidates), _GC_CHUNK):
+            chunk = [
                 obj
-                for obj in candidates
+                for obj in candidates[start : start + _GC_CHUNK]
                 if _object_is_older_than(client, bucket, obj["Key"], cutoff)
             ]
-        stats["count"] += len(candidates)
-        stats["bytes"] += sum(obj["Size"] for obj in candidates)
-        if delete and candidates:
-            # An upload that completes between this HEAD and delete_objects is still removed.
-            response = client.delete_objects(
-                Bucket=bucket, Delete={"Objects": [{"Key": obj["Key"]} for obj in candidates]}
-            )
-            errors = response.get("Errors", [])
-            if errors:
-                first = errors[0]
-                raise RuntimeError(
-                    f"failed to delete {len(errors)} object(s): "
-                    f"{first.get('Code')} {first.get('Key')}"
+            stats["count"] += len(chunk)
+            stats["bytes"] += sum(obj["Size"] for obj in chunk)
+            if delete and chunk:
+                # An upload between a key's HEAD and this chunk's delete_objects is still removed.
+                response = client.delete_objects(
+                    Bucket=bucket, Delete={"Objects": [{"Key": obj["Key"]} for obj in chunk]}
                 )
+                errors = response.get("Errors", [])
+                if errors:
+                    first = errors[0]
+                    raise RuntimeError(
+                        f"failed to delete {len(errors)} object(s): "
+                        f"{first.get('Code')} {first.get('Key')}"
+                    )
         if not page.get("IsTruncated"):
             return stats
         token = page["NextContinuationToken"]
