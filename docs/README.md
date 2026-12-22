@@ -268,8 +268,10 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   `ui/src/lib/auth.ts` is module state, so it shares one refresh per page only.
   A `trainhard.auth.token-refresh` Web Lock serializes refreshes across tabs of one
   origin: a tab that waited sends the token the previous holder rotated in, because
-  tabs share one cookie jar. Browsers without `navigator.locks` keep the per-page
-  promise, and two tabs there still race the single-use token: Keycloak rotates
+  tabs share one cookie jar. Each refresh aborts after 30 s, so a stalled request
+  releases the lock instead of blocking every tab indefinitely. Browsers without
+  `navigator.locks` keep the per-page promise, and two tabs there still race the
+  single-use token: Keycloak rotates
   refresh tokens (`revokeRefreshToken`), the losing refresh is rejected
   (`invalid_grant`), and the whole token family is revoked, so every tab on that
   session is signed out. A shorter access token TTL is safe within one tab, not

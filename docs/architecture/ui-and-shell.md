@@ -27,7 +27,9 @@ presentation, chart series, and route guards — no domain logic beyond that.
 ## How it works today
 
 1. **Bootstrap:** `main.ts` resolves the current user *before* mounting, so the
-   guard never renders a half-known shell.
+   guard never renders a half-known shell. A refresh network error or timeout resolves
+   as anonymous and marks auth ready, so the app still mounts without clearing cookies
+   or leaving an unhandled rejection.
 2. **The guard** lets `landing`, `register`, `invite`, and `components` through;
    sends an unauthenticated visitor straight to the IDP (`requestLogin`), falling
    back to the landing page if a login redirect was already attempted in the last
@@ -70,7 +72,10 @@ presentation, chart series, and route guards — no domain logic beyond that.
   Web Lock: tabs of one origin refresh one at a time, and a tab that waited sends the
   refresh token the previous holder just rotated into the shared cookie jar. Where
   `navigator.locks` is missing, the refresh keeps the per-page promise and does not
-  throw. The refresh and logout calls use raw `fetch`, never `fetchAuthed`, so
+  throw. The refresh aborts after 30 s using `AbortSignal.timeout`, or an
+  `AbortController` timer where that API is unavailable; rejection clears the in-flight
+  promise and releases the lock without logging out. The refresh and logout calls use
+  raw `fetch`, never `fetchAuthed`, so
   neither can refresh itself; a request is replayed at most once, so a broken API
   cannot loop;
   and a `fetchAuthed` body must be replayable, since a `ReadableStream` cannot be

@@ -51,12 +51,20 @@ async function parseError(resp: Response, method: string, path: string): Promise
 // a tab that waited sends the token the previous holder just rotated in, because tabs
 // share one cookie jar. Browsers without Web Locks fall back to the per-page promise.
 const REFRESH_LOCK = "trainhard.auth.token-refresh";
+const REFRESH_TIMEOUT_MS = 30_000;
 
 // Raw fetch, not fetchAuthed: refreshing the refresh call would recurse.
 function sendRefreshRequest(): Promise<Response> {
+  const controller = typeof AbortSignal.timeout === "function" ? undefined : new AbortController();
+  const timeout = controller ? setTimeout(() => controller.abort(), REFRESH_TIMEOUT_MS) : undefined;
+  const signal = controller?.signal ?? AbortSignal.timeout(REFRESH_TIMEOUT_MS);
+
   return fetch(apiUrl("/api/auth/token/refresh"), {
     method: "POST",
     credentials: "include",
+    signal,
+  }).finally(() => {
+    if (timeout !== undefined) clearTimeout(timeout);
   });
 }
 
@@ -64,8 +72,7 @@ function sendRefreshRequest(): Promise<Response> {
 async function serializeRefresh(): Promise<Response> {
   const locks = navigator.locks as LockManager | null | undefined;
   if (typeof locks?.request !== "function") return sendRefreshRequest();
-  // Web Locks holds the lock until the callback settles, and resolves with its result;
-  // lib.dom types that result one promise level too deep, hence the await.
+  // Web Locks holds the lock until the callback settles and resolves with its result.
   return await locks.request(REFRESH_LOCK, sendRefreshRequest);
 }
 
@@ -105,11 +112,18 @@ export async function fetchAuthed(path: string, init: RequestInit = {}): Promise
 
 export async function loadCurrentUser(): Promise<UserSummary | null> {
   const send = () => fetch(apiUrl("/api/users/me"), { credentials: "include" });
-  let resp = await send();
-  // Bootstrap must not go through fetchAuthed: a logout redirect here would fight
-  // the guard that is still deciding where to send the browser.
-  if (resp.status === 401 && (await refreshAccessToken()).ok) {
+  let resp: Response;
+  try {
     resp = await send();
+    // Bootstrap must not go through fetchAuthed: a logout redirect here would fight
+    // the guard that is still deciding where to send the browser.
+    if (resp.status === 401 && (await refreshAccessToken()).ok) {
+      resp = await send();
+    }
+  } catch {
+    currentUser.value = null;
+    authReady.value = true;
+    return null;
   }
   if (!resp.ok) {
     currentUser.value = null;

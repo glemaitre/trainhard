@@ -41,6 +41,15 @@ function didLogout(mock: ReturnType<typeof vi.fn>): boolean {
   return callsTo(mock, LOGOUT_URL).length > 0;
 }
 
+beforeEach(() => {
+  vi.spyOn(AbortSignal, "timeout").mockImplementation(() => new AbortController().signal);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
 // Two tabs are two module instances, so each gets its own `refreshInFlight`.
 function freshTab(): Promise<typeof import("./auth")> {
   vi.resetModules();
@@ -216,6 +225,20 @@ describe("loadCurrentUser", () => {
     expect(didLogout(fetchMock)).toBe(false);
     expect(currentUser.value).toBeNull();
   });
+
+  it("stays anonymous when the refresh network request rejects", async () => {
+    const fetchMock = stubFetch((url) => {
+      if (url === ME_URL) return response(401);
+      if (url === REFRESH_URL) return Promise.reject(new Error("network"));
+      return response(404);
+    });
+
+    await expect(loadCurrentUser()).resolves.toBeNull();
+
+    expect(authReady.value).toBe(true);
+    expect(currentUser.value).toBeNull();
+    expect(didLogout(fetchMock)).toBe(false);
+  });
 });
 
 describe("cross-tab refresh", () => {
@@ -304,5 +327,119 @@ describe("cross-tab refresh", () => {
 
     await expect(tab.loadCurrentUser()).resolves.toEqual(user);
     expect(lockRequest).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears a rejected refresh and releases the lock for the next refresh", async () => {
+    const lockRequest = stubWebLocks();
+    let refreshCalls = 0;
+    const attempts = new Map<string, number>();
+    const fetchMock = stubFetch((url) => {
+      if (url === REFRESH_URL) {
+        refreshCalls += 1;
+        return refreshCalls === 1 ? Promise.reject(new Error("network")) : response(200);
+      }
+      const attempt = (attempts.get(url) ?? 0) + 1;
+      attempts.set(url, attempt);
+      return response(attempt === 1 ? 401 : 200);
+    });
+    const tabA = await freshTab();
+    const tabB = await freshTab();
+    const first = tabA.fetchAuthed("/api/a");
+    const firstOutcome = first.catch((error: unknown) => error);
+    const second = tabB.fetchAuthed("/api/b");
+
+    expect(await firstOutcome).toHaveProperty("message", "network");
+    await expect(second).resolves.toMatchObject({ status: 200 });
+    await expect(tabA.fetchAuthed("/api/a-next")).resolves.toMatchObject({ status: 200 });
+
+    const refreshes = callsTo(fetchMock, REFRESH_URL);
+    expect(refreshes).toHaveLength(3);
+    expect(refreshes[0][1]?.signal).toBeDefined();
+    expect(lockRequest).toHaveBeenCalledTimes(3);
+    expect(didLogout(fetchMock)).toBe(false);
+  });
+
+  it("does not log out when the refresh times out", async () => {
+    const controller = new AbortController();
+    const timeout = vi.mocked(AbortSignal.timeout).mockReturnValue(controller.signal);
+    let refreshSignal: AbortSignal | undefined;
+    const fetchMock = stubFetch((url, init) => {
+      if (url === REFRESH_URL) {
+        refreshSignal = init?.signal ?? undefined;
+        const signal = refreshSignal ?? controller.signal;
+        return new Promise<Response>((_, reject) => {
+          signal.addEventListener(
+            "abort",
+            () => reject(new DOMException("Refresh timed out", "TimeoutError")),
+            { once: true }
+          );
+        });
+      }
+      return response(401);
+    });
+    const tab = await freshTab();
+    tab.currentUser.value = user;
+    const outcome = tab.fetchAuthed("/api/athletes").then(
+      () => null,
+      (error: unknown) => error
+    );
+
+    await vi.waitFor(() => expect(callsTo(fetchMock, REFRESH_URL)).toHaveLength(1));
+    controller.abort();
+    const error = await outcome;
+
+    expect(timeout).toHaveBeenCalledWith(30_000);
+    expect(refreshSignal).toBe(controller.signal);
+    expect((error as DOMException).name).toBe("TimeoutError");
+    expect(didLogout(fetchMock)).toBe(false);
+    expect(tab.currentUser.value).toEqual(user);
+  });
+
+  it("aborts with an AbortController when AbortSignal.timeout is unavailable", async () => {
+    const tab = await freshTab();
+    class AbortSignalWithoutTimeout extends AbortSignal {}
+    Object.defineProperty(AbortSignalWithoutTimeout, "timeout", { value: undefined });
+    vi.stubGlobal("AbortSignal", AbortSignalWithoutTimeout);
+    let abortRefresh: (() => void) | undefined;
+    const timer = vi.fn((callback: () => void) => {
+      abortRefresh = callback;
+      return 1;
+    });
+    const clearTimer = vi.fn();
+    vi.stubGlobal("setTimeout", timer);
+    vi.stubGlobal("clearTimeout", clearTimer);
+    let refreshSignal: AbortSignal | undefined;
+    let markRefreshStarted!: () => void;
+    const refreshStarted = new Promise<void>((resolve) => {
+      markRefreshStarted = resolve;
+    });
+    const fetchMock = stubFetch((url, init) => {
+      if (url === REFRESH_URL) {
+        refreshSignal = init?.signal ?? undefined;
+        markRefreshStarted();
+        return new Promise<Response>((_, reject) => {
+          refreshSignal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("Refresh timed out", "TimeoutError")),
+            { once: true }
+          );
+        });
+      }
+      return response(401);
+    });
+    const outcome = tab.fetchAuthed("/api/athletes").then(
+      () => null,
+      (error: unknown) => error
+    );
+
+    await refreshStarted;
+    expect(timer).toHaveBeenCalledWith(expect.any(Function), 30_000);
+    abortRefresh!();
+    const error = await outcome;
+
+    expect(refreshSignal?.aborted).toBe(true);
+    expect((error as DOMException).name).toBe("TimeoutError");
+    expect(clearTimer).toHaveBeenCalledWith(1);
+    expect(didLogout(fetchMock)).toBe(false);
   });
 });
