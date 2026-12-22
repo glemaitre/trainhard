@@ -17,8 +17,10 @@ break without warning, and are kept behind one client class each.
   `list_activities`.
 - **`domain/ingest/sync.py`:** `sync_athlete_window`, the `SyncProgress` event
   shape and `OnProgress` callback, `upsert_athlete`, `_ensure_workout_stub`,
-  `sync_workout_files`, `_store_ride`, `backfill_power_curves`,
-  `backfill_hr_curves`, `DETAIL_BATCH_SIZE`.
+  `sync_workout_files`, `store_activity_file` (one file → `WorkoutFile` row,
+  stored bytes, parsed ride with laps/curves/intervals, workout metrics),
+  `store_parsed_ride`, `backfill_power_curves`, `backfill_hr_curves`,
+  `DETAIL_BATCH_SIZE`.
 - **`domain/ingest/polar_sync.py`:** `sync_polar_athlete`, `apply_sleep` /
   `apply_recharge` / `apply_activity`, `iso_duration_seconds`, `_activity_windows`.
 - **`interfaces/http/routers/{sync,polar}.py`:** `POST /api/athletes/{id}/sync`,
@@ -42,8 +44,9 @@ break without warning, and are kept behind one client class each.
 3. **Sync pipeline.** `sync_athlete_window` resolves targets from the roster
    (all, one name/id, or one workspace UUID), fetches the window's workout list,
    then details eight at a time, and for each workout: upserts the `workouts` stub,
-   downloads each FIT/GPX file into `workout_files.content`, parses it, and writes
-   the ride with its laps, curves, and detected laps. Database work stays serial on
+   downloads each FIT/GPX file into `workout_files.content`, then calls
+   `store_activity_file`, which parses it and writes the ride with its laps,
+   curves, and detected laps. Database work stays serial on
    one session, because most workouts in a window are already synced and the run is
    dominated by the read-only detail round trip.
 4. **Idempotency and failure handling.** Files are matched on `(workout_id, file_id)`
