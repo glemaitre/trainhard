@@ -97,7 +97,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   API installs its WARNING handler and applies `Settings.log_level`; `-v` has
   no effect in the worker. Uvicorn keeps its own handlers in every API path.
 - **CLI errors are one line.** Print `error: …` and exit 2; never let a
-  `RuntimeError` reach the user as a traceback.
+  `RuntimeError` or `httpx` transport error reach the user as a traceback.
+  TrainingPeaks and Polar client failures use the same path. `-v` logs the
+  traceback at DEBUG before printing the one-line error.
 - **The SDK stays HTTP-only.** It must not import `domain` or `infrastructure`.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")
