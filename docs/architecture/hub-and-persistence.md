@@ -41,7 +41,15 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    unset), `hub/config.toml` (git-ignored), then `TRAINHARD__*` environment
    variables nested with `__`. Secrets are `SecretStr`. The API image sets
    `TRAINHARD__ENV=production`, and `.dockerignore` keeps `hub/config.toml` and
-   `hub/config.local.toml` out of every image.
+   `hub/config.local.toml` out of every image. `docker/api/Dockerfile` installs the
+   environment with `pixi install --locked` in a build stage and copies
+   `.pixi/envs/default`, `trainhard/`, `hub/` and `alembic.ini` into a
+   `debian:bookworm-slim` runtime stage at the same `/app` paths, because both
+   local packages are editable installs; `pixi shell-hook` generates the
+   entrypoint, so the runtime stage needs no pixi binary. Everything the app
+   reads therefore comes from `TRAINHARD__*` (`DB`, `STORAGE`, `IDP`,
+   `ENCRYPTION__KEY`, and `COOKIE__SECURE` for HTTPS). The CI `API image` job
+   builds it and polls `GET /openapi.json` until it returns 200.
 3. **Schema:** 19 tables in `models.py`, grouped as identity (`users`,
    `user_api_keys`, `auth_oauth_states`), workspace (`athletes`, `coach_athletes`,
    `invitations`, `polar_oauth_states`), activity (`workouts`, `workout_files`,

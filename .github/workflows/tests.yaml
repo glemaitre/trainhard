@@ -53,3 +53,52 @@ jobs:
         run: pixi run ui-install
       - name: Run UI tests
         run: pixi run ui-test
+
+  test-api-image:
+    name: API image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: prefix-dev/setup-pixi@v0.11.4
+        with:
+          pixi-version: v0.87.0
+          locked: true
+      - name: Build API image
+        run: docker build -f docker/api/Dockerfile -t trainhard-api:ci .
+      - name: Start test services
+        run: pixi run up
+      - name: Smoke-test API image
+        run: |
+          set -euo pipefail
+          docker run -d --name trainhard-api-smoke --network host \
+            -e TRAINHARD__DB__HOST=localhost \
+            -e TRAINHARD__DB__PORT=5435 \
+            -e TRAINHARD__DB__USER=postgres \
+            -e TRAINHARD__DB__PASSWORD=postgres \
+            -e TRAINHARD__DB__NAME=trainhard \
+            -e TRAINHARD__STORAGE__BACKEND=db \
+            -e TRAINHARD__IDP__BASE_URL=http://localhost:9090/realms/trainhard \
+            -e TRAINHARD__ENCRYPTION__KEY="$(pixi run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" \
+            trainhard-api:ci
+          # Poll the observable condition; never wait a fixed time.
+          for _ in $(seq 90); do
+            if curl -fsS -o /dev/null http://127.0.0.1:8000/openapi.json; then
+              echo "GET /openapi.json returned 200"
+              exit 0
+            fi
+            if [ "$(docker inspect -f '{{.State.Running}}' trainhard-api-smoke)" != "true" ]; then
+              echo "container exited before answering" >&2
+              docker logs trainhard-api-smoke >&2
+              exit 1
+            fi
+            sleep 2
+          done
+          echo "GET /openapi.json never returned 200" >&2
+          docker logs trainhard-api-smoke >&2
+          exit 1
+      - name: Stop API image and test services
+        if: always()
+        run: |
+          docker logs trainhard-api-smoke || true
+          docker rm -f trainhard-api-smoke || true
+          pixi run down
