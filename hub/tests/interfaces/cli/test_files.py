@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import hashlib
 import logging
 import os
@@ -125,14 +127,27 @@ def _add_workout_file(
 
 
 class _PagedS3:
-    def __init__(self, pages: list[dict[str, Any]]) -> None:
+    def __init__(
+        self, pages: list[dict[str, Any]], heads: dict[str, dict[str, Any] | None] | None = None
+    ) -> None:
         self.pages = pages
         self.tokens: list[str | None] = []
         self.deleted: list[str] = []
+        self.heads = heads or {}
+        self.objects = {obj["Key"]: obj for page in pages for obj in page.get("Contents", [])}
 
     def list_objects_v2(self, **kwargs: Any) -> dict[str, Any]:
         self.tokens.append(kwargs.get("ContinuationToken"))
         return self.pages.pop(0)
+
+    def head_object(self, **kwargs: Any) -> dict[str, Any]:
+        key = kwargs["Key"]
+        if key in self.heads:
+            head = self.heads[key]
+            if head is None:
+                raise ClientError({"Error": {"Code": "404"}}, "HeadObject")
+            return head
+        return {"LastModified": self.objects[key]["LastModified"]}
 
     def delete_objects(self, **kwargs: Any) -> dict[str, Any]:
         self.deleted.extend(item["Key"] for item in kwargs["Delete"]["Objects"])
@@ -889,7 +904,9 @@ def test_gc_activity_files_pages_through_every_object() -> None:
         ]
     )
 
-    stats = gc_activity_files(fake, "bucket", set(), min_age_hours=24, delete=True, now=now)
+    stats = gc_activity_files(
+        fake, "bucket", set(), lambda keys: set(), min_age_hours=24, delete=True, now=now
+    )
 
     assert sorted(fake.deleted) == keys
     assert stats == {"count": 4, "bytes": 8}
@@ -916,7 +933,13 @@ def test_gc_activity_files_keeps_objects_at_the_exact_grace_boundary() -> None:
     )
 
     stats = gc_activity_files(
-        fake, "bucket", {"activity-files/referenced"}, min_age_hours=24, delete=True, now=now
+        fake,
+        "bucket",
+        {"activity-files/referenced"},
+        lambda keys: set(),
+        min_age_hours=24,
+        delete=True,
+        now=now,
     )
 
     assert fake.deleted == ["activity-files/older"]
@@ -942,3 +965,194 @@ def test_files_gc_reports_bucket_error_without_traceback() -> None:
     lines = result.stderr.strip().splitlines()
     assert lines[-1].startswith("error: "), result.stderr
     assert sum(line.startswith("error: ") for line in lines) == 1, result.stderr
+
+
+def test_gc_activity_files_skips_key_referenced_after_listing() -> None:
+    now = datetime(2026, 1, 1, 12, tzinfo=UTC)
+    old = now - timedelta(hours=25)
+    key = "activity-files/requeried"
+    fake = _PagedS3(
+        [{"Contents": [{"Key": key, "LastModified": old, "Size": 4}], "IsTruncated": False}]
+    )
+    calls: list[list[str]] = []
+
+    def referenced_for(keys: list[str]) -> set[str]:
+        calls.append(keys)
+        return {key}
+
+    stats = gc_activity_files(
+        fake, "bucket", set(), referenced_for, min_age_hours=24, delete=True, now=now
+    )
+
+    assert calls == [[key]]
+    assert fake.deleted == []
+    assert stats == {"count": 0, "bytes": 0}
+
+
+def test_gc_activity_files_skips_object_reuploaded_after_listing() -> None:
+    now = datetime(2026, 1, 1, 12, tzinfo=UTC)
+    old = now - timedelta(hours=25)
+    key = "activity-files/reuploaded"
+    fake = _PagedS3(
+        [{"Contents": [{"Key": key, "LastModified": old, "Size": 4}], "IsTruncated": False}],
+        heads={key: {"LastModified": now}},
+    )
+
+    stats = gc_activity_files(
+        fake, "bucket", set(), lambda keys: set(), min_age_hours=24, delete=True, now=now
+    )
+
+    assert fake.deleted == []
+    assert stats == {"count": 0, "bytes": 0}
+
+
+def test_gc_activity_files_treats_concurrent_404_as_gone() -> None:
+    now = datetime(2026, 1, 1, 12, tzinfo=UTC)
+    old = now - timedelta(hours=25)
+    key = "activity-files/vanished"
+    fake = _PagedS3(
+        [{"Contents": [{"Key": key, "LastModified": old, "Size": 4}], "IsTruncated": False}],
+        heads={key: None},
+    )
+
+    stats = gc_activity_files(
+        fake, "bucket", set(), lambda keys: set(), min_age_hours=24, delete=True, now=now
+    )
+
+    assert fake.deleted == []
+    assert stats == {"count": 0, "bytes": 0}
+
+
+class _EmptyReferencedSession:
+    def scalars(self, statement: Any) -> list[None]:
+        _ = statement
+        return []
+
+
+@contextmanager
+def _empty_referenced_session() -> Iterator[_EmptyReferencedSession]:
+    yield _EmptyReferencedSession()
+
+
+def test_files_gc_refuses_delete_when_no_row_references_any_object(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("trainhard_hub.interfaces.cli.app.init_schema", lambda: None)
+    monkeypatch.setattr("trainhard_hub.interfaces.cli.app.session_scope", _empty_referenced_session)
+    monkeypatch.setattr(
+        "trainhard_hub.interfaces.cli.app.gc_activity_files",
+        lambda *args, **kwargs: {"count": 0, "bytes": 0},
+    )
+
+    result = runner.invoke(app, ["files", "gc", "--delete", "--min-age", "0"])
+
+    assert result.exit_code == 2, result.output
+    assert result.stdout == ""
+    assert result.stderr.splitlines()[-1] == (
+        "error: no workout_files row references an S3 object; refusing --delete without --force"
+    )
+    assert "Traceback" not in result.output
+
+
+def test_files_gc_force_allows_delete_when_no_row_references_any_object(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("trainhard_hub.interfaces.cli.app.init_schema", lambda: None)
+    monkeypatch.setattr("trainhard_hub.interfaces.cli.app.session_scope", _empty_referenced_session)
+    calls: list[bool] = []
+
+    def fake_gc(*args: Any, **kwargs: Any) -> dict[str, int]:
+        calls.append(kwargs["delete"])
+        return {"count": 0, "bytes": 0}
+
+    monkeypatch.setattr("trainhard_hub.interfaces.cli.app.gc_activity_files", fake_gc)
+
+    result = runner.invoke(app, ["files", "gc", "--delete", "--force"])
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == ["deleted=0 bytes=0"]
+    assert calls == [True]
+
+
+def _gc_counts(output: str) -> tuple[int, int]:
+    line = output.splitlines()[0]
+    count = int(line.split("=", 1)[1].split()[0])
+    nbytes = int(line.split("bytes=", 1)[1].split()[0])
+    return count, nbytes
+
+
+def test_files_gc_reports_delete_errors_without_traceback(
+    session: Session,
+    make_user: Callable[..., dict[str, str]],
+    test_config: Settings,
+    s3_bucket: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _s3_client(test_config)
+    referenced = _upload(client, s3_bucket, f"gc errors ref {uuid.uuid4().hex}".encode())
+    _add_workout_file(session, make_user(), file_id="errors-ref", storage_key=referenced)
+    _upload(client, s3_bucket, f"gc errors orphan {uuid.uuid4().hex}".encode())
+
+    class _ErrorsOnDelete:
+        def __init__(self, inner: BaseClient) -> None:
+            self._inner = inner
+
+        def list_objects_v2(self, **kwargs: Any) -> dict[str, Any]:
+            return self._inner.list_objects_v2(**kwargs)
+
+        def head_object(self, **kwargs: Any) -> dict[str, Any]:
+            return self._inner.head_object(**kwargs)
+
+        def delete_objects(self, **kwargs: Any) -> dict[str, Any]:
+            _ = kwargs
+            return {"Errors": [{"Code": "AccessDenied", "Key": "activity-files/denied"}]}
+
+    delegate = _ErrorsOnDelete(client)
+    monkeypatch.setattr(S3FitFileStorage, "client", property(lambda self: delegate))
+
+    result = runner.invoke(app, ["files", "gc", "--delete", "--min-age", "0"])
+
+    assert result.exit_code == 2, result.output
+    assert result.stdout == ""
+    lines = result.stderr.splitlines()
+    assert lines[-1] == "error: failed to delete 1 object(s): AccessDenied activity-files/denied"
+    assert sum(line.startswith("error: ") for line in lines) == 1
+    assert "Traceback" not in result.output
+
+
+def test_files_gc_dry_run_count_matches_delete_run(
+    session: Session,
+    make_user: Callable[..., dict[str, str]],
+    test_config: Settings,
+    s3_bucket: str,
+) -> None:
+    client = _s3_client(test_config)
+    referenced = _upload(client, s3_bucket, f"gc counts ref {uuid.uuid4().hex}".encode())
+    _add_workout_file(session, make_user(), file_id="counts-ref", storage_key=referenced)
+    orphan = _upload(client, s3_bucket, f"gc counts orphan {uuid.uuid4().hex}".encode())
+
+    dry = runner.invoke(app, ["files", "gc", "--min-age", "0"])
+    real = runner.invoke(app, ["files", "gc", "--delete", "--min-age", "0"])
+
+    assert dry.exit_code == 0, dry.output
+    assert real.exit_code == 0, real.output
+    assert dry.stdout.replace("would_delete=", "deleted=") == real.stdout
+    count, nbytes = _gc_counts(dry.stdout)
+    assert count >= 1
+    assert nbytes >= len(orphan)
+
+
+def test_files_gc_uses_24_hour_default_grace_period(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("trainhard_hub.interfaces.cli.app.init_schema", lambda: None)
+    captured: list[int] = []
+
+    def fake_gc(*args: Any, **kwargs: Any) -> dict[str, int]:
+        captured.append(kwargs["min_age_hours"])
+        return {"count": 0, "bytes": 0}
+
+    monkeypatch.setattr("trainhard_hub.interfaces.cli.app.gc_activity_files", fake_gc)
+
+    result = runner.invoke(app, ["files", "gc"])
+
+    assert result.exit_code == 0, result.output
+    assert captured == [24]
