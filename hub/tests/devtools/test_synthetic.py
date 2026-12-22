@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
-import numpy as np
 import pytest
-
 from trainhard.analytics import (
+    build_1hz_cadence_series,
     build_1hz_hr_series,
     build_1hz_power_series,
     compute_hr_curve,
@@ -17,13 +16,54 @@ from trainhard.analytics import (
 )
 from trainhard.io import parse_activity_from_bytes
 from trainhard_hub.devtools.synthetic import RideProfile, generate_gpx
-from trainhard_hub.domain.workouts.templates import parse_block_layout
+from trainhard_hub.domain.workouts.templates import BlockLayout, parse_block_layout
 
-START = datetime(2026, 3, 12, 7, 0, tzinfo=timezone.utc)
+START = datetime(2026, 3, 12, 7, 0, tzinfo=UTC)
 
 
 def _profile(**overrides: object) -> RideProfile:
     base: dict[str, object] = {"name": "endurance", "duration_s": 600, "ftp_watts": 250.0}
+    return RideProfile(**{**base, **overrides})  # type: ignore[arg-type]
+
+
+def _repeat_layout() -> BlockLayout:
+    """Three 60 s MAP work steps, each followed by a 120 s MAP recovery."""
+    return parse_block_layout(
+        {
+            "nodes": [
+                {
+                    "type": "repeat",
+                    "count": 3,
+                    "nodes": [
+                        {
+                            "type": "step",
+                            "end": {"kind": "time", "duration_s": 60},
+                            "power": {"basis": "map", "value": 1.0},
+                            "cadence": None,
+                        },
+                        {
+                            "type": "step",
+                            "end": {"kind": "time", "duration_s": 120},
+                            "power": {"basis": "map", "value": 0.6},
+                            "cadence": None,
+                        },
+                    ],
+                }
+            ],
+            "duration_behavior": "fill",
+        }
+    )
+
+
+def _repeat_profile(**overrides: object) -> RideProfile:
+    base: dict[str, object] = {
+        "name": "intervals",
+        "duration_s": 660,
+        "ftp_watts": 250.0,
+        "lead_in_s": 120,
+        "map_watts": 300.0,
+        "block_layout": _repeat_layout(),
+    }
     return RideProfile(**{**base, **overrides})  # type: ignore[arg-type]
 
 
@@ -35,7 +75,10 @@ def test_records_parse_one_per_second() -> None:
     assert parsed.session["total_ascent"] > 0
     times = [record["timestamp"] for record in parsed.records]
     assert times[0] == START
-    assert all(later - earlier == timedelta(seconds=1) for earlier, later in zip(times, times[1:]))
+    assert all(
+        later - earlier == timedelta(seconds=1)
+        for earlier, later in zip(times, times[1:], strict=False)
+    )
 
     first, last = parsed.records[0], parsed.records[-1]
     assert first["position_lat"] == pytest.approx(last["position_lat"], abs=1e-6)
@@ -97,35 +140,7 @@ def test_start_must_be_timezone_aware() -> None:
 
 
 def test_interval_power_follows_the_layout() -> None:
-    layout = parse_block_layout(
-        {
-            "nodes": [
-                {
-                    "type": "repeat",
-                    "count": 3,
-                    "nodes": [
-                        {
-                            "type": "step",
-                            "end": {"kind": "time", "duration_s": 60},
-                            "power": {"basis": "map", "value": 1.0},
-                            "cadence": None,
-                        },
-                        {
-                            "type": "step",
-                            "end": {"kind": "time", "duration_s": 120},
-                            "power": {"basis": "map", "value": 0.6},
-                            "cadence": None,
-                        },
-                    ],
-                }
-            ],
-            "duration_behavior": "fill",
-        }
-    )
-    profile = _profile(
-        name="intervals", duration_s=660, lead_in_s=120, map_watts=300.0, block_layout=layout
-    )
-    parsed = parse_activity_from_bytes(generate_gpx(profile, start=START, seed=5))
+    parsed = parse_activity_from_bytes(generate_gpx(_repeat_profile(), start=START, seed=5))
     series = build_1hz_power_series(parsed.records, parsed.start_time)
 
     # First work step is 60 s at 100% MAP, starting after the lead-in.
@@ -134,3 +149,66 @@ def test_interval_power_follows_the_layout() -> None:
     assert series[180:240].mean() == pytest.approx(180.0, rel=0.05)
     # The lead-in sits below the work step.
     assert series[:120].mean() < 250.0
+
+
+def test_cadence_is_correlated_with_effort() -> None:
+    parsed = parse_activity_from_bytes(generate_gpx(_repeat_profile(), start=START, seed=8))
+    cadence = build_1hz_cadence_series(parsed.records, parsed.start_time)
+
+    assert cadence.size == 660
+    work = cadence[120:180].mean()
+    recovery = cadence[180:240].mean()
+    assert work > recovery + 3.0
+
+
+def test_heart_rate_lags_a_power_step() -> None:
+    layout = parse_block_layout(
+        {
+            "nodes": [
+                {
+                    "type": "step",
+                    "end": {"kind": "time", "duration_s": 60},
+                    "power": {"basis": "ftp", "value": 0.6},
+                    "cadence": None,
+                },
+                {
+                    "type": "step",
+                    "end": {"kind": "time", "duration_s": 300},
+                    "power": {"basis": "ftp", "value": 1.0},
+                    "cadence": None,
+                },
+            ],
+            "duration_behavior": "fill",
+        }
+    )
+    profile = _profile(name="intervals", duration_s=360, lead_in_s=0, block_layout=layout)
+    parsed = parse_activity_from_bytes(generate_gpx(profile, start=START, seed=9))
+    heart_rate = build_1hz_hr_series(parsed.records, parsed.start_time)
+
+    step_start = 60
+    early = heart_rate[step_start + 1 : step_start + 6].mean()
+    mid = heart_rate[step_start + 30 : step_start + 45].mean()
+    late = heart_rate[step_start + 240 : step_start + 300].mean()
+    # A few seconds after the step up, HR is still far from its steady value.
+    assert early < mid - 15.0
+    # It keeps rising for tens of seconds rather than jumping to the target.
+    assert mid < late
+
+
+@pytest.mark.parametrize(
+    ("profile", "match"),
+    [
+        pytest.param(
+            _repeat_profile(duration_s=150, lead_in_s=120),
+            "lead_in_s",
+            id="layout-longer-than-ride",
+        ),
+        pytest.param(_repeat_profile(map_watts=None), "map_watts", id="map-layout-without-map"),
+        pytest.param(_profile(ftp_watts=0.0), "ftp_watts", id="zero-or-negative-ftp"),
+        pytest.param(_profile(ftp_watts=-50.0), "ftp_watts", id="negative-ftp"),
+        pytest.param(_profile(duration_s=0), "duration_s", id="zero-duration"),
+    ],
+)
+def test_invalid_profile_raises_value_error(profile: RideProfile, match: str) -> None:
+    with pytest.raises(ValueError, match=match):
+        generate_gpx(profile, start=START, seed=1)

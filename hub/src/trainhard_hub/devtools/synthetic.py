@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import gzip
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 import numpy as np
@@ -79,18 +79,23 @@ def _interval_power(profile: RideProfile) -> np.ndarray:
     if profile.block_layout is None:
         raise ValueError("the intervals profile needs a block_layout")
     ftp = profile.ftp_watts
+    steps = expand_block_layout(profile.block_layout, ftp_watts=ftp, map_watts=profile.map_watts)
+    layout_s = sum(step.duration_s for step in steps)
+    if profile.lead_in_s + layout_s > profile.duration_s:
+        raise ValueError(
+            f"lead_in_s {profile.lead_in_s} plus the {layout_s} s block layout exceeds "
+            f"duration_s {profile.duration_s}"
+        )
     fallback = ftp * _BASE_INTENSITY["endurance"]
-    steps = expand_block_layout(
-        profile.block_layout, ftp_watts=ftp, map_watts=profile.map_watts
-    )
-    watts = [
-        step.resolved_watts if step.resolved_watts is not None else fallback for step in steps
-    ]
-    lead_in_s = min(profile.lead_in_s, profile.duration_s)
+    watts: list[float] = []
+    for step in steps:
+        if step.resolved_watts is None and step.power.basis == "map":
+            raise ValueError("the block layout targets MAP but map_watts is None")
+        watts.append(step.resolved_watts if step.resolved_watts is not None else fallback)
     first = watts[0] if watts else fallback
     planned = np.concatenate(
-        [np.linspace(0.45 * ftp, first, lead_in_s, endpoint=False)]
-        + [np.full(step.duration_s, watt) for step, watt in zip(steps, watts)]
+        [np.linspace(0.45 * ftp, first, profile.lead_in_s, endpoint=False)]
+        + [np.full(step.duration_s, watt) for step, watt in zip(steps, watts, strict=True)]
     )
     if planned.size < profile.duration_s:
         tail = np.full(profile.duration_s - planned.size, fallback)
@@ -184,6 +189,13 @@ def _gpx_xml(
     )
 
 
+def _validate(profile: RideProfile) -> None:
+    if profile.duration_s <= 0:
+        raise ValueError(f"duration_s must be positive, got {profile.duration_s}")
+    if profile.ftp_watts <= 0:
+        raise ValueError(f"ftp_watts must be positive, got {profile.ftp_watts}")
+
+
 def generate_gpx(profile: RideProfile, *, start: datetime, seed: int) -> bytes:
     """Generate one gzipped GPX 1.1 activity file at 1 Hz.
 
@@ -205,7 +217,8 @@ def generate_gpx(profile: RideProfile, *, start: datetime, seed: int) -> bytes:
     """
     if start.tzinfo is None:
         raise ValueError("start must be timezone-aware")
-    start = start.astimezone(timezone.utc)
+    _validate(profile)
+    start = start.astimezone(UTC)
     rng = np.random.default_rng(seed)
 
     distance_m = np.arange(profile.duration_s, dtype=np.float64) * _LOOP_SPEED_MPS
