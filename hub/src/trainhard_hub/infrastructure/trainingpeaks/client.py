@@ -8,6 +8,7 @@ Bearer token, then used for all subsequent requests.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -31,6 +32,13 @@ class TPAuthError(RuntimeError):
 
 class TPAPIError(RuntimeError):
     """Non-auth API failure."""
+
+
+def _decode_json(response: httpx.Response) -> Any:
+    try:
+        return response.json()
+    except json.JSONDecodeError as exc:
+        raise TPAPIError(f"HTTP {response.status_code} response was not JSON") from exc
 
 
 @dataclass
@@ -96,10 +104,8 @@ class TPClient:
             if resp.status_code == 401:
                 raise TPAuthError("Cookie rejected. Paste a fresh Production_tpAuth value.")
             if resp.status_code != 200:
-                raise TPAPIError(
-                    f"Token exchange failed: HTTP {resp.status_code} — {resp.text[:200]}"
-                )
-            payload = resp.json()
+                raise TPAPIError(f"Token exchange failed: HTTP {resp.status_code}")
+            payload = _decode_json(resp)
             token = payload.get("token") or {}
             access = token.get("access_token")
             if not access:
@@ -144,8 +150,8 @@ class TPClient:
         if resp.status_code == 404:
             return None
         if resp.status_code != 200:
-            raise TPAPIError(f"GET {endpoint} -> HTTP {resp.status_code}: {resp.text[:200]}")
-        return resp.json()
+            raise TPAPIError(f"GET {endpoint} -> HTTP {resp.status_code}")
+        return _decode_json(resp)
 
     async def get_bytes(self, endpoint: str) -> tuple[bytes, str | None, str | None]:
         """Return (content, content_type, content_disposition)."""
@@ -163,7 +169,7 @@ class TPClient:
         if resp.status_code == 404:
             raise TPAPIError(f"File not found: {endpoint}")
         if resp.status_code != 200:
-            raise TPAPIError(f"GET {endpoint} -> HTTP {resp.status_code}: {resp.text[:200]}")
+            raise TPAPIError(f"GET {endpoint} -> HTTP {resp.status_code}")
         return (
             resp.content,
             resp.headers.get("Content-Type"),

@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import Awaitable
+from collections.abc import Coroutine
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import httpx
 import typer
@@ -46,12 +47,13 @@ files_app = typer.Typer(no_args_is_help=True, help="FIT file storage maintenance
 log = logging.getLogger(__name__)
 
 
-def _run_async[T](awaitable: Awaitable[T]) -> T:
+def _run_async[T](awaitable: Coroutine[Any, Any, T]) -> T:
     try:
         return asyncio.run(awaitable)
     except (RuntimeError, httpx.HTTPError) as exc:
         log.debug("CLI command failed", exc_info=True)
-        typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
+        message = " ".join(str(exc).split()) or type(exc).__name__
+        typer.secho(f"error: {message}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2) from None
 
 

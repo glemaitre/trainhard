@@ -98,8 +98,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   no effect in the worker. Uvicorn keeps its own handlers in every API path.
 - **CLI errors are one line.** Print `error: …` and exit 2; never let a
   `RuntimeError` or `httpx` transport error reach the user as a traceback.
-  TrainingPeaks and Polar client failures use the same path. `-v` logs the
-  traceback at DEBUG before printing the one-line error.
+  TrainingPeaks and Polar client failures use the same path. Messages collapse
+  whitespace and exclude upstream response bodies. `-v` logs the traceback at
+  DEBUG before printing the one-line error.
 - **The SDK stays HTTP-only.** It must not import `domain` or `infrastructure`.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")
