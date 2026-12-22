@@ -27,6 +27,7 @@ curve math back into this package.
 ```
 hub/src/trainhard_hub/
   common/            # Settings, logging — no use cases
+  devtools/          # dev and demo-data tooling; the generator has no database access
   domain/            # identity, invitations, athletes, workouts, ingest, planning
   infrastructure/    # database (ORM, Alembic, session), trainingpeaks, storage, crypto
   interfaces/
