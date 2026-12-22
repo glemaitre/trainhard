@@ -230,6 +230,12 @@ pixi run trainhard files migrate-to-db
 pixi run trainhard files migrate-to-db --delete-source   # remove disk copies after
 ```
 
+To use the S3 backend instead, `pixi run trainhard files migrate-to-s3` copies `db`
+and legacy `file` rows into the bucket after verifying each object. The command
+exits non-zero if any row failed, and re-running it retries failed and missing
+rows. It leaves the on-disk files in place but nulls `file_path`, so they become
+unreferenced and deleting them stays a manual step.
+
 ## Auth notes
 
 App login is OAuth2/OIDC via Keycloak, with PKCE. `pixi run up` imports the

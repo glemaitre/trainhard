@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import uuid
 from collections.abc import Coroutine
@@ -13,6 +14,7 @@ from typing import Any
 import httpx
 import typer
 from sqlalchemy import func, select, text
+from sqlalchemy.orm import defer
 
 from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.identity.service import (
@@ -33,7 +35,11 @@ from trainhard_hub.infrastructure.database.session import (
     init_schema,
     session_scope,
 )
-from trainhard_hub.infrastructure.storage import DatabaseFitFileStorage
+from trainhard_hub.infrastructure.storage import (
+    DatabaseFitFileStorage,
+    S3FitFileStorage,
+    get_fit_storage,
+)
 from trainhard_hub.infrastructure.trainingpeaks.client import TPClient
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
@@ -210,6 +216,99 @@ def files_migrate_to_db(
     typer.echo(
         f"migrated={stats['migrated']} missing={stats['missing']} skipped={stats['skipped']}"
     )
+
+
+@files_app.command("migrate-to-s3")
+def files_migrate_to_s3(
+    batch_size: int = typer.Option(
+        50, "--batch-size", min=1, help="Maximum workout files to process per batch"
+    ),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="Count eligible workout files without copying them"
+    ),
+) -> None:
+    """Copy Postgres and legacy on-disk workout files into S3."""
+    try:
+        init_schema()
+        eligible = WorkoutFile.storage_backend.in_(("db", "file"))
+        if dry_run:
+            with session_scope() as session:
+                count = session.scalar(
+                    select(func.count()).select_from(WorkoutFile).where(eligible)
+                )
+            typer.echo(f"would_migrate={count or 0}")
+            return
+
+        settings = Settings.load()
+        reader = get_fit_storage()
+        destination = S3FitFileStorage(settings)
+        # Distinguish an unavailable destination from a bad individual workout file.
+        destination.client.head_bucket(Bucket=settings.storage.bucket)
+        stats = {"migrated": 0, "skipped": 0, "missing": 0, "failed": 0}
+        last_id = 0
+
+        while True:
+            with session_scope() as session:
+                rows = session.scalars(
+                    select(WorkoutFile)
+                    .options(defer(WorkoutFile.content))
+                    .where(WorkoutFile.id > last_id, eligible)
+                    .order_by(WorkoutFile.id)
+                    .limit(batch_size)
+                ).all()
+                if not rows:
+                    break
+
+                for wf in rows:
+                    try:
+                        data = reader.get(wf)
+                    except FileNotFoundError:
+                        stats["missing"] += 1
+                        continue
+                    except Exception as exc:
+                        stats["failed"] += 1
+                        log.warning("workout_file %s: %s", wf.id, " ".join(str(exc).split()))
+                        continue
+
+                    # Destination errors are fatal: a broken bucket must not look like bad rows.
+                    key = destination.upload(data)
+                    head = destination.client.head_object(Bucket=settings.storage.bucket, Key=key)
+                    if head["ContentLength"] != len(data):
+                        stats["failed"] += 1
+                        log.warning(
+                            "workout_file %s: S3 object size does not match the source", wf.id
+                        )
+                        continue
+                    object_data = destination.client.get_object(
+                        Bucket=settings.storage.bucket, Key=key
+                    )["Body"].read()
+                    if hashlib.sha256(object_data).digest() != hashlib.sha256(data).digest():
+                        stats["failed"] += 1
+                        log.warning(
+                            "workout_file %s: S3 object SHA-256 does not match the source", wf.id
+                        )
+                        continue
+
+                    wf.storage_backend = "s3"
+                    wf.storage_key = key
+                    wf.content = None
+                    wf.file_path = None
+                    stats["migrated"] += 1
+
+            # The context manager has committed; only now advance the keyset cursor.
+            last_id = rows[-1].id
+    except Exception as exc:
+        log.debug("CLI command failed", exc_info=True)
+        message = " ".join(str(exc).split()) or type(exc).__name__
+        typer.secho(f"error: {message}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
+
+    typer.echo(
+        f"migrated={stats['migrated']} skipped={stats['skipped']} "
+        f"missing={stats['missing']} failed={stats['failed']}"
+    )
+    if stats["failed"] > 0:
+        raise typer.Exit(code=1)
 
 
 @athletes_app.command("list")

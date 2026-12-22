@@ -24,7 +24,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   dependencies), `errors.py` (`DomainError` → HTTP), `schemas.py` (response models
   and shared authorization helpers), `routers/` (11 routers).
 - **`interfaces/cli/app.py`:** the Typer app — sub-apps `db`, `athletes`,
-  `power-curve`, `hr-curve`, `users`, `files`, plus `serve` and `sync`.
+  `power-curve`, `hr-curve`, `users`, `files` (`migrate-to-db`, `migrate-to-s3`),
+  plus `serve` and `sync`.
 - **`sdk.py`:** the HTTP-only notebook client (`Client`, `Ride`,
   `NoFitFileError`). `api.py` and `cli.py` are compatibility shims.
 
@@ -62,14 +63,22 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    ([ADR 0002](../adr/2026-12-21-fit-blobs-in-postgres.md)). `S3FitFileStorage`
    uploads to `activity-files/<sha256>`, then sets `storage_key`, `content=None`
    and `file_path=None`; a missing object raises `FileNotFoundError`.
+   `files migrate-to-s3` reads `db` and `file` rows through `get_fit_storage()`,
+   but always writes through `S3FitFileStorage` directly. It processes keyset-
+   paginated batches, verifies each object's size and SHA-256 before flipping its
+   row, and commits once per batch so an interrupted run can resume. `--dry-run`
+   only counts eligible rows; legacy `data/` files remain on disk. It takes no
+   row locks, so `sync` should be stopped while it runs: a concurrent re-sync of
+   the same row can be overwritten.
 6. **Migrations** run from the repo-root `alembic.ini`, with the URL taken from
    `Settings`. If any pending revision's `upgrade()` is still a stub, the whole
    upgrade aborts before anything is applied; the API warns and starts on the old
    schema, while CLI commands fail ([ADR 0007](../adr/2026-12-21-refuse-unfinished-migrations.md)).
 7. **Entry points:** `create_app()` builds FastAPI from settings (CORS from
    `settings.cors`, one `DomainError` handler, 11 routers); the Typer app maps
-   domain exceptions to a one-line `error: …`; the SDK talks HTTP only and must
-   never import `domain` or `infrastructure`.
+   domain exceptions to a one-line `error: …` and exposes `files migrate-to-db`
+   and `files migrate-to-s3`; the SDK talks HTTP only and must never import
+   `domain` or `infrastructure`.
 
 ## Invariants & protected boundaries
 
@@ -81,6 +90,12 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   content-addressed object can back several rows. `exists()` trusts
   `storage_key` and makes no network call. `files migrate-to-db` is the
   exception: it always writes into Postgres with `DatabaseFitFileStorage`.
+  Conversely, `files migrate-to-s3` always writes into S3, even when the
+  configured backend is `db`; a row is changed only after the uploaded object
+  passes its size and SHA-256 checks. Nulling `content` does not shrink the
+  Postgres table: reclaiming that space requires a manual
+  `VACUUM FULL workout_files`, which takes an exclusive table lock. Dropping
+  `content` remains a later decision.
 - **`models.py` is the only schema definition.** Migrations describe how to reach
   it; nothing else declares columns.
 - **Use `Depends(get_session)` in handlers.** Opening `session_scope()` inside a
