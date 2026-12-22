@@ -51,9 +51,6 @@ these are **not current truth** — they describe work that has not been done, a
 are folded into the affected map and then deleted once implemented. See
 [`proposals/`](proposals/README.md).
 
-- [Keycloak identity provider](proposals/keycloak-migration.md) — Phases 1-3 landed
-  (Keycloak is the default stack); Phase 4 (decommission Ory) is pending.
-
 ## Data flow of one sync
 
 1. `pixi run trainhard sync --email you@example.com --athlete "Jane Doe" --start … --end …`,
@@ -205,6 +202,22 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   down` then `docker volume rm trainhard-dev_keycloak-postgres-data` — before
   `pixi run up`. Without that the running realm keeps the old settings and silently
   does not enforce the change.
+- **The Keycloak healthcheck probes its management port with bash `/dev/tcp`.** The
+  image ships no `curl`/`wget`, so `KC_HEALTH_ENABLED=true` and port 9000 are what
+  `docker/docker-compose.keycloak.yml` waits on, and the ~50 s JVM start plus realm
+  import is covered by 60 retries of 5 s, not by `start_period`.
+- **Automating Keycloak login needs a browser-like cookie jar.** Keycloak marks its
+  cookies `Secure` even over http, so Python's `cookiejar`/`httpx` drops them and
+  the login POST fails with `Restart login cookie not found`; `curl` keeps them on
+  `localhost`.
+- **The admin console is separate from the dev user.** `http://localhost:9090/admin`
+  (`admin` / `admin`) administers the realm; the app logs in as `dev@trainhard.local`
+  / `dev-password`. They use separate realm-scoped SSO sessions: the admin console
+  signs in to `master`, while the app uses `trainhard`.
+- **Keycloak's cookies are large.** The `access_token` cookie is ~1.4 KB of value
+  (a ~1.48 KB `Set-Cookie` header) and the refresh cookie ~0.7 KB, so both together
+  are ~2.2 KB. That fits the 4 KB browser limit, but extra claims or scopes spend
+  the headroom.
 
 ## Known limits
 
@@ -235,6 +248,12 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
 - **Disable is not a session kill in Keycloak.** Introspection returns `active:
   false` for a disabled user, but re-enabling the user makes their old, unexpired
   tokens active again; the sessions are not deleted by the disable.
+- **`email_verified` is not checked.** Email-bound invitations authorize on email
+  equality even when the address is unverified; this is a pre-existing gap.
+- **The realm client secret is inline in `docker/keycloak/trainhard-realm.json`.**
+  Whether realm import supports environment placeholders for secrets is untested.
+- **Partial realm import is unverified.** Only full import was tested for preserving
+  supplied user ids; whether partial import keeps them is unknown.
 - **A provider outage can end a live SSO session.** `token_is_active` fails closed
   when introspection errors or is unreachable, and a JWKS miss on a cold cache is a
   401 too, so the UI's automatic logout can end a session that was still valid.

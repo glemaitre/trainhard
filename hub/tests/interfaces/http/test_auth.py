@@ -24,14 +24,14 @@ def test_login_redirects_to_idp(client: TestClient, monkeypatch: pytest.MonkeyPa
         auth_routes,
         "get_authorization_url",
         lambda settings, *, redirect_uri, display_registration=False: (
-            "http://localhost:4444/oauth2/auth?state=abc",
+            "http://idp.example/oauth2/auth?state=abc",
             "abc",
             "verifier-abc",
         ),
     )
     resp = client.get("/api/auth/login", follow_redirects=False)
     assert resp.status_code == 302
-    assert resp.headers["location"].startswith("http://localhost:4444/")
+    assert resp.headers["location"].startswith("http://idp.example/")
 
 
 def test_login_json_returns_authorization_url(

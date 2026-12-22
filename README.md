@@ -79,6 +79,19 @@ ports (9090, 9091, 5436):
 docker compose -p trainhard-keycloak -f docker/docker-compose.keycloak.yml down -v
 ```
 
+**The pre-Keycloak identity stack.** Its compose file is gone, so `pixi run clean`
+no longer removes the old identity database. The
+`trainhard-dev_ory-postgres-data` volume is still on the host and nothing reads
+it. If containers from the old identity stack still exist, remove them first (for
+example with `docker rm -f` on those containers, or
+`docker compose -p trainhard-dev down` from a checkout that still has those
+compose files); otherwise the volume removal fails with `in use`. Reclaim the space
+by hand:
+
+```bash
+docker volume rm trainhard-dev_ory-postgres-data
+```
+
 ## Daily usage (hub)
 
 ```bash
