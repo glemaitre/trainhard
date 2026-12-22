@@ -133,6 +133,8 @@ class _PagedS3:
         self.pages = pages
         self.tokens: list[str | None] = []
         self.deleted: list[str] = []
+        self.delete_batches: list[list[str]] = []
+        self.events: list[tuple[str, str]] = []
         self.heads = heads or {}
         self.objects = {obj["Key"]: obj for page in pages for obj in page.get("Contents", [])}
 
@@ -142,6 +144,7 @@ class _PagedS3:
 
     def head_object(self, **kwargs: Any) -> dict[str, Any]:
         key = kwargs["Key"]
+        self.events.append(("head", key))
         if key in self.heads:
             head = self.heads[key]
             if head is None:
@@ -150,7 +153,10 @@ class _PagedS3:
         return {"LastModified": self.objects[key]["LastModified"]}
 
     def delete_objects(self, **kwargs: Any) -> dict[str, Any]:
-        self.deleted.extend(item["Key"] for item in kwargs["Delete"]["Objects"])
+        batch = [item["Key"] for item in kwargs["Delete"]["Objects"]]
+        self.events.append(("delete", batch[0]))
+        self.deleted.extend(batch)
+        self.delete_batches.append(batch)
         return {}
 
 
@@ -912,6 +918,37 @@ def test_gc_activity_files_pages_through_every_object() -> None:
     assert stats == {"count": 4, "bytes": 8}
 
 
+def test_gc_activity_files_chunks_heads_and_deletes_with_matching_counts() -> None:
+    now = datetime(2026, 1, 1, 12, tzinfo=UTC)
+    old = now - timedelta(hours=25)
+    keys = [f"activity-files/chunk-{i:03d}" for i in range(120)]
+
+    def make_fake() -> _PagedS3:
+        return _PagedS3(
+            [
+                {
+                    "Contents": [{"Key": key, "LastModified": old, "Size": 2} for key in keys],
+                    "IsTruncated": False,
+                }
+            ]
+        )
+
+    dry_fake = make_fake()
+    real_fake = make_fake()
+    dry = gc_activity_files(
+        dry_fake, "bucket", set(), lambda keys: set(), min_age_hours=24, delete=False, now=now
+    )
+    real = gc_activity_files(
+        real_fake, "bucket", set(), lambda keys: set(), min_age_hours=24, delete=True, now=now
+    )
+
+    assert dry == real == {"count": 120, "bytes": 240}
+    assert [len(batch) for batch in real_fake.delete_batches] == [50, 50, 20]
+    assert real_fake.events[50] == ("delete", keys[0])
+    assert sorted(real_fake.deleted) == keys
+    assert dry_fake.deleted == []
+
+
 def test_gc_activity_files_keeps_objects_at_the_exact_grace_boundary() -> None:
     now = datetime(2026, 1, 1, 12, tzinfo=UTC)
     boundary = now - timedelta(hours=24)
@@ -1129,7 +1166,8 @@ def test_files_gc_dry_run_count_matches_delete_run(
     client = _s3_client(test_config)
     referenced = _upload(client, s3_bucket, f"gc counts ref {uuid.uuid4().hex}".encode())
     _add_workout_file(session, make_user(), file_id="counts-ref", storage_key=referenced)
-    orphan = _upload(client, s3_bucket, f"gc counts orphan {uuid.uuid4().hex}".encode())
+    orphan_data = f"gc counts orphan {uuid.uuid4().hex}".encode()
+    _upload(client, s3_bucket, orphan_data)
 
     dry = runner.invoke(app, ["files", "gc", "--min-age", "0"])
     real = runner.invoke(app, ["files", "gc", "--delete", "--min-age", "0"])
@@ -1139,7 +1177,7 @@ def test_files_gc_dry_run_count_matches_delete_run(
     assert dry.stdout.replace("would_delete=", "deleted=") == real.stdout
     count, nbytes = _gc_counts(dry.stdout)
     assert count >= 1
-    assert nbytes >= len(orphan)
+    assert nbytes >= len(orphan_data)
 
 
 def test_files_gc_uses_24_hour_default_grace_period(monkeypatch: pytest.MonkeyPatch) -> None:
