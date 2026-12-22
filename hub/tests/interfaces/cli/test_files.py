@@ -949,6 +949,33 @@ def test_gc_activity_files_chunks_heads_and_deletes_with_matching_counts() -> No
     assert dry_fake.deleted == []
 
 
+def test_gc_activity_files_deletes_only_head_accepted_objects_in_a_chunk() -> None:
+    now = datetime(2026, 1, 1, 12, tzinfo=UTC)
+    old = now - timedelta(hours=25)
+    accepted = "activity-files/chunk-accepted"
+    rejected = "activity-files/chunk-rejected"
+    fake = _PagedS3(
+        [
+            {
+                "Contents": [
+                    {"Key": accepted, "LastModified": old, "Size": 4},
+                    {"Key": rejected, "LastModified": old, "Size": 8},
+                ],
+                "IsTruncated": False,
+            }
+        ],
+        heads={rejected: {"LastModified": now}},
+    )
+
+    stats = gc_activity_files(
+        fake, "bucket", set(), lambda keys: set(), min_age_hours=24, delete=True, now=now
+    )
+
+    assert fake.deleted == [accepted]
+    assert fake.delete_batches == [[accepted]]
+    assert stats == {"count": 1, "bytes": 4}
+
+
 def test_gc_activity_files_keeps_objects_at_the_exact_grace_boundary() -> None:
     now = datetime(2026, 1, 1, 12, tzinfo=UTC)
     boundary = now - timedelta(hours=24)
