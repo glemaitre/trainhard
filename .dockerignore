@@ -1,0 +1,15 @@
+.git
+.pixi
+**/node_modules
+data/
+
+.env
+.env.*
+hub/config.toml
+hub/config.local.toml
+
+**/__pycache__/
+**/*.py[cod]
+**/.pytest_cache/
+**/.mypy_cache/
+**/.ruff_cache/
