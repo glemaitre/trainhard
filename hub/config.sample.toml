@@ -31,15 +31,17 @@ port = 5435
 name = "trainhard"
 
 [storage]
-# Workout-file storage: "db" (Postgres BYTEA, default) or "s3" (any S3-compatible
-# service). Rows are always read from the backend recorded on the row; this value
-# selects where new files are written.
+# Workout-file storage: "db" (Postgres BYTEA, the code default) or "s3" (any
+# S3-compatible service). Rows are always read from the backend recorded on the
+# row; this value selects where new files are written. Leave these commented out
+# to keep the local-development Silo defaults from `config.local.toml`; uncomment
+# and fill them in to point at another bucket.
 # backend = "s3"
-endpoint_url = ""
-region = "us-east-1"
-bucket = ""
-access_key = ""
-secret_key = ""
+# endpoint_url = "http://localhost:9000"
+# region = "us-east-1"
+# bucket = "trainhard-activity-files"
+# access_key = "trainhard"
+# secret_key = "trainhard-dev"
 
 [idp]
 base_url = "http://localhost:9090/realms/trainhard"

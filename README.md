@@ -275,13 +275,18 @@ failed `delete_objects` call stops the run with one `error: …` line (exit 2) a
 prints no counters; re-run or dry-run to see what remains.
 
 **Legacy on-disk files:** a database that has not migrated yet may still hold
-`db` rows or paths under `data/{workspace_uuid}/`. Copy the on-disk files into
-Postgres without re-syncing:
+`file` rows whose `file_path` points into `data/{workspace_uuid}/`.
+`files migrate-to-s3` (the step above) reads those rows and uploads their bytes,
+so it is the route for them now. An environment that deliberately stays on `db`
+can instead copy them into Postgres:
 
 ```bash
 pixi run trainhard files migrate-to-db
 pixi run trainhard files migrate-to-db --delete-source   # remove disk copies after
 ```
+
+`files migrate-to-db` selects only rows with `content IS NULL AND file_path IS
+NOT NULL`, so it never touches a `db` row that already holds its bytes.
 
 ## Auth notes
 

@@ -43,6 +43,7 @@ fixes that: pick the word these tables give you, and never use a bare
   (`ride_detected_laps`). Not a FIT lap.
 - **workout file**: the FIT/GPX bytes a ride is parsed from
   (`workout_files`), in Postgres `content` BYTEA or an S3-compatible object store.
+  "Activity file" means the same thing.
 - **storage backend**: where workout file bytes live — `db` (Postgres `content`,
   the code default), `file` (legacy on-disk path), or `s3` (any S3-compatible
   object store, keyed by `workout_files.storage_key`, and the local-development

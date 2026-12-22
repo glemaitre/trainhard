@@ -8,9 +8,11 @@ Activity files (FIT/GPX) are the bulk of the local database — 80 MB of 107 MB,
 growing at about 150 KB per ride. They are already gzipped, so Postgres compression
 saves nothing, and they dominate every `pg_dump`, restore and replica.
 
-The reason is **not** request latency. Fetching the bytes takes 11–22 ms either
-way; parsing them takes 0.6–3 s and is the real cost, and athlete statistics never
-touch the files at all. The move is for database size and backup time.
+The reason is **not** request latency. Fetching the bytes from Postgres was
+measured at 11–22 ms, and an S3 fetch was expected to land in the same
+tens-of-milliseconds range, so the move does not trade a slow path for a fast one.
+Parsing takes 0.6–3 s and is the real cost, and athlete statistics never touch the
+files at all. The move is for database size and backup time.
 
 [ADR 0002](2026-12-21-fit-blobs-in-postgres.md) reserved `storage_backend = "s3"`
 and the `FitFileStorage` seam for exactly this.

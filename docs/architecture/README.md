@@ -51,12 +51,13 @@ belong in [`../README.md`](../README.md), not here.
 2. The encrypted `Production_tpAuth` cookie is exchanged for a short-lived Bearer token.
 3. The window's workout list and details are fetched, and each workout stub is
    upserted by `workout_id`.
-4. Each FIT/GPX file is stored as a `workout_files` blob and parsed by the library
-   into a ride with laps, curve histograms, and aligned detected laps.
+4. Each FIT/GPX file becomes a `workout_files` row whose bytes are a Postgres
+   `content` value or an S3 object, and is parsed by the library into a ride with
+   laps, curve histograms, and aligned detected laps.
 5. Same-day 1:1 plan links happen automatically; ambiguous days are reported.
 6. Polar-linked workspaces ingest sleep, Nightly recharge, and daily activity.
-7. The UI reads summary rows for lists and re-parses the blob on demand for
-   `/api/workouts/{id}/track`. Per-second samples are never rows.
+7. The UI reads summary rows for lists and re-parses the stored workout file on
+   demand for `/api/workouts/{id}/track`. Per-second samples are never rows.
 
 ## Maintenance rules
 

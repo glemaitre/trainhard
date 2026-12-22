@@ -171,10 +171,11 @@ with an autouse fixture. Reuse the fixtures (`client`, `session`, `test_config`,
 **no test reaches the network**. Tests marked `keycloak` need the local Keycloak stack.
 Prefer `pytest -k …` while iterating; run the full suite before a PR.
 
-**The suite keeps the `db` write backend.** `hub/tests/conftest.py` sets no
-`TRAINHARD__STORAGE__BACKEND`, so the hub suite runs on the code default and stays
-runnable against Postgres alone. The S3 write path is covered by the integration
-tests that talk to Silo directly
+**The suite keeps the `db` write backend.** `hub/tests/conftest.py` sets
+`TRAINHARD__ENV=test` and points `TRAINHARD_CONFIG_FILE` at a missing file, so
+`hub/config.local.toml` (and its `backend = "s3"`) is never loaded for the suite.
+It runs on the code default (`db`) and stays runnable against Postgres alone. The
+S3 write path is covered by the integration tests that talk to Silo directly
 ([`../hub/tests/infrastructure/test_storage.py`](../hub/tests/infrastructure/test_storage.py)),
 which skip only when the endpoint is unreachable.
 
@@ -263,7 +264,10 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   prefix, and only after the `--min-age` grace period (default 24 h). It is a dry
   run by default. Do not run `--delete` while `sync` or `files migrate-to-s3` is
   writing: gc decides from a listing, and a concurrent re-upload of the same key
-  can be removed.
+  can be removed. Point gc at the database that owns the bucket, because it
+  decides from one database's rows: `--delete` under a different
+  `TRAINHARD__DB__NAME` treats the owner's objects as orphans. One bucket per
+  database.
 - **A backup now covers two stores: Postgres and the bucket.** `pg_dump` no
   longer contains the activity files, and dropping the Postgres volume leaves the
   objects in place. A restore needs both, and the two must be kept consistent.
