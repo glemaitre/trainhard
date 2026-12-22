@@ -164,6 +164,19 @@ def test_non_json_trainingpeaks_response_is_one_line_error(
     _assert_one_line_error(result, "HTTP 200 response was not JSON")
 
 
+def test_non_utf8_trainingpeaks_response_is_one_line_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content="Accès refusé".encode("latin-1"))
+
+    _mock_http(monkeypatch, handle)
+
+    result = runner.invoke(app, ["athletes", "list", "--cookie", "test-cookie"])
+
+    _assert_one_line_error(result, "HTTP 200 response was not JSON")
+
+
 def test_non_json_polar_response_is_one_line_error(
     engine: Engine,
     make_user: Callable[..., dict[str, str]],

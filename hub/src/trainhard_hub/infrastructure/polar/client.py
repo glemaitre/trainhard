@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import json
 import logging
 import time
 from dataclasses import dataclass
@@ -34,7 +33,8 @@ class PolarAPIError(RuntimeError):
 def _decode_json(response: httpx.Response) -> Any:
     try:
         return response.json()
-    except json.JSONDecodeError as exc:
+    except ValueError as exc:
+        log.debug("HTTP %s response was not JSON: %s", response.status_code, response.text[:200])
         raise PolarAPIError(f"HTTP {response.status_code} response was not JSON") from exc
 
 
@@ -120,6 +120,11 @@ class PolarClient:
             },
         )
         if response.status_code >= 400:
+            log.debug(
+                "Polar token exchange -> HTTP %s: %s",
+                response.status_code,
+                response.text[:200],
+            )
             raise PolarAuthError(f"Polar token exchange failed: {response.status_code}")
         payload = _decode_json(response)
         user_id = payload.get("x_user_id")
@@ -203,6 +208,8 @@ class PolarClient:
         response = await self._client().request(
             method, url, headers=headers, json=json, params=params
         )
+        if response.status_code >= 400:
+            log.debug("Polar request -> HTTP %s: %s", response.status_code, response.text[:200])
         if response.status_code in {401, 403}:
             raise PolarAuthError(f"Polar request unauthorized: {response.status_code}")
         if response.status_code == 409:

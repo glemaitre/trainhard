@@ -8,7 +8,6 @@ Bearer token, then used for all subsequent requests.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -37,7 +36,8 @@ class TPAPIError(RuntimeError):
 def _decode_json(response: httpx.Response) -> Any:
     try:
         return response.json()
-    except json.JSONDecodeError as exc:
+    except ValueError as exc:
+        log.debug("HTTP %s response was not JSON: %s", response.status_code, response.text[:200])
         raise TPAPIError(f"HTTP {response.status_code} response was not JSON") from exc
 
 
@@ -101,6 +101,8 @@ class TPClient:
                 },
             )
             log.debug("Token exchange -> HTTP %s", resp.status_code)
+            if resp.status_code != 200:
+                log.debug("Token exchange error -> HTTP %s: %s", resp.status_code, resp.text[:200])
             if resp.status_code == 401:
                 raise TPAuthError("Cookie rejected. Paste a fresh Production_tpAuth value.")
             if resp.status_code != 200:
@@ -150,6 +152,7 @@ class TPClient:
         if resp.status_code == 404:
             return None
         if resp.status_code != 200:
+            log.debug("GET %s -> HTTP %s: %s", endpoint, resp.status_code, resp.text[:200])
             raise TPAPIError(f"GET {endpoint} -> HTTP {resp.status_code}")
         return _decode_json(resp)
 
@@ -166,6 +169,8 @@ class TPClient:
             await self._throttle()
             headers = {**self._auth_headers(), "Accept": "*/*"}
             resp = await self._http.request("GET", f"{TP_API_BASE}{endpoint}", headers=headers)
+        if resp.status_code != 200:
+            log.debug("GET %s -> HTTP %s: %s", endpoint, resp.status_code, resp.text[:200])
         if resp.status_code == 404:
             raise TPAPIError(f"File not found: {endpoint}")
         if resp.status_code != 200:
