@@ -90,7 +90,7 @@ is the source of truth. Do not add a `justfile` or a second task runner.
 
 | Task                                             | Does                                                                                          |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| `pixi install`                                   | Create the environment (once per worktree; `orca.yaml` does it on setup)                        |
+| `pixi install`                                   | Create the `default` development environment (once per worktree; `orca.yaml` does it on setup). The API image uses the slim `prod` environment (`pixi install -e prod`) |
 | `pixi run up` / `down` / `clean`                  | Start / stop / wipe the Compose stack (app Postgres, Mailpit, Keycloak, Silo)                  |
 | `pixi run migrate`                                | `python -m trainhard_hub db init` — Alembic to head                                             |
 | `pixi run api`                                    | FastAPI on `127.0.0.1:8000`                                                                     |

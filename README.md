@@ -152,6 +152,65 @@ OAuth cookies on the API origin (`VITE_API_BASE_URL`, default
 `pixi run ui-build` and serve `ui/dist/` with any static host (nginx in
 `docker/ui` proxies `/api` to the API).
 
+## API image
+
+`docker/api/Dockerfile` builds the hub API as a container. A pixi stage installs
+the locked `prod` environment (`pixi install --locked -e prod`, pixi 0.87.0, the
+same version as CI), which holds runtime dependencies only; dev and docs tools
+(`postgresql`, `nodejs`, `matplotlib`, Sphinx, `pytest`, `ruff`, `pre-commit`)
+live in the `dev` feature and stay in the `default` environment. A
+`debian:bookworm-slim` runtime stage then carries that environment plus the
+`trainhard/` and `hub/` sources and `alembic.ini`. Both packages are editable
+installs, so they must stay at `/app/trainhard` and `/app/hub`. The container
+runs `trainhard_hub.interfaces.http.app:app` with uvicorn on port 8000 as uid
+10001, applies `alembic upgrade head` at startup, and sets
+`TRAINHARD__ENV=production`.
+
+It carries no `hub/config.toml` or `hub/config.local.toml`, so every setting
+comes from `TRAINHARD__*` variables:
+
+| Variable | Example |
+|----------|---------|
+| `TRAINHARD__DB__{HOST,PORT,USER,PASSWORD,NAME}` | `localhost`, `5435`, `postgres`, `postgres`, `trainhard` |
+| `TRAINHARD__STORAGE__{BACKEND,ENDPOINT_URL,BUCKET,ACCESS_KEY,SECRET_KEY}` | `s3`, `http://localhost:9000`, `trainhard-activity-files`, `trainhard`, `trainhard-dev` |
+| `TRAINHARD__IDP__{BASE_URL,CLIENT_ID,CLIENT_SECRET}` | `http://localhost:9090/realms/trainhard`, `trainhard-local`, `trainhard-local-secret` |
+| `TRAINHARD__ENCRYPTION__KEY` | output of `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
+
+`TRAINHARD__IDP__BASE_URL` is the issuer the browser sees; set
+`TRAINHARD__IDP__INTERNAL_BASE_URL` when the container reaches Keycloak on
+another address. HTTPS deployments also set `TRAINHARD__COOKIE__SECURE=true`.
+
+```bash
+# Build from a clean checkout, then run it against the dev stack
+pixi run up
+docker build -f docker/api/Dockerfile -t trainhard-api .
+docker run --rm --network host \
+  -e TRAINHARD__DB__HOST=localhost -e TRAINHARD__DB__USER=postgres \
+  -e TRAINHARD__DB__PASSWORD=postgres -e TRAINHARD__DB__NAME=trainhard \
+  -e TRAINHARD__ENCRYPTION__KEY="$(pixi run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" \
+  trainhard-api
+```
+
+`--network host` lets the container reach the dev stack on `localhost`, and the
+dev Postgres needs the password above over TCP. The CI `API image` job builds this
+image and fails when `GET /openapi.json` never returns 200.
+
+`docker/api/Dockerfile.dev` is the development variant: the same pixi pattern on
+the `default` environment, with uvicorn `--reload` watching `hub/src` and
+`trainhard/src`. Bind-mount the sources and pass `--user` so container writes stay
+yours; unlike the prod image it sets no `USER`, and it loads
+`hub/config.local.toml` from the mount because it does not set
+`TRAINHARD__ENV=production`:
+
+```bash
+docker build -f docker/api/Dockerfile.dev -t trainhard-api:dev .
+docker run --rm --network host --user "$(id -u):$(id -g)" \
+  -v "$PWD/hub:/app/hub" -v "$PWD/trainhard:/app/trainhard" trainhard-api:dev
+```
+
+Keep `--user "$(id -u):$(id -g)"`: without it the container runs as root and
+leaves root-owned `__pycache__` files in your bind-mounted checkout.
+
 ## Python SDK (`trainhard_hub.sdk`)
 
 For notebooks / scripts that talk to a **running hub API**, a tiny sync client
