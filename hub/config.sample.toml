@@ -3,24 +3,33 @@
 # Local development: `config.local.toml` (tracked) is loaded automatically.
 # Personal overrides or secrets: copy this file to `config.toml` (git-ignored):
 #   cp hub/config.sample.toml hub/config.toml
-# Values in `config.toml` take priority over `config.local.toml`.
+# Values in `config.toml` take priority over `config.local.toml`. Copying this
+# file as-is changes nothing: the overrides below are commented out, so the
+# local-development values stay in effect until you uncomment a line.
 #
 # Nested keys can also be set via environment variables with prefix TRAINHARD__
 # and delimiter __ (for example TRAINHARD__DB__HOST=db).
 
-debug = false
-log_level = "INFO"
+# Local development logs at DEBUG (`config.local.toml`); these are the production
+# values, and also the code defaults. Uncomment to use them locally.
+# debug = false
+# log_level = "INFO"
 ui_url = "http://localhost:5173"
 api_url = "http://localhost:8000"
 
 [encryption]
 # Fernet key for TrainingPeaks cookies at rest.
 # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-key = ""
+# Leave this commented out to keep the local-development key from
+# `config.local.toml`; uncomment it for a real deployment, where an empty key
+# makes cookie saving fail.
+# key = ""
 
 [cookie]
 httponly = true
-secure = true
+# Required behind HTTPS. Leave it commented out for local development, where
+# the browser would drop the cookie on plain http://localhost.
+# secure = true
 samesite = "lax"
 
 [db]
