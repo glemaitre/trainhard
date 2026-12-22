@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import boto3
 from botocore.client import BaseClient
@@ -15,6 +16,53 @@ from trainhard_hub.common.config import Settings
 from trainhard_hub.infrastructure.database.models import WorkoutFile
 
 _MISSING_OBJECT_CODES = {"NoSuchKey", "404"}
+_ACTIVITY_FILES_PREFIX = "activity-files/"
+
+
+def gc_activity_files(
+    client: BaseClient,
+    bucket: str,
+    referenced_keys: set[str],
+    *,
+    min_age_hours: int,
+    delete: bool = False,
+    now: datetime | None = None,
+) -> dict[str, int]:
+    """Count or delete objects under ``activity-files/`` that no row references.
+
+    Objects younger than ``min_age_hours`` survive, so an in-flight upload is never
+    removed. One page is listed at a time: a page holds at most 1000 objects, the
+    ``delete_objects`` limit.
+    """
+    cutoff = (now or datetime.now(UTC)) - timedelta(hours=min_age_hours)
+    stats = {"count": 0, "bytes": 0}
+    token: str | None = None
+    while True:
+        request: dict[str, Any] = {"Bucket": bucket, "Prefix": _ACTIVITY_FILES_PREFIX}
+        if token is not None:
+            request["ContinuationToken"] = token
+        page = client.list_objects_v2(**request)
+        candidates = [
+            obj
+            for obj in page.get("Contents", [])
+            if obj["Key"] not in referenced_keys and obj["LastModified"] < cutoff
+        ]
+        stats["count"] += len(candidates)
+        stats["bytes"] += sum(obj["Size"] for obj in candidates)
+        if delete and candidates:
+            response = client.delete_objects(
+                Bucket=bucket, Delete={"Objects": [{"Key": obj["Key"]} for obj in candidates]}
+            )
+            errors = response.get("Errors", [])
+            if errors:
+                first = errors[0]
+                raise RuntimeError(
+                    f"failed to delete {len(errors)} object(s): "
+                    f"{first.get('Code')} {first.get('Key')}"
+                )
+        if not page.get("IsTruncated"):
+            return stats
+        token = page["NextContinuationToken"]
 
 
 class FitFileStorage(Protocol):

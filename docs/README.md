@@ -242,9 +242,10 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   CLI commands that call `init_schema()` fail outright with `EmptyUpgradeError`
   ([ADR 0007](adr/2026-12-21-refuse-unfinished-migrations.md)).
 - **Object storage is opt-in and incomplete.** `S3FitFileStorage` works behind
-  `[storage] backend = "s3"`, but `db` remains the default, existing rows are not
-  copied yet (#34), and `files gc` (#35) does not exist, so `delete()` clears row
-  fields and leaves the object in the bucket.
+  `[storage] backend = "s3"`, but `db` remains the default and existing rows are
+  not copied yet (#34). `delete()` clears row fields and leaves the object in the
+  bucket; `files gc` is the only command that removes unreferenced objects, and
+  only after the grace period.
 - **Bump the curve contract carefully.** `DURATIONS_S` and the power/HR bin edges
   are baked into stored `histogram` columns; changing them invalidates existing
   rows and needs a backfill.

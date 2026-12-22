@@ -130,6 +130,9 @@ fixes that: pick the word these tables give you, and never use a bare
   lowest to highest priority.
 - **SQLAlchemy session**: the unit of work from `session_scope()`. Say it in
   full; never "session".
+- **grace period**: the age an unreferenced object must reach before `files gc`
+  may delete it (`--min-age` whole hours, default 24). It protects in-flight
+  uploads, whose object exists before the row that will reference it commits.
 - **migration**: one Alembic revision under `infrastructure/database/migrations/versions/`.
 - **stub migration**: a revision whose `upgrade()` is still `pass` or
   `raise NotImplementedError`. Its presence aborts the whole pending upgrade, so

@@ -24,7 +24,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   dependencies), `errors.py` (`DomainError` → HTTP), `schemas.py` (response models
   and shared authorization helpers), `routers/` (11 routers).
 - **`interfaces/cli/app.py`:** the Typer app — sub-apps `db`, `athletes`,
-  `power-curve`, `hr-curve`, `users`, `files`, plus `serve` and `sync`.
+  `power-curve`, `hr-curve`, `users`, `files` (`migrate-to-db`, `migrate-to-s3`,
+  `gc`), plus `serve` and `sync`.
 - **`sdk.py`:** the HTTP-only notebook client (`Client`, `Ride`,
   `NoFitFileError`). `api.py` and `cli.py` are compatibility shims.
 
@@ -61,7 +62,11 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    `files migrate-to-db` copies those into the database with that class directly
    ([ADR 0002](../adr/2026-12-21-fit-blobs-in-postgres.md)). `S3FitFileStorage`
    uploads to `activity-files/<sha256>`, then sets `storage_key`, `content=None`
-   and `file_path=None`; a missing object raises `FileNotFoundError`.
+   and `file_path=None`; a missing object raises `FileNotFoundError`. `files gc`
+   lists that prefix one page at a time, keeps every key a row still references,
+   and removes only objects older than `--min-age` whole hours (default 24). It is
+   a dry run unless `--delete` is passed. `files migrate-to-s3` exits 1 when any
+   row failed and 2 on a fatal error.
 6. **Migrations** run from the repo-root `alembic.ini`, with the URL taken from
    `Settings`. If any pending revision's `upgrade()` is still a stub, the whole
    upgrade aborts before anything is applied; the API warns and starts on the old
@@ -78,7 +83,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   `[storage] backend`. `S3FitFileStorage` uploads before the caller's commit, so
   a failed commit leaves an orphan object, never a row pointing at nothing;
   `delete()` clears row fields only and never removes an object, because one
-  content-addressed object can back several rows. `exists()` trusts
+  content-addressed object can back several rows. `files gc` is the only deleter:
+  it keeps any key a row references and any object inside the grace period, so an
+  in-flight upload survives. `exists()` trusts
   `storage_key` and makes no network call. `files migrate-to-db` is the
   exception: it always writes into Postgres with `DatabaseFitFileStorage`.
 - **`models.py` is the only schema definition.** Migrations describe how to reach

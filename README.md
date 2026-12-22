@@ -230,6 +230,17 @@ pixi run trainhard files migrate-to-db
 pixi run trainhard files migrate-to-db --delete-source   # remove disk copies after
 ```
 
+When workout files live in S3, objects that no `workout_files` row references are
+removed only by `files gc`. It is a dry run by default:
+
+```bash
+pixi run trainhard files gc            # report what would be deleted
+pixi run trainhard files gc --delete   # delete it
+```
+
+The command keeps objects newer than `--min-age` whole hours (default 24), so an
+in-flight upload is never removed, and keeps any object a row still references.
+
 ## Auth notes
 
 App login is OAuth2/OIDC via Keycloak, with PKCE. `pixi run up` imports the

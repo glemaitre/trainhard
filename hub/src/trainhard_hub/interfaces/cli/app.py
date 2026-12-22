@@ -33,7 +33,11 @@ from trainhard_hub.infrastructure.database.session import (
     init_schema,
     session_scope,
 )
-from trainhard_hub.infrastructure.storage import DatabaseFitFileStorage
+from trainhard_hub.infrastructure.storage import (
+    DatabaseFitFileStorage,
+    S3FitFileStorage,
+    gc_activity_files,
+)
 from trainhard_hub.infrastructure.trainingpeaks.client import TPClient
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, pretty_exceptions_show_locals=False)
@@ -210,6 +214,50 @@ def files_migrate_to_db(
     typer.echo(
         f"migrated={stats['migrated']} missing={stats['missing']} skipped={stats['skipped']}"
     )
+
+
+@files_app.command("gc")
+def files_gc(
+    min_age: int = typer.Option(
+        24,
+        "--min-age",
+        min=0,
+        help="Keep objects newer than this many whole hours (grace period)",
+    ),
+    delete: bool = typer.Option(
+        False, "--delete", help="Delete eligible objects; without it the command only reports"
+    ),
+) -> None:
+    """Delete S3 objects under activity-files/ that no workout_files row references.
+
+    A dry run unless --delete is passed. Objects younger than --min-age hours are
+    kept, so an in-flight upload is never removed.
+    """
+    try:
+        init_schema()
+        settings = Settings.load()
+        with session_scope() as session:
+            referenced = set(
+                session.scalars(
+                    select(WorkoutFile.storage_key)
+                    .where(WorkoutFile.storage_key.is_not(None))
+                    .distinct()
+                )
+            )
+        stats = gc_activity_files(
+            S3FitFileStorage(settings).client,
+            settings.storage.bucket,
+            referenced,
+            min_age_hours=min_age,
+            delete=delete,
+        )
+    except Exception as exc:
+        log.debug("CLI command failed", exc_info=True)
+        message = " ".join(str(exc).split()) or type(exc).__name__
+        typer.secho(f"error: {message}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
+    label = "deleted" if delete else "would_delete"
+    typer.echo(f"{label}={stats['count']} bytes={stats['bytes']}")
 
 
 @athletes_app.command("list")
