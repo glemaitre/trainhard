@@ -81,11 +81,15 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
 - **Log through `logging.getLogger(__name__)`**, never the root logger.
 - **Entry points own logging; `init_schema()` must not touch the root logger.**
   It passes `configure_logger=False`, so `env.py` calls `fileConfig` with
-  `disable_existing_loggers=False` only for standalone Alembic. The CLI keeps
-  its INFO/DEBUG handler and the existing Alembic migration format. API startup
-  configures a WARNING root handler, applies `Settings.log_level` only to
-  `trainhard_hub`, and keeps `sqlalchemy` at WARNING; uvicorn keeps its own
-  handlers.
+  `disable_existing_loggers=False` only for standalone Alembic, which keeps the
+  `alembic.ini` configuration. `pixi run api` has no root handler yet, so API
+  startup installs a WARNING handler with level and logger names, applies
+  `Settings.log_level` to `trainhard_hub`, and sets
+  `alembic.runtime.migration` to INFO for startup context and applied-migration
+  messages. `trainhard serve` already has the CLI's root handler, so API startup
+  leaves logging unchanged: the CLI format and INFO level apply normally, `-v`
+  selects DEBUG regardless of `Settings.log_level`, and without `-v` the local
+  DEBUG setting is not applied. Uvicorn keeps its own handlers in both API paths.
 - **CLI errors are one line.** Print `error: …` and exit 2; never let a
   `RuntimeError` reach the user as a traceback.
 - **The SDK stays HTTP-only.** It must not import `domain` or `infrastructure`.

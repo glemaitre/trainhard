@@ -29,12 +29,15 @@ log = logging.getLogger(__name__)
 
 
 def _configure_logging(settings: Settings) -> None:
+    root = logging.getLogger()
+    if root.handlers:
+        return
     logging.basicConfig(
         level=logging.WARNING,
         format="%(levelname)s [%(name)s] %(message)s",
     )
     logging.getLogger("trainhard_hub").setLevel(settings.log_level)
-    logging.getLogger("sqlalchemy").setLevel(logging.WARNING)
+    logging.getLogger("alembic.runtime.migration").setLevel(logging.INFO)
 
 
 @asynccontextmanager

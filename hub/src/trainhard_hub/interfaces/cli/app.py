@@ -120,13 +120,6 @@ def _configure_logging(verbose: bool) -> None:
         level=logging.DEBUG if verbose else logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    migration_log = logging.getLogger("alembic.runtime.migration")
-    if not migration_log.handlers:
-        handler = logging.StreamHandler()
-        handler.setFormatter(logging.Formatter("%(levelname)-5.5s [%(name)s] %(message)s"))
-        migration_log.addHandler(handler)
-        migration_log.setLevel(logging.INFO)
-        migration_log.propagate = False
 
 
 @app.callback()

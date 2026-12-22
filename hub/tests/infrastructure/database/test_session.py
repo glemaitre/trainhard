@@ -1,13 +1,38 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.engine import Engine
+from trainhard_hub.common.config import Settings
 from trainhard_hub.infrastructure.database.session import init_schema
 from trainhard_hub.interfaces.cli import app as cli_app
 from trainhard_hub.interfaces.http import app as http_app
+
+
+@pytest.fixture(autouse=True)
+def _restore_log_levels() -> Iterator[None]:
+    loggers = (
+        logging.getLogger(),
+        logging.getLogger("trainhard_hub"),
+        logging.getLogger("alembic.runtime.migration"),
+    )
+    levels = [(logger, logger.level) for logger in loggers]
+    yield
+    for logger, level in levels:
+        logger.setLevel(level)
+
+
+def _isolate_logger(
+    monkeypatch: pytest.MonkeyPatch, name: str | None = None, *, level: int = logging.NOTSET
+) -> None:
+    logger = logging.getLogger(name)
+    monkeypatch.setattr(logger, "handlers", [])
+    monkeypatch.setattr(logger, "propagate", True)
+    monkeypatch.setattr(logger, "disabled", False)
+    logger.setLevel(level)
 
 
 def test_init_schema_preserves_existing_loggers(
@@ -28,18 +53,8 @@ def test_init_schema_preserves_cli_logging(
     engine: Engine, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     _ = engine
-    root = logging.getLogger()
-    app_logger = logging.getLogger("trainhard_hub")
-    monkeypatch.setattr(root, "handlers", [])
-    monkeypatch.setattr(root, "level", logging.WARNING)
-    monkeypatch.setattr(app_logger, "handlers", [])
-    monkeypatch.setattr(app_logger, "level", logging.NOTSET)
-    monkeypatch.setattr(app_logger, "propagate", True)
-    monkeypatch.setattr(app_logger, "disabled", False)
-    migration_log = logging.getLogger("alembic.runtime.migration")
-    monkeypatch.setattr(migration_log, "handlers", [])
-    monkeypatch.setattr(migration_log, "level", logging.NOTSET)
-    monkeypatch.setattr(migration_log, "propagate", True)
+    _isolate_logger(monkeypatch, level=logging.WARNING)
+    _isolate_logger(monkeypatch, "trainhard_hub")
 
     cli_app._configure_logging(verbose=True)
     init_schema()
@@ -57,30 +72,54 @@ def test_api_logging_survives_init_schema(
     engine: Engine, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
 ) -> None:
     _ = engine
-    root = logging.getLogger()
-    app_logger = logging.getLogger("trainhard_hub")
-    monkeypatch.setattr(root, "handlers", [])
-    monkeypatch.setattr(root, "level", logging.WARNING)
-    monkeypatch.setattr(app_logger, "handlers", [])
-    monkeypatch.setattr(app_logger, "level", logging.NOTSET)
-    monkeypatch.setattr(app_logger, "propagate", True)
-    monkeypatch.setattr(app_logger, "disabled", False)
-    monkeypatch.setattr(logging.getLogger("sqlalchemy"), "level", logging.NOTSET)
+    _isolate_logger(monkeypatch, level=logging.WARNING)
+    _isolate_logger(monkeypatch, "trainhard_hub")
 
-    real_init_schema = http_app.init_schema
-    handlers_before_migration: list[logging.Handler] = []
-
-    def capture_handlers_before_migration() -> None:
-        handlers_before_migration.extend(root.handlers)
-        real_init_schema()
-
-    monkeypatch.setattr(http_app, "init_schema", capture_handlers_before_migration)
     with TestClient(http_app.create_app()):
         pass
-
-    assert len(handlers_before_migration) == 1
-    assert root.handlers == handlers_before_migration
 
     logging.getLogger("trainhard_hub.test_api").warning("warning after migration")
     captured = capfd.readouterr()
     assert "WARNING [trainhard_hub.test_api] warning after migration" in captured.err
+
+
+@pytest.mark.parametrize(
+    ("verbose", "configured_level", "debug_emitted"),
+    [(True, "INFO", True), (False, "DEBUG", False)],
+    ids=["verbose-overrides-info", "info-overrides-local-debug"],
+)
+def test_serve_preserves_cli_log_level(
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    test_config: Settings,
+    verbose: bool,
+    configured_level: str,
+    debug_emitted: bool,
+) -> None:
+    _isolate_logger(monkeypatch, level=logging.WARNING)
+    _isolate_logger(monkeypatch, "trainhard_hub")
+
+    cli_app._configure_logging(verbose=verbose)
+    http_app._configure_logging(test_config.model_copy(update={"log_level": configured_level}))
+    logging.getLogger("trainhard_hub.test_serve").debug("debug from serve")
+
+    captured = capfd.readouterr()
+    assert ("DEBUG trainhard_hub.test_serve: debug from serve" in captured.err) is debug_emitted
+
+
+def test_api_logging_applies_configured_level(
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    test_config: Settings,
+) -> None:
+    _isolate_logger(monkeypatch, level=logging.WARNING)
+    _isolate_logger(monkeypatch, "trainhard_hub")
+
+    http_app._configure_logging(test_config.model_copy(update={"log_level": "INFO"}))
+    log = logging.getLogger("trainhard_hub.test_api_level")
+    log.info("info from api")
+    log.debug("debug from api")
+
+    captured = capfd.readouterr()
+    assert "INFO [trainhard_hub.test_api_level] info from api" in captured.err
+    assert "debug from api" not in captured.err
