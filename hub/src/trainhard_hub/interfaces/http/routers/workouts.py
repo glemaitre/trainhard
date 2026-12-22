@@ -255,10 +255,9 @@ def workout_track(
         select(Ride).where(Ride.workout_id == workout_id).order_by(Ride.id)
     )
     if ride is None:
-        from trainhard_hub.domain.ingest.sync import _store_ride
+        from trainhard_hub.domain.ingest.sync import store_parsed_ride
 
-        _store_ride(session, workout_id, wf.id, parsed)
-        ride = session.scalar(select(Ride).where(Ride.workout_file_id == wf.id))
+        ride = store_parsed_ride(session, workout_id, wf.id, parsed)
     else:
         persist_detected_intervals(session, workout, parsed.records, parsed.start_time, ride=ride)
     assert ride is not None

@@ -470,10 +470,9 @@ def persist_detected_intervals_from_file(session: Session, workout: Workout) -> 
             select(Ride).where(Ride.workout_id == workout.workout_id).order_by(Ride.id)
         )
     if ride is None:
-        from trainhard_hub.domain.ingest.sync import _store_ride
+        from trainhard_hub.domain.ingest.sync import store_parsed_ride
 
-        _store_ride(session, workout.workout_id, wf.id, parsed)
-        return session.scalar(select(Ride).where(Ride.workout_file_id == wf.id))
+        return store_parsed_ride(session, workout.workout_id, wf.id, parsed)
     return persist_detected_intervals(
         session, workout, parsed.records, parsed.start_time, ride=ride
     )

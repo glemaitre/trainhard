@@ -280,7 +280,10 @@ def _copy_ride_metrics_to_workout(session: Session, workout_id: int, ride: Ride)
         workout.avg_hr = ride.avg_heart_rate
 
 
-def _store_ride(session: Session, workout_id: int, workout_file_id: int, parsed: ParsedFit) -> None:
+def store_parsed_ride(
+    session: Session, workout_id: int, workout_file_id: int, parsed: ParsedFit
+) -> Ride:
+    """Persist the ride parsed from one workout file, replacing any existing one."""
     # Replace existing ride for this file
     existing = session.scalar(select(Ride).where(Ride.workout_file_id == workout_file_id))
     if existing is not None:
@@ -302,6 +305,43 @@ def _store_ride(session: Session, workout_id: int, workout_file_id: int, parsed:
     if workout is not None:
         persist_detected_intervals(session, workout, parsed.records, parsed.start_time, ride=ride)
     _copy_ride_metrics_to_workout(session, workout_id, ride)
+    return ride
+
+
+def store_activity_file(
+    session: Session,
+    workout: Workout,
+    *,
+    file_id: str,
+    file_name: str,
+    content: bytes,
+    content_type: str | None = None,
+) -> Ride | None:
+    """Store one activity file for a workout and persist everything derived from it."""
+    storage = get_fit_storage()
+    workout_file = session.scalar(
+        select(WorkoutFile).where(
+            WorkoutFile.workout_id == workout.workout_id,
+            WorkoutFile.file_id == file_id,
+        )
+    )
+    if workout_file is None:
+        workout_file = WorkoutFile(workout_id=workout.workout_id, file_id=file_id)
+        session.add(workout_file)
+    workout_file.file_name = file_name
+    workout_file.content_type = content_type
+    workout_file.size_bytes = len(content)
+    storage.put(workout_file, content)
+    session.flush()
+
+    try:
+        parsed = parse_activity_from_bytes(content)
+        return store_parsed_ride(session, workout.workout_id, workout_file.id, parsed)
+    except Exception:
+        log.exception(
+            "Failed to parse device file %s for workout %s", file_name, workout.workout_id
+        )
+        return None
 
 
 async def sync_workout_files(
@@ -317,6 +357,7 @@ async def sync_workout_files(
     if not infos:
         return 0
 
+    workout = session.get(Workout, workout_id)
     stored = 0
     for info in infos:
         file_id = str(info["fileId"])
@@ -337,20 +378,14 @@ async def sync_workout_files(
             content_disposition, fallback
         )
 
-        if existing_file is None:
-            existing_file = WorkoutFile(workout_id=workout_id, file_id=file_id)
-            session.add(existing_file)
-        existing_file.file_name = suggested
-        existing_file.content_type = content_type
-        existing_file.size_bytes = len(content)
-        storage.put(existing_file, content)
-        session.flush()
-
-        try:
-            parsed = parse_activity_from_bytes(content)
-            _store_ride(session, workout_id, existing_file.id, parsed)
-        except Exception:
-            log.exception("Failed to parse device file %s for workout %s", suggested, workout_id)
+        store_activity_file(
+            session,
+            workout,
+            file_id=file_id,
+            file_name=suggested,
+            content=content,
+            content_type=content_type,
+        )
         stored += 1
 
     return stored
