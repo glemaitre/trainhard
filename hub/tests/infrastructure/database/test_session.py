@@ -4,7 +4,6 @@ import logging
 
 import pytest
 from sqlalchemy.engine import Engine
-
 from trainhard_hub.infrastructure.database.session import init_schema
 from trainhard_hub.interfaces.http import app as http_app
 
