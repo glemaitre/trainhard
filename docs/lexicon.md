@@ -42,11 +42,16 @@ fixes that: pick the word these tables give you, and never use a bare
 - **detected lap**: a ride window aligned to one prescribed step group
   (`ride_detected_laps`). Not a FIT lap.
 - **workout file**: the FIT/GPX bytes a ride is parsed from
-  (`workout_files`), stored as `content` BYTEA by default.
-- **storage backend**: where workout file bytes live — `db` (default), `file`
-  (legacy on-disk path), or `s3` (any S3-compatible object store, keyed by
-  `workout_files.storage_key`). Each row's `storage_backend` decides where it is
-  read; `[storage] backend` in config decides where new files are written.
+  (`workout_files`), in Postgres `content` BYTEA or an S3-compatible object store.
+  "Activity file" means the same thing.
+- **storage backend**: where workout file bytes live — `db` (Postgres `content`,
+  the code default), `file` (legacy on-disk path), or `s3` (any S3-compatible
+  object store, keyed by `workout_files.storage_key`, and the local-development
+  default). Each row's `storage_backend` decides where it is read;
+  `[storage] backend` in config decides where new files are written.
+- **storage key**: the content-addressed key of one workout file object,
+  `activity-files/<sha256>` (`workout_files.storage_key`). Set only on `s3` rows;
+  two rows share one key when they hold identical bytes.
 - **ride type**: the catalog entry describing how a workout is prescribed —
   steps, durations, targets, environment (`workout_session_templates`). The UI
   says "ride type"; the API path is `/api/workout-templates`. A workout's ride

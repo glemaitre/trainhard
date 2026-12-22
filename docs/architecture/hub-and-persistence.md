@@ -57,12 +57,14 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    returns `ConfiguredFitFileStorage`: `get`/`exists`/`delete` pick the backend
    from the row's `storage_backend` (`s3` → `S3FitFileStorage`, `db`/`file` →
    `DatabaseFitFileStorage`), while `put` uses `[storage] backend` from config
-   (`db` by default). `DatabaseFitFileStorage` writes `workout_files.content`
+   (`s3` in local development via `config.local.toml`; the code default stays `db`).
+   `DatabaseFitFileStorage` writes `workout_files.content`
    (BYTEA, TOAST-compressed) and still falls back to `file_path` for legacy rows;
    `files migrate-to-db` copies those into the database with that class directly
    ([ADR 0002](../adr/2026-12-21-fit-blobs-in-postgres.md)). `S3FitFileStorage`
    uploads to `activity-files/<sha256>`, then sets `storage_key`, `content=None`
-   and `file_path=None`; a missing object raises `FileNotFoundError`.
+   and `file_path=None`; a missing object raises `FileNotFoundError`, so `/track`
+   keeps returning 410.
    `files migrate-to-s3` reads `db` and `file` rows through `get_fit_storage()`,
    but always writes through `S3FitFileStorage` directly. It processes keyset-
    paginated batches, verifies each object's size and SHA-256 before flipping its
@@ -86,24 +88,28 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    schema, while CLI commands fail ([ADR 0007](../adr/2026-12-21-refuse-unfinished-migrations.md)).
 7. **Entry points:** `create_app()` builds FastAPI from settings (CORS from
    `settings.cors`, one `DomainError` handler, 11 routers); the Typer app maps
-   domain exceptions to a one-line `error: …` and exposes `files migrate-to-db`
-   and `files migrate-to-s3`; the SDK talks HTTP only and must never import
-   `domain` or `infrastructure`.
+   domain exceptions to a one-line `error: …` and exposes `files migrate-to-db`,
+   `files migrate-to-s3` (exit 1 on any failed row, 2 on a fatal error), and
+   `files gc` (dry run by default, `--delete` opt-in, exit 2 on failure); the SDK
+   talks HTTP only and must never import `domain` or `infrastructure`.
 
 ## Invariants & protected boundaries
 
 - **Workout-file bytes move through `get_fit_storage()`.** Rows with `db`, `file`
   and `s3` backends coexist: a read always follows the row, a write follows
-  `[storage] backend`. `S3FitFileStorage` uploads before the caller's commit, so
+  `[storage] backend`. Local development writes to S3 (`config.local.toml`); the
+  code-level default stays `db`, so an environment whose config omits the key keeps
+  writing to Postgres. `S3FitFileStorage` uploads before the caller's commit, so
   a failed commit leaves an orphan object, never a row pointing at nothing;
   `delete()` clears row fields only and never removes an object, because one
   content-addressed object can back several rows. `files gc` is the only deleter:
   it keeps any key a row references and any object inside the grace period. Do not
   run `files gc --delete` while `sync` or `files migrate-to-s3` is running: gc
   decides from a listing, so a concurrent re-upload of the same key can be
-  removed. `exists()` trusts
-  `storage_key` and makes no network call. `files migrate-to-db` is the
-  exception: it always writes into Postgres with `DatabaseFitFileStorage`.
+  removed. A missing object raises `FileNotFoundError`, so `/track` keeps
+  returning 410. `exists()` trusts `storage_key` and makes no network call.
+  `files migrate-to-db` is the exception: it always writes into Postgres with
+  `DatabaseFitFileStorage`.
   Conversely, `files migrate-to-s3` always writes into S3, even when the
   configured backend is `db`; a row is changed only after the uploaded object
   passes its size and SHA-256 checks. Nulling `content` does not shrink the
@@ -148,9 +154,12 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")
 
-- **FIT blobs in Postgres instead of a per-sample table or plain files
-  ([ADR 0002](../adr/2026-12-21-fit-blobs-in-postgres.md)):** a ride is 10⁴–10⁵
-  samples nobody filters on, and filesystem-only storage loses data with no backup unit.
+- **Activity files in S3-compatible object storage instead of Postgres BYTEA
+  ([ADR 0009](../adr/2026-12-22-activity-files-in-s3.md), superseding
+  [ADR 0002](../adr/2026-12-21-fit-blobs-in-postgres.md)):** the bytes dominate the
+  database and every backup, and fetching them is not the latency cost — parsing is
+  (0.6–3 s versus 11–22 ms). ADR 0002's per-sample contract stands: FIT records are
+  never rows.
 - **Abort the whole upgrade on a stub revision instead of stamping it
   ([ADR 0007](../adr/2026-12-21-refuse-unfinished-migrations.md)):** Alembic's
   default would record a schema that does not exist.

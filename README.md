@@ -12,7 +12,7 @@ The **library** has no FastAPI, database, or TrainingPeaks dependency. Install i
 
 The **hub** pulls TrainingPeaks athletes' workouts and recorded files into local PostgreSQL for offline analysis. It uses `trainhard` to parse FIT/GPX and to compute ride statistics. The product CLI is still named `trainhard` (`pixi run trainhard …`); that entry point lives in `trainhard_hub`.
 
-Local development runs **supporting services in Docker Compose** (app Postgres, Mailpit, Keycloak, which owns identities and issues tokens, and Silo for S3-compatible object storage). The API and Vue app run on the host with pixi.
+Local development runs **supporting services in Docker Compose**: app Postgres (:5435), Mailpit (:8025), Keycloak (:9090, which owns identities and issues tokens), and Silo (:9000) for S3-compatible object storage, with its console at http://localhost:9001 (`trainhard` / `trainhard-dev`). The API and Vue app run on the host with pixi.
 
 ## Library (`trainhard`)
 
@@ -95,7 +95,7 @@ docker volume rm trainhard-dev_ory-postgres-data
 ## Daily usage (hub)
 
 ```bash
-# Start supporting containers (Postgres :5435, Keycloak :9090, Mailpit :8025, S3 :9000, S3 console :9001)
+# Start supporting containers (Postgres :5435, Keycloak :9090, Mailpit :8025, Silo S3 :9000, console :9001)
 pixi run up
 
 # Start the API and UI on the host
@@ -208,33 +208,53 @@ print(df[["duration_s", "max_power", "p50", "p90", "p95", "p99"]])
 
 ## Data layout
 
-New syncs store raw `.fit` / `.fit.gz` (or GPX) bytes in Postgres
-(`workout_files.content`, TOAST-compressed BYTEA). Per-second samples are
-**not** expanded into their own table — the API re-parses the blob on demand
-for `/api/workouts/{id}/track` via `trainhard.io`.
+`hub/config.local.toml` sets `[storage] backend = "s3"`, so local development
+writes new files to **Silo**. A sync uploads the raw `.fit` / `.fit.gz` (or GPX)
+bytes to the `trainhard-activity-files` bucket under the content-addressed key
+`activity-files/<sha256>` and records the backend and key on the row. Per-second
+samples are **not** expanded into their own table — the API re-parses the stored
+bytes on demand for `/api/workouts/{id}/track` via `trainhard.io`.
+
+Postgres keeps the metadata and the parsed summaries:
 
 ```
 Postgres schema (db: trainhard):
   athletes        — coached athletes / workspaces
   workouts        — TP API metadata + planned/actual summary (TSS, HR, power…)
-  workout_files   — FIT/GPX blob (content BYTEA) + metadata; storage_backend = db|file|s3
+  workout_files   — file metadata + storage_backend = db|file|s3 + storage_key;
+                    content BYTEA holds the bytes only for `db` rows
   rides           — parsed session summary (1 row per file)
   ride_laps       — parsed lap rows (N per ride)
 ```
 
-**Legacy on-disk files:** older syncs may still have paths under
-`data/{workspace_uuid}/`. Copy them into the DB without re-syncing:
+**`workout_files.storage_backend` and `storage_key`.** Each row's
+`storage_backend` decides where a read goes: `db` reads `content`, `file` reads
+the legacy `file_path`, and `s3` reads the object at `storage_key`. `storage_key`
+is meaningful only for `s3` rows; it holds the content-addressed object key
+`activity-files/<sha256>`, so a retry or a re-sync reuses one object. New writes
+go to the backend in `[storage] backend`; the code-level default is `db`, and
+`config.local.toml` overrides it to `s3` for local development.
+
+**Migrating an existing local database.** With the stack up:
 
 ```bash
-pixi run trainhard files migrate-to-db
-pixi run trainhard files migrate-to-db --delete-source   # remove disk copies after
+pixi run up                                # Postgres + Silo, and the buckets
+pixi run trainhard files migrate-to-s3     # copy db and legacy file rows
 ```
 
-To use the S3 backend instead, `pixi run trainhard files migrate-to-s3` copies `db`
-and legacy `file` rows into the bucket after verifying each object. The command
-exits 1 if any row failed and 2 on a fatal error, and re-running it retries
+`files migrate-to-s3` verifies each object's size and SHA-256 before flipping its
+row, exits 1 if any row failed and 2 on a fatal error, and re-running it retries
 failed and missing rows. It leaves the on-disk files in place but nulls
 `file_path`, so they become unreferenced and deleting them stays a manual step.
+Nulling `content` does not return the table's disk space. Reclaim it once the
+migration is done, at the cost of an exclusive lock that blocks every reader of
+the table while the rewrite runs:
+
+```bash
+pixi run compose exec db psql -U postgres -d trainhard -c "VACUUM FULL workout_files;"
+```
+
+The `VACUUM FULL` step is optional: new and migrated syncs work without it.
 
 Once files live in S3, objects that no `workout_files` row references are removed
 only by `files gc`. It is a dry run by default:
@@ -253,6 +273,20 @@ object, `--delete` is refused unless `--force` is passed. Do not run
 from a listing, and a concurrent re-upload of the same key can be removed. A
 failed `delete_objects` call stops the run with one `error: …` line (exit 2) and
 prints no counters; re-run or dry-run to see what remains.
+
+**Legacy on-disk files:** a database that has not migrated yet may still hold
+`file` rows whose `file_path` points into `data/{workspace_uuid}/`.
+`files migrate-to-s3` (the step above) reads those rows and uploads their bytes,
+so it is the route for them now. An environment that deliberately stays on `db`
+can instead copy them into Postgres:
+
+```bash
+pixi run trainhard files migrate-to-db
+pixi run trainhard files migrate-to-db --delete-source   # remove disk copies after
+```
+
+`files migrate-to-db` selects only rows with `content IS NULL AND file_path IS
+NOT NULL`, so it never touches a `db` row that already holds its bytes.
 
 ## Auth notes
 
