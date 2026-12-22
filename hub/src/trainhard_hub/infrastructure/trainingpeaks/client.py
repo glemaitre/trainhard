@@ -33,6 +33,14 @@ class TPAPIError(RuntimeError):
     """Non-auth API failure."""
 
 
+def _decode_json(response: httpx.Response) -> Any:
+    try:
+        return response.json()
+    except ValueError as exc:
+        log.debug("HTTP %s response was not JSON: %s", response.status_code, response.text[:200])
+        raise TPAPIError(f"HTTP {response.status_code} response was not JSON") from exc
+
+
 @dataclass
 class _TokenCache:
     access_token: str | None = None
@@ -93,13 +101,13 @@ class TPClient:
                 },
             )
             log.debug("Token exchange -> HTTP %s", resp.status_code)
+            if resp.status_code != 200:
+                log.debug("Token exchange error -> HTTP %s: %s", resp.status_code, resp.text[:200])
             if resp.status_code == 401:
                 raise TPAuthError("Cookie rejected. Paste a fresh Production_tpAuth value.")
             if resp.status_code != 200:
-                raise TPAPIError(
-                    f"Token exchange failed: HTTP {resp.status_code} — {resp.text[:200]}"
-                )
-            payload = resp.json()
+                raise TPAPIError(f"Token exchange failed: HTTP {resp.status_code}")
+            payload = _decode_json(resp)
             token = payload.get("token") or {}
             access = token.get("access_token")
             if not access:
@@ -144,8 +152,9 @@ class TPClient:
         if resp.status_code == 404:
             return None
         if resp.status_code != 200:
-            raise TPAPIError(f"GET {endpoint} -> HTTP {resp.status_code}: {resp.text[:200]}")
-        return resp.json()
+            log.debug("GET %s -> HTTP %s: %s", endpoint, resp.status_code, resp.text[:200])
+            raise TPAPIError(f"GET {endpoint} -> HTTP {resp.status_code}")
+        return _decode_json(resp)
 
     async def get_bytes(self, endpoint: str) -> tuple[bytes, str | None, str | None]:
         """Return (content, content_type, content_disposition)."""
@@ -160,10 +169,12 @@ class TPClient:
             await self._throttle()
             headers = {**self._auth_headers(), "Accept": "*/*"}
             resp = await self._http.request("GET", f"{TP_API_BASE}{endpoint}", headers=headers)
+        if resp.status_code != 200:
+            log.debug("GET %s -> HTTP %s: %s", endpoint, resp.status_code, resp.text[:200])
         if resp.status_code == 404:
             raise TPAPIError(f"File not found: {endpoint}")
         if resp.status_code != 200:
-            raise TPAPIError(f"GET {endpoint} -> HTTP {resp.status_code}: {resp.text[:200]}")
+            raise TPAPIError(f"GET {endpoint} -> HTTP {resp.status_code}")
         return (
             resp.content,
             resp.headers.get("Content-Type"),

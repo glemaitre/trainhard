@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
+from collections.abc import Coroutine
 from datetime import date
 from pathlib import Path
+from typing import Any
 
+import httpx
 import typer
 from sqlalchemy import func, select, text
 
@@ -40,6 +43,18 @@ pc_app = typer.Typer(no_args_is_help=True, help="Power-curve maintenance")
 hr_app = typer.Typer(no_args_is_help=True, help="Heart-rate curve maintenance")
 users_app = typer.Typer(no_args_is_help=True, help="User accounts")
 files_app = typer.Typer(no_args_is_help=True, help="FIT file storage maintenance")
+
+log = logging.getLogger(__name__)
+
+
+def _run_async[T](awaitable: Coroutine[Any, Any, T]) -> T:
+    try:
+        return asyncio.run(awaitable)
+    except (RuntimeError, httpx.HTTPError) as exc:
+        log.debug("CLI command failed", exc_info=True)
+        message = " ".join(str(exc).split()) or type(exc).__name__
+        typer.secho(f"error: {message}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
 
 
 def _load_settings() -> Settings:
@@ -225,7 +240,7 @@ def athletes_list(
                 name = f"{a.get('firstName', '')} {a.get('lastName', '')}".strip()
                 typer.echo(f"{aid!s:>10}  {name}")
 
-    asyncio.run(_run())
+    _run_async(_run())
 
 
 @pc_app.command("backfill")
@@ -298,8 +313,11 @@ def sync(
     if all_athletes and athlete:
         raise typer.BadParameter("Use either --athlete or --all, not both.")
 
-    start_d = date.fromisoformat(start)
-    end_d = date.fromisoformat(end)
+    try:
+        start_d = date.fromisoformat(start)
+        end_d = date.fromisoformat(end)
+    except ValueError:
+        raise typer.BadParameter("--start and --end must be YYYY-MM-DD") from None
     if end_d < start_d:
         raise typer.BadParameter("--end must be >= --start")
 
@@ -324,7 +342,7 @@ def sync(
                 athlete_name = athlete
 
     if resolved_cookie is not None:
-        stats = asyncio.run(
+        stats = _run_async(
             sync_athlete_window(
                 cookie=resolved_cookie,
                 athlete_id=athlete_id,
@@ -359,7 +377,7 @@ def sync(
 
     days = 0
     for workspace_id in polar_ids:
-        polar_stats = asyncio.run(sync_polar_athlete(workspace_id, settings))
+        polar_stats = _run_async(sync_polar_athlete(workspace_id, settings))
         days += polar_stats.get("days", 0)
     typer.echo(f"Done. athletes={len(polar_ids)} recovery_days={days}")
 
