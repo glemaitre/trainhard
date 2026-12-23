@@ -16,6 +16,7 @@ ps = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.keycl
 trainhard = "python -m trainhard_hub"
 alembic = "alembic"
 migrate = "python -m trainhard_hub db init"
+seed = "python -m trainhard_hub db seed"
 api = "uvicorn trainhard_hub.interfaces.http.app:app --reload --host 127.0.0.1 --port 8000"
 ui-install = { cmd = "npm install", cwd = "ui" }
 ui = { cmd = "npm run dev", cwd = "ui" }

@@ -93,7 +93,7 @@ def seeded(s3_bucket: str, engine: object) -> str:
 def _summary(output: str) -> dict[str, int]:
     counts = {
         key: int(value)
-        for key, value in (token.split("=") for token in output.split())
+        for key, value in (token.split("=", 1) for token in output.split() if "=" in token)
         if key in EXPECTED_COUNTS
     }
     assert set(counts) == set(EXPECTED_COUNTS), output
@@ -185,9 +185,10 @@ def reduced_dataset(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _reseed_reduced() -> str:
-    """Rebuild the demo set with the reduced counts; return the CLI summary."""
+    """Rebuild the demo set with the reduced counts; return the CLI output."""
     result = runner.invoke(app, ["db", "seed", "--reset"])
     assert result.exit_code == 0, result.output
+    assert result.output.strip().splitlines()[-2] == "reset: demo rows deleted and rebuilt"
     return result.output.strip()
 
 
@@ -550,6 +551,7 @@ def test_second_run_creates_nothing(engine: object, seeded: str) -> None:
     again = runner.invoke(app, ["db", "seed"])
 
     assert again.exit_code == 0, again.output
+    assert "reset:" not in again.output
     assert _summary(again.output.strip()) == EXPECTED_COUNTS
     assert _workout_days() == before_days
     # Same ids and values: a rebuild or an upsert would change these fingerprints.

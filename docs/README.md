@@ -93,6 +93,7 @@ is the source of truth. Do not add a `justfile` or a second task runner.
 | `pixi install`                                   | Create the `default` development environment (once per worktree; `orca.yaml` does it on setup). The API image uses the slim `prod` environment (`pixi install -e prod`) |
 | `pixi run up` / `down` / `clean`                  | Start / stop / wipe the Compose stack (app Postgres, Mailpit, Keycloak, Silo)                  |
 | `pixi run migrate`                                | `python -m trainhard_hub db init` — Alembic to head                                             |
+| `pixi run seed`                                   | Opt-in local demo dataset; pass `--reset` to delete and rebuild its demo-owned rows            |
 | `pixi run api`                                    | FastAPI on `127.0.0.1:8000`                                                                     |
 | `pixi run ui` / `ui-build` / `ui-test` / `ui-install` | Vite dev server / production build / vitest / `npm install`                                 |
 | `pixi run trainhard <cmd>`                        | The product CLI: `sync`, `athletes`, `power-curve`, `hr-curve`, `files`, `users`                |
@@ -188,6 +189,14 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
 
 ## Traps
 
+- **`pixi run seed` is opt-in and local-only.** It refuses to run unless
+  `TRAINHARD__ENV=local`; `pixi run up` and workspace setup never run it. Demo
+  rows use reserved id ranges starting at `9_000_000_000` and fixed demo-athlete
+  UUIDs. `--reset` deletes the demo athletes and only reserved demo rows in the
+  dev workspace, keeping the dev login, workspace and user-created rows there.
+  User plans linked to demo rides survive but become unlinked. Any S3 objects
+  left unreferenced after the rebuild remain for `files gc`; same-day resets can
+  reuse objects, while later dates can orphan old ones.
 - Say **ride**, not session. "Session" means four different things here (see the
   lexicon); say "SQLAlchemy session" or "web session" explicitly.
 - A `workouts` row can have several `rides` (brick days, multi-file uploads);

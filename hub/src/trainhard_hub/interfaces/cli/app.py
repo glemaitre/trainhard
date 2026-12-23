@@ -228,6 +228,8 @@ def db_seed(
         log.debug("db seed failed", exc_info=True)
         typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(code=2) from None
+    if reset:
+        typer.echo("reset: demo rows deleted and rebuilt")
     typer.echo(
         f"users={summary.users} athletes={summary.athletes} workouts={summary.workouts} "
         f"files={summary.files} elapsed={summary.elapsed_s:.1f}s"
