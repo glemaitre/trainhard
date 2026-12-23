@@ -360,8 +360,6 @@ def _reset_demo_rows() -> None:
         )
         if workspace_id is None:
             return
-        # Plans go first: deleting their rides would otherwise null the link and
-        # leave a seeded plan behind as an orphan (review N3 on #60).
         for model, minimum in (
             (PlannedWorkout, _DEMO_PLAN_ID_MIN),
             (SavedRoute, _DEMO_ROUTE_ID_MIN),
@@ -686,7 +684,7 @@ def _ensure_planned_workouts(
         link_planned_workout(session, athlete.id, row.id, workout_id)
 
     ride_days = set(_ride_days(profile, run_date))
-    candidate = _window_start(run_date)
+    candidate = run_date - timedelta(days=27)
     unmatched = 0
     while unmatched < 2 and candidate <= run_date:
         if candidate not in ride_days:

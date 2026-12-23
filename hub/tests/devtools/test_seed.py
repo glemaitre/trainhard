@@ -440,8 +440,23 @@ def test_seed_planning_route_and_recovery_api(client: TestClient, seeded: str) -
         },
     )
     assert past.status_code == 200, past.text
-    assert any(row["completed_workout_id"] is not None for row in past.json())
-    assert any(row["completed_workout_id"] is None for row in past.json())
+    linked_past = [row for row in past.json() if row["completed_workout_id"] is not None]
+    unmatched_past = [row for row in past.json() if row["completed_workout_id"] is None]
+    assert linked_past and unmatched_past
+    for row in unmatched_past:
+        day = date.fromisoformat(row["planned_day"])
+        assert today - timedelta(days=27) <= day <= today
+    with session_scope() as session:
+        for row in unmatched_past:
+            ride_id = session.scalar(
+                select(Workout.workout_id)
+                .where(
+                    Workout.athlete_id == workspace_id,
+                    Workout.workout_day == date.fromisoformat(row["planned_day"]),
+                )
+                .limit(1)
+            )
+            assert ride_id is None
     future = client.get(
         f"/api/athletes/{workspace_id}/planned-workouts",
         headers=headers,
@@ -480,8 +495,9 @@ def test_seed_planning_route_and_recovery_api(client: TestClient, seeded: str) -
     assert detail.json()["heart_rate_samples"]
     assert detail.json()["hrv_samples"]
 
-    linked = next(row for row in past.json() if row["completed_workout_id"] is not None)
-    track = client.get(f"/api/workouts/{linked['completed_workout_id']}/track", headers=headers)
+    track = client.get(
+        f"/api/workouts/{linked_past[0]['completed_workout_id']}/track", headers=headers
+    )
     assert track.status_code == 200, track.text
     assert track.json()["layout_matched"] is True
     assert track.json()["detected_laps"]
@@ -553,6 +569,28 @@ def test_later_run_date_keeps_seeded_rows(
     seed_demo_dataset(date.today() + timedelta(days=7))
 
     assert _new_row_fingerprint() == before
+
+
+def test_reset_refreshes_reserved_dates_on_later_run(
+    engine: object, seeded: str, reduced_dataset: None
+) -> None:
+    _ = engine
+    _ = seeded
+    assert _summary(_reseed_reduced()) == REDUCED_COUNTS
+    before = _new_row_fingerprint()
+    delta = timedelta(days=7)
+
+    summary = seed_demo_dataset(date.today() + delta, reset=True)
+
+    assert (summary.workouts, summary.files) == (REDUCED_WORKOUTS, REDUCED_WORKOUTS)
+    after = _new_row_fingerprint()
+    # Saved routes have no run-date field. Every dated reserved row must move.
+    for key, date_index in (("plans", 2), ("recovery", 2), ("thresholds", 5)):
+        before_dates = {int(row[0]): row[date_index] for row in before[key]}
+        after_dates = {int(row[0]): row[date_index] for row in after[key]}
+        assert before_dates
+        assert after_dates.keys() == before_dates.keys()
+        assert all(after_dates[row_id] == day + delta for row_id, day in before_dates.items()), key
 
 
 def test_user_threshold_does_not_block_the_seed(
