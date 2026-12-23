@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -267,3 +268,52 @@ def test_exists_does_not_call_the_object_store(monkeypatch: pytest.MonkeyPatch) 
     assert get_fit_storage().exists(wf) is True
     wf.storage_key = None
     assert get_fit_storage().exists(wf) is False
+
+
+def test_sync_workout_files_logs_and_skips_unparsable_file(
+    registered_user: dict[str, str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    class MixedDownloadsTPClient(_DownloadingTPClient):
+        async def download_workout_file(
+            self, athlete_id: int, workout_id: int, file_id: str | int
+        ) -> tuple[bytes, str | None, str | None]:
+            _ = athlete_id, workout_id
+            content = b"not an activity file" if file_id == "broken" else _gpx([100.0] * 60)
+            return content, "application/gpx+xml", 'attachment; filename="ride.gpx"'
+
+    workout_id = _seed_workout(registered_user["owned_athlete_id"])
+    details = {
+        "workoutDeviceFileInfos": [
+            {"fileId": "broken", "fileName": "broken.gpx"},
+            {"fileId": "good", "fileName": "ride.gpx"},
+        ]
+    }
+    with (
+        caplog.at_level(logging.ERROR, logger="trainhard_hub.domain.ingest.sync"),
+        session_scope() as session,
+    ):
+        stored = asyncio.run(
+            sync_workout_files(
+                MixedDownloadsTPClient("fake-cookie"),
+                TP_ATHLETE_ID,
+                uuid.UUID(registered_user["owned_athlete_id"]),
+                workout_id,
+                details,
+                session,
+            )
+        )
+
+    assert stored == 2
+    assert f"Failed to parse device file broken.gpx for workout {workout_id}" in caplog.text
+    with session_scope() as session:
+        files = session.scalars(
+            select(WorkoutFile)
+            .where(WorkoutFile.workout_id == workout_id)
+            .order_by(WorkoutFile.file_id)
+        ).all()
+        assert [workout_file.file_id for workout_file in files] == ["broken", "good"]
+        assert get_fit_storage().get(files[0]) == b"not an activity file"
+        rides = session.scalars(select(Ride).where(Ride.workout_id == workout_id)).all()
+        assert len(rides) == 1
+        assert rides[0].workout_file_id == files[1].id
