@@ -88,26 +88,43 @@ def _dev_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {cleartext}"}
 
 
-def _demo_counts() -> dict[str, int]:
-    """Rows the demo set owns, plus the dev login's identity."""
+def _demo_scope() -> tuple[list[uuid.UUID], tuple[object, ...]]:
+    """Demo athletes and the SQL predicate that selects the rows the seed owns.
+
+    The reserved id range alone is not enough: other tests borrow ids from it in
+    workspaces the seed does not own.
+    """
     with session_scope() as session:
-        user = session.get(User, DEV_USER_ID)
-        demo_ids = [demo_athlete_id(slot) for slot in DEMO_SLOTS]
-        demo_athletes = list(session.scalars(select(Athlete.id).where(Athlete.id.in_(demo_ids))))
+        demo_athletes = list(
+            session.scalars(
+                select(Athlete.id).where(
+                    Athlete.id.in_([demo_athlete_id(slot) for slot in DEMO_SLOTS])
+                )
+            )
+        )
         workspace_id = session.scalar(
             select(Athlete.id).where(Athlete.owner_user_id == DEV_USER_ID)
         )
-        owners = [*demo_athletes, *([workspace_id] if workspace_id else [])]
-        workouts = session.scalar(
-            select(func.count())
-            .select_from(Workout)
-            .where(Workout.athlete_id.in_(owners), Workout.workout_id >= DEMO_WORKOUT_ID_MIN)
-        )
+    owners = [*demo_athletes, *([workspace_id] if workspace_id is not None else [])]
+    predicate = (
+        Workout.athlete_id.in_(owners),
+        Workout.workout_id >= DEMO_WORKOUT_ID_MIN,
+        Workout.workout_id < DEMO_WORKOUT_ID_LIMIT,
+    )
+    return demo_athletes, predicate
+
+
+def _demo_counts() -> dict[str, int]:
+    """Rows the demo set owns, plus the dev login's identity."""
+    demo_athletes, demo_rows = _demo_scope()
+    with session_scope() as session:
+        user = session.get(User, DEV_USER_ID)
+        workouts = session.scalar(select(func.count()).select_from(Workout).where(*demo_rows))
         files = session.scalar(
             select(func.count())
             .select_from(WorkoutFile)
             .join(Workout, Workout.workout_id == WorkoutFile.workout_id)
-            .where(Workout.athlete_id.in_(owners), Workout.workout_id >= DEMO_WORKOUT_ID_MIN)
+            .where(*demo_rows)
         )
     return {
         "email": user.email if user else "",
@@ -118,13 +135,11 @@ def _demo_counts() -> dict[str, int]:
 
 
 def _workout_days() -> list[tuple[int, date]]:
+    _demo_athletes, demo_rows = _demo_scope()
     with session_scope() as session:
         rows = session.execute(
             select(Workout.workout_id, Workout.workout_day)
-            .where(
-                Workout.workout_id >= DEMO_WORKOUT_ID_MIN,
-                Workout.workout_id < DEMO_WORKOUT_ID_LIMIT,
-            )
+            .where(*demo_rows)
             .order_by(Workout.workout_id)
         ).all()
     return [(int(workout_id), day) for workout_id, day in rows]
@@ -146,10 +161,11 @@ def test_seed_summary_counts_and_api(client: TestClient, seeded: str) -> None:
     assert power_curve.status_code == 200, power_curve.text
     assert power_curve.json()["points"]
 
+    _demo_athletes, demo_rows = _demo_scope()
     with session_scope() as session:
         interval_id = session.scalar(
             select(Workout.workout_id)
-            .where(Workout.template_id.is_not(None))
+            .where(*demo_rows, Workout.template_id.is_not(None))
             .order_by(Workout.workout_id)
             .limit(1)
         )
@@ -169,18 +185,22 @@ def test_seed_summary_counts_and_api(client: TestClient, seeded: str) -> None:
 def test_powered_rides_carry_tss_and_sensorless_rides_do_not(seeded: str) -> None:
     assert _summary(seeded) == EXPECTED_COUNTS
 
-    demo = (Workout.workout_id >= DEMO_WORKOUT_ID_MIN, Workout.workout_id < DEMO_WORKOUT_ID_LIMIT)
+    _demo_athletes, demo_rows = _demo_scope()
     with session_scope() as session:
         powered = session.execute(
             select(func.count())
             .select_from(Workout)
-            .where(*demo, Workout.normalized_power.is_not(None), Workout.tss_actual.is_not(None))
+            .where(
+                *demo_rows,
+                Workout.normalized_power.is_not(None),
+                Workout.tss_actual.is_not(None),
+            )
         ).scalar()
         sensorless = session.execute(
             select(func.count())
             .select_from(Workout)
             .where(
-                *demo,
+                *demo_rows,
                 Workout.normalized_power.is_(None),
                 Workout.if_actual.is_(None),
                 Workout.tss_actual.is_(None),
@@ -278,17 +298,10 @@ def test_reset_keeps_rows_outside_the_demo_set(engine: object, seeded: str) -> N
 
         assert result.exit_code == 0, result.output
         assert _summary(result.output.strip()) == EXPECTED_COUNTS
+        assert _demo_counts()["workouts"] == EXPECTED_COUNTS["workouts"]
         with session_scope() as session:
             assert session.get(Athlete, extra_athlete_id) is not None
             assert session.get(Workout, KEEP_WORKOUT_ID) is not None
-            assert (
-                session.scalar(
-                    select(func.count())
-                    .select_from(Workout)
-                    .where(Workout.workout_id >= DEMO_WORKOUT_ID_MIN)
-                )
-                == EXPECTED_COUNTS["workouts"]
-            )
     finally:
         with session_scope() as session:
             session.execute(delete(Workout).where(Workout.workout_id == KEEP_WORKOUT_ID))
