@@ -24,11 +24,16 @@ from trainhard_hub.devtools.seed import (
 )
 from trainhard_hub.domain.athletes.service import upsert_threshold_events
 from trainhard_hub.domain.identity.api_keys import create_api_key
+from trainhard_hub.domain.planning.planned_workout import link_planned_workout
+from trainhard_hub.domain.planning.saved_route import create_saved_route
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
+    AthleteRecoveryDay,
     AthleteThresholdEvent,
     CoachAthlete,
+    PlannedWorkout,
     Ride,
+    SavedRoute,
     User,
     Workout,
     WorkoutFile,
@@ -199,20 +204,6 @@ def _interval_ride_count() -> int:
         )
 
 
-def _threshold_event_count() -> int:
-    demo_athletes, _demo_rows = _demo_scope()
-    owners = [*demo_athletes, _dev_workspace_id()]
-    with session_scope() as session:
-        return int(
-            session.scalar(
-                select(func.count())
-                .select_from(AthleteThresholdEvent)
-                .where(AthleteThresholdEvent.athlete_id.in_(owners))
-            )
-            or 0
-        )
-
-
 def _forget_thresholds(athlete_id: uuid.UUID) -> None:
     """Drop an athlete's threshold events so the seed records them again.
 
@@ -265,6 +256,92 @@ def _threshold_events(
     for metric, source, value, effective_on in rows:
         events.setdefault(metric, []).append((source, value, effective_on))
     return events
+
+
+def _new_row_fingerprint() -> dict[str, list[tuple]]:
+    demo_athletes, _demo_rows = _demo_scope()
+    owners = [*demo_athletes, _dev_workspace_id()]
+    specs = (
+        (
+            "plans",
+            PlannedWorkout,
+            seed_module._DEMO_PLAN_ID_MIN,
+            (
+                PlannedWorkout.id,
+                PlannedWorkout.athlete_id,
+                PlannedWorkout.planned_day,
+                PlannedWorkout.template_id,
+                PlannedWorkout.completed_workout_id,
+                PlannedWorkout.params,
+                PlannedWorkout.planned_route,
+                PlannedWorkout.estimated_tss,
+                PlannedWorkout.estimated_duration_h,
+                PlannedWorkout.estimated_if,
+                PlannedWorkout.ftp_used,
+                PlannedWorkout.map_used,
+                PlannedWorkout.notes,
+                PlannedWorkout.created_at,
+            ),
+        ),
+        (
+            "routes",
+            SavedRoute,
+            seed_module._DEMO_ROUTE_ID_MIN,
+            (
+                SavedRoute.id,
+                SavedRoute.athlete_id,
+                SavedRoute.name,
+                SavedRoute.geometry_hash,
+                SavedRoute.geometry,
+                SavedRoute.updated_at,
+            ),
+        ),
+        (
+            "recovery",
+            AthleteRecoveryDay,
+            seed_module._DEMO_RECOVERY_ID_MIN,
+            (
+                AthleteRecoveryDay.id,
+                AthleteRecoveryDay.athlete_id,
+                AthleteRecoveryDay.date,
+                AthleteRecoveryDay.source,
+                AthleteRecoveryDay.raw,
+                AthleteRecoveryDay.synced_at,
+            ),
+        ),
+        (
+            "thresholds",
+            AthleteThresholdEvent,
+            seed_module._DEMO_THRESHOLD_ID_MIN,
+            (
+                AthleteThresholdEvent.id,
+                AthleteThresholdEvent.athlete_id,
+                AthleteThresholdEvent.metric,
+                AthleteThresholdEvent.value,
+                AthleteThresholdEvent.source,
+                AthleteThresholdEvent.effective_on,
+                AthleteThresholdEvent.updated_at,
+            ),
+        ),
+    )
+    fingerprint: dict[str, list[tuple]] = {}
+    with session_scope() as session:
+        for key, model, minimum, columns in specs:
+            rows = session.execute(
+                select(*columns)
+                .where(
+                    model.athlete_id.in_(owners),
+                    model.id >= minimum,
+                    model.id < minimum + seed_module._DEMO_ENTITY_ID_SPAN,
+                )
+                .order_by(model.id)
+            ).all()
+            fingerprint[key] = [tuple(row) for row in rows]
+    return fingerprint
+
+
+def _new_row_ids() -> dict[str, list[int]]:
+    return {key: [int(row[0]) for row in rows] for key, rows in _new_row_fingerprint().items()}
 
 
 def _closed_port() -> str:
@@ -333,6 +410,93 @@ def test_seed_summary_counts_and_api(client: TestClient, seeded: str) -> None:
     assert any(point["ctl"] > 0 for point in pmc.json()["points"]), pmc.text
 
 
+def test_seed_planning_route_and_recovery_api(client: TestClient, seeded: str) -> None:
+    _ = seeded
+    headers = _dev_headers()
+    workspace_id = _dev_workspace_id()
+    today = date.today()
+
+    effective = client.get(
+        f"/api/athletes/{workspace_id}/thresholds/effective",
+        headers=headers,
+        params={"on": today.isoformat()},
+    )
+    assert effective.status_code == 200, effective.text
+    assert all(effective.json()[metric] is not None for metric in ("ftp", "map", "hr_max"))
+    history = client.get(
+        f"/api/athletes/{workspace_id}/thresholds/history",
+        headers=headers,
+        params={"metric": "ftp", "page_size": 100},
+    )
+    assert history.status_code == 200, history.text
+    assert history.json()["total"] >= len(seed_module._THRESHOLD_OFFSETS), history.text
+
+    past = client.get(
+        f"/api/athletes/{workspace_id}/planned-workouts",
+        headers=headers,
+        params={
+            "start": (today - timedelta(days=WINDOW_DAYS)).isoformat(),
+            "end": today.isoformat(),
+        },
+    )
+    assert past.status_code == 200, past.text
+    assert any(row["completed_workout_id"] is not None for row in past.json())
+    assert any(row["completed_workout_id"] is None for row in past.json())
+    future = client.get(
+        f"/api/athletes/{workspace_id}/planned-workouts",
+        headers=headers,
+        params={
+            "start": (today + timedelta(days=1)).isoformat(),
+            "end": (today + timedelta(days=28)).isoformat(),
+        },
+    )
+    assert future.status_code == 200, future.text
+    assert len(future.json()) == len(seed_module._FUTURE_PLAN_OFFSETS)
+    with_route = client.get(
+        f"/api/athletes/{workspace_id}/planned-workouts/{future.json()[0]['id']}",
+        headers=headers,
+    )
+    assert with_route.status_code == 200, with_route.text
+    assert with_route.json()["planned_route"] is not None
+
+    routes = client.get(f"/api/athletes/{workspace_id}/saved-routes", headers=headers)
+    assert routes.status_code == 200, routes.text
+    assert len(routes.json()) == 3
+    recovery = client.get(
+        f"/api/athletes/{workspace_id}/recovery",
+        headers=headers,
+        params={
+            "start": (today - timedelta(days=seed_module.RECOVERY_DAYS - 1)).isoformat(),
+            "end": today.isoformat(),
+        },
+    )
+    assert recovery.status_code == 200, recovery.text
+    assert len(recovery.json()) == seed_module.RECOVERY_DAYS
+    detail = client.get(
+        f"/api/athletes/{workspace_id}/recovery/{today.isoformat()}", headers=headers
+    )
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["sleep_score"] is not None
+    assert detail.json()["heart_rate_samples"]
+    assert detail.json()["hrv_samples"]
+
+    linked = next(row for row in past.json() if row["completed_workout_id"] is not None)
+    track = client.get(f"/api/workouts/{linked['completed_workout_id']}/track", headers=headers)
+    assert track.status_code == 200, track.text
+    assert track.json()["layout_matched"] is True
+    assert track.json()["detected_laps"]
+
+    pmc = client.get(
+        f"/api/athletes/{workspace_id}/pmc",
+        headers=headers,
+        params={"period": "1y", "forecast_days": 28, "include_planned": "true"},
+    )
+    assert pmc.status_code == 200, pmc.text
+    assert any(
+        point["day"] > today.isoformat() and point["tss"] > 0 for point in pmc.json()["points"]
+    )
+
+
 def test_powered_rides_carry_tss_and_sensorless_rides_do_not(seeded: str) -> None:
     assert _summary(seeded) == EXPECTED_COUNTS
 
@@ -365,29 +529,30 @@ def test_second_run_creates_nothing(engine: object, seeded: str) -> None:
     _ = engine
     before_days = _workout_days()
     before_files, before_rides = _stored_rows()
+    before_new_rows = _new_row_fingerprint()
 
     again = runner.invoke(app, ["db", "seed"])
 
     assert again.exit_code == 0, again.output
     assert _summary(again.output.strip()) == EXPECTED_COUNTS
     assert _workout_days() == before_days
-    # Same ids: a rebuild would replace the files and rides behind them.
+    # Same ids and values: a rebuild or an upsert would change these fingerprints.
     assert _stored_rows() == (before_files, before_rides)
+    assert _new_row_fingerprint() == before_new_rows
 
 
-def test_later_run_date_keeps_threshold_events(
+def test_later_run_date_keeps_seeded_rows(
     engine: object, seeded: str, reduced_dataset: None
 ) -> None:
     _ = engine
     _ = seeded
     assert _summary(_reseed_reduced()) == REDUCED_COUNTS
-    before = _threshold_event_count()
-    assert before
+    before = _new_row_fingerprint()
+    assert all(before.values())
 
     seed_demo_dataset(date.today() + timedelta(days=7))
 
-    # The later window start must not add another event per metric.
-    assert _threshold_event_count() == before
+    assert _new_row_fingerprint() == before
 
 
 def test_user_threshold_does_not_block_the_seed(
@@ -416,13 +581,113 @@ def test_user_threshold_does_not_block_the_seed(
 
         assert _demo_counts()["workouts"] == REDUCED_WORKOUTS
         events = _threshold_events(dev_workspace)
-        # The user's FTP event is left alone; the other metrics are seeded.
+        # The user's FTP event is left alone; the other metrics get full histories.
         assert events["ftp"] == [("manual", USER_FTP_WATTS, user_day)]
-        assert events["map"] == [("manual", dev_profile.map_watts, window_start)]
-        assert events["hr_max"] == [("manual", dev_profile.hr_max_bpm, window_start)]
+        assert len(events["map"]) == len(seed_module._THRESHOLD_OFFSETS)
+        assert len(events["hr_max"]) == len(seed_module._THRESHOLD_OFFSETS)
+        assert events["map"][0] == ("manual", dev_profile.map_watts, window_start)
+        assert events["hr_max"][0] == ("manual", dev_profile.hr_max_bpm, window_start)
     finally:
         # Leave the dev workspace's events as the seed writes them.
         _forget_thresholds(dev_workspace)
+
+
+def test_null_user_threshold_is_preserved_and_checked_before_reset(
+    engine: object, seeded: str, reduced_dataset: None
+) -> None:
+    _ = engine
+    _ = seeded
+    workspace_id = _dev_workspace_id()
+    window_start = date.today() - timedelta(days=WINDOW_DAYS - 1)
+    _forget_thresholds(workspace_id)
+    with session_scope() as session:
+        athlete = session.get(Athlete, workspace_id)
+        assert athlete is not None
+        for day in (window_start, date.today()):
+            upsert_threshold_events(
+                session,
+                athlete,
+                day,
+                {"ftp": {"value": None, "source": "manual"}},
+            )
+        user_event_ids = list(
+            session.scalars(
+                select(AthleteThresholdEvent.id).where(
+                    AthleteThresholdEvent.athlete_id == workspace_id,
+                    AthleteThresholdEvent.metric == "ftp",
+                    AthleteThresholdEvent.value.is_(None),
+                )
+            ).all()
+        )
+
+    try:
+        assert _summary(_reseed_reduced()) == REDUCED_COUNTS
+        with session_scope() as session:
+            for event_id in user_event_ids:
+                event = session.get(AthleteThresholdEvent, event_id)
+                assert event is not None and event.value is None
+            _demo_athletes, demo_rows = _demo_scope()
+            powered = session.scalar(
+                select(func.count())
+                .select_from(Workout)
+                .where(*demo_rows, Workout.normalized_power.is_not(None))
+            )
+            computed = session.scalar(
+                select(func.count())
+                .select_from(Workout)
+                .where(
+                    *demo_rows,
+                    Workout.normalized_power.is_not(None),
+                    Workout.if_actual.is_not(None),
+                    Workout.tss_actual.is_not(None),
+                )
+            )
+            assert powered > 0 and computed == powered
+            future = session.scalar(
+                select(func.count())
+                .select_from(PlannedWorkout)
+                .where(
+                    PlannedWorkout.athlete_id == workspace_id,
+                    PlannedWorkout.id >= seed_module._DEMO_PLAN_ID_MIN,
+                    PlannedWorkout.id
+                    < seed_module._DEMO_PLAN_ID_MIN + seed_module._DEMO_ENTITY_ID_SPAN,
+                    PlannedWorkout.planned_day > date.today(),
+                )
+            )
+            assert future == len(seed_module._FUTURE_PLAN_OFFSETS)
+        events = _threshold_events(workspace_id)["ftp"]
+        assert sum(value is not None for _source, value, _day in events) == 3
+        assert {day for _source, value, day in events if value is None} == {
+            window_start,
+            date.today(),
+        }
+
+        # Occupying every demo date with null user events is not repairable.
+        with session_scope() as session:
+            session.execute(
+                delete(AthleteThresholdEvent).where(
+                    AthleteThresholdEvent.athlete_id == workspace_id,
+                    AthleteThresholdEvent.metric == "ftp",
+                    AthleteThresholdEvent.id >= seed_module._DEMO_THRESHOLD_ID_MIN,
+                    AthleteThresholdEvent.id
+                    < seed_module._DEMO_THRESHOLD_ID_MIN + seed_module._DEMO_ENTITY_ID_SPAN,
+                )
+            )
+            athlete = session.get(Athlete, workspace_id)
+            assert athlete is not None
+            for offset in seed_module._THRESHOLD_OFFSETS[1:]:
+                upsert_threshold_events(
+                    session,
+                    athlete,
+                    window_start + timedelta(days=offset),
+                    {"ftp": {"value": None, "source": "manual"}},
+                )
+        before = _demo_counts()
+        with pytest.raises(RuntimeError, match="no ftp threshold"):
+            seed_demo_dataset(date.today(), reset=True)
+        assert _demo_counts() == before
+    finally:
+        _forget_thresholds(workspace_id)
 
 
 def test_wrong_env_writes_nothing(
@@ -482,7 +747,23 @@ def test_reset_keeps_rows_outside_the_demo_set(
 ) -> None:
     _ = engine
     _ = seeded
+    assert _summary(_reseed_reduced()) == REDUCED_COUNTS
     workspace_id = _dev_workspace_id()
+    before_ids = _new_row_ids()
+    with session_scope() as session:
+        linked_before = dict(
+            session.execute(
+                select(PlannedWorkout.id, PlannedWorkout.completed_workout_id).where(
+                    PlannedWorkout.athlete_id == workspace_id,
+                    PlannedWorkout.id >= seed_module._DEMO_PLAN_ID_MIN,
+                    PlannedWorkout.id
+                    < seed_module._DEMO_PLAN_ID_MIN + seed_module._DEMO_ENTITY_ID_SPAN,
+                    PlannedWorkout.completed_workout_id.is_not(None),
+                )
+            ).all()
+        )
+    assert linked_before
+
     extra_athlete_id = uuid.uuid4()
     with session_scope() as session:
         session.add(
@@ -512,18 +793,146 @@ def test_reset_keeps_rows_outside_the_demo_set(
                 sport="Bike",
             )
         )
+        user_plan = PlannedWorkout(
+            athlete_id=workspace_id,
+            planned_day=date.today() + timedelta(days=60),
+            estimated_tss=1.0,
+            estimated_duration_h=1.0,
+            estimated_if=1.0,
+        )
+        foreign_plan = PlannedWorkout(
+            id=seed_module._demo_row_id(seed_module._DEMO_PLAN_ID_MIN, 4, 900),
+            athlete_id=extra_athlete_id,
+            planned_day=date.today() + timedelta(days=61),
+            estimated_tss=1.0,
+            estimated_duration_h=1.0,
+            estimated_if=1.0,
+        )
+        session.add_all([user_plan, foreign_plan])
+        user_route = create_saved_route(
+            session, workspace_id, seed_module._demo_route(4, 8), "Keep my route"
+        )
+        foreign_route = create_saved_route(
+            session, extra_athlete_id, seed_module._demo_route(4, 9), "Keep foreign route"
+        )
+        foreign_route.id = seed_module._demo_row_id(seed_module._DEMO_ROUTE_ID_MIN, 4, 900)
+        user_recovery = AthleteRecoveryDay(
+            athlete_id=workspace_id,
+            date=date.today() - timedelta(days=120),
+            source="manual",
+            raw={},
+        )
+        foreign_recovery = AthleteRecoveryDay(
+            id=seed_module._demo_row_id(seed_module._DEMO_RECOVERY_ID_MIN, 4, 900),
+            athlete_id=extra_athlete_id,
+            date=date.today() - timedelta(days=121),
+            source="manual",
+            raw={},
+        )
+        session.add_all(
+            [
+                user_recovery,
+                foreign_recovery,
+                AthleteThresholdEvent(
+                    id=seed_module._demo_row_id(seed_module._DEMO_THRESHOLD_ID_MIN, 4, 900),
+                    athlete_id=extra_athlete_id,
+                    metric="ftp",
+                    value=999.0,
+                    source="manual",
+                    effective_on=date.today(),
+                ),
+            ]
+        )
+        session.flush()
+        user_plan_id = user_plan.id
+        user_route_id = user_route.id
+        user_recovery_id = user_recovery.id
+        foreign_plan_id = foreign_plan.id
+        foreign_route_id = foreign_route.id
+        foreign_recovery_id = foreign_recovery.id
+
     try:
         assert _summary(_reseed_reduced()) == REDUCED_COUNTS
-        # The reduced set stays representative: one interval ride per active athlete.
         assert _interval_ride_count() >= len(ACTIVE_SLOTS)
         assert _demo_counts()["workouts"] == REDUCED_WORKOUTS
+        assert _new_row_ids() == before_ids
+        after_counts = {key: len(rows) for key, rows in _new_row_fingerprint().items()}
+        assert after_counts["thresholds"] == len(seed_module._METRICS) * len(ACTIVE_SLOTS) * len(
+            seed_module._THRESHOLD_OFFSETS
+        )
+        assert after_counts["routes"] == 3 * len(ACTIVE_SLOTS)
+        assert after_counts["recovery"] == seed_module.RECOVERY_DAYS * len(ACTIVE_SLOTS)
         with session_scope() as session:
             assert session.get(Athlete, extra_athlete_id) is not None
             assert session.get(Workout, KEEP_WORKOUT_ID) is not None
-            # The reserved range is not licence to delete another workspace's row.
             assert session.get(Workout, OTHER_RANGE_WORKOUT_ID) is not None
+            assert session.get(PlannedWorkout, user_plan_id) is not None
+            assert session.get(SavedRoute, user_route_id) is not None
+            assert session.get(AthleteRecoveryDay, user_recovery_id) is not None
+            # Reserved ids in a foreign workspace are not demo-owned either.
+            assert session.get(PlannedWorkout, foreign_plan_id) is not None
+            assert session.get(SavedRoute, foreign_route_id) is not None
+            assert session.get(AthleteRecoveryDay, foreign_recovery_id) is not None
+            assert (
+                session.get(
+                    AthleteThresholdEvent,
+                    seed_module._demo_row_id(seed_module._DEMO_THRESHOLD_ID_MIN, 4, 900),
+                )
+                is not None
+            )
+            linked_after = dict(
+                session.execute(
+                    select(PlannedWorkout.id, PlannedWorkout.completed_workout_id).where(
+                        PlannedWorkout.athlete_id == workspace_id,
+                        PlannedWorkout.id >= seed_module._DEMO_PLAN_ID_MIN,
+                        PlannedWorkout.id
+                        < seed_module._DEMO_PLAN_ID_MIN + seed_module._DEMO_ENTITY_ID_SPAN,
+                        PlannedWorkout.completed_workout_id.is_not(None),
+                    )
+                ).all()
+            )
+        assert linked_after == linked_before
     finally:
         with session_scope() as session:
+            session.execute(delete(PlannedWorkout).where(PlannedWorkout.id == user_plan_id))
+            session.execute(delete(SavedRoute).where(SavedRoute.id == user_route_id))
+            session.execute(
+                delete(AthleteRecoveryDay).where(AthleteRecoveryDay.id == user_recovery_id)
+            )
             session.execute(delete(Workout).where(Workout.workout_id == KEEP_WORKOUT_ID))
-            session.execute(delete(Workout).where(Workout.workout_id == OTHER_RANGE_WORKOUT_ID))
             session.execute(delete(Athlete).where(Athlete.id == extra_athlete_id))
+
+
+def test_link_recomputes_detected_intervals(engine: object, seeded: str) -> None:
+    _ = engine
+    _ = seeded
+    with session_scope() as session:
+        plan = session.scalar(
+            select(PlannedWorkout)
+            .where(
+                PlannedWorkout.id >= seed_module._DEMO_PLAN_ID_MIN,
+                PlannedWorkout.id
+                < seed_module._DEMO_PLAN_ID_MIN + seed_module._DEMO_ENTITY_ID_SPAN,
+                PlannedWorkout.completed_workout_id.is_not(None),
+            )
+            .order_by(PlannedWorkout.id)
+            .limit(1)
+        )
+        assert plan is not None and plan.completed_workout_id is not None
+        workout = session.get(Workout, plan.completed_workout_id)
+        assert workout is not None
+        ride = session.scalar(select(Ride).where(Ride.workout_id == workout.workout_id))
+        assert ride is not None
+        plan.completed_workout_id = None
+        workout.template_id = None
+        ride.layout_fingerprint = "stale"
+        ride.layout_matched = None
+        ride.detected_laps.clear()
+        session.flush()
+
+        link_planned_workout(session, plan.athlete_id, plan.id, workout.workout_id)
+        session.flush()
+
+        assert ride.layout_matched is True
+        assert ride.detected_laps
+        session.rollback()

@@ -4,28 +4,32 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, date, datetime
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
-from trainhard_hub.domain.athletes.service import threshold_event_effective_on
 from trainhard_hub.domain.exceptions import ConflictError, DomainError, NotFoundError
 from trainhard_hub.domain.identity.service import require_athlete_access
+from trainhard_hub.domain.planning.planned_workout import (
+    apply_snapshot,
+)
+from trainhard_hub.domain.planning.planned_workout import (
+    create_planned_workout as create_planned_workout_use_case,
+)
+from trainhard_hub.domain.planning.planned_workout import (
+    link_planned_workout as link_planned_workout_use_case,
+)
 from trainhard_hub.domain.planning.route import parse_planned_route
 from trainhard_hub.domain.planning.saved_route import upsert_from_planned
 from trainhard_hub.domain.planning.snapshot import (
-    build_snapshot,
     patch_requires_rebuild,
     snapshot_dict,
     source_layout_for_patch,
 )
 from trainhard_hub.domain.workouts.align import persist_detected_intervals_from_file
 from trainhard_hub.domain.workouts.templates import (
-    BlockLayout,
-    TemplateGroup,
     catalog_sort_key,
     estimate_block_layout,
     expand_block_layout,
@@ -33,7 +37,6 @@ from trainhard_hub.domain.workouts.templates import (
     parse_block_layout,
 )
 from trainhard_hub.infrastructure.database.models import (
-    Athlete,
     PlannedWorkout,
     User,
     Workout,
@@ -50,7 +53,6 @@ from trainhard_hub.interfaces.http.schemas import (
     WorkoutTemplateCreateIn,
     WorkoutTemplateOut,
     WorkoutTemplatePatchIn,
-    _athlete_ftp_from_settings,
 )
 
 router = APIRouter()
@@ -261,53 +263,6 @@ def _planned_to_out(row: PlannedWorkout, session: Session) -> PlannedWorkoutOut:
     )
 
 
-def _threshold_value(
-    session: Session,
-    athlete: Athlete,
-    metric: Literal["ftp", "map"],
-    on: date,
-) -> float | None:
-    event = threshold_event_effective_on(session, athlete.id, metric, on)
-    if event is not None and event.value is not None:
-        return float(event.value)
-    if metric == "ftp":
-        return _athlete_ftp_from_settings(athlete)
-    return float(athlete.map_watts) if athlete.map_watts is not None else None
-
-
-def _apply_snapshot(
-    session: Session,
-    athlete: Athlete,
-    planned_day: date,
-    template: WorkoutSessionTemplate | None,
-    *,
-    block_layout: BlockLayout | None = None,
-    name: str | None = None,
-    group: TemplateGroup | None = None,
-    total_duration_s: int | None = None,
-    distance_m: float | None = None,
-) -> tuple[dict, float, float, float, float | None, float | None, float | None]:
-    built = build_snapshot(
-        template,
-        block_layout=block_layout,
-        name=name,
-        group=group,
-        total_duration_s=total_duration_s,
-        distance_m=distance_m,
-        ftp_watts=_threshold_value(session, athlete, "ftp", planned_day),
-        map_watts=_threshold_value(session, athlete, "map", planned_day),
-    )
-    return (
-        built.params,
-        built.estimated_tss,
-        built.estimated_duration_h,
-        built.estimated_if,
-        built.estimated_distance_m,
-        built.ftp_used,
-        built.map_used,
-    )
-
-
 @router.get(
     "/api/athletes/{athlete_id}/planned-workouts",
     response_model=list[PlannedWorkoutListOut],
@@ -361,76 +316,20 @@ def create_planned_workout(
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> PlannedWorkoutOut:
-    ath = require_athlete_access(session, athlete_id, current_user)
-    template_id = body.template_id
-    tpl: WorkoutSessionTemplate | None = None
-    if body.template_id:
-        tpl = session.get(WorkoutSessionTemplate, body.template_id)
-        if tpl is None or tpl.archived_at is not None:
-            raise HTTPException(
-                status_code=400,
-                detail=f"Unknown template_id {body.template_id!r}",
-            )
-        (
-            params,
-            tss,
-            duration_h,
-            intensity,
-            distance_m,
-            ftp_used,
-            map_used,
-        ) = _apply_snapshot(
-            session,
-            ath,
-            body.planned_day,
-            tpl,
-            block_layout=body.block_layout,
-            name=body.name,
-            total_duration_s=body.total_duration_s,
-            distance_m=body.distance_m,
-        )
-    else:
-        (
-            params,
-            tss,
-            duration_h,
-            intensity,
-            distance_m,
-            ftp_used,
-            map_used,
-        ) = _apply_snapshot(
-            session,
-            ath,
-            body.planned_day,
-            None,
-            block_layout=body.block_layout,
-            name=body.name,
-            group=body.group or "endurance",
-            total_duration_s=body.total_duration_s,
-            distance_m=body.distance_m,
-        )
-    row = PlannedWorkout(
-        athlete_id=athlete_id,
-        planned_day=body.planned_day,
-        template_id=template_id,
-        params=params,
-        planned_route=(
-            body.planned_route.model_dump(mode="json", exclude_none=True)
-            if body.planned_route is not None
-            else None
-        ),
-        estimated_tss=tss,
-        estimated_duration_h=duration_h,
-        estimated_distance_m=distance_m,
-        estimated_if=intensity,
-        ftp_used=ftp_used,
-        map_used=map_used,
-        notes=body.notes if body.notes is not None else (tpl.description or None if tpl else None),
+    athlete = require_athlete_access(session, athlete_id, current_user)
+    row = create_planned_workout_use_case(
+        session,
+        athlete,
+        body.planned_day,
+        template_id=body.template_id,
+        block_layout=body.block_layout,
+        name=body.name,
+        group=body.group,
+        total_duration_s=body.total_duration_s,
+        distance_m=body.distance_m,
+        notes=body.notes,
+        planned_route=body.planned_route,
     )
-    session.add(row)
-    session.flush()
-    upsert_from_planned(session, row)
-    session.flush()
     return _planned_to_out(row, session)
 
 
@@ -517,7 +416,7 @@ def patch_planned_workout(
         row.estimated_distance_m,
         row.ftp_used,
         row.map_used,
-    ) = _apply_snapshot(
+    ) = apply_snapshot(
         session,
         athlete,
         planned_day,
@@ -555,33 +454,7 @@ def link_planned_workout(
     session: Annotated[Session, Depends(get_session)],
 ) -> PlannedWorkoutOut:
     require_athlete_access(session, athlete_id, current_user)
-    row = session.get(PlannedWorkout, planned_id)
-    if row is None or row.athlete_id != athlete_id:
-        raise NotFoundError("Planned workout not found")
-    workout = session.get(Workout, body.workout_id)
-    if workout is None or workout.athlete_id != athlete_id:
-        raise DomainError("Workout not found")
-    if workout.workout_day != row.planned_day:
-        raise DomainError("Workout and planned session must be on the same calendar day")
-    if row.completed_workout_id is not None and row.completed_workout_id != body.workout_id:
-        raise ConflictError("Unlink the completed workout before linking another")
-    if row.completed_workout_id == body.workout_id:
-        return _planned_to_out(row, session)
-    taken = session.scalar(
-        select(PlannedWorkout.id).where(
-            PlannedWorkout.completed_workout_id == body.workout_id,
-            PlannedWorkout.id != planned_id,
-        )
-    )
-    if taken is not None:
-        raise ConflictError("Workout is already linked to a plan")
-    row.completed_workout_id = body.workout_id
-    try:
-        session.flush()
-    except IntegrityError as exc:
-        raise ConflictError("Workout is already linked to a plan") from exc
-    session.expire(workout, ["fulfilling_plan"])
-    persist_detected_intervals_from_file(session, workout)
+    row = link_planned_workout_use_case(session, athlete_id, planned_id, body.workout_id)
     return _planned_to_out(row, session)
 
 

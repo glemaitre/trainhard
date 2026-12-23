@@ -90,9 +90,9 @@ fixes that: pick the word these tables give you, and never use a bare
 - **sync**: one run that pulls TrainingPeaks workouts and files and/or Polar
   recovery days into Postgres.
 - **demo dataset**: the local-only rows `trainhard db seed` writes — the dev
-  login, the demo athletes and the rides they own. Demo workouts use ids from
-  the reserved range starting at `9_000_000_000`, and a demo athlete has a fixed
-  `uuid5` id and no `tp_athlete_id`.
+  login, the demo athletes and their demo-owned rows. Demo rows use reserved id
+  ranges starting at `9_000_000_000`, and a demo athlete has a fixed `uuid5` id
+  and no `tp_athlete_id`.
 
 ## Analytics
 

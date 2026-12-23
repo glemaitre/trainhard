@@ -13,6 +13,11 @@ it, and how the recorded power is measured against the prescription.
 - **`domain/planning/snapshot.py`:** `PlannedSnapshot`, `SnapshotMetadata`,
   `build_snapshot`, `parse_planned_snapshot`, `snapshot_dict`,
   `PRESCRIPTION_PATCH_FIELDS`, `patch_requires_rebuild`, `source_layout_for_patch`.
+- **`domain/planning/planned_workout.py`:** `create_planned_workout`,
+  `link_planned_workout`, and the shared `apply_snapshot` used by create and patch.
+  Create freezes the snapshot, estimates and thresholds used; link enforces the
+  same-day and conflict rules, sets `completed_workout_id`, and recomputes detected
+  intervals. The HTTP router and demo seed both call these use cases.
 - **`domain/planning/{resolve,match,route,saved_route}.py`:**
   `resolved_template_id`; `match_workouts_to_plans`, `MatchAmbiguity`;
   `PlannedRoute` and `parse_planned_route`; `upsert_from_planned` and the saved-route helpers.
@@ -28,9 +33,9 @@ it, and how the recorded power is measured against the prescription.
 
 ## How it works today
 
-1. **The chain:** ride type (catalog) → block layout → planned workout with a
-   frozen snapshot and estimates → matched recorded workout → alignment → detected
-   laps.
+1. **The chain:** ride type (catalog) → block layout → `create_planned_workout`
+   with a frozen snapshot and estimates → `link_planned_workout` → alignment →
+   detected laps.
 2. **Ride types live in Postgres** (`workout_session_templates`, slug primary key),
    with `group` and `environment` check constraints. `archived_at` retires one;
    deleting would orphan plans, which reference it by slug rather than by foreign key.
@@ -73,7 +78,8 @@ it, and how the recorded power is measured against the prescription.
   append-only audit log ([ADR 0006](../adr/2026-12-21-date-effective-threshold-history.md)).
 - **Matching never crosses calendar days,** and ambiguity is a question for the
   human, not a guess. Plans already carrying a `completed_workout_id` are left
-  alone, and that column is unique: a workout fulfils one plan.
+  alone, and that column is unique: a workout fulfils one plan. Every explicit
+  link goes through `link_planned_workout`, which also persists detected intervals.
 - **Alignment precedence is fixed** (`source_layout_for_workout`): the per-ride
   override, else the linked plan's frozen source layout with the plan's own
   thresholds, else the non-archived catalog layout resolved at the ride day's

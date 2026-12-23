@@ -35,12 +35,20 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   activity files (`generate_gpx`), including an intervals profile driven by a
   block layout passed as data, smoothed elevation, and optional athlete-capped
   heart rate, and never opens a database.
-  `seed.py` (`seed_demo_dataset`) is the database-writing half: it creates the
-  dev login, the demo athletes and their coach links, one FTP/MAP/HR-max event
-  per active athlete, and about a year of rides stored through
-  `store_activity_file`, then fills the NP/IF/TSS that GPX does not carry. It is
-  deterministic for a given run date and idempotent, because workout ids come
-  from the reserved demo range.
+  `seed.py` (`seed_demo_dataset`) is the database-writing half. Each active
+  workspace gets four dated FTP/MAP/HR-max events, about a year of rides through
+  `store_activity_file`, linked and unmatched past planned workouts, nine future
+  planned workouts over 28 days, three saved routes, and 90 Polar-shaped recovery
+  days through the domain mappers. Ride NP/IF/TSS uses the non-null FTP effective
+  on the ride day at creation; later threshold history does not rewrite existing
+  rides. User threshold rows, including null values, are never overwritten.
+  Catalog and threshold preflight checks run before a reset. The seed is
+  deterministic for a given run date and idempotent through reserved demo ids.
+  **Reset scope:** demo athletes and their cascaded rows are deleted. In the dev
+  workspace, only reserved-id plans, routes, recovery days and threshold events,
+  plus workouts in the reserved workout range, are deleted; plans go before rides
+  so no seeded link becomes an orphan. Autoincrement user rows and every other
+  workspace survive—the reset never guesses that an autoincrement row is demo-owned.
 - **`sdk.py`:** the HTTP-only notebook client (`Client`, `Ride`,
   `NoFitFileError`). `api.py` and `cli.py` are compatibility shims.
 

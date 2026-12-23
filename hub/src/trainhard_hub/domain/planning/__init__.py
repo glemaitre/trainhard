@@ -1,4 +1,4 @@
-"""Planning: matching completed rides to planned workouts, frozen snapshots."""
+"""Planning: create and link planned workouts, matching and frozen snapshots."""
 
 from trainhard_hub.domain.planning.resolve import resolved_template_id
 from trainhard_hub.domain.planning.snapshot import (
