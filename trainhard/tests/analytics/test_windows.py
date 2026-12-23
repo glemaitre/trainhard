@@ -6,6 +6,7 @@ import numpy as np
 
 from trainhard.analytics import (
     build_1hz_altitude_series,
+    normalized_power,
     summarize_windows,
 )
 
@@ -23,6 +24,13 @@ def test_normalized_power_on_constant_effort() -> None:
     power = np.full(40, 200.0)
     (row,) = summarize_windows([(0, 40)], power=power)
     assert row.normalized_power == 200.0
+
+
+def test_public_normalized_power_matches_window_summary() -> None:
+    power = np.linspace(120.0, 260.0, 600)
+    (row,) = summarize_windows([(0, 600)], power=power)
+    assert normalized_power(power) == row.normalized_power
+    assert normalized_power(np.full(20, 250.0)) is None
 
 
 def test_short_window_normalized_power_is_none() -> None:

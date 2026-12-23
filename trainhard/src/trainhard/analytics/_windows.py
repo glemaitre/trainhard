@@ -108,7 +108,7 @@ def summarize_windows(
                 total_elapsed_time_s=duration,
                 avg_power=_nanmean(_slice(power_a, start, end, length)),
                 max_power=_nanmax(_slice(power_a, start, end, length)),
-                normalized_power=_normalized_power(_slice(power_a, start, end, length)),
+                normalized_power=normalized_power(_slice(power_a, start, end, length)),
                 avg_heart_rate=_nanmean(_slice(hr_a, start, end, length)),
                 max_heart_rate=_nanmax(_slice(hr_a, start, end, length)),
                 avg_cadence=_nanmean(_slice(cadence_a, start, end, length)),
@@ -204,7 +204,27 @@ def _nanmax(values: np.ndarray | None) -> float | None:
     return float(np.max(finite))
 
 
-def _normalized_power(values: np.ndarray | None) -> float | None:
+def normalized_power(values: np.ndarray | None) -> float | None:
+    """Compute normalized power (Coggan): a 30 s rolling mean, then its 4th-power mean.
+
+    Parameters
+    ----------
+    values : numpy.ndarray or None
+        Power samples in watts, one per second. A 30 s window that holds a
+        non-finite sample is a gap and contributes nothing to the mean.
+
+    Returns
+    -------
+    float or None
+        Normalized power in watts, or ``None`` when the series holds fewer than
+        30 finite samples.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> normalized_power(np.full(60, 200.0))
+    200.0
+    """
     if values is None:
         return None
     finite = np.isfinite(values)

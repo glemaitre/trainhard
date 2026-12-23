@@ -77,6 +77,11 @@ break without warning, and are kept behind one client class each.
   actionable message; there is no silent retry beyond the single 401 retry.
 - **Only workspaces already linked to TrainingPeaks sync.** A roster entry never
   creates a workspace implicitly, and an unlinked `workspace_id` raises.
+- **Demo workout ids start at `9_000_000_000`.** `trainhard db seed` gives each
+  demo slot the block `9_000_000_000 + slot * 1_000_000`, so demo
+  workout ids and real TrainingPeaks ids never overlap, and `--reset` can name
+  exactly what it owns. Demo athletes have no `tp_athlete_id`, so sync never
+  touches them.
 - **Tests never touch the network.** `fake_tp` / `fake_polar` monkeypatch both the
   router and the ingest module. A new integration call must be added to the fake in
   the same change, or every sync test breaks.

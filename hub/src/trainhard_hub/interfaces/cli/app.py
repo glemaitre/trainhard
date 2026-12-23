@@ -193,6 +193,47 @@ def db_init() -> None:
     typer.echo("Schema migrated to head.")
 
 
+@db_app.command("seed")
+def db_seed(
+    reset: bool = typer.Option(
+        False,
+        "--reset",
+        help="Delete the demo athletes and the dev workspace's demo workouts first",
+    ),
+) -> None:
+    """Create the local demo dataset: dev login, demo athletes and a year of rides.
+
+    Rides cover the 365 days ending on the run date. A second run on the same
+    date creates nothing new and changes nothing. On a later date the existing
+    demo rows are kept as they are, so only --reset refreshes their dates.
+    --reset deletes demo rows only, and any S3 object it leaves behind is an
+    orphan that `trainhard files gc` collects.
+    """
+    settings = _load_settings()
+    if settings.env != "local":
+        typer.secho(
+            f"error: db seed only seeds a local database; TRAINHARD__ENV is "
+            f"{settings.env!r}, not 'local'.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(code=2)
+    # Dev-only tooling, kept out of this module's import time.
+    from trainhard_hub.devtools.seed import seed_demo_dataset
+
+    init_schema()
+    try:
+        summary = seed_demo_dataset(date.today(), reset=reset)
+    except RuntimeError as exc:
+        log.debug("db seed failed", exc_info=True)
+        typer.secho(f"error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
+    typer.echo(
+        f"users={summary.users} athletes={summary.athletes} workouts={summary.workouts} "
+        f"files={summary.files} elapsed={summary.elapsed_s:.1f}s"
+    )
+
+
 def _ensure_workout_files_blob_columns() -> None:
     """Idempotent DDL for databases created before BYTEA storage."""
     engine = get_engine()

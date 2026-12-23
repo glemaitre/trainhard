@@ -32,6 +32,7 @@ Analytics
    trainhard.summarize_windows
    trainhard.analytics.compute_map
    trainhard.analytics.compute_ftp
+   trainhard.analytics.normalized_power
    trainhard.analytics.align_elastic_segments
    trainhard.analytics.series_from_segments
    trainhard.analytics.build_1hz_power_series
