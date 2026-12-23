@@ -46,9 +46,12 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   deterministic for a given run date and idempotent through reserved demo ids.
   **Reset scope:** demo athletes and their cascaded rows are deleted. In the dev
   workspace, only reserved-id plans, routes, recovery days and threshold events,
-  plus workouts in the reserved workout range, are deleted; plans go before rides
-  so no seeded link becomes an orphan. Autoincrement user rows and every other
-  workspace survive—the reset never guesses that an autoincrement row is demo-owned.
+  plus workouts in the reserved workout range, are deleted. Autoincrement user
+  rows and every other workspace survive—the reset never guesses that an
+  autoincrement row is demo-owned. A user's own plan linked to a demo ride also
+  survives, but becomes unlinked when that ride is deleted. If the user has their
+  own event for a metric, the seeded history for that metric is not written, so
+  counts differ from a clean seed.
 - **`sdk.py`:** the HTTP-only notebook client (`Client`, `Ride`,
   `NoFitFileError`). `api.py` and `cli.py` are compatibility shims.
 
