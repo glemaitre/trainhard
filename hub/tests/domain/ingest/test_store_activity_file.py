@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
-from sqlalchemy import select
+import pytest
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from trainhard_hub.domain.ingest.sync import store_activity_file
 from trainhard_hub.infrastructure.database.models import (
@@ -135,3 +138,142 @@ def test_store_activity_file_replaces_row_and_ride(session: Session) -> None:
     assert len(rides) == 1
     assert len(second.power_curve) == power_rows
     assert len(second.hr_curve) == hr_rows
+
+
+def test_store_activity_file_rolls_back_derivation_error(
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    workout = _workout(session)
+    workout_id = workout.workout_id
+    content = _gpx_1hz([(100.0 + index % 40, 120.0 + index % 30) for index in range(60)])
+
+    def fail_derivation(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("derivation failed")
+
+    monkeypatch.setattr(
+        "trainhard_hub.domain.ingest.sync.persist_detected_intervals", fail_derivation
+    )
+    with caplog.at_level(logging.ERROR, logger="trainhard_hub.domain.ingest.sync"):
+        ride = store_activity_file(
+            session, workout, file_id="gpx-1", file_name="ride.gpx", content=content
+        )
+
+    assert ride is None
+    message = f"Failed to derive ride from device file ride.gpx for workout {workout_id}"
+    assert message in caplog.text
+    assert "Failed to parse device file" not in caplog.text
+    stored = session.scalar(
+        select(WorkoutFile).where(
+            WorkoutFile.workout_id == workout_id, WorkoutFile.file_id == "gpx-1"
+        )
+    )
+    assert stored is not None
+    assert get_fit_storage().get(stored) == content
+    assert session.scalars(select(Ride).where(Ride.workout_file_id == stored.id)).all() == []
+    assert (
+        session.scalars(select(RidePowerCurve).where(RidePowerCurve.workout_id == workout_id)).all()
+        == []
+    )
+    assert (
+        session.scalars(select(RideHrCurve).where(RideHrCurve.workout_id == workout_id)).all() == []
+    )
+    assert session.scalar(select(Workout).where(Workout.workout_id == workout_id)) is not None
+
+
+def test_store_activity_file_propagates_database_error_with_usable_session(
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    workout = _workout(session)
+    workout_id = workout.workout_id
+    content = _gpx_1hz([(100.0 + index % 40, 120.0 + index % 30) for index in range(60)])
+
+    def fail_with_integrity_error(*args: object, **kwargs: object) -> None:
+        session.execute(
+            text("INSERT INTO workout_files (workout_id, file_id) VALUES (:workout_id, :file_id)"),
+            {"workout_id": workout_id, "file_id": "gpx-1"},
+        )
+
+    monkeypatch.setattr(
+        "trainhard_hub.domain.ingest.sync.persist_detected_intervals",
+        fail_with_integrity_error,
+    )
+    with (
+        caplog.at_level(logging.ERROR, logger="trainhard_hub.domain.ingest.sync"),
+        pytest.raises(IntegrityError),
+    ):
+        store_activity_file(
+            session, workout, file_id="gpx-1", file_name="ride.gpx", content=content
+        )
+
+    assert "Failed to parse device file" not in caplog.text
+    assert "Failed to derive ride from device file" not in caplog.text
+    stored = session.scalar(
+        select(WorkoutFile).where(
+            WorkoutFile.workout_id == workout_id, WorkoutFile.file_id == "gpx-1"
+        )
+    )
+    assert stored is not None
+    assert get_fit_storage().get(stored) == content
+    assert session.scalar(select(Workout).where(Workout.workout_id == workout_id)) is not None
+
+
+def test_store_activity_file_re_derives_ride_for_different_samples(session: Session) -> None:
+    workout = _workout(session)
+    first_samples = [(100.0 + index % 40, 120.0 + index % 30) for index in range(60)]
+    first = store_activity_file(
+        session,
+        workout,
+        file_id="gpx-1",
+        file_name="ride.gpx",
+        content=_gpx_1hz(first_samples),
+    )
+    assert first is not None
+    first_max_hr = first.max_heart_rate
+
+    second_samples = [(150.0 + index % 40, 170.0 + index % 20) for index in range(60)]
+    second = store_activity_file(
+        session,
+        workout,
+        file_id="gpx-1",
+        file_name="ride.gpx",
+        content=_gpx_1hz(second_samples),
+    )
+
+    assert second is not None
+    assert second.max_heart_rate == max(hr for _, hr in second_samples)
+    assert second.max_heart_rate != first_max_hr
+    rides = session.scalars(select(Ride).where(Ride.workout_id == workout.workout_id)).all()
+    assert len(rides) == 1
+
+
+def test_store_activity_file_removes_stale_ride_when_replacement_does_not_parse(
+    session: Session,
+) -> None:
+    workout = _workout(session)
+    first = store_activity_file(
+        session,
+        workout,
+        file_id="gpx-1",
+        file_name="ride.gpx",
+        content=_gpx_1hz([(100.0 + index % 40, 120.0 + index % 30) for index in range(60)]),
+    )
+    assert first is not None
+    content = b"not an activity file"
+
+    second = store_activity_file(
+        session, workout, file_id="gpx-1", file_name="broken.gpx", content=content
+    )
+
+    assert second is None
+    assert session.scalars(select(Ride).where(Ride.workout_id == workout.workout_id)).all() == []
+    stored = session.scalar(
+        select(WorkoutFile).where(
+            WorkoutFile.workout_id == workout.workout_id, WorkoutFile.file_id == "gpx-1"
+        )
+    )
+    assert stored is not None
+    assert get_fit_storage().get(stored) == content
