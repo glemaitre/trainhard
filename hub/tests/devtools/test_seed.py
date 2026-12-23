@@ -3,24 +3,30 @@
 from __future__ import annotations
 
 import os
+import socket
 import uuid
 from collections.abc import Iterator
-from datetime import date
+from dataclasses import replace
+from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, func, select
 from trainhard_hub.common.config import reset_settings_cache
+from trainhard_hub.devtools import seed as seed_module
 from trainhard_hub.devtools.seed import (
     DEMO_WORKOUT_ID_MIN,
     DEV_USER_EMAIL,
     DEV_USER_ID,
     demo_athlete_id,
+    seed_demo_dataset,
 )
 from trainhard_hub.domain.identity.api_keys import create_api_key
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
+    AthleteThresholdEvent,
     CoachAthlete,
+    Ride,
     User,
     Workout,
     WorkoutFile,
@@ -36,6 +42,12 @@ DEMO_SLOTS = ("anna", "bruno", "chloe", "diego")
 EXPECTED_COUNTS = {"users": 1, "athletes": 5, "workouts": 300, "files": 300}
 # A workout id outside the reserved demo range.
 KEEP_WORKOUT_ID = 8_000_000_001
+ACTIVE_SLOTS = ("dev", "anna", "bruno", "chloe")
+# Counts for the tests that rebuild the demo set: each active athlete keeps at
+# least one interval ride, and the whole set stays cheap to build.
+REDUCED_RIDE_COUNTS = {"dev": 3, "anna": 3, "bruno": 7, "chloe": 10, "diego": 0}
+REDUCED_WORKOUTS = sum(REDUCED_RIDE_COUNTS.values())
+REDUCED_COUNTS = {**EXPECTED_COUNTS, "workouts": REDUCED_WORKOUTS, "files": REDUCED_WORKOUTS}
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -151,6 +163,91 @@ def _workout_days() -> list[tuple[int, date]]:
     return [(int(workout_id), day) for workout_id, day in rows]
 
 
+@pytest.fixture()
+def reduced_dataset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Shrink the demo set so a rebuild and a later run date stay cheap to check."""
+    reduced = tuple(
+        replace(profile, ride_count=REDUCED_RIDE_COUNTS[profile.slot])
+        for profile in seed_module._PROFILES
+    )
+    monkeypatch.setattr(seed_module, "_PROFILES", reduced)
+
+
+def _reseed_reduced() -> str:
+    """Rebuild the demo set with the reduced counts; return the CLI summary."""
+    result = runner.invoke(app, ["db", "seed", "--reset"])
+    assert result.exit_code == 0, result.output
+    return result.output.strip()
+
+
+def _interval_ride_count() -> int:
+    _demo_athletes, demo_rows = _demo_scope()
+    with session_scope() as session:
+        return int(
+            session.scalar(
+                select(func.count())
+                .select_from(Workout)
+                .where(*demo_rows, Workout.template_id.is_not(None))
+            )
+            or 0
+        )
+
+
+def _threshold_event_count() -> int:
+    demo_athletes, _demo_rows = _demo_scope()
+    owners = [*demo_athletes, _dev_workspace_id()]
+    with session_scope() as session:
+        return int(
+            session.scalar(
+                select(func.count())
+                .select_from(AthleteThresholdEvent)
+                .where(AthleteThresholdEvent.athlete_id.in_(owners))
+            )
+            or 0
+        )
+
+
+def _forget_thresholds(athlete_id: uuid.UUID) -> None:
+    """Drop an athlete's threshold events so the seed records them again.
+
+    Keeps the test pinned to the seed's current events instead of to when the
+    database was last seeded.
+    """
+    with session_scope() as session:
+        session.execute(
+            delete(AthleteThresholdEvent).where(AthleteThresholdEvent.athlete_id == athlete_id)
+        )
+
+
+def _stored_rows() -> tuple[list[tuple[int, int, str | None]], list[tuple[int, int]]]:
+    """File and ride ids, so a rebuild shows up even when the workout ids match."""
+    _demo_athletes, demo_rows = _demo_scope()
+    with session_scope() as session:
+        files = session.execute(
+            select(WorkoutFile.id, WorkoutFile.workout_id, WorkoutFile.storage_key)
+            .join(Workout, Workout.workout_id == WorkoutFile.workout_id)
+            .where(*demo_rows)
+            .order_by(WorkoutFile.id)
+        ).all()
+        rides = session.execute(
+            select(Ride.id, Ride.workout_id)
+            .join(Workout, Workout.workout_id == Ride.workout_id)
+            .where(*demo_rows)
+            .order_by(Ride.id)
+        ).all()
+    return (
+        [(int(row[0]), int(row[1]), row[2]) for row in files],
+        [(int(row[0]), int(row[1])) for row in rides],
+    )
+
+
+def _closed_port() -> str:
+    """A port nothing listens on, so any connection attempt is refused."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return str(sock.getsockname()[1])
+
+
 def test_seed_summary_counts_and_api(client: TestClient, seeded: str) -> None:
     assert _summary(seeded) == EXPECTED_COUNTS
 
@@ -161,6 +258,28 @@ def test_seed_summary_counts_and_api(client: TestClient, seeded: str) -> None:
     # The dev user's own workspace plus every coached athlete, empty one included.
     assert len(rows) == 5
     assert sum(row["workout_count"] for row in rows) == EXPECTED_COUNTS["workouts"]
+
+    # The profile cards PATCH the stored sources back on every save, so the
+    # seeded ones must be values the athlete endpoints accept.
+    anna_id = demo_athlete_id("anna")
+    _forget_thresholds(anna_id)
+    assert runner.invoke(app, ["db", "seed"]).exit_code == 0
+    anna = client.get(f"/api/athletes/{anna_id}", headers=headers)
+    assert anna.status_code == 200, anna.text
+    seeded_sources = {key: anna.json()[key] for key in ("ftp_source", "map_source", "hr_source")}
+    assert seeded_sources == {"ftp_source": "manual", "map_source": "manual", "hr_source": "manual"}
+    saved = client.patch(
+        f"/api/athletes/{anna_id}",
+        headers=headers,
+        json={
+            "ftp_watts": anna.json()["ftp_watts"],
+            "map_watts": anna.json()["map_watts"],
+            "hr_max_bpm": anna.json()["hr_max_bpm"],
+            **seeded_sources,
+            "threshold_effective_on": date.today().isoformat(),
+        },
+    )
+    assert saved.status_code == 200, saved.text
 
     workspace_id = _dev_workspace_id()
     power_curve = client.get(f"/api/athletes/{workspace_id}/power-curve?period=1y", headers=headers)
@@ -218,13 +337,31 @@ def test_powered_rides_carry_tss_and_sensorless_rides_do_not(seeded: str) -> Non
 
 def test_second_run_creates_nothing(engine: object, seeded: str) -> None:
     _ = engine
-    before = _workout_days()
+    before_days = _workout_days()
+    before_files, before_rides = _stored_rows()
 
     again = runner.invoke(app, ["db", "seed"])
 
     assert again.exit_code == 0, again.output
     assert _summary(again.output.strip()) == EXPECTED_COUNTS
-    assert _workout_days() == before
+    assert _workout_days() == before_days
+    # Same ids: a rebuild would replace the files and rides behind them.
+    assert _stored_rows() == (before_files, before_rides)
+
+
+def test_later_run_date_keeps_threshold_events(
+    engine: object, seeded: str, reduced_dataset: None
+) -> None:
+    _ = engine
+    _ = seeded
+    assert _summary(_reseed_reduced()) == REDUCED_COUNTS
+    before = _threshold_event_count()
+    assert before
+
+    seed_demo_dataset(date.today() + timedelta(days=7))
+
+    # The later window start must not add another event per metric.
+    assert _threshold_event_count() == before
 
 
 def test_wrong_env_writes_nothing(
@@ -234,6 +371,8 @@ def test_wrong_env_writes_nothing(
     _ = seeded
     before = _demo_counts()
     monkeypatch.setenv("TRAINHARD__ENV", "test")
+    # A refused database, so reaching it at all would show up as a Postgres error.
+    monkeypatch.setenv("TRAINHARD__DB__PORT", _closed_port())
     reset_settings_cache()
 
     result = runner.invoke(app, ["db", "seed"])
@@ -243,6 +382,8 @@ def test_wrong_env_writes_nothing(
     lines = result.stderr.strip().splitlines()
     assert len(lines) == 1
     assert lines[0].startswith("error: ")
+    assert "only seeds a local database" in lines[0]
+    assert "Postgres" not in lines[0]
     assert _demo_counts() == before
 
 
@@ -275,7 +416,9 @@ def test_email_clash_stops_without_merging(engine: object, seeded: str) -> None:
             dev.email = original_email
 
 
-def test_reset_keeps_rows_outside_the_demo_set(engine: object, seeded: str) -> None:
+def test_reset_keeps_rows_outside_the_demo_set(
+    engine: object, seeded: str, reduced_dataset: None
+) -> None:
     _ = engine
     _ = seeded
     workspace_id = _dev_workspace_id()
@@ -300,11 +443,10 @@ def test_reset_keeps_rows_outside_the_demo_set(engine: object, seeded: str) -> N
             )
         )
     try:
-        result = runner.invoke(app, ["db", "seed", "--reset"])
-
-        assert result.exit_code == 0, result.output
-        assert _summary(result.output.strip()) == EXPECTED_COUNTS
-        assert _demo_counts()["workouts"] == EXPECTED_COUNTS["workouts"]
+        assert _summary(_reseed_reduced()) == REDUCED_COUNTS
+        # The reduced set stays representative: one interval ride per active athlete.
+        assert _interval_ride_count() >= len(ACTIVE_SLOTS)
+        assert _demo_counts()["workouts"] == REDUCED_WORKOUTS
         with session_scope() as session:
             assert session.get(Athlete, extra_athlete_id) is not None
             assert session.get(Workout, KEEP_WORKOUT_ID) is not None
