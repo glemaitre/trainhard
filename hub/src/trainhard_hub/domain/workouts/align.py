@@ -382,7 +382,8 @@ def _select_alignment(
         return candidates[0][0]
 
     channels = [(power, "power")]
-    if any(math.isfinite(_cadence_rpm(step.cadence)) for _, steps in candidates for step in steps):
+    cadence_levels = {_cadence_rpm(step.cadence) for _, steps in candidates for step in steps}
+    if len({level for level in cadence_levels if math.isfinite(level)}) >= 2:
         channels.append((cadence, "cadence"))
     difference_sum = np.zeros(window_end - window_start, dtype=np.float64)
     difference_count = np.zeros(window_end - window_start, dtype=np.int64)

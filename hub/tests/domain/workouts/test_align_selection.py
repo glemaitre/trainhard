@@ -197,3 +197,25 @@ def test_drifted_cooldown_keeps_elastic_bounds(
     assert match.mode == "elastic"
     assert match.bounds is not None
     assert np.max(np.abs(np.asarray(match.bounds) - truth)) <= 10
+
+
+def test_constant_cadence_does_not_bias_selection(monkeypatch: pytest.MonkeyPatch) -> None:
+    spec = [(1800, 171.0), (1200, 210.0), (600, 240.0)] * 2
+    durations = [round(duration * 1.10) for duration, _ in spec]
+    steps = [_step(duration, watts, 90) for duration, watts in spec]
+    base = np.concatenate(
+        [np.full(300, 110.0)]
+        + [np.full(duration, watts) for duration, (_, watts) in zip(durations, spec, strict=True)]
+        + [np.full(600, 120.0)]
+    )
+    rng = np.random.default_rng(0)
+    observed = np.clip(base + rng.normal(0.0, 12.5, base.size), 0.0, None)
+    observed_cadence = 84.0 + 0.04 * (base - 180.0) + _ar1(base.size, 4.0, 0.95, rng)
+    truth = np.cumsum([300, *durations])
+
+    match = _align(observed, steps, monkeypatch, cadence=observed_cadence)
+
+    assert match.matched
+    assert match.mode == "elastic"
+    assert match.bounds is not None
+    assert np.max(np.abs(np.asarray(match.bounds) - truth)) <= 10

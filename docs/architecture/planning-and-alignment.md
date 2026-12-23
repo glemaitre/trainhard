@@ -63,7 +63,9 @@ it, and how the recorded power is measured against the prescription.
    candidate's bounds its fixed or warped target is the prediction, while each
    outside region predicts its local observed mean. For power and prescribed
    cadence, each channel's squared error is divided by its observed variance over
-   the shared window before per-sample averaging. Elastic must reduce the mean loss
+   the shared window before per-sample averaging. Cadence is included only when
+   the prescription has at least two distinct finite levels, so a constant target
+   carries no placement weight. Elastic must reduce the mean loss
    by more than the per-sample standard error of the paired difference, a
    deliberately small near-tie preference rather than a significance test;
    autocorrelated power makes that standard error understate uncertainty, and
