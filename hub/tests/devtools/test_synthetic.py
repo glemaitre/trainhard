@@ -87,6 +87,15 @@ def test_records_parse_one_per_second() -> None:
     assert first["position_long"] == pytest.approx(last["position_long"], abs=1e-6)
 
 
+@pytest.mark.parametrize("duration_s", [1, 2, 30, 31])
+def test_short_rides_keep_one_record_per_second(duration_s: int) -> None:
+    parsed = parse_activity_from_bytes(
+        generate_gpx(_profile(duration_s=duration_s), start=START, seed=1)
+    )
+
+    assert len(parsed.records) == duration_s
+
+
 def test_power_curve_is_non_increasing_and_peaks_at_one_second() -> None:
     profile = _profile(duration_s=1800)
     parsed = parse_activity_from_bytes(generate_gpx(profile, start=START, seed=7))
@@ -221,6 +230,33 @@ def _heart_rate_profile() -> RideProfile:
         }
     )
     return _profile(name="intervals", duration_s=660, lead_in_s=0, block_layout=layout)
+
+
+def test_capped_heart_rate_settles_near_ninety_percent_at_ftp() -> None:
+    layout = parse_block_layout(
+        {
+            "nodes": [
+                {
+                    "type": "step",
+                    "end": {"kind": "time", "duration_s": 1200},
+                    "power": {"basis": "ftp", "value": 1.0},
+                    "cadence": None,
+                }
+            ],
+            "duration_behavior": "fill",
+        }
+    )
+    profile = _profile(
+        name="intervals",
+        duration_s=1200,
+        lead_in_s=0,
+        block_layout=layout,
+        hr_max_bpm=180.0,
+    )
+    parsed = parse_activity_from_bytes(generate_gpx(profile, start=START, seed=9))
+    heart_rate = build_1hz_hr_series(parsed.records, parsed.start_time)
+
+    assert heart_rate[-300:].mean() == pytest.approx(0.9 * 180.0, abs=2.0)
 
 
 def test_heart_rate_lags_a_power_step() -> None:

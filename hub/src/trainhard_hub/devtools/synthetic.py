@@ -220,7 +220,7 @@ def _elevation(distance_m: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     rolling = 18.0 * np.sin(2.0 * np.pi * distance_m / 3100.0 + 0.7)
     noise = rng.normal(0.0, 0.8, distance_m.size)
     # A 31 s moving average keeps 1 Hz jitter from being counted as climbing.
-    smoothed = np.convolve(noise, np.ones(31) / 31, mode="same")
+    smoothed = np.convolve(noise, np.ones(31) / 31, mode="full")[15 : 15 + noise.size]
     return _ELEVATION_BASE_M + climb + rolling + smoothed
 
 

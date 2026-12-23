@@ -110,8 +110,8 @@ def test_generated_intervals_ride_aligns_with_catalog_layout(
         offset += step.duration_s
 
 
-def test_hardest_catalog_ride_respects_athlete_hr_max(engine: object) -> None:
-    _ = engine
+@pytest.mark.usefixtures("engine")
+def test_hardest_catalog_ride_respects_athlete_hr_max() -> None:
     with session_scope() as session:
         template = session.get(WorkoutSessionTemplate, "grappe-session-10")
         assert template is not None
@@ -139,3 +139,4 @@ def test_hardest_catalog_ride_respects_athlete_hr_max(engine: object) -> None:
     heart_rate = build_1hz_hr_series(parsed.records, parsed.start_time)
 
     assert hr_max_bpm - 15.0 <= heart_rate.max() <= hr_max_bpm
+    assert (heart_rate >= hr_max_bpm - 1).sum() < 10
