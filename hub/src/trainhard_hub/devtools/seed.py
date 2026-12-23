@@ -307,9 +307,13 @@ def _seed_athlete(
         assert athlete is not None
         _ensure_thresholds(session, athlete, profile, _window_start(run_date))
         base = DEMO_WORKOUT_ID_MIN + slot_index * _DEMO_WORKOUT_ID_SPAN
-        existing = set(
+        # Only a workout that still holds a file counts as seeded: a workout left
+        # behind without one is rebuilt, so a re-run completes it.
+        seeded = set(
             session.scalars(
-                select(Workout.workout_id).where(
+                select(Workout.workout_id)
+                .join(WorkoutFile, WorkoutFile.workout_id == Workout.workout_id)
+                .where(
                     Workout.athlete_id == athlete.id,
                     Workout.workout_id >= base,
                     Workout.workout_id < base + _DEMO_WORKOUT_ID_SPAN,
@@ -319,7 +323,7 @@ def _seed_athlete(
         created = 0
         for index, day in enumerate(days):
             workout_id = base + index
-            if workout_id in existing:
+            if workout_id in seeded:
                 continue
             _create_ride(session, athlete, profile, workout_id, day, index)
             created += 1
@@ -460,6 +464,11 @@ def _create_ride(
     index: int,
 ) -> None:
     """Generate one ride, store its file, and fill the workout's NP/IF/TSS."""
+    existing = session.get(Workout, workout_id)
+    if existing is not None:
+        # Its file is gone, so its ride and curves would outlive the bytes.
+        session.delete(existing)
+        session.flush()
     ftp_watts = _threshold_value(session, athlete.id, "ftp", day) or profile.ftp_watts
     map_watts = _threshold_value(session, athlete.id, "map", day) or profile.map_watts
     planned = _planned_ride(session, profile, index, day, ftp_watts, map_watts)
