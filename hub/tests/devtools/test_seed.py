@@ -40,22 +40,28 @@ KEEP_WORKOUT_ID = 8_000_000_001
 
 @pytest.fixture(scope="module", autouse=True)
 def local_env() -> Iterator[None]:
-    """The command only seeds env=local; the rest of the suite runs as env=test."""
-    previous = os.environ.get("TRAINHARD__ENV")
-    os.environ["TRAINHARD__ENV"] = "local"
+    """Seed as local development does: env=local and files in the test S3 bucket.
+
+    The S3 backend keeps the demo files out of reach of the `files` tests, which
+    wipe every db-backed `workout_files` row to start from a clean slate.
+    """
+    overrides = {"TRAINHARD__ENV": "local", "TRAINHARD__STORAGE__BACKEND": "s3"}
+    previous = {key: os.environ.get(key) for key in overrides}
+    os.environ.update(overrides)
     reset_settings_cache()
     yield
-    if previous is None:
-        os.environ.pop("TRAINHARD__ENV", None)
-    else:
-        os.environ["TRAINHARD__ENV"] = previous
+    for key, value in previous.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
     reset_settings_cache()
 
 
 @pytest.fixture(scope="module")
-def seeded(engine: object) -> str:
+def seeded(s3_bucket: str, engine: object) -> str:
     """Run the full seed once for the module and return its summary line."""
-    _ = engine
+    _ = s3_bucket, engine
     result = runner.invoke(app, ["db", "seed"])
     assert result.exit_code == 0, result.output
     return result.output.strip()
