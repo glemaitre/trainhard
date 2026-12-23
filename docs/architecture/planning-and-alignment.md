@@ -58,8 +58,16 @@ it, and how the recorded power is measured against the prescription.
    single offset and always runs; elastic also runs when there are at least two
    structured steps, each at least `MIN_ELASTIC_STEP_S` (300 s) long, with at least
    two distinct watt levels, and lets each block stretch by `SLACK_FRAC` (25%)
-   clamped to `MIN_SLACK_S`–`MAX_SLACK_S`. The higher score wins, and a
-   single-level prescription comes back matched at offset 0 with no scoring.
+   clamped to `MIN_SLACK_S`–`MAX_SLACK_S`. Candidate choice uses paired
+   raw-power squared error over the union of both prescribed spans: inside a
+   candidate's bounds its fixed or warped target is the prediction, while each
+   outside region predicts its local observed mean. Elastic must reduce the
+   mean loss by more than one standard error of the paired loss difference;
+   otherwise rigid wins. The existing candidate scores remain unchanged for
+   reporting. Elastic closes its final bound at the recording's ceiling grid
+   bin when terminal samples are consistent with the last target, and otherwise
+   keeps the free leave-edge search for a cool-down. A single-level prescription
+   comes back matched at offset 0 with no scoring.
 
 ## Invariants & protected boundaries
 
@@ -95,9 +103,10 @@ it, and how the recorded power is measured against the prescription.
   ride type must not silently change the TSS of plans already on the calendar.
 - **Archiving ride types instead of deleting them:** plans reference them by slug,
   and a deleted catalog entry would leave calendar days with no prescription.
-- **Rigid plus elastic alignment instead of one method:** rigid is right for steady
-  blocks, elastic is what real interval sessions need, and scoring both lets the
-  better fit win instead of guessing from the prescription alone.
+- **Rigid plus elastic alignment with a common selection loss instead of
+  comparing their Pearson scores:** rigid is right for steady blocks, elastic
+  handles real interval warp, and paired error over one shared window makes the
+  choice while preferring rigid near ties.
 - **Matching reported as ambiguity instead of resolved heuristically:** pairing the
   wrong ride to a plan corrupts every downstream comparison, so the human decides.
 - **A slug `template_id` instead of a foreign key:** renaming or archiving a ride

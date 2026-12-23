@@ -246,13 +246,17 @@ def align_workout_layout(
         # steps simply start with the ride.
         return LayoutMatch(offset=0, score=float("nan"), matched=True, mode="rigid")
 
-    candidates = [_rigid_match(steps, power, observed_cadence, length)]
+    rigid = _rigid_match(steps, power, observed_cadence, length)
+    candidates = [(rigid, steps)]
     if uses_elastic_alignment(structured):
         _, _, map_watts = source_layout_for_workout(session, workout)
-        candidates.append(_elastic_match(structured, power, map_watts))
-    # Both modes are gated on the same minimum correlation, so the higher score
-    # is also the one that matched whenever either did.
-    return max(candidates, key=lambda fit: fit.score if math.isfinite(fit.score) else -math.inf)
+        candidates.append((_elastic_match(structured, power, map_watts), structured))
+    matched = [candidate for candidate in candidates if candidate[0].matched]
+    if not matched:
+        return candidates[0][0]
+    if len(matched) == 1:
+        return matched[0][0]
+    return _select_alignment(power, matched)
 
 
 def _rigid_match(
@@ -294,6 +298,101 @@ def _elastic_match(
         mode="elastic",
         bounds=tuple(int(v) for v in fit.bounds.tolist()) if fit.matched else None,
     )
+
+
+def _candidate_bounds(match: LayoutMatch, steps: list[ExpandedBlockLayoutStep]) -> np.ndarray:
+    if match.mode == "elastic" and match.bounds is not None:
+        return np.asarray(match.bounds, dtype=np.int64)
+    durations = np.asarray([step.duration_s for step in steps], dtype=np.int64)
+    return np.concatenate(
+        [np.asarray([match.offset], dtype=np.int64), match.offset + np.cumsum(durations)]
+    )
+
+
+def _selection_prediction(
+    observed: np.ndarray,
+    match: LayoutMatch,
+    steps: list[ExpandedBlockLayoutStep],
+    window_start: int,
+    window_end: int,
+) -> np.ndarray:
+    """Predict a common window, using local observed means outside the fit."""
+    observed = observed[window_start:window_end]
+    bounds = _candidate_bounds(match, steps)
+    size = window_end - window_start
+    prediction = np.full(size, np.nan, dtype=np.float64)
+    covered = np.zeros(size, dtype=bool)
+    for start, end, step in zip(bounds[:-1], bounds[1:], steps, strict=False):
+        left = max(window_start, int(start)) - window_start
+        right = min(window_end, int(end)) - window_start
+        if right <= left:
+            continue
+        covered[left:right] = True
+        length = int(end - start)
+        watts = step.resolved_watts
+        if watts is None or not math.isfinite(watts):
+            continue
+        if (
+            match.mode == "rigid"
+            and step.resolved_watts_end is not None
+            and math.isfinite(step.resolved_watts_end)
+        ):
+            values = np.linspace(watts, step.resolved_watts_end, length, dtype=np.float64)
+        else:
+            values = np.full(length, watts, dtype=np.float64)
+        value_start = left + window_start - int(start)
+        value_end = right + window_start - int(start)
+        prediction[left:right] = values[value_start:value_end]
+
+    finite_observed = np.isfinite(observed)
+    global_mean = float(np.mean(observed[finite_observed])) if finite_observed.any() else 0.0
+    # Each unmatched contiguous region gets its own local mean. It receives no
+    # target-fit credit, while a target extended into that region incurs error.
+    index = 0
+    while index < size:
+        if covered[index]:
+            index += 1
+            continue
+        end = index + 1
+        while end < size and not covered[end]:
+            end += 1
+        local = observed[index:end]
+        local = local[np.isfinite(local)]
+        prediction[index:end] = float(np.mean(local)) if local.size else global_mean
+        index = end
+    prediction[~np.isfinite(prediction)] = global_mean
+    return prediction
+
+
+def _select_alignment(
+    power: np.ndarray,
+    candidates: list[tuple[LayoutMatch, list[ExpandedBlockLayoutStep]]],
+) -> LayoutMatch:
+    """Choose by paired raw-power error over the union of prescribed spans."""
+    bounds = [_candidate_bounds(match, steps) for match, steps in candidates]
+    window_start = max(0, min(int(values[0]) for values in bounds))
+    window_end = min(power.size, max(int(values[-1]) for values in bounds))
+    if window_end <= window_start:
+        return candidates[0][0]
+    observed = power[window_start:window_end]
+    predictions = [
+        _selection_prediction(power, match, steps, window_start, window_end)
+        for match, steps in candidates
+    ]
+    valid = np.isfinite(observed)
+    for prediction in predictions:
+        valid &= np.isfinite(prediction)
+    if valid.sum() < 2:
+        return candidates[0][0]
+    losses = [(observed[valid] - prediction[valid]) ** 2 for prediction in predictions]
+    difference = losses[0] - losses[1]
+    improvement = float(np.mean(difference))
+    # One standard error of the paired loss difference is the near-tie margin:
+    # elastic must beat rigid by more than the uncertainty in that comparison.
+    standard_error = float(np.std(difference, ddof=1) / np.sqrt(difference.size))
+    if improvement > standard_error:
+        return candidates[1][0]
+    return candidates[0][0]
 
 
 def step_group_ids(steps: list[ExpandedBlockLayoutStep]) -> list[int]:
