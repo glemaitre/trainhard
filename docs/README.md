@@ -194,8 +194,9 @@ which uses plain Python 3.12 and Node 22 rather than pixi.
   rows use reserved id ranges starting at `9_000_000_000` and fixed demo-athlete
   UUIDs. `--reset` deletes the demo athletes and only reserved demo rows in the
   dev workspace, keeping the dev login, workspace and user-created rows there.
-  User plans linked to demo rides survive but become unlinked. Removed S3
-  objects remain as orphans for `files gc`.
+  User plans linked to demo rides survive but become unlinked. Any S3 objects
+  left unreferenced after the rebuild remain for `files gc`; same-day resets can
+  reuse objects, while later dates can orphan old ones.
 - Say **ride**, not session. "Session" means four different things here (see the
   lexicon); say "SQLAlchemy session" or "web session" explicitly.
 - A `workouts` row can have several `rides` (brick days, multi-file uploads);
