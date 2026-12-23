@@ -68,6 +68,8 @@ class RideProfile:
         Set False to emulate a ride whose power sensor recorded nothing.
     include_heart_rate : bool, default True
         Set False to emulate a ride whose HR strap recorded nothing.
+    hr_max_bpm : float, optional
+        Athlete's maximum heart rate. When set, threshold HR targets 90% of it.
     """
 
     name: ProfileName
@@ -78,6 +80,7 @@ class RideProfile:
     lead_in_s: int = 300
     include_power: bool = True
     include_heart_rate: bool = True
+    hr_max_bpm: float | None = None
 
 
 def _lead_in(first_watts: float, ftp: float, lead_in_s: int) -> np.ndarray:
@@ -167,15 +170,27 @@ def _power(target: np.ndarray, ftp: float, rng: np.random.Generator) -> np.ndarr
     return np.clip(target + rng.normal(0.0, sigma, target.size), 0.0, None)
 
 
-def _heart_rate(power: np.ndarray, ftp: float, rng: np.random.Generator) -> np.ndarray:
-    target = _HR_REST_BPM + (_HR_AT_FTP_BPM - _HR_REST_BPM) * np.clip(power / ftp, 0.0, 1.3)
+def _heart_rate(
+    power: np.ndarray, ftp: float, rng: np.random.Generator, hr_max_bpm: float | None
+) -> np.ndarray:
+    intensity = np.clip(power / ftp, 0.0, 1.3)
+    if hr_max_bpm is None:
+        target = _HR_REST_BPM + (_HR_AT_FTP_BPM - _HR_REST_BPM) * intensity
+        max_bpm = 220.0
+    else:
+        target = np.interp(
+            intensity,
+            [0.0, 1.0, 1.3],
+            [_HR_REST_BPM, 0.9 * hr_max_bpm, 0.98 * hr_max_bpm],
+        )
+        max_bpm = hr_max_bpm
     heart_rate = np.empty(target.size)
     value = _HR_REST_BPM
     for index, wanted in enumerate(target):
         tau = _HR_TAU_UP_S if wanted > value else _HR_TAU_DOWN_S
         value += (wanted - value) * (1.0 - np.exp(-1.0 / tau))
         heart_rate[index] = value + rng.normal(0.0, 1.2)
-    return np.clip(np.round(heart_rate), _HR_REST_BPM, 220.0)
+    return np.clip(np.round(heart_rate), _HR_REST_BPM, max_bpm)
 
 
 def _cadence(
@@ -203,7 +218,10 @@ def _loop_latlon(count: int) -> tuple[np.ndarray, np.ndarray]:
 def _elevation(distance_m: np.ndarray, rng: np.random.Generator) -> np.ndarray:
     climb = 45.0 * np.sin(2.0 * np.pi * distance_m / 9000.0)
     rolling = 18.0 * np.sin(2.0 * np.pi * distance_m / 3100.0 + 0.7)
-    return _ELEVATION_BASE_M + climb + rolling + rng.normal(0.0, 0.8, distance_m.size)
+    noise = rng.normal(0.0, 0.8, distance_m.size)
+    # A 31 s moving average keeps 1 Hz jitter from being counted as climbing.
+    smoothed = np.convolve(noise, np.ones(31) / 31, mode="full")[15 : 15 + noise.size]
+    return _ELEVATION_BASE_M + climb + rolling + smoothed
 
 
 def _gpx_xml(
@@ -276,7 +294,7 @@ def generate_gpx(profile: RideProfile, *, start: datetime, seed: int) -> bytes:
     elevation = _elevation(distance_m, rng)
 
     power = _power(power_target, profile.ftp_watts, rng)
-    heart_rate = _heart_rate(power, profile.ftp_watts, rng)
+    heart_rate = _heart_rate(power, profile.ftp_watts, rng, profile.hr_max_bpm)
     cadence = _cadence(power, profile.ftp_watts, cadence_target, rng)
     xml = _gpx_xml(
         profile,

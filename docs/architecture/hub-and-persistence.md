@@ -33,7 +33,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   at import time: `trainhard db seed` loads the seed module inside the command.
   `synthetic.py` turns a `RideProfile` into deterministic 1 Hz gzipped GPX
   activity files (`generate_gpx`), including an intervals profile driven by a
-  block layout passed as data, and never opens a database.
+  block layout passed as data, smoothed elevation, and optional athlete-capped
+  heart rate, and never opens a database.
   `seed.py` (`seed_demo_dataset`) is the database-writing half: it creates the
   dev login, the demo athletes and their coach links, one FTP/MAP/HR-max event
   per active athlete, and about a year of rides stored through

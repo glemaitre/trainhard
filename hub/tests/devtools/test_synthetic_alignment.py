@@ -7,6 +7,8 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from trainhard.analytics import build_1hz_hr_series
+from trainhard.io import parse_activity_from_bytes
 from trainhard_hub.devtools.synthetic import RideProfile, generate_gpx
 from trainhard_hub.domain.ingest.sync import store_activity_file
 from trainhard_hub.domain.workouts.templates import expand_block_layout, parse_block_layout
@@ -106,3 +108,35 @@ def test_generated_intervals_ride_aligns_with_catalog_layout(
     for row, step in zip(step_laps, steps, strict=True):
         assert row["start_t"] == pytest.approx(offset, abs=3.0)
         offset += step.duration_s
+
+
+@pytest.mark.usefixtures("engine")
+def test_hardest_catalog_ride_respects_athlete_hr_max() -> None:
+    with session_scope() as session:
+        template = session.get(WorkoutSessionTemplate, "grappe-session-10")
+        assert template is not None
+        layout = parse_block_layout(template.block_layout)
+
+    ftp_watts = 305.0
+    map_watts = 380.0
+    hr_max_bpm = 180.0
+    steps = expand_block_layout(layout, ftp_watts=ftp_watts, map_watts=map_watts)
+    parsed = parse_activity_from_bytes(
+        generate_gpx(
+            RideProfile(
+                name="intervals",
+                duration_s=LEAD_IN_S + sum(step.duration_s for step in steps),
+                ftp_watts=ftp_watts,
+                map_watts=map_watts,
+                hr_max_bpm=hr_max_bpm,
+                block_layout=layout,
+                lead_in_s=LEAD_IN_S,
+            ),
+            start=START,
+            seed=2026,
+        )
+    )
+    heart_rate = build_1hz_hr_series(parsed.records, parsed.start_time)
+
+    assert hr_max_bpm - 15.0 <= heart_rate.max() <= hr_max_bpm
+    assert (heart_rate >= hr_max_bpm - 1).sum() < 10

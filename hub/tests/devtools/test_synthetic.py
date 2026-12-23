@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 from trainhard.analytics import (
@@ -68,11 +68,13 @@ def _repeat_profile(**overrides: object) -> RideProfile:
 
 
 def test_records_parse_one_per_second() -> None:
-    profile = _profile()
+    profile = _profile(duration_s=3600)
     parsed = parse_activity_from_bytes(generate_gpx(profile, start=START, seed=1))
 
     assert len(parsed.records) == profile.duration_s
-    assert parsed.session["total_ascent"] > 0
+    # The 45 m / 9 km and 18 m / 3.1 km climbs give about 316 m over 26 km.
+    ascent = parsed.session["total_ascent"] or 0.0
+    assert 200.0 <= ascent <= 500.0
     times = [record["timestamp"] for record in parsed.records]
     assert times[0] == START
     assert all(
@@ -83,6 +85,15 @@ def test_records_parse_one_per_second() -> None:
     first, last = parsed.records[0], parsed.records[-1]
     assert first["position_lat"] == pytest.approx(last["position_lat"], abs=1e-6)
     assert first["position_long"] == pytest.approx(last["position_long"], abs=1e-6)
+
+
+@pytest.mark.parametrize("duration_s", [1, 2, 30, 31])
+def test_short_rides_keep_one_record_per_second(duration_s: int) -> None:
+    parsed = parse_activity_from_bytes(
+        generate_gpx(_profile(duration_s=duration_s), start=START, seed=1)
+    )
+
+    assert len(parsed.records) == duration_s
 
 
 def test_power_curve_is_non_increasing_and_peaks_at_one_second() -> None:
@@ -97,6 +108,27 @@ def test_power_curve_is_non_increasing_and_peaks_at_one_second() -> None:
 
     by_duration = {point.duration_s: point.max_power for point in curve}
     assert by_duration[1] > by_duration[1200]
+
+
+def test_sprint_peak_is_clearly_above_its_base() -> None:
+    profile = _profile(name="sprints", duration_s=600)
+    parsed = parse_activity_from_bytes(generate_gpx(profile, start=START, seed=7))
+    series = build_1hz_power_series(parsed.records, parsed.start_time)
+
+    curve = compute_power_curve(series)
+    peak_5s = next(point.max_power for point in curve if point.duration_s == 5)
+    assert peak_5s > 2.0 * profile.ftp_watts
+
+
+def test_recovery_mean_power_is_below_endurance() -> None:
+    recovery = parse_activity_from_bytes(
+        generate_gpx(_profile(name="recovery"), start=START, seed=7)
+    )
+    endurance = parse_activity_from_bytes(generate_gpx(_profile(), start=START, seed=7))
+    recovery_power = build_1hz_power_series(recovery.records, recovery.start_time)
+    endurance_power = build_1hz_power_series(endurance.records, endurance.start_time)
+
+    assert recovery_power.mean() < endurance_power.mean()
 
 
 def test_no_power_flag_gives_empty_power_curve() -> None:
@@ -139,6 +171,16 @@ def test_start_must_be_timezone_aware() -> None:
         generate_gpx(_profile(), start=datetime(2026, 3, 12, 7, 0), seed=1)
 
 
+def test_non_utc_start_preserves_the_instant_and_uses_utc() -> None:
+    start = datetime(2026, 3, 12, 9, 0, tzinfo=timezone(timedelta(hours=2)))
+    parsed = parse_activity_from_bytes(generate_gpx(_profile(), start=start, seed=1))
+    times = [record["timestamp"] for record in parsed.records]
+
+    assert times[0] == start
+    assert times[0] == START
+    assert all(timestamp.tzinfo == UTC for timestamp in times)
+
+
 def test_interval_power_follows_the_layout() -> None:
     parsed = parse_activity_from_bytes(generate_gpx(_repeat_profile(), start=START, seed=5))
     series = build_1hz_power_series(parsed.records, parsed.start_time)
@@ -161,7 +203,7 @@ def test_cadence_is_correlated_with_effort() -> None:
     assert work > recovery + 3.0
 
 
-def test_heart_rate_lags_a_power_step() -> None:
+def _heart_rate_profile() -> RideProfile:
     layout = parse_block_layout(
         {
             "nodes": [
@@ -177,12 +219,48 @@ def test_heart_rate_lags_a_power_step() -> None:
                     "power": {"basis": "ftp", "value": 1.0},
                     "cadence": None,
                 },
+                {
+                    "type": "step",
+                    "end": {"kind": "time", "duration_s": 300},
+                    "power": {"basis": "ftp", "value": 0.5},
+                    "cadence": None,
+                },
             ],
             "duration_behavior": "fill",
         }
     )
-    profile = _profile(name="intervals", duration_s=360, lead_in_s=0, block_layout=layout)
+    return _profile(name="intervals", duration_s=660, lead_in_s=0, block_layout=layout)
+
+
+def test_capped_heart_rate_settles_near_ninety_percent_at_ftp() -> None:
+    layout = parse_block_layout(
+        {
+            "nodes": [
+                {
+                    "type": "step",
+                    "end": {"kind": "time", "duration_s": 1200},
+                    "power": {"basis": "ftp", "value": 1.0},
+                    "cadence": None,
+                }
+            ],
+            "duration_behavior": "fill",
+        }
+    )
+    profile = _profile(
+        name="intervals",
+        duration_s=1200,
+        lead_in_s=0,
+        block_layout=layout,
+        hr_max_bpm=180.0,
+    )
     parsed = parse_activity_from_bytes(generate_gpx(profile, start=START, seed=9))
+    heart_rate = build_1hz_hr_series(parsed.records, parsed.start_time)
+
+    assert heart_rate[-300:].mean() == pytest.approx(0.9 * 180.0, abs=2.0)
+
+
+def test_heart_rate_lags_a_power_step() -> None:
+    parsed = parse_activity_from_bytes(generate_gpx(_heart_rate_profile(), start=START, seed=9))
     heart_rate = build_1hz_hr_series(parsed.records, parsed.start_time)
 
     step_start = 60
@@ -193,6 +271,17 @@ def test_heart_rate_lags_a_power_step() -> None:
     assert early < mid - 15.0
     # It keeps rising for tens of seconds rather than jumping to the target.
     assert mid < late
+
+
+def test_heart_rate_falls_slowly_after_a_power_step() -> None:
+    parsed = parse_activity_from_bytes(generate_gpx(_heart_rate_profile(), start=START, seed=9))
+    heart_rate = build_1hz_hr_series(parsed.records, parsed.start_time)
+
+    step_down = 360
+    early = heart_rate[step_down + 20 : step_down + 25].mean()
+    late = heart_rate[step_down + 240 : step_down + 300].mean()
+    # Twenty seconds after the step down, HR is still well above its recovered value.
+    assert early > late + 20.0
 
 
 @pytest.mark.parametrize(
