@@ -74,6 +74,7 @@ from trainhard.analytics._windows import (
     WindowSummary,
     build_1hz_altitude_series,
     build_1hz_distance_series,
+    normalized_power,
     summarize_windows,
 )
 
@@ -133,6 +134,7 @@ __all__ = [
     "hampel_filter",
     "has_hr_data",
     "has_power_data",
+    "normalized_power",
     "outlier_fences",
     "percentiles_from_hist",
     "series_from_segments",
