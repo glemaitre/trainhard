@@ -23,16 +23,23 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
 - **`interfaces/http/`:** `app.py` (`create_app`, `serve`), `deps.py` (request
   dependencies), `errors.py` (`DomainError` → HTTP), `schemas.py` (response models
   and shared authorization helpers), `routers/` (11 routers).
-- **`interfaces/cli/app.py`:** the Typer app — sub-apps `db`, `athletes`,
+- **`interfaces/cli/app.py`:** the Typer app — sub-apps `db` (`init`, `seed`),
+  `athletes`,
   `power-curve`, `hr-curve`, `users`, `files` (`migrate-to-db`, `migrate-to-s3`,
   `gc`), plus `serve` and `sync`. Its top-level `TyperGroup` subclass maps a
   database `OperationalError` that escapes a command to the one-line error
   contract; `files migrate-to-s3` and `files gc` keep their own top-level
   handlers, and `serve` is not covered (uvicorn handles its startup failure).
-- **`devtools/`:** test-data tooling only. `synthetic.py` turns a `RideProfile`
-  into deterministic 1 Hz gzipped GPX activity files (`generate_gpx`), including
-  an intervals profile driven by a block layout passed as data. No production
-  path imports this package and the generator never opens a database.
+- **`devtools/`:** test-data and demo tooling only; no production path imports
+  this package. `synthetic.py` turns a `RideProfile` into deterministic 1 Hz
+  gzipped GPX activity files (`generate_gpx`), including an intervals profile
+  driven by a block layout passed as data, and never opens a database.
+  `seed.py` (`seed_demo_dataset`) is the database-writing half: it creates the
+  dev login, the demo athletes and their coach links, one FTP/MAP/HR-max event
+  per active athlete, and about a year of rides stored through
+  `store_activity_file`, then fills the NP/IF/TSS that GPX does not carry. It is
+  deterministic for a given run date and idempotent, because workout ids come
+  from the reserved demo range.
 - **`sdk.py`:** the HTTP-only notebook client (`Client`, `Ride`,
   `NoFitFileError`). `api.py` and `cli.py` are compatibility shims.
 
@@ -113,8 +120,11 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    `settings.cors`, one `DomainError` handler, 11 routers); the Typer app maps
    domain exceptions to a one-line `error: …` and exposes `files migrate-to-db`,
    `files migrate-to-s3` (exit 1 on any failed row, 2 on a fatal error), and
-   `files gc` (dry run by default, `--delete` opt-in, exit 2 on failure); the SDK
-   talks HTTP only and must never import `domain` or `infrastructure`.
+   `files gc` (dry run by default, `--delete` opt-in, exit 2 on failure);
+   `db seed` is a thin wrapper too — env guard, `init_schema()`, `seed_demo_dataset`, summary —
+   and refuses to run unless `Settings.env` is `local`, before any database
+   access; the SDK talks HTTP only and must never import `domain` or
+   `infrastructure`.
 
 ## Invariants & protected boundaries
 
