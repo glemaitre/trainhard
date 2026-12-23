@@ -74,7 +74,7 @@ def align_elastic_segments(
     smooth_s : int, optional
         Centered rolling-mean window applied to ``observed`` before scoring.
     grid_s : int, optional
-        Viterbi time step in seconds. A ceiling bin represents a ragged recording end.
+        Viterbi time step in seconds.
     sigma : float, optional
         Gaussian emission scale in watts. Default is 8% of the median target.
     min_score : float, optional
@@ -85,11 +85,7 @@ def align_elastic_segments(
     -------
     ElasticAlignment
         ``bounds`` has one more edge than there are segments (seconds from the
-        start of ``observed``). When the terminal samples remain consistent with
-        the last target, the final edge closes at the recording's ceiling grid bin;
-        otherwise the free leave-edge search locates a following cool-down. The
-        final edge can therefore exceed the last sample by less than ``grid_s``.
-        Empty when unmatched.
+        start of ``observed``). Empty when unmatched.
 
     Examples
     --------
@@ -118,8 +114,7 @@ def align_elastic_segments(
         return unmatched
 
     n_obs = int(observed_arr.size)
-    # Include a ceiling bin so a ragged recording can end at its actual final sample.
-    n_bins = (n_obs + grid_s - 1) // grid_s
+    n_bins = n_obs // grid_s
     if n_bins <= 0:
         return unmatched
 
@@ -184,25 +179,15 @@ def align_elastic_segments(
         prev = new
         mu_prev = mu
 
-    # If the recording ends while the last target still explains the samples,
-    # there is no leaving edge to find; close at the ceiling bin instead of
-    # letting noise move the final boundary into the effort.
-    terminal_end = _ends_on_target(smoothed, float(target_arr[-1]), sigma2, edge_s)
-    if not terminal_end:
-        end_times = np.arange(n_bins + 1, dtype=np.int64) * grid_s
-        prev = prev + EDGE_LAMBDA * _leave_edge_scores(
-            end_times, float(target_arr[-1]), edge_n, edge_x, edge_xx, sigma2, n_obs, edge_s
-        )
+    end_times = np.arange(n_bins + 1, dtype=np.int64) * grid_s
+    prev = prev + EDGE_LAMBDA * _leave_edge_scores(
+        end_times, float(target_arr[-1]), edge_n, edge_x, edge_xx, sigma2, n_obs, edge_s
+    )
     finite = np.isfinite(prev) & (prev > _NEG / 2)
     if not finite.any():
         return unmatched
 
-    if terminal_end:
-        end_bin = n_bins
-        if not finite[end_bin]:
-            return unmatched
-    else:
-        end_bin = int(np.argmax(np.where(finite, prev, _NEG)))
+    end_bin = int(np.argmax(np.where(finite, prev, _NEG)))
     edges = np.empty(n_steps + 1, dtype=np.int64)
     edges[-1] = end_bin
     cursor = end_bin
@@ -229,18 +214,6 @@ def align_elastic_segments(
             bounds=np.array([], dtype=np.int64),
         )
     return ElasticAlignment(offset=offset, score=score, matched=True, bounds=bounds)
-
-
-def _ends_on_target(smoothed: np.ndarray, target: float, sigma2: float, edge_s: int) -> bool:
-    """Whether the terminal samples are consistent with the final target."""
-    if not np.isfinite(target):
-        return False
-    tail = smoothed[max(0, smoothed.size - edge_s) :]
-    tail = tail[np.isfinite(tail)]
-    if tail.size == 0:
-        return False
-    # Two emission variances are the Gaussian two-sigma consistency bound.
-    return bool(np.mean((tail - target) ** 2) <= 2.0 * sigma2)
 
 
 def _default_sigma(targets: np.ndarray) -> float:

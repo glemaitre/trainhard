@@ -48,6 +48,7 @@ from trainhard_hub.infrastructure.database.models import (
     WorkoutSessionTemplate,
 )
 
+ALIGNER_VERSION = 1
 MIN_ELASTIC_STEP_S: int = 300
 SIGMA_OVER_MAP: float = 0.075
 AlignMode = Literal["rigid", "elastic"]
@@ -256,7 +257,7 @@ def align_workout_layout(
         return candidates[0][0]
     if len(matched) == 1:
         return matched[0][0]
-    return _select_alignment(power, matched)
+    return _select_alignment(power, _pad_nan(observed_cadence, length), matched)
 
 
 def _rigid_match(
@@ -315,6 +316,7 @@ def _selection_prediction(
     steps: list[ExpandedBlockLayoutStep],
     window_start: int,
     window_end: int,
+    channel: Literal["power", "cadence"] = "power",
 ) -> np.ndarray:
     """Predict a common window, using local observed means outside the fit."""
     observed = observed[window_start:window_end]
@@ -329,17 +331,20 @@ def _selection_prediction(
             continue
         covered[left:right] = True
         length = int(end - start)
-        watts = step.resolved_watts
-        if watts is None or not math.isfinite(watts):
-            continue
-        if (
-            match.mode == "rigid"
-            and step.resolved_watts_end is not None
-            and math.isfinite(step.resolved_watts_end)
-        ):
-            values = np.linspace(watts, step.resolved_watts_end, length, dtype=np.float64)
+        if channel == "cadence":
+            values = np.full(length, _cadence_rpm(step.cadence), dtype=np.float64)
         else:
-            values = np.full(length, watts, dtype=np.float64)
+            watts = step.resolved_watts
+            if watts is None or not math.isfinite(watts):
+                continue
+            if (
+                match.mode == "rigid"
+                and step.resolved_watts_end is not None
+                and math.isfinite(step.resolved_watts_end)
+            ):
+                values = np.linspace(watts, step.resolved_watts_end, length, dtype=np.float64)
+            else:
+                values = np.full(length, watts, dtype=np.float64)
         value_start = left + window_start - int(start)
         value_end = right + window_start - int(start)
         prediction[left:right] = values[value_start:value_end]
@@ -366,29 +371,48 @@ def _selection_prediction(
 
 def _select_alignment(
     power: np.ndarray,
+    cadence: np.ndarray,
     candidates: list[tuple[LayoutMatch, list[ExpandedBlockLayoutStep]]],
 ) -> LayoutMatch:
-    """Choose by paired raw-power error over the union of prescribed spans."""
+    """Choose by normalized paired channel error over the union of prescribed spans."""
     bounds = [_candidate_bounds(match, steps) for match, steps in candidates]
     window_start = max(0, min(int(values[0]) for values in bounds))
     window_end = min(power.size, max(int(values[-1]) for values in bounds))
     if window_end <= window_start:
         return candidates[0][0]
-    observed = power[window_start:window_end]
-    predictions = [
-        _selection_prediction(power, match, steps, window_start, window_end)
-        for match, steps in candidates
-    ]
-    valid = np.isfinite(observed)
-    for prediction in predictions:
-        valid &= np.isfinite(prediction)
+
+    channels = [(power, "power")]
+    if any(math.isfinite(_cadence_rpm(step.cadence)) for _, steps in candidates for step in steps):
+        channels.append((cadence, "cadence"))
+    difference_sum = np.zeros(window_end - window_start, dtype=np.float64)
+    difference_count = np.zeros(window_end - window_start, dtype=np.int64)
+    for series, channel in channels:
+        observed = series[window_start:window_end]
+        predictions = [
+            _selection_prediction(series, match, steps, window_start, window_end, channel=channel)
+            for match, steps in candidates
+        ]
+        valid = np.isfinite(observed)
+        for prediction in predictions:
+            valid &= np.isfinite(prediction)
+        if valid.sum() < 2:
+            continue
+        variance = float(np.var(observed[valid]))
+        if variance <= 1e-12:
+            continue
+        losses = [(observed[valid] - prediction[valid]) ** 2 for prediction in predictions]
+        difference_sum[valid] += (losses[0] - losses[1]) / variance
+        difference_count[valid] += 1
+
+    valid = difference_count > 0
     if valid.sum() < 2:
         return candidates[0][0]
-    losses = [(observed[valid] - prediction[valid]) ** 2 for prediction in predictions]
-    difference = losses[0] - losses[1]
+    difference = difference_sum[valid] / difference_count[valid]
     improvement = float(np.mean(difference))
-    # One standard error of the paired loss difference is the near-tie margin:
-    # elastic must beat rigid by more than the uncertainty in that comparison.
+    # Each channel's squared error is divided by its observed variance before
+    # per-sample averaging. The per-sample SE is a deliberately small near-tie
+    # preference, not a significance test: autocorrelated power makes it understate
+    # uncertainty.
     standard_error = float(np.std(difference, ddof=1) / np.sqrt(difference.size))
     if improvement > standard_error:
         return candidates[1][0]
@@ -475,6 +499,7 @@ def layout_fingerprint(
     align_mode: AlignMode = "rigid",
 ) -> str:
     payload = {
+        "aligner_version": ALIGNER_VERSION,
         "file": workout_file_id,
         "steps": [step.model_dump(mode="json") for step in steps],
         "default_power": default_power,

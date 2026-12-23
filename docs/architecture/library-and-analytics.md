@@ -48,9 +48,7 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
    and `tsb`; the hub passes the athlete's whole history so the curve warms up.
 6. **Alignment** rasterizes prescribed steps into expected 1 Hz power and cadence
    and searches for an offset — rigid always, elastic when the steps are long and
-   multi-level. Elastic includes a ceiling grid bin for ragged recordings and
-   closes the final bound there when terminal samples remain consistent with the
-   last target; a detected cool-down keeps the free leave-edge search.
+   multi-level.
 
 ## Invariants & protected boundaries
 

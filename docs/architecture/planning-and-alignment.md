@@ -54,20 +54,24 @@ it, and how the recorded power is measured against the prescription.
    plan and one unlinked workout is linked automatically and its intervals are
    persisted immediately; a day with unlinked plans *and* unlinked workouts in any
    other count is reported as a `MatchAmbiguity` for the human to resolve.
-7. **Alignment** places the prescription on the ride's 1 Hz power: rigid searches a
-   single offset and always runs; elastic also runs when there are at least two
-   structured steps, each at least `MIN_ELASTIC_STEP_S` (300 s) long, with at least
-   two distinct watt levels, and lets each block stretch by `SLACK_FRAC` (25%)
-   clamped to `MIN_SLACK_S`–`MAX_SLACK_S`. Candidate choice uses paired
-   raw-power squared error over the union of both prescribed spans: inside a
+7. **Alignment** places the prescription on the ride's 1 Hz power and cadence:
+   rigid searches a single offset and always runs; elastic also runs when there
+   are at least two structured steps, each at least `MIN_ELASTIC_STEP_S` (300 s)
+   long, with at least two distinct watt levels, and lets each block stretch by
+   `SLACK_FRAC` (25%) clamped to `MIN_SLACK_S`–`MAX_SLACK_S`. Candidate choice
+   uses paired squared error over the union of both prescribed spans: inside a
    candidate's bounds its fixed or warped target is the prediction, while each
-   outside region predicts its local observed mean. Elastic must reduce the
-   mean loss by more than one standard error of the paired loss difference;
-   otherwise rigid wins. The existing candidate scores remain unchanged for
-   reporting. Elastic closes its final bound at the recording's ceiling grid
-   bin when terminal samples are consistent with the last target, and otherwise
-   keeps the free leave-edge search for a cool-down. A single-level prescription
-   comes back matched at offset 0 with no scoring.
+   outside region predicts its local observed mean. For power and prescribed
+   cadence, each channel's squared error is divided by its observed variance over
+   the shared window before per-sample averaging. Elastic must reduce the mean loss
+   by more than the per-sample standard error of the paired difference, a
+   deliberately small near-tie preference rather than a significance test;
+   autocorrelated power makes that standard error understate uncertainty, and
+   rigid wins otherwise. The existing candidate scores remain unchanged for
+   reporting. Elastic keeps its free final leave-edge search, so selection
+   addresses early final detected laps on exact rides without changing the
+   elastic candidate's own early end on rides with no tail. A single-level
+   prescription comes back matched at offset 0 with no scoring.
 
 ## Invariants & protected boundaries
 
@@ -91,8 +95,9 @@ it, and how the recorded power is measured against the prescription.
 - **A linked workout's ride type is owned by the plan.** `PATCH /api/workouts/{id}`
   answers `409` when the workout fulfils a plan, and adopting a different ride type
   drops a now-stale override unless the request sends its own layout.
-- **`layout_fingerprint` is the alignment cache key.** When the prescription or the
-  thresholds change the fingerprint changes, and the intervals are recomputed.
+- **`layout_fingerprint` is the alignment cache key.** When the prescription,
+  thresholds, or `ALIGNER_VERSION` changes the fingerprint changes, and the
+  intervals are recomputed.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")
 
@@ -105,8 +110,8 @@ it, and how the recorded power is measured against the prescription.
   and a deleted catalog entry would leave calendar days with no prescription.
 - **Rigid plus elastic alignment with a common selection loss instead of
   comparing their Pearson scores:** rigid is right for steady blocks, elastic
-  handles real interval warp, and paired error over one shared window makes the
-  choice while preferring rigid near ties.
+  handles real interval warp, and variance-normalized power and cadence error
+  over one shared window makes the choice with a small rigid near-tie preference.
 - **Matching reported as ambiguity instead of resolved heuristically:** pairing the
   wrong ride to a plan corrupts every downstream comparison, so the human decides.
 - **A slug `template_id` instead of a foreign key:** renaming or archiving a ride

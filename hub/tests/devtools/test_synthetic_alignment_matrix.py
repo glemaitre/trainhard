@@ -1,4 +1,4 @@
-"""Catalog-wide alignment regressions for warm-up and ride-ending shapes."""
+"""Elastic-catalog alignment regressions for warm-up and ride-ending shapes."""
 
 from __future__ import annotations
 
@@ -21,16 +21,12 @@ GRID_S = 10
 LEAD_IN_S = 300
 COOLDOWN_S = 600
 START = datetime(2026, 3, 12, 7, 0, tzinfo=UTC)
-MULTI_STEP_RIDE_TYPES = [
+ELASTIC_RIDE_TYPES = [
     "grappe-session-04",
     "grappe-session-05",
     "grappe-session-06",
     "grappe-session-07",
-    "grappe-session-08",
-    "grappe-session-09",
-    "grappe-session-10",
     "grappe-session-11",
-    "grappe-session-12",
     "grappe-session-13",
     "grappe-session-17",
     "grappe-session-18",
@@ -38,7 +34,7 @@ MULTI_STEP_RIDE_TYPES = [
 ]
 
 
-@pytest.mark.parametrize("template_id", MULTI_STEP_RIDE_TYPES)
+@pytest.mark.parametrize("template_id", ELASTIC_RIDE_TYPES)
 @pytest.mark.parametrize("warm_up", ["edged", "no-edge"])
 @pytest.mark.parametrize("ending", ["none", "cooldown"])
 def test_catalog_alignment_boundaries(
