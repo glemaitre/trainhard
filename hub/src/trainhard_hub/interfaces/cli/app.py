@@ -198,10 +198,10 @@ def db_seed(
     reset: bool = typer.Option(
         False,
         "--reset",
-        help="Delete the demo athletes and the dev workspace's demo workouts first",
+        help="Delete demo athletes and reserved demo rows in the dev workspace first",
     ),
 ) -> None:
-    """Create the local demo dataset: dev login, demo athletes and a year of rides.
+    """Create the local demo dataset with rides, plans, routes and recovery days.
 
     Rides cover the 365 days ending on the run date. A second run on the same
     date creates nothing new and changes nothing. On a later date the existing

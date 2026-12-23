@@ -27,28 +27,6 @@ HrSource = Literal["window_3m", "window_6m", "window_1y", "observed", "tp", "man
 ThresholdMetric = Literal["ftp", "map", "hr_max"]
 
 
-def _athlete_ftp_from_settings(ath: Athlete | None) -> float | None:
-    """Canonical FTP: stored `ftp_watts`, then TrainingPeaks powerZones.threshold."""
-    if ath is None:
-        return None
-    if isinstance(ath.ftp_watts, (int, float)) and ath.ftp_watts > 0:
-        return float(ath.ftp_watts)
-    if not ath.settings:
-        return None
-    groups = ath.settings.get("powerZones") or []
-    if not groups:
-        return None
-    # Mirror the frontend's defaultGroup helper: workoutTypeId 0 → first.
-    default = next(
-        (g for g in groups if (g.get("workoutTypeId") or 0) == 0),
-        groups[0],
-    )
-    threshold = default.get("threshold")
-    if isinstance(threshold, (int, float)) and threshold > 0:
-        return float(threshold)
-    return None
-
-
 def _athlete_display_name(ath: Athlete | None) -> str | None:
     return athlete_display_name(ath)
 

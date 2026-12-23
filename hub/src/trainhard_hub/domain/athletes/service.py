@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from typing import Literal, TypedDict, cast
 
@@ -91,6 +92,8 @@ def upsert_threshold_events(
     athlete: Athlete,
     effective_on: date,
     updates: dict[ThresholdMetric, ThresholdUpdate],
+    *,
+    event_ids: Mapping[ThresholdMetric, int] | None = None,
 ) -> None:
     mutation_time = datetime.now(UTC)
     for metric, update in updates.items():
@@ -110,6 +113,7 @@ def upsert_threshold_events(
                 fallback_to_earliest=False,
             )
             event = AthleteThresholdEvent(
+                id=event_ids.get(metric) if event_ids is not None else None,
                 athlete_id=athlete.id,
                 metric=metric,
                 value=previous.value if previous is not None else None,
