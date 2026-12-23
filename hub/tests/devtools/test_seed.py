@@ -85,7 +85,7 @@ def local_env() -> Iterator[None]:
 def seeded(s3_bucket: str, engine: object) -> str:
     """Run the full seed once for the module and return its summary line."""
     _ = s3_bucket, engine
-    result = runner.invoke(app, ["db", "seed"])
+    result = runner.invoke(app, ["db", "seed", "--reset"])
     assert result.exit_code == 0, result.output
     return result.output.strip()
 
