@@ -36,6 +36,37 @@ pixi run docs       # Sphinx HTML → trainhard/doc/_build/html
 
 API reference and gallery examples live in the library docs (`pixi run docs`). The library README is [`trainhard/README.rst`](trainhard/README.rst).
 
+## Quickstart
+
+```bash
+pixi install
+pixi run ui-install
+pixi run up
+pixi run seed      # optional
+pixi run api
+pixi run ui
+```
+
+Log in as `dev@trainhard.local` / `dev-password`. Seeding is optional and
+local-only (`TRAINHARD__ENV=local`): run it yourself when you want demo data;
+neither `pixi run up` nor workspace setup runs it. Allow about 3 minutes. The
+demo dataset contains five athletes (four active and one empty), 300 rides
+spread over the past year, dated FTP/MAP/HR-max thresholds, past and future
+planned workouts, saved routes, and 90 recovery days per active athlete.
+
+A second `pixi run seed` on the same date changes nothing. To delete and rebuild
+the demo data with fresh dates, run:
+
+```bash
+pixi run seed --reset
+```
+
+Reset deletes the four demo athletes and their workspaces, then removes only
+reserved-id demo rows from the dev workspace. It keeps the dev login and
+workspace, other workspaces, and user-created rows in the dev workspace. A user
+plan linked to a demo ride survives but becomes unlinked. Removed S3 objects
+stay in the bucket for `pixi run trainhard files gc` to collect.
+
 ## Setup
 
 ```bash

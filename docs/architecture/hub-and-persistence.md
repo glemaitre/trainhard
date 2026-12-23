@@ -135,8 +135,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    `files gc` (dry run by default, `--delete` opt-in, exit 2 on failure);
    `db seed` is a thin wrapper too — env guard, `init_schema()`, `seed_demo_dataset`, summary —
    and refuses to run unless `Settings.env` is `local`, before any database
-   access; the SDK talks HTTP only and must never import `domain` or
-   `infrastructure`.
+   access. `pixi run seed` is an opt-in alias that passes arguments such as
+   `--reset` through; neither `pixi run up` nor workspace setup invokes it. The
+   SDK talks HTTP only and must never import `domain` or `infrastructure`.
 
 ## Invariants & protected boundaries
 
