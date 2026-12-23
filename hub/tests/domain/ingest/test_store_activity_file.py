@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from trainhard_hub.domain.ingest import sync as ingest_sync
 from trainhard_hub.domain.ingest.sync import store_activity_file
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
@@ -179,6 +180,60 @@ def test_store_activity_file_rolls_back_derivation_error(
     assert (
         session.scalars(select(RideHrCurve).where(RideHrCurve.workout_id == workout_id)).all() == []
     )
+    assert session.scalar(select(Workout).where(Workout.workout_id == workout_id)) is not None
+
+
+def test_store_activity_file_removes_stale_ride_when_rederivation_fails(
+    session: Session,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workout = _workout(session)
+    workout_id = workout.workout_id
+    first = store_activity_file(
+        session,
+        workout,
+        file_id="gpx-1",
+        file_name="ride.gpx",
+        content=_gpx_1hz([(100.0 + index % 40, 120.0 + index % 30) for index in range(60)]),
+    )
+    assert first is not None
+    original_max_hr = workout.max_hr
+    original_avg_hr = workout.avg_hr
+    assert original_max_hr is not None
+    assert original_avg_hr is not None
+    copy_metrics = ingest_sync._copy_ride_metrics_to_workout
+
+    def fail_after_metric_copy(session: Session, workout_id: int, ride: Ride) -> None:
+        copy_metrics(session, workout_id, ride)
+        raise RuntimeError("derivation failed")
+
+    monkeypatch.setattr(
+        "trainhard_hub.domain.ingest.sync._copy_ride_metrics_to_workout",
+        fail_after_metric_copy,
+    )
+    content = _gpx_1hz([(150.0 + index % 40, 170.0 + index % 20) for index in range(60)])
+    ride = store_activity_file(
+        session, workout, file_id="gpx-1", file_name="ride.gpx", content=content
+    )
+
+    assert ride is None
+    stored = session.scalar(
+        select(WorkoutFile).where(
+            WorkoutFile.workout_id == workout_id, WorkoutFile.file_id == "gpx-1"
+        )
+    )
+    assert stored is not None
+    assert get_fit_storage().get(stored) == content
+    assert session.scalars(select(Ride).where(Ride.workout_file_id == stored.id)).all() == []
+    assert (
+        session.scalars(select(RidePowerCurve).where(RidePowerCurve.workout_id == workout_id)).all()
+        == []
+    )
+    assert (
+        session.scalars(select(RideHrCurve).where(RideHrCurve.workout_id == workout_id)).all() == []
+    )
+    assert workout.max_hr == original_max_hr
+    assert workout.avg_hr == original_avg_hr
     assert session.scalar(select(Workout).where(Workout.workout_id == workout_id)) is not None
 
 

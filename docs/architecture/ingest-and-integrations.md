@@ -56,7 +56,8 @@ break without warning, and are kept behind one client class each.
    derivation failures roll back their savepoint, delete any stale ride, and are
    logged separately without aborting the sync. Database errors propagate out of
    the sync so the SQLAlchemy session rolls back instead of being misreported as
-   parse failures. `_copy_ride_metrics_to_workout` only fills `tss_actual` (if
+   parse failures, aborting the current athlete's sync and skipping every later
+   athlete in that run. `_copy_ride_metrics_to_workout` only fills `tss_actual` (if
    null), `avg_hr` (if null), and `max_hr` (if higher).
 5. **Progress is one stream.** `SyncProgress` events (`start`, `listed`, `item`,
    `done`, `error`) drive both the CLI output and the SSE endpoint; `done` carries
