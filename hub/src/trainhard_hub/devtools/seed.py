@@ -221,13 +221,13 @@ def seed_demo_dataset(run_date: date, *, reset: bool = False) -> SeedSummary:
         Last day of the seeded year. Tests pin it; the CLI passes today.
     reset : bool
         Delete the demo rows first, then seed again. S3 objects left behind are
-        orphans that `trainhard files delete` collects.
+        orphans that `trainhard files gc` collects.
 
     Raises
     ------
     RuntimeError
-        The dev email or the fixed dev id already belongs to another account, or
-        another run is impossible without merging accounts.
+        The dev email or the fixed dev id already belongs to another account, so
+        the demo dataset cannot be created without merging accounts.
     """
     started = time.perf_counter()
     with session_scope() as session:
