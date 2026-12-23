@@ -25,6 +25,7 @@ from trainhard.io import parse_activity_from_bytes
 from trainhard_hub.devtools.synthetic import ProfileName, RideProfile, generate_gpx
 from trainhard_hub.domain.athletes.service import (
     ThresholdMetric,
+    ThresholdUpdate,
     threshold_event_effective_on,
     upsert_threshold_events,
 )
@@ -37,7 +38,6 @@ from trainhard_hub.domain.ingest.sync import store_activity_file
 from trainhard_hub.domain.workouts.templates import expand_block_layout, parse_block_layout
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
-    AthleteThresholdEvent,
     CoachAthlete,
     User,
     Workout,
@@ -358,26 +358,25 @@ def _workspace_id(
 def _ensure_thresholds(
     session: Session, athlete: Athlete, profile: _AthleteProfile, effective_on: date
 ) -> None:
-    """Record one initial FTP/MAP/HR-max event, unless the athlete already has any."""
-    existing = session.scalar(
-        select(AthleteThresholdEvent.id)
-        .where(AthleteThresholdEvent.athlete_id == athlete.id)
-        .limit(1)
-    )
-    if existing is not None:
-        # One event set per athlete, on the first run: a later run date must not
-        # add another one.
+    """Record the demo FTP/MAP/HR-max events the athlete does not already hold.
+
+    Decided per metric, so a threshold the user saved before seeding keeps its
+    event and the remaining metrics are still seeded.
+    """
+    wanted: dict[ThresholdMetric, float] = {
+        "ftp": profile.ftp_watts,
+        "map": profile.map_watts,
+        "hr_max": profile.hr_max_bpm,
+    }
+    missing: dict[ThresholdMetric, ThresholdUpdate] = {
+        metric: {"value": value, "source": _DEMO_SOURCE}
+        for metric, value in wanted.items()
+        if threshold_event_effective_on(session, athlete.id, metric, effective_on) is None
+    }
+    if not missing:
+        # One event set per athlete: a later run date adds nothing.
         return
-    upsert_threshold_events(
-        session,
-        athlete,
-        effective_on,
-        {
-            "ftp": {"value": profile.ftp_watts, "source": _DEMO_SOURCE},
-            "map": {"value": profile.map_watts, "source": _DEMO_SOURCE},
-            "hr_max": {"value": profile.hr_max_bpm, "source": _DEMO_SOURCE},
-        },
-    )
+    upsert_threshold_events(session, athlete, effective_on, missing)
 
 
 def _ride_days(profile: _AthleteProfile, run_date: date) -> list[date]:
