@@ -210,8 +210,8 @@ def normalized_power(values: np.ndarray | None) -> float | None:
     Parameters
     ----------
     values : numpy.ndarray or None
-        Power samples in watts, one per second. Non-finite samples are gaps and
-        are excluded from the rolling mean.
+        Power samples in watts, one per second. A 30 s window that holds a
+        non-finite sample is a gap and contributes nothing to the mean.
 
     Returns
     -------

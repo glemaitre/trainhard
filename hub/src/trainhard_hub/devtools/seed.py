@@ -72,7 +72,8 @@ _DEMO_WORKOUT_ID_LIMIT = 10_000_000_000
 WINDOW_DAYS = 365
 LEAD_IN_S = 300
 _COMMIT_EVERY = 50
-_DEMO_SOURCE = "demo"
+# Valid for the FTP, MAP and HR sources the athlete endpoints accept (`schemas.py`).
+_DEMO_SOURCE = "manual"
 _SPORT = "Bike"
 _NO_POWER_EVERY = 17
 _NO_HR_EVERY = 23
@@ -357,28 +358,25 @@ def _workspace_id(
 def _ensure_thresholds(
     session: Session, athlete: Athlete, profile: _AthleteProfile, effective_on: date
 ) -> None:
-    """Record one initial FTP/MAP/HR-max event, unless it is already there unchanged."""
-    wanted: dict[ThresholdMetric, float] = {
-        "ftp": profile.ftp_watts,
-        "map": profile.map_watts,
-        "hr_max": profile.hr_max_bpm,
-    }
-    current = {
-        row.metric: (row.value, row.source)
-        for row in session.scalars(
-            select(AthleteThresholdEvent).where(
-                AthleteThresholdEvent.athlete_id == athlete.id,
-                AthleteThresholdEvent.effective_on == effective_on,
-            )
-        )
-    }
-    if all(current.get(metric) == (value, _DEMO_SOURCE) for metric, value in wanted.items()):
+    """Record one initial FTP/MAP/HR-max event, unless the athlete already has any."""
+    existing = session.scalar(
+        select(AthleteThresholdEvent.id)
+        .where(AthleteThresholdEvent.athlete_id == athlete.id)
+        .limit(1)
+    )
+    if existing is not None:
+        # One event set per athlete, on the first run: a later run date must not
+        # add another one.
         return
     upsert_threshold_events(
         session,
         athlete,
         effective_on,
-        {metric: {"value": value, "source": _DEMO_SOURCE} for metric, value in wanted.items()},
+        {
+            "ftp": {"value": profile.ftp_watts, "source": _DEMO_SOURCE},
+            "map": {"value": profile.map_watts, "source": _DEMO_SOURCE},
+            "hr_max": {"value": profile.hr_max_bpm, "source": _DEMO_SOURCE},
+        },
     )
 
 
@@ -400,9 +398,12 @@ def _pick_profile(
 
 def _threshold_value(
     session: Session, athlete_id: uuid.UUID, metric: ThresholdMetric, on: date
-) -> float | None:
+) -> float:
+    """The date-effective threshold the athlete's events hold, in watts or bpm."""
     event = threshold_event_effective_on(session, athlete_id, metric, on)
-    return event.value if event is not None else None
+    if event is None or event.value is None:
+        raise RuntimeError(f"no {metric} threshold for workspace {athlete_id}")
+    return event.value
 
 
 def _planned_ride(
@@ -423,7 +424,8 @@ def _planned_ride(
         choices = profile.interval_templates
         template_id = choices[int(rng.integers(0, len(choices)))]
         template = session.get(WorkoutSessionTemplate, template_id)
-        assert template is not None
+        if template is None:
+            raise RuntimeError(f"catalog template {template_id!r} not found; run `db init`")
         layout = parse_block_layout(template.block_layout)
         steps = expand_block_layout(layout, ftp_watts=ftp_watts, map_watts=map_watts)
         return _PlannedRide(
@@ -440,14 +442,15 @@ def _planned_ride(
             template_id=template_id,
         )
     minutes = max(30, round(profile.avg_ride_min * float(rng.uniform(0.75, 1.25))))
+    # The offsets keep index 0 of every athlete a ride with both sensors.
     return _PlannedRide(
         profile=RideProfile(
             name=name,
             duration_s=minutes * 60,
             ftp_watts=ftp_watts,
             map_watts=map_watts,
-            include_power=index % _NO_POWER_EVERY != 0,
-            include_heart_rate=index % _NO_HR_EVERY != 0,
+            include_power=(index + 1) % _NO_POWER_EVERY != 0,
+            include_heart_rate=(index + 1) % _NO_HR_EVERY != 0,
         ),
         start=start,
         title=_TITLES[name],
@@ -469,8 +472,8 @@ def _create_ride(
         # Its file is gone, so its ride and curves would outlive the bytes.
         session.delete(existing)
         session.flush()
-    ftp_watts = _threshold_value(session, athlete.id, "ftp", day) or profile.ftp_watts
-    map_watts = _threshold_value(session, athlete.id, "map", day) or profile.map_watts
+    ftp_watts = _threshold_value(session, athlete.id, "ftp", day)
+    map_watts = _threshold_value(session, athlete.id, "map", day)
     planned = _planned_ride(session, profile, index, day, ftp_watts, map_watts)
     content = generate_gpx(planned.profile, start=planned.start, seed=_seed(profile.slot, index))
     workout = Workout(

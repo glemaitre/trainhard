@@ -24,16 +24,16 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   dependencies), `errors.py` (`DomainError` → HTTP), `schemas.py` (response models
   and shared authorization helpers), `routers/` (11 routers).
 - **`interfaces/cli/app.py`:** the Typer app — sub-apps `db` (`init`, `seed`),
-  `athletes`,
-  `power-curve`, `hr-curve`, `users`, `files` (`migrate-to-db`, `migrate-to-s3`,
-  `gc`), plus `serve` and `sync`. Its top-level `TyperGroup` subclass maps a
-  database `OperationalError` that escapes a command to the one-line error
-  contract; `files migrate-to-s3` and `files gc` keep their own top-level
+  `athletes`, `power-curve`, `hr-curve`, `users`, `files` (`migrate-to-db`,
+  `migrate-to-s3`, `gc`), plus `serve` and `sync`. Its top-level `TyperGroup`
+  subclass maps a database `OperationalError` that escapes a command to the
+  one-line error contract; `files migrate-to-s3` and `files gc` keep their own top-level
   handlers, and `serve` is not covered (uvicorn handles its startup failure).
-- **`devtools/`:** test-data and demo tooling only; no production path imports
-  this package. `synthetic.py` turns a `RideProfile` into deterministic 1 Hz
-  gzipped GPX activity files (`generate_gpx`), including an intervals profile
-  driven by a block layout passed as data, and never opens a database.
+- **`devtools/`:** test-data and demo tooling only. Nothing imports this package
+  at import time: `trainhard db seed` loads the seed module inside the command.
+  `synthetic.py` turns a `RideProfile` into deterministic 1 Hz gzipped GPX
+  activity files (`generate_gpx`), including an intervals profile driven by a
+  block layout passed as data, and never opens a database.
   `seed.py` (`seed_demo_dataset`) is the database-writing half: it creates the
   dev login, the demo athletes and their coach links, one FTP/MAP/HR-max event
   per active athlete, and about a year of rides stored through

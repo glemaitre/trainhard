@@ -20,7 +20,6 @@ from sqlalchemy.orm import defer
 from typer.core import TyperGroup
 
 from trainhard_hub.common.config import Settings
-from trainhard_hub.devtools.seed import seed_demo_dataset
 from trainhard_hub.domain.identity.service import (
     get_user_by_email,
     resolve_tp_cookie,
@@ -204,11 +203,11 @@ def db_seed(
 ) -> None:
     """Create the local demo dataset: dev login, demo athletes and a year of rides.
 
-    Rides cover the 365 days ending on the run date. A second run on the same date
-    creates nothing new and changes nothing; on a later date the existing demo rows
-    are kept as they are, so only --reset refreshes their dates. --reset deletes
-    demo rows only, and any S3 object it leaves behind is an orphan that
-    `trainhard files gc` collects.
+    Rides cover the 365 days ending on the run date. A second run on the same
+    date creates nothing new and changes nothing. On a later date the existing
+    demo rows are kept as they are, so only --reset refreshes their dates.
+    --reset deletes demo rows only, and any S3 object it leaves behind is an
+    orphan that `trainhard files gc` collects.
     """
     settings = _load_settings()
     if settings.env != "local":
@@ -219,6 +218,9 @@ def db_seed(
             err=True,
         )
         raise typer.Exit(code=2)
+    # Dev-only tooling, kept out of this module's import time.
+    from trainhard_hub.devtools.seed import seed_demo_dataset
+
     init_schema()
     try:
         summary = seed_demo_dataset(date.today(), reset=reset)
