@@ -18,9 +18,11 @@ from trainhard_hub.devtools.seed import (
     DEMO_WORKOUT_ID_MIN,
     DEV_USER_EMAIL,
     DEV_USER_ID,
+    WINDOW_DAYS,
     demo_athlete_id,
     seed_demo_dataset,
 )
+from trainhard_hub.domain.athletes.service import upsert_threshold_events
 from trainhard_hub.domain.identity.api_keys import create_api_key
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
@@ -40,8 +42,12 @@ runner = CliRunner()
 DEMO_WORKOUT_ID_LIMIT = 10_000_000_000
 DEMO_SLOTS = ("anna", "bruno", "chloe", "diego")
 EXPECTED_COUNTS = {"users": 1, "athletes": 5, "workouts": 300, "files": 300}
-# A workout id outside the reserved demo range.
+# A workout id outside the reserved demo range, in the dev workspace.
 KEEP_WORKOUT_ID = 8_000_000_001
+# An in-range id in a workspace the seed does not own.
+OTHER_RANGE_WORKOUT_ID = 9_500_000_000
+# A threshold value only the user could have set.
+USER_FTP_WATTS = 342.0
 ACTIVE_SLOTS = ("dev", "anna", "bruno", "chloe")
 # Counts for the tests that rebuild the demo set: each active athlete keeps at
 # least one interval ride, and the whole set stays cheap to build.
@@ -241,6 +247,26 @@ def _stored_rows() -> tuple[list[tuple[int, int, str | None]], list[tuple[int, i
     )
 
 
+def _threshold_events(
+    athlete_id: uuid.UUID,
+) -> dict[str, list[tuple[str | None, float | None, date]]]:
+    with session_scope() as session:
+        rows = session.execute(
+            select(
+                AthleteThresholdEvent.metric,
+                AthleteThresholdEvent.source,
+                AthleteThresholdEvent.value,
+                AthleteThresholdEvent.effective_on,
+            )
+            .where(AthleteThresholdEvent.athlete_id == athlete_id)
+            .order_by(AthleteThresholdEvent.metric, AthleteThresholdEvent.effective_on)
+        ).all()
+    events: dict[str, list[tuple[str | None, float | None, date]]] = {}
+    for metric, source, value, effective_on in rows:
+        events.setdefault(metric, []).append((source, value, effective_on))
+    return events
+
+
 def _closed_port() -> str:
     """A port nothing listens on, so any connection attempt is refused."""
     with socket.socket() as sock:
@@ -364,6 +390,41 @@ def test_later_run_date_keeps_threshold_events(
     assert _threshold_event_count() == before
 
 
+def test_user_threshold_does_not_block_the_seed(
+    engine: object, seeded: str, reduced_dataset: None
+) -> None:
+    _ = engine
+    _ = seeded
+    dev_workspace = _dev_workspace_id()
+    window_start = date.today() - timedelta(days=WINDOW_DAYS - 1)
+    user_day = window_start + timedelta(days=30)
+    dev_profile = next(profile for profile in seed_module._PROFILES if profile.slot == "dev")
+    # The user saved an FTP in the UI before seeding, the same call the API makes.
+    _forget_thresholds(dev_workspace)
+    with session_scope() as session:
+        athlete = session.get(Athlete, dev_workspace)
+        assert athlete is not None
+        upsert_threshold_events(
+            session,
+            athlete,
+            user_day,
+            {"ftp": {"value": USER_FTP_WATTS, "source": "manual"}},
+        )
+
+    try:
+        assert _summary(_reseed_reduced()) == REDUCED_COUNTS
+
+        assert _demo_counts()["workouts"] == REDUCED_WORKOUTS
+        events = _threshold_events(dev_workspace)
+        # The user's FTP event is left alone; the other metrics are seeded.
+        assert events["ftp"] == [("manual", USER_FTP_WATTS, user_day)]
+        assert events["map"] == [("manual", dev_profile.map_watts, window_start)]
+        assert events["hr_max"] == [("manual", dev_profile.hr_max_bpm, window_start)]
+    finally:
+        # Leave the dev workspace's events as the seed writes them.
+        _forget_thresholds(dev_workspace)
+
+
 def test_wrong_env_writes_nothing(
     engine: object, seeded: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -442,6 +503,15 @@ def test_reset_keeps_rows_outside_the_demo_set(
                 sport="Bike",
             )
         )
+        session.add(
+            Workout(
+                workout_id=OTHER_RANGE_WORKOUT_ID,
+                athlete_id=extra_athlete_id,
+                workout_day=date.today(),
+                title="Not the seed's to delete",
+                sport="Bike",
+            )
+        )
     try:
         assert _summary(_reseed_reduced()) == REDUCED_COUNTS
         # The reduced set stays representative: one interval ride per active athlete.
@@ -450,7 +520,10 @@ def test_reset_keeps_rows_outside_the_demo_set(
         with session_scope() as session:
             assert session.get(Athlete, extra_athlete_id) is not None
             assert session.get(Workout, KEEP_WORKOUT_ID) is not None
+            # The reserved range is not licence to delete another workspace's row.
+            assert session.get(Workout, OTHER_RANGE_WORKOUT_ID) is not None
     finally:
         with session_scope() as session:
             session.execute(delete(Workout).where(Workout.workout_id == KEEP_WORKOUT_ID))
+            session.execute(delete(Workout).where(Workout.workout_id == OTHER_RANGE_WORKOUT_ID))
             session.execute(delete(Athlete).where(Athlete.id == extra_athlete_id))
