@@ -7,8 +7,8 @@ on:
       - main
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   test-lib:
@@ -272,13 +272,14 @@ jobs:
           docker logs trainhard-api-smoke >&2
           exit 1
       - name: Save API image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: docker save trainhard-api:ci -o /tmp/trainhard-api.tar
       - name: Upload API image artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: trainhard-api-image
           path: /tmp/trainhard-api.tar
-          retention-days: 1
       - name: Stop API image and test services
         if: always()
         run: |
