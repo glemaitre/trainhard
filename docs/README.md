@@ -127,7 +127,7 @@ or the gallery examples changed.
 2. Export it from `analytics/__init__.py`, and from the package root only if it
    belongs in the top-level surface — `trainhard/tests/test_public_api.py` asserts
    those names.
-3. Add a unit test in `trainhard/tests/`. Docstring examples under `src/` are not collected by `pixi run test-lib`.
+3. Add a unit test in `trainhard/tests/` and a runnable docstring example; `pixi run test-lib` collects both.
 4. Follow [`trainhard/AGENTS.md` → Documentation](../trainhard/AGENTS.md#documentation).
 5. Adding a duration or moving a bin edge is a storage-contract change: existing
    `histogram` rows are invalidated and need a backfill
@@ -152,7 +152,7 @@ or the gallery examples changed.
 ## Tests
 
 ```bash
-pixi run test-lib   # trainhard/tests — no Docker
+pixi run test-lib   # trainhard/tests + src doctests — no Docker
 pixi run up         # needed for hub tests (Postgres on :5435)
 pixi run test       # hub/tests — integration against Postgres
 pixi run ui-test    # vitest in ui/

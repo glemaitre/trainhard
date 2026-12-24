@@ -52,8 +52,14 @@ def parse_activity_from_bytes(data: bytes) -> ParsedFit:
 
     Examples
     --------
-    >>> from trainhard import parse_activity
-    >>> parsed = parse_activity(workout_file_bytes)  # doctest: +SKIP
+    >>> from trainhard import parse_activity, parse_activity_from_bytes
+    >>> gpx_bytes = (
+    ...     b"<gpx><trk><trkseg><trkpt lat='45' lon='5'/></trkseg></trk></gpx>"
+    ... )
+    >>> parse_activity(gpx_bytes).records[0]["position_lat"]
+    45.0
+    >>> parse_activity_from_bytes(gpx_bytes).laps
+    []
     """
     if is_fit_bytes(data):
         return parse_fit_full_from_bytes(data)
@@ -97,8 +103,11 @@ def parse_activity_track_from_bytes(data: bytes, *, max_points: int = 2000) -> P
     Examples
     --------
     >>> from trainhard.io import parse_activity_track_from_bytes
-    >>> track = parse_activity_track_from_bytes(  # doctest: +SKIP
-    ...     workout_file_bytes, max_points=500
+    >>> gpx_bytes = (
+    ...     b"<gpx><trk><trkseg><trkpt lat='45' lon='5'/></trkseg></trk></gpx>"
     ... )
+    >>> track = parse_activity_track_from_bytes(gpx_bytes, max_points=500)
+    >>> track.points[0]["lat"], track.points[0]["lng"], track.has_gps
+    (45.0, 5.0, True)
     """
     return track_from_parsed(parse_activity_from_bytes(data), max_points=max_points)

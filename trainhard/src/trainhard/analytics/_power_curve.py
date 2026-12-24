@@ -668,8 +668,12 @@ def compute_map(
 
     Examples
     --------
-    >>> compute_map([(600, 300.0), (1200, 250.0)]) is None
-    True
+    >>> from trainhard.analytics import compute_map
+    >>> estimate = compute_map(
+    ...     [(300, 350.0), (600, 300.0), (1200, 250.0), (1800, 220.0)]
+    ... )
+    >>> estimate.map_duration_s, estimate.map_power
+    (300, 350.0)
     """
     fit_pts = sorted(
         [(d, p) for d, p in points if fit_min_s <= d <= fit_max_s and p > 0],
@@ -965,8 +969,10 @@ def compute_ftp(
 
     Examples
     --------
-    >>> compute_ftp([(1200, 200.0)]).ftp_20min
-    190.0
+    >>> from trainhard.analytics import compute_ftp
+    >>> estimate = compute_ftp([(180, 300.0), (1200, 215.0), (3600, 190.0)])
+    >>> estimate.ftp_20min, estimate.ftp_60min, round(estimate.ftp_cp2)
+    (204.25, 190.0, 192)
     """
     by_duration = {int(d): float(p) for d, p in points if p > 0}
 
