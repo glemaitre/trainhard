@@ -56,7 +56,9 @@ presentation, chart series, and route guards — no domain logic beyond that.
 5. **Charts and maps** go through the existing wrappers on chart.js and leaflet.
    `lib/chartDefaults.ts` applies theme-aware tick, axis-title, axis-border, and grid
    colors to every Chart.js scale at bootstrap and on theme changes; explicit series
-   colors still take precedence.
+   colors still take precedence. A mounted chart picks up new defaults only when its
+   options object is replaced, so each chart's options `computed` must depend on
+   `useTheme().resolved`, as the current charts do.
 6. **The playground** at `/components` renders the dumb components from fixtures so
    they can be developed without a backend; it exists only in DEV builds.
 
