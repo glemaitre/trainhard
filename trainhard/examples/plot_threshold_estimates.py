@@ -13,8 +13,10 @@ windows behind their fits.
 # Create a synthetic ride
 # -----------------------
 #
-# The 65-minute ride moves through five steady blocks between 220 and 330 W.
-# Fixed-seed noise keeps the curve realistic without making the example nondeterministic.
+# The 65-minute ride moves through five steady blocks between 200 and 330 W,
+# plus a 20 s sprint at 650 W inside the hardest block. The sprint gives short
+# durations their own peak, while the longer blocks keep the MAP and FTP methods
+# distinct. Fixed-seed noise makes the example realistic but reproducible.
 # :func:`trainhard.compute_power_curve` supplies the duration and peak-power pairs
 # used by both threshold estimators.
 
@@ -26,17 +28,18 @@ from trainhard import compute_power_curve
 from trainhard.analytics import compute_ftp, compute_map
 
 rng = np.random.default_rng(0)
-power = np.full(65 * 60, 230.0)
+power = np.full(65 * 60, 200.0)
 power[10 * 60 : 15 * 60] = 330.0
 power[15 * 60 : 25 * 60] = 280.0
 power[25 * 60 : 45 * 60] = 250.0
-power[45 * 60 :] = 220.0
+power[45 * 60 :] = 200.0
+power[12 * 60 : 12 * 60 + 20] = 650.0
 power += rng.normal(0.0, 2.0, size=power.size)
 
 curve = compute_power_curve(power)
 points = [(point.duration_s, point.max_power) for point in curve]
 curve_table = pd.DataFrame(points, columns=["duration_s", "max_power_w"])
-curve_table[curve_table["duration_s"].isin([180, 300, 600, 1200, 1800, 3600])]
+curve_table[curve_table["duration_s"].isin([1, 20, 30, 60, 180, 300, 600, 1200, 1800, 3600])]
 
 # %%
 # Estimate maximal aerobic power
@@ -114,9 +117,10 @@ ftp_table
 # --------------------------------------
 #
 # The left panel marks the MAP regression points, candidate windows, and selected
-# MAP on the power-duration curve. The right panel compares the four FTP values.
-# Both vertical axes are in watts; the curve's horizontal axis uses a logarithmic
-# duration scale.
+# MAP on the power-duration curve. The sprint is visible at the shortest durations,
+# while the MAP fit still uses the longer efforts. The right panel compares the
+# four FTP values. Both vertical axes are in watts; the curve's horizontal axis
+# uses a logarithmic duration scale.
 
 fig, (curve_ax, ftp_ax) = plt.subplots(1, 2, figsize=(11, 4))
 curve_ax.plot(*zip(*points, strict=True), marker="o", label="Power curve")

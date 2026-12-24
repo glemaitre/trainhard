@@ -11,9 +11,10 @@ efforts across durations with the same curve representation used for power.
 # Create a synthetic ride
 # -----------------------
 #
-# The ride lasts 20 minutes at about 135 bpm, with two harder efforts at about
-# 165 and 175 bpm. Random noise makes the rolling efforts realistic. This setup
-# cell has no output.
+# The ride lasts 20 minutes with a 135 bpm baseline and two target efforts of
+# 165 and 175 bpm. A 25 s exponential filter makes heart rate rise and decay
+# gradually instead of jumping to each target. Random noise makes the rolling
+# efforts realistic. This setup cell has no output.
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -22,22 +23,23 @@ import pandas as pd
 from trainhard import compute_hr_curve
 
 rng = np.random.default_rng(11)
-heart_rate = np.full(20 * 60, 135.0)
-heart_rate[4 * 60 : 7 * 60] = 165.0
-heart_rate[11 * 60 : 14 * 60] = 175.0
-heart_rate += rng.normal(0.0, 2.5, size=heart_rate.size)
+target_hr = np.full(20 * 60, 135.0)
+target_hr[4 * 60 : 7 * 60] = 165.0
+target_hr[11 * 60 : 14 * 60] = 175.0
+heart_rate = pd.Series(target_hr).ewm(alpha=0.04, adjust=False).mean().to_numpy()
+heart_rate = heart_rate + rng.normal(0.0, 2.5, size=heart_rate.size)
 
 # %%
 # Inspect the heart-rate samples
 # ------------------------------
 #
-# The first five rows show the time in seconds and heart rate in beats per
-# minute. Checking the input helps distinguish the synthetic efforts from the
-# rolling windows calculated in the next cell.
+# The rows around the first effort show the filtered heart rate rising over
+# several seconds rather than stepping instantly to its target. Time is in seconds
+# and heart rate is in beats per minute.
 
 hr_preview = pd.DataFrame(
     {"time_s": np.arange(heart_rate.size), "heart_rate_bpm": heart_rate}
-).head()
+).iloc[4 * 60 - 5 : 4 * 60 + 6]
 hr_preview
 
 # %%

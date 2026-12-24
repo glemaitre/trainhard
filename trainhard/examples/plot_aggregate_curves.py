@@ -13,10 +13,10 @@ sensor spikes with Tukey fences. Use
 # Create eight synthetic rides
 # ----------------------------
 #
-# Seven rides have steadily increasing baseline power. The eighth contains a
-# 60-second sensor spike at 1200 W. Fixed-seed noise and three shared durations
-# keep the example small while exercising the same histogram representation as a
-# full power curve.
+# Every ride has a different hard block: durations span 60--270 s and targets
+# vary from 360 to 420 W around a rising baseline. The eighth ride also contains
+# a 60 s sensor spike at 1200 W. The varying efforts separate the duration curves
+# and upper percentiles. Fixed-seed noise keeps the example reproducible.
 
 from datetime import date, timedelta
 
@@ -32,11 +32,15 @@ from trainhard.analytics import (
 )
 
 rng = np.random.default_rng(7)
-durations = (60, 300, 1200)
+durations = (60, 180, 300)
 rows = []
 peak_rows = []
 for ride_index in range(8):
     power = np.full(20 * 60, 220.0 + 5 * ride_index)
+    block_start = 300 + 20 * ride_index
+    block_duration = 60 + 30 * ride_index
+    block_power = 360.0 + 20.0 * (ride_index % 4)
+    power[block_start : block_start + block_duration] = block_power
     power += rng.normal(0.0, 4.0, size=power.size)
     if ride_index == 7:
         power[400:460] = 1200.0
@@ -45,10 +49,10 @@ for ride_index in range(8):
     curve = compute_power_curve(power, durations=durations)
     for point in curve:
         rows.append((point.duration_s, point.histogram, point.max_power, point.samples_count, day))
-        peak_rows.append((point.duration_s, point.max_power))
+        peak_rows.append((point.duration_s, point.max_power, day))
 
-peak_table = pd.DataFrame(peak_rows, columns=["duration_s", "max_power_w"])
-peak_table["day"] = [row[4] for row in rows]
+peak_table = pd.DataFrame(peak_rows, columns=["duration_s", "max_power_w", "day"])
+peak_table["max_power_w"] = peak_table["max_power_w"].round(1)
 peak_table[peak_table["duration_s"] == 60]
 
 # %%
@@ -59,7 +63,7 @@ peak_table[peak_table["duration_s"] == 60]
 # computes ``Q3 + 1.5 * IQR``. At least four rides are required. The spiked ride
 # lies above each fence, while the seven ordinary rides remain below them.
 
-fences = outlier_fences(peak_rows)
+fences = outlier_fences([(duration_s, max_power) for duration_s, max_power, _ in peak_rows])
 fence_table = pd.DataFrame(
     [
         {"duration_s": duration_s, "upper_fence_w": round(fence, 1)}
@@ -97,8 +101,9 @@ aggregate_table
 # ----------------------------------
 #
 # :func:`trainhard.analytics.percentiles_from_hist` reads the aggregated cumulative
-# counts and returns bin-center estimates. Resolution is therefore one 10 W power
-# bin, not the precision of the original samples.
+# counts and returns bin-center estimates. The different block lengths and targets
+# spread the upper percentiles instead of collapsing them onto the baseline.
+# Resolution is one 10 W power bin, not the precision of the original samples.
 
 quantiles = (0.5, 0.9, 0.95, 0.99)
 percentile_table = pd.DataFrame(
@@ -125,10 +130,10 @@ percentile_table
 # the same duration. Both power axes are in watts.
 
 fig, (peak_ax, hist_ax) = plt.subplots(1, 2, figsize=(11, 4))
-sixty_second_peaks = np.array([power for duration, power in peak_rows if duration == 60])
-ride_days = [date(2026, 1, 1) + timedelta(days=i) for i in range(8)]
+sixty_second_rows = [row for row in peak_rows if row[0] == 60]
+sixty_second_peaks = np.array([power for _, power, _ in sixty_second_rows])
 peak_ax.scatter(
-    ride_days,
+    [day for _, _, day in sixty_second_rows],
     sixty_second_peaks,
     c=np.where(sixty_second_peaks > fences[60], "C3", "C0"),
 )

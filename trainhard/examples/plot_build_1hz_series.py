@@ -14,7 +14,8 @@ summaries.
 #
 # The synthetic records span 24 seconds. Both channels are missing at seconds
 # 3--4 (a short gap) and 10--16 (a long gap). Fixed-seed noise provides realistic
-# values without requiring a workout file or a hub generator.
+# values without requiring a workout file or a hub generator. Samples are rounded
+# to one decimal to keep the tables readable.
 
 from datetime import UTC, datetime, timedelta
 
@@ -26,8 +27,8 @@ from trainhard.analytics import build_1hz_hr_series, build_1hz_power_series
 
 rng = np.random.default_rng(42)
 start = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
-power_samples = 180.0 + rng.normal(0.0, 5.0, size=24)
-hr_samples = 150.0 + rng.normal(0.0, 2.0, size=24)
+power_samples = (180.0 + rng.normal(0.0, 5.0, size=24)).round(1)
+hr_samples = (150.0 + rng.normal(0.0, 2.0, size=24)).round(1)
 missing = {3, 4}.union(range(10, 17))
 records = [
     {
