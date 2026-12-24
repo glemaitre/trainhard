@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from trainhard_hub.common.config import Settings
+from trainhard_hub.common.config import DevelopmentDefaultsError, Settings
 from trainhard_hub.infrastructure.database.migrations.unfinished import EmptyUpgradeError
 from trainhard_hub.infrastructure.database.session import (
     SchemaRevisionError,
@@ -35,8 +35,8 @@ from trainhard_hub.interfaces.http.routers import workouts as workouts_router
 log = logging.getLogger(__name__)
 
 
-class _SchemaRevisionErrorMiddleware:
-    """Send the revision mismatch reason without Starlette's formatted traceback."""
+class _StartupErrorMiddleware:
+    """Send expected startup failure reasons without Starlette's formatted traceback."""
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
@@ -46,7 +46,7 @@ class _SchemaRevisionErrorMiddleware:
             # Starlette sends it inside the except block, so sys.exc_info() has the error.
             exc = sys.exc_info()[1]
             if message["type"] == "lifespan.startup.failed" and isinstance(
-                exc, SchemaRevisionError
+                exc, (DevelopmentDefaultsError, SchemaRevisionError)
             ):
                 message = {**message, "message": str(exc)}
             await send(message)
@@ -69,6 +69,7 @@ def _configure_logging(settings: Settings) -> None:
 @asynccontextmanager
 async def _lifespan(_api: FastAPI) -> AsyncIterator[None]:
     settings = Settings.load()
+    settings.require_no_development_defaults()
     _configure_logging(settings)
     if settings.env in {"local", "test"}:
         try:
@@ -91,7 +92,7 @@ def create_app() -> FastAPI:
         allow_methods=list(settings.cors.allow_methods),
         allow_headers=list(settings.cors.allow_headers),
     )
-    api.add_middleware(_SchemaRevisionErrorMiddleware)
+    api.add_middleware(_StartupErrorMiddleware)
     register_exception_handlers(api)
     api.include_router(auth_router.router)
     api.include_router(users_router.router)

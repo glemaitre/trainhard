@@ -8,6 +8,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
 
 - **`common/config.py`:** `Settings` (frozen pydantic-settings), the TOML/env
   layering, `Settings.load()`, `get_settings` / `reset_settings_cache`,
+  `DevelopmentDefaultsError`, `Settings.require_no_development_defaults`,
   `require_secret_key`, `db_url`, `polar_configured`. Nothing else lives here.
 - **`domain/`:** `exceptions.py` (the `DomainError` family, which carries its own
   `status_code`) and one package per use case — `identity`, `invitations`,
@@ -21,16 +22,17 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   `ConfiguredFitFileStorage`, and `get_fit_storage`.
 - **`infrastructure/{crypto, oidc, auth, trainingpeaks, polar}/`:** secrets at
   rest, the OIDC client, credential resolution, and the two external API clients.
-- **`interfaces/http/`:** `app.py` (`create_app`, `serve`, the revision-error
+- **`interfaces/http/`:** `app.py` (`create_app`, `serve`, the expected-startup-error
   lifespan middleware), `deps.py` (request dependencies), `errors.py` (`DomainError`
   → HTTP), `schemas.py` (response models
   and shared authorization helpers), `routers/` (11 routers).
 - **`interfaces/cli/app.py`:** the Typer app — sub-apps `db` (`init`, `seed`),
   `athletes`, `power-curve`, `hr-curve`, `users`, `files` (`migrate-to-db`,
-  `migrate-to-s3`, `gc`), plus `serve` and `sync`. Its top-level `TyperGroup`
-  subclass maps a database `OperationalError` that escapes a command to the
-  one-line error contract; `files migrate-to-s3` and `files gc` keep their own top-level
-  handlers, and `serve` is not covered (uvicorn handles its startup failure).
+  `migrate-to-s3`, `gc`), plus `serve` and `sync`. Its callback validates
+  development defaults before every command. Its top-level `TyperGroup` subclass
+  maps a database `OperationalError` that escapes a command to the error contract;
+  `files migrate-to-s3` and `files gc` keep their own top-level handlers, and the
+  group's database-error mapping does not cover `serve`.
 - **`devtools/`:** test-data and demo tooling only. Nothing imports this package
   at import time: `trainhard db seed` loads the seed module inside the command.
   `synthetic.py` turns a `RideProfile` into deterministic 1 Hz gzipped GPX
@@ -81,11 +83,19 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    installs; `pixi shell-hook` generates the entrypoint, so the runtime stage
    needs no pixi binary. The container runs as uid 10001 and reads everything from
    `TRAINHARD__*` (`DB`, `STORAGE`, `IDP`, `ENCRYPTION__KEY`, and
-   `COOKIE__SECURE` for HTTPS).
+   `COOKIE__SECURE` for HTTPS). Outside `local` and `test`,
+   `Settings.require_no_development_defaults()` collects every problem before API
+   database access or any CLI command, including `trainhard db init`. Deployments
+   must set `TRAINHARD__IDP__CLIENT_ID`, `TRAINHARD__IDP__CLIENT_SECRET`,
+   `TRAINHARD__IDP__BASE_URL`, `TRAINHARD__API_URL`, `TRAINHARD__UI_URL`, and
+   `TRAINHARD__COOKIE__SECURE=true`. The three URLs must have hostnames other than
+   `localhost` and `127.0.0.1`. `DevelopmentDefaultsError` names each variable to
+   set without printing configured values.
    `docker/api/Dockerfile.dev` is the same pattern on `default` with uvicorn
    `--reload`. The CI `API image` job builds the prod image, runs `pixi run migrate`
-   against the `trainhard` database, and polls `GET /openapi.json` until it returns
-   200.
+   against the `trainhard` database, starts the container in production mode with
+   valid non-development placeholder settings, and polls `GET /openapi.json` until
+   it returns 200.
 3. **Schema:** 19 tables in `models.py`, grouped as identity (`users`,
    `user_api_keys`, `auth_oauth_states`), workspace (`athletes`, `coach_athletes`,
    `invitations`, `polar_oauth_states`), activity (`workouts`, `workout_files`,
@@ -137,7 +147,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    `MigrationContext` and `ScriptDirectory` to compare the database and code
    revisions read-only, and raises `SchemaRevisionError` for a mismatch or an empty
    database. Run `trainhard db init` as a separate step before starting or upgrading
-   the API.
+   the API; it performs the same development-default validation described above.
 7. **Entry points:** `create_app()` builds FastAPI from settings (CORS from
    `settings.cors`, one `DomainError` handler, 11 routers); the Typer app maps
    domain exceptions to a one-line `error: …` and exposes `files migrate-to-db`,
@@ -186,9 +196,11 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   functions (`3703f44b9d76` → `workouts.templates`, `e2f8a1c04b39` →
   `planning.saved_route.upsert_from_planned`), so editing those changes what an
   old migration does on a fresh database.
-- **Outside `local` and `test`, API startup never migrates.** The revision check
-  must stay read-only, including on an empty database. The HTTP lifespan middleware
-  sends only `SchemaRevisionError`'s one-line reason through
+- **Outside `local` and `test`, API startup never migrates.** Development-default
+  validation runs before the revision check and any database access; the CLI
+  callback runs it before every command. The revision check must stay read-only,
+  including on an empty database. The HTTP lifespan middleware sends
+  `DevelopmentDefaultsError` and `SchemaRevisionError` reasons through
   `lifespan.startup.failed`; unexpected exceptions keep their original traceback.
 - **Log through `logging.getLogger(__name__)`**, never the root logger.
 - **Entry points own logging; `init_schema()` must not touch the root logger.**
@@ -208,8 +220,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   With `--reload`, uvicorn spawns a fresh worker without that handler, so the
   API installs its WARNING handler and applies `Settings.log_level`; `-v` has
   no effect in the worker. Uvicorn keeps its own handlers in every API path.
-- **CLI errors are one line.** Print `error: …` and exit 2; never let a
-  `RuntimeError` or `httpx` transport error reach the user as a traceback.
+- **CLI errors use one line per problem.** Print `error: …` and exit 2; never let
+  a `RuntimeError` or `httpx` transport error reach the user as a traceback.
+  Development-default validation prints every problem on its own line.
   TrainingPeaks and Polar client failures use the same path. A database
   `OperationalError` that escapes a command is mapped at the group level to
   `error: Postgres: <first line of the driver error>`, plus a best-effort

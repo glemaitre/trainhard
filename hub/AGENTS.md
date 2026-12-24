@@ -18,7 +18,7 @@ curve math back into this package.
   Create migrations with `pixi run alembic revision` (optionally `--autogenerate`) so
   `revision` is a random Alembic id — never invent or "continue" sequential hex ids.
 - Always use `logging.getLogger(__name__)`, never the root logger.
-- CLI errors surface as a one-line `error: …` via Typer — do not let `RuntimeError` bubble into a traceback.
+- CLI errors surface as one `error: …` line per problem via Typer — do not let `RuntimeError` bubble into a traceback.
 - `trainhard_hub.sdk` talks HTTP only; it must not import domain or infrastructure.
 - Do not hit live TrainingPeaks in tests. Fake `TPClient` behind the protocol.
 
@@ -44,7 +44,10 @@ Schema changes: Alembic revision under `migrations/versions/`. When
 `Settings.env` is `local` or `test`, API startup runs `alembic upgrade head`, but
 skips (does not stamp) unfinished revisions whose `upgrade()` is still `pass` or
 `raise NotImplementedError`. In any other environment, startup only checks the
-database revision and refuses a mismatch; run `trainhard db init` separately.
+database revision and refuses a mismatch; run `trainhard db init` separately with
+valid non-development settings. API startup and the CLI callback both refuse
+development defaults before database access in every environment except `local`
+and `test`.
 Fill in `upgrade()` before expecting the new schema. Destructive reset:
 `pixi run down` then `pixi run clean` (volumes) and `pixi run up`.
 

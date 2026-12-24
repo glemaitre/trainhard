@@ -6,6 +6,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from pydantic_settings import (
@@ -21,8 +22,20 @@ _FERNET_KEY_HINT = (
 )
 
 
+class DevelopmentDefaultsError(RuntimeError):
+    """A strict environment is using settings intended only for local development."""
+
+
 class FrozenBaseModel(BaseModel):
     model_config = ConfigDict(frozen=True)
+
+
+def _is_default(model: FrozenBaseModel, field_name: str) -> bool:
+    return getattr(model, field_name) == type(model).model_fields[field_name].default
+
+
+def _uses_development_url(value: str, default: str) -> bool:
+    return urlsplit(value).hostname in {urlsplit(default).hostname, "127.0.0.1"}
 
 
 class DatabaseConfig(FrozenBaseModel):
@@ -162,6 +175,29 @@ class Settings(BaseSettings):
     @property
     def idp_internal_base_url(self) -> str:
         return (self.idp.internal_base_url or self.idp.base_url).rstrip("/")
+
+    def require_no_development_defaults(self) -> None:
+        if self.env in {"local", "test"}:
+            return
+
+        problems: list[str] = []
+        idp_fields = type(self.idp).model_fields
+        settings_fields = type(self).model_fields
+        if _is_default(self.idp, "client_id"):
+            problems.append("TRAINHARD__IDP__CLIENT_ID is still the development default")
+        if _is_default(self.idp, "client_secret"):
+            problems.append("TRAINHARD__IDP__CLIENT_SECRET is still the development default")
+        for variable, value, default in (
+            ("TRAINHARD__IDP__BASE_URL", self.idp.base_url, idp_fields["base_url"].default),
+            ("TRAINHARD__API_URL", self.api_url, settings_fields["api_url"].default),
+            ("TRAINHARD__UI_URL", self.ui_url, settings_fields["ui_url"].default),
+        ):
+            if _uses_development_url(value, default):
+                problems.append(f"{variable} points at localhost or 127.0.0.1")
+        if _is_default(self.cookie, "secure"):
+            problems.append("TRAINHARD__COOKIE__SECURE must be true outside local development")
+        if problems:
+            raise DevelopmentDefaultsError("\n".join(problems))
 
     def require_secret_key(self) -> str:
         key = self.secret_key
