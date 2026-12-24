@@ -225,7 +225,13 @@ def parse_fit_full_from_bytes(data: bytes) -> ParsedFit:
 
     Examples
     --------
-    >>> parsed = parse_fit_full_from_bytes(fit_bytes)  # doctest: +SKIP
+    >>> from trainhard.io import parse_fit_full_from_bytes
+    >>> fit_bytes = bytes.fromhex(
+    ...     "0c1000000c0000002e46495440000014000107028400c8007c95"
+    ... )
+    >>> parsed = parse_fit_full_from_bytes(fit_bytes)
+    >>> parsed.records
+    [{'power': 200}]
     """
     raw = decompress_if_gzip(data)
     fit = FitFile(BytesIO(raw))
@@ -283,6 +289,9 @@ def parse_fit_full(path: Path) -> ParsedFit:
 
     Examples
     --------
+    Replace ``ride.fit`` with the path to your FIT file. To parse bytes instead,
+    use :func:`parse_fit_full_from_bytes`.
+
     >>> parsed = parse_fit_full(Path("ride.fit"))  # doctest: +SKIP
     """
     return parse_fit_full_from_bytes(_load_bytes(path))
@@ -319,6 +328,8 @@ def parse_fit(path: Path) -> ParsedRide:
 
     Examples
     --------
+    Replace ``ride.fit`` with the path to your FIT file.
+
     >>> ride = parse_fit(Path("ride.fit"))  # doctest: +SKIP
     """
     full = parse_fit_full(path)
@@ -381,7 +392,13 @@ def parse_track_from_bytes(data: bytes, *, max_points: int = 2000) -> ParsedTrac
 
     Examples
     --------
-    >>> track = parse_track_from_bytes(fit_bytes, max_points=500)  # doctest: +SKIP
+    >>> from trainhard.io import parse_track_from_bytes
+    >>> fit_bytes = bytes.fromhex(
+    ...     "0c1000000c0000002e46495440000014000107028400c8007c95"
+    ... )
+    >>> track = parse_track_from_bytes(fit_bytes, max_points=500)
+    >>> track.points[0]["power"], len(track.points)
+    (200.0, 1)
     """
     return track_from_parsed(parse_fit_full_from_bytes(data), max_points=max_points)
 
@@ -411,7 +428,11 @@ def track_from_parsed(full: ParsedFit, *, max_points: int = 2000) -> ParsedTrack
 
     Examples
     --------
-    >>> track = track_from_parsed(parsed, max_points=500)  # doctest: +SKIP
+    >>> from trainhard.io import ParsedFit, track_from_parsed
+    >>> full = ParsedFit(records=[{"power": 200}])
+    >>> track = track_from_parsed(full, max_points=500)
+    >>> track.points[0]["power"]
+    200.0
     """
     raw_records = full.records
     start_time = full.start_time
@@ -539,6 +560,9 @@ def parse_track(path: Path, *, max_points: int = 2000) -> ParsedTrack:
 
     Examples
     --------
+    Replace ``ride.fit`` with the path to your FIT file. To parse bytes instead,
+    use :func:`parse_track_from_bytes`.
+
     >>> track = parse_track(Path("ride.fit"), max_points=500)  # doctest: +SKIP
     """
     return parse_track_from_bytes(_load_bytes(path), max_points=max_points)

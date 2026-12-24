@@ -60,6 +60,7 @@ Write public docstrings in numpydoc format:
 - Start with a one-line summary in the imperative, followed by an extended description.
 - Document every parameter under `Parameters` with its type, meaning, and units.
 - Include `Returns`, `Raises` when relevant, and `Examples` for public functions.
+  Every function exported from top-level `trainhard` needs a runnable example.
 - For result dataclasses, document every field with its unit under `Attributes`.
 - Document public constants with a `#:` doc comment.
 
@@ -68,11 +69,14 @@ Write public docstrings in numpydoc format:
 - No `print` in examples: enforced by ruff `T201` once #81 lands, which removes the examples' exemption.
 - Docs build fails on warnings (`-W --keep-going`): enforced by the Sphinx configuration once #82 lands.
 - Numpydoc validation and dataclass `Attributes`: enforced by the numpydoc pre-commit hook and a dataclass `Attributes` test once #83 lands.
-- Docstring examples: enforced by running them as doctests once #87 lands.
+- Docstring examples: `pixi run test-lib` collects doctests from `src/`. The
+  numpydoc hook cannot scope `EX01` to top-level re-exports, so their example
+  rule is documented above instead.
 
 ## Commands
 
-- `pixi run test-lib` — pytest under [`tests/`](tests/). Must pass without Compose.
+- `pixi run test-lib` — pytest under [`tests/`](tests/) plus `src/` doctests.
+  Must pass without Compose.
 - `pixi run docs` — Sphinx HTML under [`doc/_build/html`](doc/_build/html).
 
 Do not invent FIT/GPX writers unless that is the task. Workout templates and

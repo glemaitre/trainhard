@@ -25,7 +25,7 @@ ui-build = { cmd = "npm run build", cwd = "ui" }
 ui-test = { cmd = "npm test", cwd = "ui" }
 lint = "pre-commit run --all-files"
 test = "pytest hub/tests"
-test-lib = { cmd = "pytest tests", cwd = "trainhard" }
+test-lib = { cmd = "pytest tests src", cwd = "trainhard" }
 docs = { cmd = "sphinx-build -W --keep-going -b html doc doc/_build/html", cwd = "trainhard" }
 
 [activation.env]

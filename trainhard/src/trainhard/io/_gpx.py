@@ -169,7 +169,15 @@ def parse_gpx_full_from_bytes(data: bytes) -> ParsedFit:
 
     Examples
     --------
-    >>> parsed = parse_gpx_full_from_bytes(gpx_bytes)  # doctest: +SKIP
+    >>> from trainhard.io import parse_gpx_full_from_bytes
+    >>> gpx_bytes = (
+    ...     b"<gpx><trk><trkseg><trkpt lat='45' lon='5'/></trkseg></trk></gpx>"
+    ... )
+    >>> parsed = parse_gpx_full_from_bytes(gpx_bytes)
+    >>> parsed.records[0]["position_lat"], parsed.records[0]["distance"]
+    (45.0, 0.0)
+    >>> parsed.laps
+    []
     """
     root = ET.fromstring(decompress_if_gzip(data))
 
