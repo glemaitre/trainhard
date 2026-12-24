@@ -48,10 +48,13 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
    and `tsb`; the hub passes the athlete's whole history so the curve warms up.
 6. **Alignment** rasterizes prescribed steps into expected 1 Hz power and cadence
    and searches for an offset — rigid always, elastic when the steps are long and
-   multi-level. After a matched elastic Viterbi fit, a relative raw-mean
-   likelihood test can move only the final bound to the exact recording end.
-   It requires two finite samples on each side and preserves every internal
-   grid bound; a supported level change retains the free cool-down edge.
+   multi-level. After a matched elastic Viterbi fit, an emission-scaled relative
+   raw-mean likelihood test can move only the final bound to the exact recording
+   end, capped by the last segment's existing slack band. It requires two finite
+   samples on each side and preserves every internal grid bound; a supported
+   level change retains the free cool-down edge. Autocorrelated noise often
+   prevents extension, leaving the bound unchanged. Same-mean tails within the
+   remaining slack and 30–120 s near-target cool-downs may still be absorbed.
 
 ## Invariants & protected boundaries
 
@@ -87,6 +90,8 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
 - **Gap filling per signal instead of one rule:** a dropped power sample is a
   coast, so power fills with 0 W; HR, cadence, altitude, and distance forward-fill
   and then go NaN.
-- **Post-fit terminal extension instead of forced in-search closure:** changing
-  only the last bound preserves the Viterbi offset and internal bounds, while an
-  exact `n_obs` endpoint handles ragged recordings without a phantom grid lap.
+- **Post-fit, band-capped terminal extension instead of forced in-search closure:**
+  changing only the last bound preserves the Viterbi offset and internal bounds,
+  while the existing slack band limits any regression and an exact `n_obs`
+  endpoint handles ragged recordings without a phantom grid lap. Low extended
+  Pearson retains the original matched fit.

@@ -74,14 +74,20 @@ it, and how the recorded power is measured against the prescription.
    by more than the per-sample standard error of the paired difference, a
    deliberately small near-tie preference rather than a significance test;
    autocorrelated power makes that standard error understate uncertainty, and
-   rigid wins otherwise. Candidate selection is unchanged. After a matched
-   elastic fit, a post-fit relative raw-mean likelihood test can move only the
-   final bound to the exact recording end; internal bounds stay on their original
-   grid. With at least two finite samples on each side, extension occurs when the
-   mean-shift likelihood ratio is at most the log combined sample count, while a
-   supported level change keeps the free cool-down edge. The reported elastic
-   Pearson is recomputed after an extension. A single-level prescription comes
-   back matched at offset 0 with no scoring.
+   rigid wins otherwise. Candidate selection is unchanged and uses the unextended
+   elastic bounds; the terminal candidate is applied only if elastic wins. After
+   a matched elastic fit, an emission-scaled relative raw-mean likelihood test
+   can move only the final bound to the exact recording end, capped by the last
+   segment's existing slack band. Internal bounds stay on their original grid.
+   With at least two finite samples on each side, extension occurs when the
+   likelihood ratio is at most the log combined sample count, while a supported
+   level change keeps the free cool-down edge. The reported elastic Pearson is
+   recomputed after an extension, and a low score retains the original matched
+   fit. On autocorrelated noise the extension often does not fire, leaving the
+   bound exactly as before. A same-mean tail within the remaining slack and a
+   30–120 s near-target cool-down may still be absorbed; an extension can make a
+   bound worse by at most that slack. A single-level prescription comes back
+   matched at offset 0 with no scoring.
 
 ## Invariants & protected boundaries
 
@@ -123,10 +129,11 @@ it, and how the recorded power is measured against the prescription.
   comparing their Pearson scores:** rigid is right for steady blocks, elastic
   handles real interval warp, and variance-normalized power and cadence error
   over one shared window makes the choice with a small rigid near-tie preference.
-- **Post-fit terminal extension instead of forced in-search closure:** preserving
-  every internal bound prevents terminal handling from warping the offset or earlier
-  steps, and detected-lap clipping keeps an exact ragged endpoint from creating a
-  trailing window.
+- **Post-fit, band-capped terminal extension instead of forced in-search closure:**
+  selection uses unextended bounds and only the winning elastic candidate is
+  extended, preserving the offset and earlier steps. The last segment's existing
+  slack band limits any regression, and detected-lap clipping keeps an exact
+  ragged endpoint from creating a trailing window.
 - **Matching reported as ambiguity instead of resolved heuristically:** pairing the
   wrong ride to a plan corrupts every downstream comparison, so the human decides.
 - **A slug `template_id` instead of a foreign key:** renaming or archiving a ride

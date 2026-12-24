@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Any, Literal
 
@@ -71,6 +71,8 @@ class LayoutMatch:
     matched: bool
     mode: AlignMode
     bounds: tuple[int, ...] | None = None
+    terminal_bounds: tuple[int, ...] | None = None
+    terminal_score: float | None = None
 
 
 def rasterize_expanded_steps(
@@ -256,8 +258,9 @@ def align_workout_layout(
     if not matched:
         return candidates[0][0]
     if len(matched) == 1:
-        return matched[0][0]
-    return _select_alignment(power, _pad_nan(observed_cadence, length), matched)
+        return _apply_terminal_extension(matched[0][0])
+    selected = _select_alignment(power, _pad_nan(observed_cadence, length), matched)
+    return _apply_terminal_extension(selected)
 
 
 def _rigid_match(
@@ -292,12 +295,31 @@ def _elastic_match(
     ]
     sigma = SIGMA_OVER_MAP * map_watts if map_watts else None
     fit = align_elastic_segments(power, durations, targets, sigma=sigma)
+    unextended_bounds = fit.unextended_bounds if fit.unextended_bounds is not None else fit.bounds
+    unextended_score = fit.unextended_score if fit.unextended_score is not None else fit.score
+    has_terminal_candidate = fit.matched and fit.unextended_bounds is not None
     return LayoutMatch(
         offset=fit.offset,
-        score=fit.score,
+        score=unextended_score,
         matched=fit.matched,
         mode="elastic",
-        bounds=tuple(int(v) for v in fit.bounds.tolist()) if fit.matched else None,
+        bounds=tuple(int(v) for v in unextended_bounds.tolist()) if fit.matched else None,
+        terminal_bounds=(
+            tuple(int(v) for v in fit.bounds.tolist()) if has_terminal_candidate else None
+        ),
+        terminal_score=fit.score if has_terminal_candidate else None,
+    )
+
+
+def _apply_terminal_extension(match: LayoutMatch) -> LayoutMatch:
+    if match.mode != "elastic" or match.terminal_bounds is None or match.terminal_score is None:
+        return match
+    return replace(
+        match,
+        bounds=match.terminal_bounds,
+        score=match.terminal_score,
+        terminal_bounds=None,
+        terminal_score=None,
     )
 
 
