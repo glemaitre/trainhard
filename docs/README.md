@@ -186,7 +186,11 @@ trusting a green run. CI itself runs the three suites in
 `.github/workflows/tests.yaml` (pixi locked) plus `.github/workflows/pre-commit.yaml`,
 which uses plain Python 3.12 and Node 22 rather than pixi.
 `.github/workflows/docs.yaml` builds the Sphinx site on every pull request and
-deploys it to GitHub Pages on pushes to `main`. Dependabot checks GitHub Actions
+deploys it to GitHub Pages on pushes to `main`. On pushes to `main`, after all
+tests pass, the `Publish images` job in `tests.yaml` builds the API and UI
+images for `linux/amd64` and pushes them to `ghcr.io/glemaitre/trainhard-api`
+and `ghcr.io/glemaitre/trainhard-ui`, tagged with the full commit SHA. Pull
+requests do not publish. Dependabot checks GitHub Actions
 weekly and, when updates exist, opens one grouped pull request, which the user merges.
 
 ## Traps

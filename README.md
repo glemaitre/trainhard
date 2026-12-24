@@ -260,6 +260,16 @@ builds this image, migrates the `trainhard` database, starts the container in
 production mode with valid non-development placeholder settings, and fails when
 `GET /openapi.json` never returns 200.
 
+On every push to `main`, after all tests pass, CI publishes both images to GHCR
+tagged with the full commit SHA: `ghcr.io/glemaitre/trainhard-api:<sha>` and
+`ghcr.io/glemaitre/trainhard-ui:<sha>` (linux/amd64). Pull requests build but
+do not publish. Pull a known version with:
+
+```bash
+docker pull ghcr.io/glemaitre/trainhard-api:<commit-sha>
+docker pull ghcr.io/glemaitre/trainhard-ui:<commit-sha>
+```
+
 `docker/api/Dockerfile.dev` is the development variant: the same pixi pattern on
 the `default` environment, with uvicorn `--reload` watching `hub/src` and
 `trainhard/src`. Bind-mount the sources and pass `--user` so container writes stay
