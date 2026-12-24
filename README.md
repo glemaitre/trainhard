@@ -262,8 +262,8 @@ production mode with valid non-development placeholder settings, and fails when
 
 On every push to `main`, after all tests pass, CI publishes both images to GHCR
 tagged with the full commit SHA: `ghcr.io/glemaitre/trainhard-api:<sha>` and
-`ghcr.io/glemaitre/trainhard-ui:<sha>` (linux/amd64). Pull requests build but
-do not publish. Pull a known version with:
+`ghcr.io/glemaitre/trainhard-ui:<sha>` (linux/amd64). Pull requests do not
+publish. Pull a known version with:
 
 ```bash
 docker pull ghcr.io/glemaitre/trainhard-api:<commit-sha>
