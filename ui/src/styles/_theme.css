@@ -296,8 +296,8 @@
   --data-slate-dark: var(--palette-slate-500);
   --data-slate-darker: var(--palette-slate-600);
   --data-ink: var(--palette-slate-900);
-  --data-grid: var(--palette-slate-22);
-  --data-grid-subtle: var(--palette-slate-18);
+  --data-grid: var(--palette-slate-55);
+  --data-grid-subtle: var(--palette-slate-22);
   --data-track: var(--palette-slate-06);
   --data-bar-muted: var(--palette-slate-55);
   --data-comparison-fill: var(--palette-slate-08);
