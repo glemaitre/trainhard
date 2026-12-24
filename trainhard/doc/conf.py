@@ -34,6 +34,7 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
 html_theme = "pydata_sphinx_theme"
 html_title = "trainhard"
+html_baseurl = "https://glemaitre.github.io/trainhard/"
 
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
