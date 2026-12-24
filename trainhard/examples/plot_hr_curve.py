@@ -13,8 +13,9 @@ efforts across durations with the same curve representation used for power.
 #
 # The ride lasts 20 minutes with a 135 bpm baseline and two target efforts of
 # 165 and 175 bpm. A 25 s exponential filter makes heart rate rise and decay
-# gradually instead of jumping to each target. Random noise makes the rolling
-# efforts realistic. This setup cell has no output.
+# gradually instead of jumping to each target. Random noise with a standard
+# deviation of 1 bpm adds small fluctuations, so the shortest peak can slightly
+# exceed the 175 bpm target. This setup cell has no output.
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -27,19 +28,21 @@ target_hr = np.full(20 * 60, 135.0)
 target_hr[4 * 60 : 7 * 60] = 165.0
 target_hr[11 * 60 : 14 * 60] = 175.0
 heart_rate = pd.Series(target_hr).ewm(alpha=0.04, adjust=False).mean().to_numpy()
-heart_rate = heart_rate + rng.normal(0.0, 2.5, size=heart_rate.size)
+heart_rate = heart_rate + rng.normal(0.0, 1.0, size=heart_rate.size)
 
 # %%
 # Inspect the heart-rate samples
 # ------------------------------
 #
-# The rows around the first effort show the filtered heart rate rising over
-# several seconds rather than stepping instantly to its target. Time is in seconds
+# The rows around the first effort show the underlying filtered rise over several
+# seconds, with small fluctuations, rather than an instant step. Time is in seconds
 # and heart rate is in beats per minute.
 
-hr_preview = pd.DataFrame(
-    {"time_s": np.arange(heart_rate.size), "heart_rate_bpm": heart_rate}
-).iloc[4 * 60 - 5 : 4 * 60 + 6]
+hr_preview = (
+    pd.DataFrame({"time_s": np.arange(heart_rate.size), "heart_rate_bpm": heart_rate})
+    .iloc[4 * 60 - 5 : 4 * 60 + 6]
+    .round(1)
+)
 hr_preview
 
 # %%

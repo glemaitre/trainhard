@@ -39,6 +39,7 @@ power += rng.normal(0.0, 2.0, size=power.size)
 curve = compute_power_curve(power)
 points = [(point.duration_s, point.max_power) for point in curve]
 curve_table = pd.DataFrame(points, columns=["duration_s", "max_power_w"])
+curve_table["max_power_w"] = curve_table["max_power_w"].round(1)
 curve_table[curve_table["duration_s"].isin([1, 20, 30, 60, 180, 300, 600, 1200, 1800, 3600])]
 
 # %%
