@@ -186,6 +186,8 @@ pending stub revision. CI does not fail on skips, so check the skip count before
 trusting a green run. CI itself runs the three suites in
 `.github/workflows/tests.yaml` (pixi locked) plus `.github/workflows/pre-commit.yaml`,
 which uses plain Python 3.12 and Node 22 rather than pixi.
+`.github/workflows/docs.yaml` builds the Sphinx site on every pull request and
+deploys it to GitHub Pages on pushes to `main`.
 
 ## Traps
 
