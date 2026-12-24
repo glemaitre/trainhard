@@ -146,7 +146,7 @@ fixes that: pick the word these tables give you, and never use a bare
 - **stub migration**: a revision whose `upgrade()` is still `pass` or
   `raise NotImplementedError`. Its presence aborts the whole pending upgrade, so
   nothing on the path is applied or stamped — the stub included.
-- **Orca workspace**: the IDE-level checkout and its dev tabs and VM recipe
+- **Orca workspace**: the IDE-level checkout and its dev tab and VM recipe
   ([`../orca.yaml`](../orca.yaml)). Not a workspace.
 - **workspace creation recipe**: the Orca `environmentRecipes` entry in
   `orca.yaml` that provisions a disposable Scaleway VM per workspace.

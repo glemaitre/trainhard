@@ -30,4 +30,4 @@ if ! wait_for_container_success storage-setup; then
 fi
 echo "Dev stack is up. Postgres: localhost:${TH_DB_PORT:-5435}  Keycloak: http://localhost:${TH_KEYCLOAK_PORT:-9090}  Mailpit: :${TH_MAIL_UI_PORT:-8025}  S3: http://localhost:${TH_S3_PORT:-9000}  S3 console: http://localhost:${TH_S3_CONSOLE_PORT:-9001} (trainhard / trainhard-dev)"
 echo "Log in as dev@trainhard.local / dev-password (realm trainhard)."
-echo "Start the app on the host with: pixi run api    and    pixi run ui"
+echo "Start the app with: pixi run dev   (or pixi run api and pixi run ui in separate terminals)"
