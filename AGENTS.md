@@ -5,6 +5,7 @@ Applies repo-wide. Child files (`trainhard/AGENTS.md`, `hub/AGENTS.md`, `ui/AGEN
 ## Workflow
 
 - Read the closest `AGENTS.md` for the area you touch, and [`docs/`](docs/README.md) before changing behavior: [`docs/lexicon.md`](docs/lexicon.md) (one word per concept) plus the affected subsystem map in [`docs/architecture/`](docs/architecture/README.md).
+- Public-API, example, and algorithm changes follow [`trainhard/AGENTS.md` → Documentation](trainhard/AGENTS.md#documentation).
 - Keep `docs/architecture/` in sync: when a PR changes a subsystem's behavior, entry points, invariants, or protected boundaries, update its map in the same PR. ADRs in [`docs/adr/`](docs/adr/README.md) are reserved for major, cross-cutting decisions; do not add micro-ADRs.
 - Find tooling commands in [`README.md`](README.md) and the `[tasks]` table of [`pixi.toml`](pixi.toml). Every command is a `pixi run <task>`; do not add a `justfile` or other task runner.
 - This project uses **pixi** exclusively for env + dependencies; do not introduce `pip`/`venv`/`uv`/`poetry`/`conda` workflows.

@@ -24,8 +24,49 @@ trainhard/
 - Import path is `trainhard` (`trainhard.io`, `trainhard.analytics`).
 - Public names are re-exported from package `__init__.py` files and listed in `__all__`.
 - Modules with a leading `_` are private; hub and examples should import the public names.
-- Public functions use numpydoc (`Parameters`, `Returns`, `Examples`).
+- Public API documentation follows [Documentation](#documentation).
 - Runtime deps stay `fitparse`, `numpy`, `pandas` only (see [`pyproject.toml`](pyproject.toml)).
+
+## Documentation
+
+### Documentation map
+
+- **Getting started** (`trainhard/doc/overview.rst`, `trainhard/doc/install.rst`): what the library is and how to install it; not algorithms, task walkthroughs, or API listings.
+- **User guide** (`trainhard/doc/user_guide/`): how and why a method works — the algorithm, assumptions, parameters that matter, limits, and references; no API listing. Use synthetic data only.
+- **Examples** (`trainhard/examples/plot_*.py`, sphinx-gallery): runnable, notebook-style walkthroughs of one task each; not API listings or algorithm references.
+- **API reference** (`trainhard/doc/reference/`): every public name, generated from docstrings; not hand-written guides or task walkthroughs.
+
+### What a PR must update
+
+| Kind of change | Required docs |
+| --- | --- |
+| New or changed public function, class, or constant | Complete docstring and an API reference entry; use a `#:` doc comment for a constant. |
+| New or changed algorithm, default, or assumption | The matching user-guide page. |
+| New user-facing capability | A gallery example or an extension of an existing one. |
+| Removed or renamed public name | Update the API reference, user guide, and examples so they no longer mention the old name. |
+
+### Gallery rules
+
+- Use notebook style: alternate text blocks and sphinx-gallery cells (`# %%`), with a text block before each cell. Each text block says what the next cell shows and why it matters. End the script with a short conclusion that links the API and user-guide pages.
+- Do not use `print`. Show results through native representations: end a cell with the object itself so sphinx-gallery renders the last expression's `_repr_html_` or `repr`; use a `pandas.DataFrame` for tables and figures for series.
+- Use only synthetic data built in the script; never use real activity files.
+
+### Docstring rules
+
+Write public docstrings in numpydoc format:
+
+- Start with a one-line summary in the imperative, followed by an extended description.
+- Document every parameter under `Parameters` with its type, meaning, and units.
+- Include `Returns`, and `Raises` when relevant.
+- For result dataclasses, document every field with its unit under `Attributes`.
+- Document public constants with a `#:` doc comment.
+
+### How the rules are checked
+
+- No `print` in examples: enforced by ruff `T201` once #81 lands, which removes the examples' exemption.
+- Docs build fails on warnings (`-W --keep-going`) and the API reference is split by module: enforced by the Sphinx configuration once #82 lands.
+- Numpydoc validation and dataclass `Attributes`: enforced by the numpydoc pre-commit hook and a dataclass `Attributes` test once #83 lands.
+- Docstring examples: enforced by running them as doctests once #87 lands.
 
 ## Commands
 

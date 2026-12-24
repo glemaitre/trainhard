@@ -129,8 +129,7 @@ or the gallery examples changed.
    those names.
 3. Use numpydoc docstrings and add a unit test in `trainhard/tests/`. Docstring
    examples under `src/` are not collected by `pixi run test-lib`.
-4. If a reader would learn from it, extend an `examples/plot_*.py` gallery script
-   instead of writing a prose-only page.
+4. Follow [`trainhard/AGENTS.md` → Documentation](../trainhard/AGENTS.md#documentation).
 5. Adding a duration or moving a bin edge is a storage-contract change: existing
    `histogram` rows are invalidated and need a backfill
    ([ADR 0003](adr/2026-12-21-per-ride-histogram-curves.md)).
