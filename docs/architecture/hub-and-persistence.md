@@ -28,8 +28,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   and shared authorization helpers), `routers/` (11 routers).
 - **`interfaces/cli/app.py`:** the Typer app — sub-apps `db` (`init`, `seed`),
   `athletes`, `power-curve`, `hr-curve`, `users`, `files` (`migrate-to-db`,
-  `migrate-to-s3`, `gc`), plus `serve` and `sync`. Its callback validates
-  development defaults before every command. Its top-level `TyperGroup` subclass
+  `migrate-to-s3`, `gc`), plus `serve` and `sync`. Its top-level `TyperGroup` subclass
   maps a database `OperationalError` that escapes a command to the error contract;
   `files migrate-to-s3` and `files gc` keep their own top-level handlers, and the
   group's database-error mapping does not cover `serve`.
@@ -83,7 +82,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    installs; `pixi shell-hook` generates the entrypoint, so the runtime stage
    needs no pixi binary. The container runs as uid 10001 and reads everything from
    `TRAINHARD__*` (`DB`, `STORAGE`, `IDP`, `ENCRYPTION__KEY`, and
-   `COOKIE__SECURE` for HTTPS). Outside `local` and `test`,
+   `COOKIE__SECURE`). Outside `local` and `test`,
    `Settings.require_no_development_defaults()` collects every problem before API
    database access or any CLI command, including `trainhard db init`. Deployments
    must set `TRAINHARD__IDP__CLIENT_ID`, `TRAINHARD__IDP__CLIENT_SECRET`,
@@ -147,7 +146,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    `MigrationContext` and `ScriptDirectory` to compare the database and code
    revisions read-only, and raises `SchemaRevisionError` for a mismatch or an empty
    database. Run `trainhard db init` as a separate step before starting or upgrading
-   the API; it performs the same development-default validation described above.
+   the API.
 7. **Entry points:** `create_app()` builds FastAPI from settings (CORS from
    `settings.cors`, one `DomainError` handler, 11 routers); the Typer app maps
    domain exceptions to a one-line `error: …` and exposes `files migrate-to-db`,
@@ -220,9 +219,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   With `--reload`, uvicorn spawns a fresh worker without that handler, so the
   API installs its WARNING handler and applies `Settings.log_level`; `-v` has
   no effect in the worker. Uvicorn keeps its own handlers in every API path.
-- **CLI errors use one line per problem.** Print `error: …` and exit 2; never let
-  a `RuntimeError` or `httpx` transport error reach the user as a traceback.
-  Development-default validation prints every problem on its own line.
+- **CLI errors use one `error: …` line per problem.** Exit 2; never let a
+  `RuntimeError` or `httpx` transport error reach the user as a traceback.
   TrainingPeaks and Polar client failures use the same path. A database
   `OperationalError` that escapes a command is mapped at the group level to
   `error: Postgres: <first line of the driver error>`, plus a best-effort

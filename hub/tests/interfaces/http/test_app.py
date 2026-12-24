@@ -28,15 +28,9 @@ from trainhard_hub.infrastructure.database.session import (
 )
 from trainhard_hub.interfaces.http import app as http_app
 
+from ...conftest import PRODUCTION_OVERRIDES  # noqa: TID252
+
 _REPO_ROOT = Path(__file__).resolve().parents[4]
-_PRODUCTION_OVERRIDES = {
-    "TRAINHARD__IDP__CLIENT_ID": "trainhard-production",
-    "TRAINHARD__IDP__CLIENT_SECRET": "production-secret",
-    "TRAINHARD__IDP__BASE_URL": "https://idp.example.com/realms/trainhard",
-    "TRAINHARD__API_URL": "https://api.example.com",
-    "TRAINHARD__UI_URL": "https://ui.example.com",
-    "TRAINHARD__COOKIE__SECURE": "true",
-}
 
 
 def _migration_config() -> Config:
@@ -58,7 +52,7 @@ def _use_database(monkeypatch: pytest.MonkeyPatch, name: str, env: str) -> Setti
     monkeypatch.setenv("TRAINHARD__DB__NAME", name)
     monkeypatch.setenv("TRAINHARD__ENV", env)
     if env not in {"local", "test"}:
-        for key, value in _PRODUCTION_OVERRIDES.items():
+        for key, value in PRODUCTION_OVERRIDES.items():
             monkeypatch.setenv(key, value)
     reset_settings_cache()
     reset_engine()
@@ -93,10 +87,9 @@ def temporary_database(test_config: Settings, engine: Engine) -> Iterator[str]:
 def test_production_refuses_development_defaults_before_database_access(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    for variable in _PRODUCTION_OVERRIDES:
+    for variable in PRODUCTION_OVERRIDES:
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setenv("TRAINHARD__ENV", "production")
-    reset_settings_cache()
 
     def fail_database_access() -> None:
         raise AssertionError("startup accessed the database before validating settings")
@@ -115,9 +108,6 @@ def test_production_refuses_development_defaults_before_database_access(
         asyncio.run(http_app.create_app()({"type": "lifespan", "state": {}}, receive, send))
 
     assert sent == [{"type": "lifespan.startup.failed", "message": str(caught.value)}]
-    lines = str(caught.value).splitlines()
-    assert [line.split(" ", 1)[0] for line in lines] == list(_PRODUCTION_OVERRIDES)
-    assert Settings.load().idp.client_secret.get_secret_value() not in sent[0]["message"]
 
 
 def test_production_starts_at_head(

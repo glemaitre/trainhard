@@ -34,8 +34,8 @@ def _is_default(model: FrozenBaseModel, field_name: str) -> bool:
     return getattr(model, field_name) == type(model).model_fields[field_name].default
 
 
-def _uses_development_url(value: str, default: str) -> bool:
-    return urlsplit(value).hostname in {urlsplit(default).hostname, "127.0.0.1"}
+def _uses_development_url(value: str) -> bool:
+    return urlsplit(value).hostname in {"localhost", "127.0.0.1"}
 
 
 class DatabaseConfig(FrozenBaseModel):
@@ -181,18 +181,16 @@ class Settings(BaseSettings):
             return
 
         problems: list[str] = []
-        idp_fields = type(self.idp).model_fields
-        settings_fields = type(self).model_fields
         if _is_default(self.idp, "client_id"):
             problems.append("TRAINHARD__IDP__CLIENT_ID is still the development default")
         if _is_default(self.idp, "client_secret"):
             problems.append("TRAINHARD__IDP__CLIENT_SECRET is still the development default")
-        for variable, value, default in (
-            ("TRAINHARD__IDP__BASE_URL", self.idp.base_url, idp_fields["base_url"].default),
-            ("TRAINHARD__API_URL", self.api_url, settings_fields["api_url"].default),
-            ("TRAINHARD__UI_URL", self.ui_url, settings_fields["ui_url"].default),
+        for variable, value in (
+            ("TRAINHARD__IDP__BASE_URL", self.idp.base_url),
+            ("TRAINHARD__API_URL", self.api_url),
+            ("TRAINHARD__UI_URL", self.ui_url),
         ):
-            if _uses_development_url(value, default):
+            if _uses_development_url(value):
                 problems.append(f"{variable} points at localhost or 127.0.0.1")
         if _is_default(self.cookie, "secure"):
             problems.append("TRAINHARD__COOKIE__SECURE must be true outside local development")

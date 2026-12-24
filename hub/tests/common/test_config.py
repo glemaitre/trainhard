@@ -12,15 +12,9 @@ from trainhard_hub.common.config import (
     reset_settings_cache,
 )
 
+from ..conftest import PRODUCTION_OVERRIDES  # noqa: TID252
+
 REAL_HUB_DIR = Path(config_module.__file__).resolve().parents[3]
-_PRODUCTION_OVERRIDES = {
-    "TRAINHARD__IDP__CLIENT_ID": "trainhard-production",
-    "TRAINHARD__IDP__CLIENT_SECRET": "production-secret",
-    "TRAINHARD__IDP__BASE_URL": "https://idp.example.com/realms/trainhard",
-    "TRAINHARD__API_URL": "https://api.example.com",
-    "TRAINHARD__UI_URL": "https://ui.example.com",
-    "TRAINHARD__COOKIE__SECURE": "true",
-}
 _DEFAULT_MESSAGES = {
     "TRAINHARD__IDP__CLIENT_ID": ("TRAINHARD__IDP__CLIENT_ID is still the development default"),
     "TRAINHARD__IDP__CLIENT_SECRET": (
@@ -47,7 +41,6 @@ def _load_settings(
     monkeypatch.setenv("TRAINHARD__ENV", env)
     for key, value in overrides.items():
         monkeypatch.setenv(key, value)
-    reset_settings_cache()
     return Settings.load()
 
 
@@ -110,7 +103,7 @@ def test_require_secret_key(monkeypatch) -> None:
 def test_production_rejects_each_development_default(
     variable: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    overrides = dict(_PRODUCTION_OVERRIDES)
+    overrides = dict(PRODUCTION_OVERRIDES)
     del overrides[variable]
     settings = _load_settings(monkeypatch, tmp_path, "production", overrides)
 
@@ -138,7 +131,7 @@ def test_strict_env_reports_every_development_default(
 def test_fully_configured_production_passes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    settings = _load_settings(monkeypatch, tmp_path, "production", _PRODUCTION_OVERRIDES)
+    settings = _load_settings(monkeypatch, tmp_path, "production", PRODUCTION_OVERRIDES)
 
     settings.require_no_development_defaults()
 
@@ -165,7 +158,7 @@ def test_url_validation_compares_the_parsed_hostname(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    overrides = {**_PRODUCTION_OVERRIDES, "TRAINHARD__API_URL": url}
+    overrides = {**PRODUCTION_OVERRIDES, "TRAINHARD__API_URL": url}
     settings = _load_settings(monkeypatch, tmp_path, "production", overrides)
 
     if expected_message is None:

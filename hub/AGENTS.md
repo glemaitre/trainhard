@@ -44,10 +44,7 @@ Schema changes: Alembic revision under `migrations/versions/`. When
 `Settings.env` is `local` or `test`, API startup runs `alembic upgrade head`, but
 skips (does not stamp) unfinished revisions whose `upgrade()` is still `pass` or
 `raise NotImplementedError`. In any other environment, startup only checks the
-database revision and refuses a mismatch; run `trainhard db init` separately with
-valid non-development settings. API startup and the CLI callback both refuse
-development defaults before database access in every environment except `local`
-and `test`.
+database revision and refuses a mismatch; run `trainhard db init` separately.
 Fill in `upgrade()` before expecting the new schema. Destructive reset:
 `pixi run down` then `pixi run clean` (volumes) and `pixi run up`.
 

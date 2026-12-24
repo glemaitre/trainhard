@@ -211,8 +211,7 @@ runs `trainhard_hub.interfaces.http.app:app` with uvicorn on port 8000 as uid
 10001 and sets `TRAINHARD__ENV=production`. At startup it validates the settings,
 then checks the database revision without migrating and refuses to start if it
 differs from the code's head. Deployments must run `trainhard db init` with valid
-non-development settings before starting or upgrading the container; the command
-performs the same development-default validation as API startup. In a checkout,
+non-development settings before starting or upgrading the container. In a checkout,
 that command is `pixi run migrate`.
 
 It carries no `hub/config.toml` or `hub/config.local.toml`, so every setting
@@ -230,9 +229,9 @@ comes from `TRAINHARD__*` variables:
 
 Set the database, IdP, API/UI URL, secure-cookie, and encryption variables for
 every deployment; set all storage variables when `BACKEND=s3`. Outside `local`
-and `test`, startup and every CLI command (including `db init`) refuse
-development defaults. The IdP client ID and secret must differ from their
-defaults, the three URLs must have hostnames other than `localhost` and
+and `test`, startup and every CLI command refuse development defaults.
+`trainhard db init` needs these settings too. The IdP client ID and secret must
+differ from their defaults, the three URLs must have hostnames other than `localhost` and
 `127.0.0.1`, and `TRAINHARD__COOKIE__SECURE=true` is required.
 
 `TRAINHARD__IDP__BASE_URL` is the issuer the browser sees; set
