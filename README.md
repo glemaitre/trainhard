@@ -46,10 +46,10 @@ pixi run dev
 
 `pixi run dev` installs the pixi environment and UI dependencies, starts the
 supporting services, applies migrations, and runs the API on
-http://127.0.0.1:8000 and the UI on http://127.0.0.1:5173. Honcho labels each
-output line with `api |` or `ui |`. Press Ctrl+C to stop both processes; the
-supporting containers keep running. In another terminal, run `pixi run seed`
-for optional demo data.
+http://127.0.0.1:8000 and the UI on http://localhost:5173. Honcho labels each
+line with the process name (`api.1`, `ui.1`) or `system`. Press Ctrl+C to stop
+both processes; the supporting containers keep running. In another terminal, run
+`pixi run seed` for optional demo data.
 
 Log in as `dev@trainhard.local` / `dev-password`. Seeding is optional and
 local-only (`TRAINHARD__ENV=local`): run it yourself when you want demo data;
@@ -140,10 +140,11 @@ docker volume rm trainhard-dev_ory-postgres-data
 # Install, start supporting containers, migrate, and run the API + UI together
 pixi run dev
 
-# Or run the pieces separately
+# Or run the pieces separately; pixi run api and pixi run ui each stay in
+# the foreground and need their own terminal
 pixi run up             # Postgres :5435, Keycloak :9090, Mailpit :8025, Silo :9000/:9001
 pixi run api            # FastAPI on http://127.0.0.1:8000
-pixi run ui             # Vite on  http://127.0.0.1:5173
+pixi run ui             # Vite on  http://localhost:5173
 
 # List the athletes you coach (uses the TrainingPeaks cookie stored for --email)
 pixi run trainhard athletes list --email you@example.com
@@ -176,7 +177,7 @@ pixi run dev
 pixi run ui-install     # uses the nodejs that pixi pinned
 pixi run up
 pixi run api            # FastAPI on http://127.0.0.1:8000
-pixi run ui             # Vite on  http://127.0.0.1:5173
+pixi run ui             # Vite on  http://localhost:5173
 ```
 
 Routes:

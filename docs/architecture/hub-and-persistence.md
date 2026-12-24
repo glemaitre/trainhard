@@ -74,14 +74,14 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    versions: `default` (the `dev` feature: `postgresql`, `nodejs`, `honcho`,
    `matplotlib`, Sphinx, `pytest`, `ruff`, `pre-commit`) for every pixi task and
    CI job, and `prod` (runtime dependencies only) for the API image.
-   `docker/api/Dockerfile`
-   installs the environment with `pixi install --locked -e prod` in a build stage
-   and copies `.pixi/envs/prod`, `trainhard/`, `hub/` and `alembic.ini` into a
-   `debian:bookworm-slim` runtime stage at the same `/app` paths, because both
-   local packages are editable installs; `pixi shell-hook` generates the
-   entrypoint, so the runtime stage needs no pixi binary. The container runs as
-   uid 10001 and reads everything from `TRAINHARD__*` (`DB`, `STORAGE`, `IDP`,
-   `ENCRYPTION__KEY`, and `COOKIE__SECURE` for HTTPS).
+   `docker/api/Dockerfile` installs the environment with
+   `pixi install --locked -e prod` in a build stage and copies `.pixi/envs/prod`,
+   `trainhard/`, `hub/` and `alembic.ini` into a `debian:bookworm-slim` runtime
+   stage at the same `/app` paths, because both local packages are editable
+   installs; `pixi shell-hook` generates the entrypoint, so the runtime stage
+   needs no pixi binary. The container runs as uid 10001 and reads everything from
+   `TRAINHARD__*` (`DB`, `STORAGE`, `IDP`, `ENCRYPTION__KEY`, and
+   `COOKIE__SECURE` for HTTPS).
    `docker/api/Dockerfile.dev` is the same pattern on `default` with uvicorn
    `--reload`. The CI `API image` job builds the prod image, runs `pixi run migrate`
    against the `trainhard` database, and polls `GET /openapi.json` until it returns
