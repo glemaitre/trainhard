@@ -35,7 +35,7 @@ samples as don't-care rather than as zero power.
    expected = series_from_segments(durations, starts, ends)
 
    fig, ax = plt.subplots(figsize=(7, 3))
-   ax.plot(np.arange(expected.size), expected, color="C0")  # spellchecker:disable-line
+   ax.plot(expected, color="C0")
    for boundary in (20, 40):
        ax.axvline(boundary, color="0.7", linestyle="--", linewidth=1)
    ax.set(xlabel="Time (s)", ylabel="Expected power (W)", ylim=(80, 260))

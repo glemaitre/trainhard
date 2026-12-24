@@ -97,4 +97,6 @@ plt.show()
 #
 # :func:`trainhard.analytics.build_1hz_power_series` treats missing power as 0 W
 # by default, whereas :func:`trainhard.analytics.build_1hz_hr_series` limits
-# forward filling and preserves longer gaps as missing data.
+# forward filling and preserves longer gaps as missing data. See
+# :doc:`/user_guide/one_hz_series` for every channel's fill rule and the effect
+# on rolling means.

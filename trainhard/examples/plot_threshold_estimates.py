@@ -155,4 +155,5 @@ plt.show()
 #
 # :func:`trainhard.analytics.compute_map` exposes its regression and candidate
 # decisions, while :func:`trainhard.analytics.compute_ftp` keeps four FTP methods
-# side by side instead of hiding their different assumptions.
+# side by side instead of hiding their different assumptions. See
+# :doc:`/user_guide/thresholds` for the equations, fitting windows, and limits.

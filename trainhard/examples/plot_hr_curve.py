@@ -95,3 +95,4 @@ plt.show()
 #
 # :func:`trainhard.compute_hr_curve` returns a peak and a histogram for each
 # duration, providing the same rolling-window representation as a power curve.
+# See :doc:`/user_guide/curves` for rolling windows, histograms, and aggregation.
