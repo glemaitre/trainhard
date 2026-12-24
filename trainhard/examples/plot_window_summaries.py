@@ -114,4 +114,5 @@ plt.show()
 #
 # :func:`trainhard.summarize_windows` keeps window statistics aligned with their
 # boundaries, and :func:`trainhard.analytics.normalized_power` exposes the same NP
-# calculation for an entire ride.
+# calculation for an entire ride. See :doc:`/user_guide/one_hz_series` for how
+# missing samples in these input series are handled.

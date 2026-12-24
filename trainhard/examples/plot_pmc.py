@@ -89,4 +89,5 @@ plt.show()
 # ----------
 #
 # :func:`trainhard.compute_pmc` turns daily TSS into CTL, ATL, and TSB rates,
-# with missing days contributing zero training stress.
+# with missing days contributing zero training stress. See
+# :doc:`/user_guide/pmc` for the recurrence, defaults, and warm-up behavior.

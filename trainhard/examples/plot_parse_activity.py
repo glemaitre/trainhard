@@ -95,4 +95,6 @@ summary_table
 #
 # :func:`trainhard.parse_activity` returns the common
 # :class:`trainhard.io.ParsedFit` shape for FIT and GPX workout files, so later
-# parsing and 1 Hz series steps can share one input.
+# parsing and 1 Hz series steps can share one input. See
+# :doc:`/user_guide/activity_files` for format detection, derived GPX fields, and
+# track subsampling.

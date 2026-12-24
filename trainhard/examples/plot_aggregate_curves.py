@@ -163,4 +163,5 @@ plt.show()
 # :func:`trainhard.analytics.outlier_fences` protects each duration,
 # :func:`trainhard.analytics.aggregate_histograms` combines the retained rides,
 # and :func:`trainhard.analytics.percentiles_from_hist` summarizes their shared
-# histogram without storing every rolling window.
+# histogram without storing every rolling window. See
+# :doc:`/user_guide/curves` for the aggregation, fence, and percentile equations.

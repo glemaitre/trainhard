@@ -87,4 +87,5 @@ plt.show()
 #
 # :func:`trainhard.compute_power_curve` returns MMP and a histogram for each
 # duration, providing the rolling-window results used for curve aggregation and
-# threshold estimation.
+# threshold estimation. See :doc:`/user_guide/curves` for the duration ladder,
+# histogram storage, and monotonicity rule.
