@@ -74,11 +74,14 @@ it, and how the recorded power is measured against the prescription.
    by more than the per-sample standard error of the paired difference, a
    deliberately small near-tie preference rather than a significance test;
    autocorrelated power makes that standard error understate uncertainty, and
-   rigid wins otherwise. The existing candidate scores remain unchanged for
-   reporting. Elastic keeps its free final leave-edge search, so selection
-   addresses early final detected laps on exact rides without changing the
-   elastic candidate's own early end on rides with no tail. A single-level
-   prescription comes back matched at offset 0 with no scoring.
+   rigid wins otherwise. Candidate selection is unchanged. After a matched
+   elastic fit, a post-fit relative raw-mean likelihood test can move only the
+   final bound to the exact recording end; internal bounds stay on their original
+   grid. With at least two finite samples on each side, extension occurs when the
+   mean-shift likelihood ratio is at most the log combined sample count, while a
+   supported level change keeps the free cool-down edge. The reported elastic
+   Pearson is recomputed after an extension. A single-level prescription comes
+   back matched at offset 0 with no scoring.
 
 ## Invariants & protected boundaries
 
@@ -120,6 +123,10 @@ it, and how the recorded power is measured against the prescription.
   comparing their Pearson scores:** rigid is right for steady blocks, elastic
   handles real interval warp, and variance-normalized power and cadence error
   over one shared window makes the choice with a small rigid near-tie preference.
+- **Post-fit terminal extension instead of forced in-search closure:** preserving
+  every internal bound prevents terminal handling from warping the offset or earlier
+  steps, and detected-lap clipping keeps an exact ragged endpoint from creating a
+  trailing window.
 - **Matching reported as ambiguity instead of resolved heuristically:** pairing the
   wrong ride to a plan corrupts every downstream comparison, so the human decides.
 - **A slug `template_id` instead of a foreign key:** renaming or archiving a ride

@@ -7,6 +7,7 @@ slack band so fuzzy zone transitions do not accumulate like a rigid clock cut.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -31,6 +32,7 @@ SLACK_FRAC: float = 0.25
 SMOOTH_S: int = 60
 _NEG: float = -1e30
 _VAR_EPS: float = 1e-12
+_MIN_TERMINAL_SAMPLES: int = 2
 
 
 @dataclass(frozen=True)
@@ -81,11 +83,19 @@ def align_elastic_segments(
         Minimum Pearson *r* between the warped piecewise target and smoothed
         power. Below this, ``matched`` is False.
 
+    After a matched Viterbi fit, the final bound alone can move to the exact
+    recording end. Raw samples in the last segment and the trailing tail need
+    at least two finite values each. Their relative mean-shift likelihood ratio
+    must not exceed the log of their combined sample count; otherwise the free
+    final leave edge is retained. Internal bounds always remain on the Viterbi
+    grid.
+
     Returns
     -------
     ElasticAlignment
         ``bounds`` has one more edge than there are segments (seconds from the
-        start of ``observed``). Empty when unmatched.
+        start of ``observed``). The final bound can equal ``observed.size``
+        exactly, including for a ragged recording. Empty when unmatched.
 
     Examples
     --------
@@ -213,7 +223,47 @@ def align_elastic_segments(
             matched=False,
             bounds=np.array([], dtype=np.int64),
         )
+
+    terminal_end = _post_fit_terminal_end(observed_arr, bounds, sigma2)
+    if terminal_end != last:
+        bounds[-1] = terminal_end
+        template = _warped_template(bounds, target_arr)
+        score = _pearson(smoothed[offset:terminal_end], template)
+        matched = bool(np.isfinite(score) and score >= min_score)
+        if not matched:
+            return ElasticAlignment(
+                offset=0,
+                score=score,
+                matched=False,
+                bounds=np.array([], dtype=np.int64),
+            )
     return ElasticAlignment(offset=offset, score=score, matched=True, bounds=bounds)
+
+
+def _post_fit_terminal_end(observed: np.ndarray, bounds: np.ndarray, sigma2: float) -> int:
+    """Extend only the final bound when the raw tail continues the last segment.
+
+    One finite sample on either side cannot distinguish a sustained level
+    change from noise, so two are required for the relative mean-shift test.
+    """
+    last = int(bounds[-1])
+    if last >= observed.size:
+        return last
+    left = observed[int(bounds[-2]) : last]
+    right = observed[last:]
+    left = left[np.isfinite(left)]
+    right = right[np.isfinite(right)]
+    n_left = int(left.size)
+    n_right = int(right.size)
+    if n_left < _MIN_TERMINAL_SAMPLES or n_right < _MIN_TERMINAL_SAMPLES:
+        return last
+    total = n_left + n_right
+    effective_n = n_left * n_right / total
+    mean_shift = float(np.mean(right) - np.mean(left))
+    likelihood_ratio = effective_n * mean_shift**2 / sigma2
+    if likelihood_ratio <= math.log(total):
+        return int(observed.size)
+    return last
 
 
 def _default_sigma(targets: np.ndarray) -> float:

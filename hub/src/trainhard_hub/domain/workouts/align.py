@@ -48,7 +48,7 @@ from trainhard_hub.infrastructure.database.models import (
     WorkoutSessionTemplate,
 )
 
-ALIGNER_VERSION = 1
+ALIGNER_VERSION = 2
 MIN_ELASTIC_STEP_S: int = 300
 SIGMA_OVER_MAP: float = 0.075
 AlignMode = Literal["rigid", "elastic"]
