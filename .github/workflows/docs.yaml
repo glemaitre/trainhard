@@ -14,9 +14,6 @@ jobs:
   build:
     name: Build
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pages: read
     concurrency:
       group: ${{ github.workflow }}-build-${{ github.event.pull_request.number || github.ref }}
       cancel-in-progress: true
@@ -26,8 +23,6 @@ jobs:
         with:
           pixi-version: v0.87.0
           locked: true
-      - name: Setup Pages
-        uses: actions/configure-pages@v6
       - name: Build documentation
         run: pixi run docs
       - name: Upload Pages artifact

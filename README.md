@@ -36,7 +36,7 @@ pixi run docs       # Sphinx HTML → trainhard/doc/_build/html
 
 API reference and gallery examples live in the library docs (`pixi run docs`). The library README is [`trainhard/README.rst`](trainhard/README.rst).
 
-The documentation is published at https://glemaitre.github.io/trainhard/ by GitHub Actions on pushes to `main` and built on every pull request.
+GitHub Actions builds the documentation on every pull request and publishes it to https://glemaitre.github.io/trainhard/ on every push to `main`.
 
 ## Quickstart
 
