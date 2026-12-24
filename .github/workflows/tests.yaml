@@ -230,6 +230,10 @@ jobs:
         run: docker build -f docker/api/Dockerfile -t trainhard-api:ci .
       - name: Start test services
         run: pixi run up
+      - name: Migrate API database
+        env:
+          TRAINHARD__ENV: local
+        run: pixi run migrate
       - name: Smoke-test API image
         run: |
           set -euo pipefail

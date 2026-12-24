@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from trainhard_hub.common.config import Settings
 from trainhard_hub.infrastructure.database.migrations.unfinished import EmptyUpgradeError
-from trainhard_hub.infrastructure.database.session import get_engine, init_schema
+from trainhard_hub.infrastructure.database.session import (
+    SchemaRevisionError,
+    check_schema_revision,
+    get_engine,
+    init_schema,
+)
 from trainhard_hub.interfaces.http.errors import register_exception_handlers
 from trainhard_hub.interfaces.http.routers import analytics as analytics_router
 from trainhard_hub.interfaces.http.routers import api_keys as api_keys_router
@@ -28,6 +35,25 @@ from trainhard_hub.interfaces.http.routers import workouts as workouts_router
 log = logging.getLogger(__name__)
 
 
+class _SchemaRevisionErrorMiddleware:
+    """Send the revision mismatch reason without Starlette's formatted traceback."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def send_reason(message: Message) -> None:
+            # Starlette sends it inside the except block, so sys.exc_info() has the error.
+            exc = sys.exc_info()[1]
+            if message["type"] == "lifespan.startup.failed" and isinstance(
+                exc, SchemaRevisionError
+            ):
+                message = {**message, "message": str(exc)}
+            await send(message)
+
+        await self.app(scope, receive, send_reason if scope["type"] == "lifespan" else send)
+
+
 def _configure_logging(settings: Settings) -> None:
     root = logging.getLogger()
     if root.handlers:
@@ -42,11 +68,15 @@ def _configure_logging(settings: Settings) -> None:
 
 @asynccontextmanager
 async def _lifespan(_api: FastAPI) -> AsyncIterator[None]:
-    _configure_logging(Settings.load())
-    try:
-        init_schema()
-    except EmptyUpgradeError as exc:
-        log.warning("%s The API is starting without applying it.", exc)
+    settings = Settings.load()
+    _configure_logging(settings)
+    if settings.env in {"local", "test"}:
+        try:
+            init_schema()
+        except EmptyUpgradeError as exc:
+            log.warning("%s The API is starting without applying it.", exc)
+    else:
+        check_schema_revision()
     get_engine()
     yield
 
@@ -61,6 +91,7 @@ def create_app() -> FastAPI:
         allow_methods=list(settings.cors.allow_methods),
         allow_headers=list(settings.cors.allow_headers),
     )
+    api.add_middleware(_SchemaRevisionErrorMiddleware)
     register_exception_handlers(api)
     api.include_router(auth_router.router)
     api.include_router(users_router.router)

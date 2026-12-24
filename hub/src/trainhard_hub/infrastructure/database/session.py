@@ -18,6 +18,10 @@ _SessionFactory: sessionmaker[Session] | None = None
 _REPO_ROOT = Path(__file__).resolve().parents[5]
 
 
+class SchemaRevisionError(RuntimeError):
+    """The database revision does not match the revision expected by the code."""
+
+
 def get_engine(settings: Settings | None = None) -> Engine:
     global _engine, _SessionFactory
     if _engine is None:
@@ -58,3 +62,20 @@ def init_schema() -> None:
 
     cfg = Config(str(_REPO_ROOT / "alembic.ini"), attributes={"configure_logger": False})
     command.upgrade(cfg, "head")
+
+
+def check_schema_revision() -> None:
+    """Check the database revision without applying migrations or creating tables."""
+    from alembic.config import Config
+    from alembic.runtime.migration import MigrationContext
+    from alembic.script import ScriptDirectory
+
+    cfg = Config(str(_REPO_ROOT / "alembic.ini"))
+    head = ScriptDirectory.from_config(cfg).get_current_head()
+    with get_engine().connect() as connection:
+        current = MigrationContext.configure(connection).get_current_revision()
+    if current != head:
+        raise SchemaRevisionError(
+            f"database is at revision {current or '<none>'} but the code expects {head}; "
+            'run "trainhard db init" before starting the API'
+        )

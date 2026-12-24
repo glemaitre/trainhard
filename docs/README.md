@@ -255,11 +255,14 @@ weekly and, when updates exist, opens one grouped pull request, which the user m
   `pytest.mark.keycloak` covers the local OIDC stack only.
 - **A skip is not a pass.** A missing Postgres or a pending stub revision turns the
   whole hub suite green without running it (see Tests above).
-- **The stub-migration guard fails open on the API.** One pending revision whose
-  `upgrade()` is still a stub aborts the entire upgrade, so no other pending
-  revision is applied either. The API logs a warning and starts on the old schema,
-  and the missing column surfaces as a runtime error rather than a startup failure.
-  CLI commands that call `init_schema()` fail outright with `EmptyUpgradeError`
+- **The stub-migration guard fails open only for local/test API startup.** One
+  pending revision whose `upgrade()` is still a stub aborts the entire upgrade, so
+  no other pending revision is applied either. In `local` and `test`, the API logs
+  a warning and starts on the old schema, and the missing column surfaces as a
+  runtime error rather than a startup failure. In every other environment the API
+  does not migrate: a read-only revision check refuses an empty or outdated
+  database, so run `trainhard db init` before starting it. CLI commands that call
+  `init_schema()` fail outright with `EmptyUpgradeError`
   ([ADR 0007](adr/2026-12-21-refuse-unfinished-migrations.md)).
 - **S3 is the local-development default, not the code default.**
   `hub/config.local.toml` sets `[storage] backend = "s3"`, so a fresh dev checkout

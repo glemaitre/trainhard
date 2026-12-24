@@ -14,14 +14,16 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   `athletes`, `workouts`, `planning`, `ingest`. No HTTP, no CLI, no route models.
 - **`infrastructure/database/`:** `models.py` (every table, the single source of
   truth), `session.py` (`get_engine`, `reset_engine`, `session_scope`,
-  `init_schema`), `migrations/` (`env.py`, `unfinished.py`, `versions/`).
+  `init_schema`, `check_schema_revision`, `SchemaRevisionError`), `migrations/`
+  (`env.py`, `unfinished.py`, `versions/`).
 - **`infrastructure/storage.py`:** the `FitFileStorage` protocol,
   `DatabaseFitFileStorage`, `S3FitFileStorage`, the read-by-row / write-by-config
   `ConfiguredFitFileStorage`, and `get_fit_storage`.
 - **`infrastructure/{crypto, oidc, auth, trainingpeaks, polar}/`:** secrets at
   rest, the OIDC client, credential resolution, and the two external API clients.
-- **`interfaces/http/`:** `app.py` (`create_app`, `serve`), `deps.py` (request
-  dependencies), `errors.py` (`DomainError` → HTTP), `schemas.py` (response models
+- **`interfaces/http/`:** `app.py` (`create_app`, `serve`, the revision-error
+  lifespan middleware), `deps.py` (request dependencies), `errors.py` (`DomainError`
+  → HTTP), `schemas.py` (response models
   and shared authorization helpers), `routers/` (11 routers).
 - **`interfaces/cli/app.py`:** the Typer app — sub-apps `db` (`init`, `seed`),
   `athletes`, `power-curve`, `hr-curve`, `users`, `files` (`migrate-to-db`,
@@ -80,8 +82,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    uid 10001 and reads everything from `TRAINHARD__*` (`DB`, `STORAGE`, `IDP`,
    `ENCRYPTION__KEY`, and `COOKIE__SECURE` for HTTPS).
    `docker/api/Dockerfile.dev` is the same pattern on `default` with uvicorn
-   `--reload`. The CI `API image` job builds the prod image and polls
-   `GET /openapi.json` until it returns 200.
+   `--reload`. The CI `API image` job builds the prod image, runs `pixi run migrate`
+   against the `trainhard` database, and polls `GET /openapi.json` until it returns
+   200.
 3. **Schema:** 19 tables in `models.py`, grouped as identity (`users`,
    `user_api_keys`, `auth_oauth_states`), workspace (`athletes`, `coach_athletes`,
    `invitations`, `polar_oauth_states`), activity (`workouts`, `workout_files`,
@@ -125,9 +128,15 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    decides from a listing, and a concurrent re-upload of the same key can be
    removed.
 6. **Migrations** run from the repo-root `alembic.ini`, with the URL taken from
-   `Settings`. If any pending revision's `upgrade()` is still a stub, the whole
-   upgrade aborts before anything is applied; the API warns and starts on the old
-   schema, while CLI commands fail ([ADR 0007](../adr/2026-12-21-refuse-unfinished-migrations.md)).
+   `Settings`. In `local` and `test`, API startup applies them; if any pending
+   revision's `upgrade()` is still a stub, the whole upgrade aborts before anything
+   is applied, the API warns and starts on the old schema, and CLI commands fail
+   ([ADR 0007](../adr/2026-12-21-refuse-unfinished-migrations.md)). In every other
+   environment the API does not migrate: `check_schema_revision()` uses Alembic's
+   `MigrationContext` and `ScriptDirectory` to compare the database and code
+   revisions read-only, and raises `SchemaRevisionError` for a mismatch or an empty
+   database. Run `trainhard db init` as a separate step before starting or upgrading
+   the API.
 7. **Entry points:** `create_app()` builds FastAPI from settings (CORS from
    `settings.cors`, one `DomainError` handler, 11 routers); the Typer app maps
    domain exceptions to a one-line `error: …` and exposes `files migrate-to-db`,
@@ -173,6 +182,10 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   functions (`3703f44b9d76` → `workouts.templates`, `e2f8a1c04b39` →
   `planning.saved_route.upsert_from_planned`), so editing those changes what an
   old migration does on a fresh database.
+- **Outside `local` and `test`, API startup never migrates.** The revision check
+  must stay read-only, including on an empty database. The HTTP lifespan middleware
+  sends only `SchemaRevisionError`'s one-line reason through
+  `lifespan.startup.failed`; unexpected exceptions keep their original traceback.
 - **Log through `logging.getLogger(__name__)`**, never the root logger.
 - **Entry points own logging; `init_schema()` must not touch the root logger.**
   It passes `configure_logger=False`, so `env.py` calls `fileConfig` with
