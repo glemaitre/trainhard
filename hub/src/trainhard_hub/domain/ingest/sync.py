@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, defer
 from trainhard.analytics import (
     build_1hz_hr_series,
@@ -336,12 +337,33 @@ def store_activity_file(
 
     try:
         parsed = parse_activity_from_bytes(content)
-        return store_parsed_ride(session, workout.workout_id, workout_file.id, parsed)
     except Exception:
+        existing = session.scalar(select(Ride).where(Ride.workout_file_id == workout_file.id))
+        if existing is not None:
+            session.delete(existing)
+            session.flush()
         log.exception(
             "Failed to parse device file %s for workout %s", file_name, workout.workout_id
         )
         return None
+
+    try:
+        with session.begin_nested():
+            ride = store_parsed_ride(session, workout.workout_id, workout_file.id, parsed)
+    except SQLAlchemyError:
+        raise
+    except Exception:
+        log.exception(
+            "Failed to derive ride from device file %s for workout %s",
+            file_name,
+            workout.workout_id,
+        )
+        existing = session.scalar(select(Ride).where(Ride.workout_file_id == workout_file.id))
+        if existing is not None:
+            session.delete(existing)
+            session.flush()
+        return None
+    return ride
 
 
 async def sync_workout_files(

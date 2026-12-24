@@ -15,7 +15,7 @@ jobs:
     name: Library
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           pixi-version: v0.87.0
@@ -27,7 +27,7 @@ jobs:
     name: Hub
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           pixi-version: v0.87.0
@@ -44,7 +44,7 @@ jobs:
     name: Demo seed
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           pixi-version: v0.87.0
@@ -207,7 +207,7 @@ jobs:
     name: UI
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           pixi-version: v0.87.0
@@ -221,7 +221,7 @@ jobs:
     name: API image
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: prefix-dev/setup-pixi@v0.11.4
         with:
           pixi-version: v0.87.0
