@@ -30,7 +30,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   `migrate-to-s3`, `gc`), plus `serve` and `sync`. Its top-level `TyperGroup`
   subclass maps a database `OperationalError` that escapes a command to the
   one-line error contract; `files migrate-to-s3` and `files gc` keep their own top-level
-  handlers, and `serve` is not covered by that `OperationalError` handler.
+  handlers, and `serve` is not covered (uvicorn handles its startup failure).
 - **`devtools/`:** test-data and demo tooling only. Nothing imports this package
   at import time: `trainhard db seed` loads the seed module inside the command.
   `synthetic.py` turns a `RideProfile` into deterministic 1 Hz gzipped GPX
@@ -83,7 +83,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    `ENCRYPTION__KEY`, and `COOKIE__SECURE` for HTTPS).
    `docker/api/Dockerfile.dev` is the same pattern on `default` with uvicorn
    `--reload`. The CI `API image` job builds the prod image, runs `pixi run migrate`
-   against the test database, and polls `GET /openapi.json` until it returns 200.
+   against the `trainhard` database, and polls `GET /openapi.json` until it returns
+   200.
 3. **Schema:** 19 tables in `models.py`, grouped as identity (`users`,
    `user_api_keys`, `auth_oauth_states`), workspace (`athletes`, `coach_athletes`,
    `invitations`, `polar_oauth_states`), activity (`workouts`, `workout_files`,

@@ -58,18 +58,9 @@ def _revision_message(current: str | None, head: str) -> str:
 
 
 @pytest.fixture()
-def db_env() -> Iterator[None]:
-    reset_settings_cache()
-    reset_engine()
-    yield
-    reset_settings_cache()
-    reset_engine()
-
-
-@pytest.fixture()
-def temporary_database(test_config: Settings, db_env: None) -> Iterator[str]:
-    _ = db_env
-    name = f"issue73_{uuid.uuid4().hex}"
+def temporary_database(test_config: Settings, engine: Engine) -> Iterator[str]:
+    _ = engine
+    name = f"revision_check_{uuid.uuid4().hex}"
     admin = create_engine(
         make_url(test_config.db_url).set(database="postgres"), isolation_level="AUTOCOMMIT"
     )
@@ -112,15 +103,28 @@ def test_production_refuses_one_revision_behind_without_migrating(
     assert _current_revision() == behind
 
 
-def test_production_refuses_empty_database_without_creating_tables(
-    temporary_database: str, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("env", ["production", "staging"])
+def test_strict_env_refuses_empty_database_without_creating_tables(
+    env: str, temporary_database: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _use_database(monkeypatch, temporary_database, "production")
+    _use_database(monkeypatch, temporary_database, env)
+    sent: list[Message] = []
 
-    with pytest.raises(SchemaRevisionError) as caught, TestClient(http_app.create_app()):
-        pass
+    async def receive() -> Message:
+        return {"type": "lifespan.startup"}
 
-    assert str(caught.value) == _revision_message(None, _head_revision())
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    with pytest.raises(SchemaRevisionError):
+        asyncio.run(http_app.create_app()({"type": "lifespan", "state": {}}, receive, send))
+
+    assert sent == [
+        {
+            "type": "lifespan.startup.failed",
+            "message": _revision_message(None, _head_revision()),
+        }
+    ]
     with get_engine().connect() as connection:
         tables = connection.scalars(
             text("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
@@ -172,21 +176,16 @@ def test_development_startup_keeps_empty_upgrade_warning(
     assert "The API is starting without applying it." in caplog.text
 
 
-@pytest.mark.parametrize(
-    ("error", "expected_message"),
-    [
-        (SchemaRevisionError("plain revision reason"), "plain revision reason"),
-        (ValueError("unexpected"), "Traceback: original"),
-    ],
-    ids=["revision-error", "unexpected-error"],
-)
-def test_lifespan_failure_message(error: Exception, expected_message: str) -> None:
+def test_lifespan_unexpected_failure_keeps_original_message() -> None:
     async def run() -> list[Message]:
         messages: list[Message] = []
 
         async def downstream(_scope: Scope, _receive: Receive, send: Send) -> None:
-            await send({"type": "lifespan.startup.failed", "message": "Traceback: original"})
-            raise error
+            try:
+                raise ValueError("unexpected")
+            except ValueError:
+                await send({"type": "lifespan.startup.failed", "message": "Traceback: original"})
+                raise
 
         async def receive() -> Message:
             return {"type": "lifespan.startup"}
@@ -195,9 +194,10 @@ def test_lifespan_failure_message(error: Exception, expected_message: str) -> No
             messages.append(message)
 
         middleware = http_app._SchemaRevisionErrorMiddleware(downstream)
-        with pytest.raises(type(error)) as caught:
+        with pytest.raises(ValueError, match="unexpected"):
             await middleware({"type": "lifespan"}, receive, send)
-        assert caught.value is error
         return messages
 
-    assert asyncio.run(run()) == [{"type": "lifespan.startup.failed", "message": expected_message}]
+    assert asyncio.run(run()) == [
+        {"type": "lifespan.startup.failed", "message": "Traceback: original"}
+    ]

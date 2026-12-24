@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -41,30 +42,16 @@ class _SchemaRevisionErrorMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "lifespan":
-            await self.app(scope, receive, send)
-            return
+        async def send_reason(message: Message) -> None:
+            # Starlette sends it inside the except block, so sys.exc_info() has the error.
+            exc = sys.exc_info()[1]
+            if message["type"] == "lifespan.startup.failed" and isinstance(
+                exc, SchemaRevisionError
+            ):
+                message = {**message, "message": str(exc)}
+            await send(message)
 
-        startup_failed: Message | None = None
-
-        async def hold_startup_failed(message: Message) -> None:
-            nonlocal startup_failed
-            if message["type"] == "lifespan.startup.failed":
-                startup_failed = message
-            else:
-                await send(message)
-
-        try:
-            await self.app(scope, receive, hold_startup_failed)
-        except SchemaRevisionError as exc:
-            await send({"type": "lifespan.startup.failed", "message": str(exc)})
-            raise
-        except BaseException:
-            if startup_failed is not None:
-                await send(startup_failed)
-            raise
-        if startup_failed is not None:
-            await send(startup_failed)
+        await self.app(scope, receive, send_reason if scope["type"] == "lifespan" else send)
 
 
 def _configure_logging(settings: Settings) -> None:
