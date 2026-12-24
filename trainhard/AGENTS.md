@@ -37,6 +37,7 @@ trainhard/
 - **API reference** (`trainhard/doc/reference/`): every public name, generated from docstrings; not hand-written guides or task walkthroughs.
 
 - The user guide and the examples use synthetic data built in place; never real activity files.
+- Document each object once at its canonical public import path: the top-level `trainhard` path when the object is re-exported there, otherwise its public `trainhard.io` or `trainhard.analytics` path. Link other public paths and aliases to the canonical page instead of generating duplicate autosummary pages. For the `parse_activity` / `parse_activity_from_bytes` alias pair, `trainhard.parse_activity` is canonical because the guides and gallery use it.
 
 ### What a PR must update
 
