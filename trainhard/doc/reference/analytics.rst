@@ -17,8 +17,7 @@ trainhard.analytics
 .. py:data:: trainhard.analytics.GAP_FILL_S
    :value: 5
 
-   Maximum number of missing seconds forward-filled in the public 1 Hz
-   heart-rate series.
+   Maximum number of missing seconds forward-filled in a 1 Hz heart-rate series.
 
 Power curve and thresholds
 --------------------------
@@ -48,10 +47,8 @@ links to its canonical top-level page.
 
 .. py:data:: trainhard.analytics.DURATIONS_S
 
-   The 25 fixed rolling-window durations in seconds: 1, 5, 10, 20, 30, 60, 120,
-   180, 210, 240, 270, 300, 330, 360, 390, 420, 600, 1200, 1800, 2700, 3600,
-   5400, 7200, 10800, and 14400. Changing this tuple invalidates every stored
-   power and heart-rate histogram.
+   Fixed rolling-window durations in seconds, from 1 second through 4 hours.
+   Changing this tuple invalidates every stored power and heart-rate histogram.
 
 .. py:data:: trainhard.analytics.BIN_WIDTH_W
    :value: 10
@@ -65,13 +62,13 @@ links to its canonical top-level page.
 
 .. py:data:: trainhard.analytics.BIN_EDGES
 
-   Integer power histogram edges in watts: 201 edges from 0 through 2010 in
-   10 W steps. Changing them invalidates stored histograms.
+   Power histogram edges in watts: 201 edges from 0 through 2000 in 10 W steps.
+   Changing them invalidates stored histograms.
 
 .. py:data:: trainhard.analytics.BIN_CENTERS
 
-   The 200 power histogram bin centres in watts, from 5 through 2005 in 10 W
-   steps, derived from ``BIN_EDGES``.
+   The 200 power histogram bin centers in watts, from 5 through 1995 in 10 W
+   steps, used to derive percentile values from cumulative counts.
 
 .. py:data:: trainhard.analytics.NBINS
    :value: 200
@@ -116,7 +113,7 @@ links to its canonical top-level page.
 .. py:data:: trainhard.analytics.CP_TO_FTP_RATIO
    :value: 0.96
 
-   Dimensionless critical-power-to-FTP conversion factor.
+   Dimensionless critical-power-to-FTP conversion factor, multiplying CP by 0.96.
 
 Heart-rate curve
 ----------------
@@ -155,13 +152,13 @@ links to its canonical top-level page.
 
 .. py:data:: trainhard.analytics.HR_BIN_EDGES
 
-   Integer heart-rate histogram edges in bpm: 251 edges from 0 through 250 in
-   1 bpm steps. Changing them invalidates stored histograms.
+   Heart-rate histogram edges in bpm: 251 edges from 0 through 250 in 1 bpm steps.
+   Changing them invalidates stored histograms.
 
 .. py:data:: trainhard.analytics.HR_BIN_CENTERS
 
-   The 250 heart-rate histogram bin centres in bpm, from 0.5 through 249.5 in
-   1 bpm steps, derived from ``HR_BIN_EDGES``.
+   The 250 heart-rate histogram bin centers in bpm, from 0.5 through 249.5 in
+   1 bpm steps.
 
 .. py:data:: trainhard.analytics.HR_NBINS
    :value: 250
@@ -177,7 +174,8 @@ PMC
 
    trainhard.analytics.PmcPoint
 
-The module path :func:`trainhard.analytics.compute_pmc <trainhard.compute_pmc>`
+The module path
+:func:`trainhard.analytics.compute_pmc <trainhard.compute_pmc>`
 links to its canonical top-level page.
 
 .. py:data:: trainhard.analytics.CTL_TAU_DEFAULT
@@ -234,4 +232,4 @@ links to its canonical top-level page.
 .. py:data:: trainhard.analytics.ASCENT_THRESHOLD_M
    :value: 1.0
 
-   Minimum altitude increase in metres counted as ascent in window summaries.
+   Minimum altitude increase in meters counted as ascent in window summaries.

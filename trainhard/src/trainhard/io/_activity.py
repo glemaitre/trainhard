@@ -37,6 +37,14 @@ def parse_activity_from_bytes(data: bytes) -> ParsedFit:
 
     Raises
     ------
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
     ValueError
         If GPX input contains no track points.
     xml.etree.ElementTree.ParseError
@@ -73,6 +81,14 @@ def parse_activity_track_from_bytes(data: bytes, *, max_points: int = 2000) -> P
 
     Raises
     ------
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
     ValueError
         If GPX input contains no track points.
     xml.etree.ElementTree.ParseError

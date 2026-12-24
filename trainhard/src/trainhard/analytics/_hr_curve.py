@@ -25,9 +25,11 @@ HR_MAX_BPM: float = 230.0
 BIN_WIDTH_BPM: int = 1
 #: Upper heart-rate histogram edge in bpm. Changing it invalidates stored histograms.
 BIN_MAX_BPM: int = 250
-#: Heart-rate histogram edges in bpm. Changing them invalidates stored histograms.
+#: Heart-rate histogram edges in bpm: 251 edges from 0 through 250 in 1 bpm steps.
+#: Changing them invalidates stored histograms.
 BIN_EDGES: np.ndarray = np.arange(0, BIN_MAX_BPM + BIN_WIDTH_BPM, BIN_WIDTH_BPM, dtype=np.int64)
-#: Heart-rate histogram bin centres in bpm, derived from ``BIN_EDGES``.
+#: The 250 heart-rate histogram bin centers in bpm, from 0.5 through 249.5 in
+#: 1 bpm steps.
 BIN_CENTERS: np.ndarray = (BIN_EDGES[:-1] + BIN_EDGES[1:]) / 2.0
 #: Number of heart-rate histogram bins. Changing it invalidates stored histograms.
 NBINS: int = len(BIN_EDGES) - 1

@@ -22,6 +22,10 @@ DURATION_LAMBDA: float = 0.35
 EDGE_LAMBDA: float = 4.0
 #: Minimum boundary-edge scoring window in seconds; the grid size can increase it.
 EDGE_S: int = 30
+# Edge scores measure how much better a boundary explains its two sides, so a
+# deep dropout beside a spike scores arbitrarily high even when neither side is
+# near the target. Saturating keeps the term monotone near a boundary without
+# letting 30 s of data outweigh the whole body fit.
 #: Dimensionless saturation scale that limits each boundary-edge contribution.
 EDGE_SATURATION: float = 12.0
 #: Default Viterbi time-grid spacing in seconds.

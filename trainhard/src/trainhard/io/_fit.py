@@ -23,14 +23,14 @@ class ParsedFit:
     ``enhanced_altitude``, ``speed``, ``enhanced_speed``, ``power``,
     ``heart_rate``, ``cadence``, ``temperature``, and ``distance``. FIT values
     retain the units supplied by ``fitparse``; GPX distances and altitudes are
-    metres, speeds are metres per second, power is watts, heart rate is bpm,
+    meters, speeds are meters per second, power is watts, heart rate is bpm,
     and cadence is rpm.
 
     Attributes
     ----------
     session : dict[str, Any]
-        Session-summary fields. Times are seconds, distances are metres,
-        speeds are metres per second, power is watts, and heart rate is bpm
+        Session-summary fields. Times are seconds, distances are meters,
+        speeds are meters per second, power is watts, and heart rate is bpm
         when those fields are present.
     laps : list[dict[str, Any]]
         Lap-summary dictionaries in workout-file order. Empty for GPX input.
@@ -76,12 +76,13 @@ class ParsedTrack:
     ----------
     points : list[dict[str, Any]]
         Sample dictionaries. ``t`` is seconds from the start, ``d`` and ``alt``
-        are metres, ``lat`` and ``lng`` are decimal degrees, ``speed`` is
-        metres per second, ``power`` is watts, ``hr`` is bpm, ``cadence`` is
+        are meters, ``lat`` and ``lng`` are decimal degrees, ``speed`` is
+        meters per second, ``power`` is watts, ``hr`` is bpm, ``cadence`` is
         rpm, and ``temp`` is degrees Celsius. Missing values are ``None``.
     laps : list[dict[str, Any]]
-        Lap dictionaries with ``start_t`` and ``end_t`` in seconds,
-        ``duration_s`` in seconds, and ``distance_m`` in metres.
+        Lap dictionaries with ``index`` as the zero-based lap number,
+        ``start_t`` and ``end_t`` in seconds, ``duration_s`` in seconds, and
+        ``distance_m`` in meters.
     has_gps : bool
         Whether at least one sampled point has both latitude and longitude.
     bounds : dict[str, float] or None
@@ -124,6 +125,8 @@ def decompress_if_gzip(data: bytes) -> bytes:
         If the gzip header is present but the compressed data is invalid.
     EOFError
         If the compressed data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
 
     Examples
     --------
@@ -167,7 +170,14 @@ def is_fit_bytes(data: bytes) -> bool:
     -------
     bool
         ``True`` when the FIT marker is present; ``False`` for other formats,
-        short inputs, and invalid gzip data.
+        short inputs, and gzip headers that raise ``OSError``.
+
+    Raises
+    ------
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
 
     Examples
     --------
@@ -201,6 +211,17 @@ def parse_fit_full_from_bytes(data: bytes) -> ParsedFit:
     -------
     ParsedFit
         Session summary, laps, records, and the first record timestamp.
+
+    Raises
+    ------
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
 
     Examples
     --------
@@ -247,6 +268,19 @@ def parse_fit_full(path: Path) -> ParsedFit:
     ParsedFit
         Session summary, laps, records, and the first record timestamp.
 
+    Raises
+    ------
+    FileNotFoundError
+        If ``path`` does not exist.
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
+
     Examples
     --------
     >>> parsed = parse_fit_full(Path("ride.fit"))  # doctest: +SKIP
@@ -269,6 +303,19 @@ def parse_fit(path: Path) -> ParsedRide:
     -------
     ParsedRide
         Session summary and laps without per-record samples.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``path`` does not exist.
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
 
     Examples
     --------
@@ -320,6 +367,17 @@ def parse_track_from_bytes(data: bytes, *, max_points: int = 2000) -> ParsedTrac
     -------
     ParsedTrack
         Subsampled points, lap boundaries, GPS bounds, and start time.
+
+    Raises
+    ------
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
 
     Examples
     --------
@@ -465,6 +523,19 @@ def parse_track(path: Path, *, max_points: int = 2000) -> ParsedTrack:
     -------
     ParsedTrack
         Subsampled points, lap boundaries, GPS bounds, and start time.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``path`` does not exist.
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
 
     Examples
     --------

@@ -14,7 +14,7 @@ from typing import Any
 
 from trainhard.io._fit import ParsedFit, decompress_if_gzip
 
-#: Mean Earth radius in metres, used for haversine distance between GPS fixes.
+#: Mean Earth radius in meters, used for haversine distance between GPS fixes.
 EARTH_RADIUS_M = 6_371_000.0
 
 # Elevation deltas below this are GPS noise rather than real climbing.
@@ -156,6 +156,12 @@ def parse_gpx_full_from_bytes(data: bytes) -> ParsedFit:
 
     Raises
     ------
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
     ValueError
         If the GPX document contains no track points.
     xml.etree.ElementTree.ParseError

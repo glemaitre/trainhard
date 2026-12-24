@@ -15,6 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+# Defaults match TrainingPeaks' Performance Manager.
 #: Default chronic training-load (fitness) EWMA time constant in days.
 CTL_TAU_DEFAULT = 42
 #: Default acute training-load (fatigue) EWMA time constant in days.

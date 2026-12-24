@@ -19,7 +19,7 @@ import pandas as pd
 GAP_FILL_S: int = 5
 #: Maximum accepted cadence sample in revolutions per minute (rpm).
 CADENCE_MAX_RPM: float = 250.0
-#: Default minimum Pearson correlation accepted as a rigid alignment match.
+#: Default minimum dimensionless Pearson correlation accepted as a rigid alignment match.
 MIN_ALIGN_SCORE: float = 0.4
 _VAR_EPS: float = 1e-12
 _STD_EPS: float = 1e-9

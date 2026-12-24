@@ -11,7 +11,7 @@ import pandas as pd
 
 from trainhard.analytics._align import GAP_FILL_S
 
-#: Minimum altitude increase in metres counted as ascent in window summaries.
+#: Minimum altitude increase in meters counted as ascent in window summaries.
 ASCENT_THRESHOLD_M: float = 1.0
 #: Minimum number of finite power samples required for normalized power, in seconds.
 NP_MIN_SAMPLES: int = 30
@@ -45,11 +45,11 @@ class WindowSummary:
     avg_cadence : float or None
         Mean finite cadence in revolutions per minute (rpm).
     total_distance_m : float or None
-        Change in cumulative distance across finite samples in metres.
+        Change in cumulative distance across finite samples in meters.
     avg_speed_mps : float or None
-        Distance change divided by window duration in metres per second.
+        Distance change divided by window duration in meters per second.
     total_ascent_m : float or None
-        Sum of altitude increases of at least one metre, in metres.
+        Sum of altitude increases of at least one meter, in meters.
     """
 
     start_s: float
@@ -70,7 +70,7 @@ def build_1hz_distance_series(
     records: list[dict[str, Any]],
     start_time: datetime | None,
 ) -> np.ndarray:
-    """Build a contiguous 1 Hz cumulative-distance series in metres.
+    """Build a contiguous 1 Hz cumulative-distance series in meters.
 
     Round timestamps to seconds from ``start_time``, keep the last finite
     distance for duplicate seconds, and discard records before the start.
@@ -80,14 +80,14 @@ def build_1hz_distance_series(
     ----------
     records : list[dict[str, Any]]
         Per-record dictionaries with ``timestamp`` and cumulative ``distance``
-        in metres.
+        in meters.
     start_time : datetime or None
         Zero point for the output series. ``None`` produces an empty array.
 
     Returns
     -------
     numpy.ndarray
-        One-dimensional float array of cumulative distance in metres per second;
+        One-dimensional float array of cumulative distance in meters per second;
         unresolved gaps are NaN. Empty when no usable samples exist.
 
     Examples
@@ -104,7 +104,7 @@ def build_1hz_altitude_series(
     records: list[dict[str, Any]],
     start_time: datetime | None,
 ) -> np.ndarray:
-    """Build a contiguous 1 Hz altitude series in metres.
+    """Build a contiguous 1 Hz altitude series in meters.
 
     Read ``enhanced_altitude`` before the ``altitude`` fallback, round timestamps
     to seconds from ``start_time``, and keep the last finite value for duplicate
@@ -115,14 +115,14 @@ def build_1hz_altitude_series(
     ----------
     records : list[dict[str, Any]]
         Per-record dictionaries with ``timestamp`` and ``enhanced_altitude`` or
-        ``altitude`` in metres.
+        ``altitude`` in meters.
     start_time : datetime or None
         Zero point for the output series. ``None`` produces an empty array.
 
     Returns
     -------
     numpy.ndarray
-        One-dimensional float array of altitude in metres per second; unresolved
+        One-dimensional float array of altitude in meters per second; unresolved
         gaps are NaN. Empty when no usable samples exist.
 
     Examples
@@ -164,9 +164,9 @@ def summarize_windows(
     cadence : array-like, optional
         Parallel 1 Hz cadence samples in revolutions per minute (rpm).
     distance_m : array-like, optional
-        Parallel 1 Hz cumulative-distance samples in metres.
+        Parallel 1 Hz cumulative-distance samples in meters.
     altitude_m : array-like, optional
-        Parallel 1 Hz altitude samples in metres.
+        Parallel 1 Hz altitude samples in meters.
 
     Returns
     -------
@@ -178,6 +178,8 @@ def summarize_windows(
     >>> summaries = summarize_windows(
     ...     [(0, 4), (4, 8)], power=[100, 100, 200, 200, 50, 50, 50, 50]
     ... )
+    >>> summaries[0].avg_power
+    150.0
     """
     power_a = _optional_array(power)
     hr_a = _optional_array(hr)
@@ -321,7 +323,7 @@ def normalized_power(values: np.ndarray | None) -> float | None:
     -------
     float or None
         Normalized power in watts, or ``None`` when the series holds fewer than
-        30 finite samples.
+        30 finite samples or no complete finite 30-second window is available.
 
     Examples
     --------

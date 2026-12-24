@@ -18,6 +18,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+# Durations covered (in seconds). Sprint → tempo/FTP windows + the long-tail
+# and 30-second-resolution 3–7 min points used by the Pinot & Grappe (2014) MAP
+# regression. Changing this set is a breaking change for stored histograms.
 #: Fixed rolling-window durations in seconds, from 1 second through 4 hours.
 #: Changing this tuple invalidates every stored power and heart-rate histogram.
 DURATIONS_S: tuple[int, ...] = (
@@ -48,13 +51,17 @@ DURATIONS_S: tuple[int, ...] = (
     14400,
 )
 
+# Histogram: 200 bins of 10 W, spanning 0–2000 W.
 #: Power histogram bin width in watts. Changing it invalidates stored histograms.
 BIN_WIDTH_W: int = 10
 #: Upper power histogram edge in watts. Changing it invalidates stored histograms.
 BIN_MAX_W: int = 2000
-#: Power histogram edges in watts. Changing them invalidates stored histograms.
+#: Power histogram edges in watts: 201 edges from 0 through 2000 in 10 W steps.
+#: Changing them invalidates stored histograms.
 BIN_EDGES: np.ndarray = np.arange(0, BIN_MAX_W + BIN_WIDTH_W, BIN_WIDTH_W, dtype=np.int64)
-#: Power histogram bin centres in watts, used to estimate percentile values.
+# Center of each bin, used to derive percentile values from cumulative counts.
+#: The 200 power histogram bin centers in watts, from 5 through 1995 in 10 W
+#: steps, used to derive percentile values from cumulative counts.
 BIN_CENTERS: np.ndarray = (BIN_EDGES[:-1] + BIN_EDGES[1:]) / 2.0
 #: Number of power histogram bins. Changing it invalidates stored histograms.
 NBINS: int = len(BIN_EDGES) - 1
@@ -478,11 +485,11 @@ def percentiles_from_hist(
     centers: np.ndarray | None = None,
     n_bins: int | None = None,
 ) -> list[float | None]:
-    """Estimate percentiles from a binned histogram using bin centres.
+    """Estimate percentiles from a binned histogram using bin centers.
 
     Find the first bin whose cumulative count reaches each quantile times the
-    total count. Resolution is one bin. Power curves default to watt centres;
-    callers can pass heart-rate or other centres for a different quantity.
+    total count. Resolution is one bin. Power curves default to watt centers;
+    callers can pass heart-rate or other centers for a different quantity.
 
     Parameters
     ----------
@@ -491,7 +498,7 @@ def percentiles_from_hist(
     quantiles : tuple[float, ...]
         Dimensionless quantiles, normally between 0 and 1 inclusive.
     centers : numpy.ndarray or None, optional
-        Bin-centre values in the measured units. Default is the power
+        Bin-center values in the measured units. Default is the power
         :data:`BIN_CENTERS` array in watts.
     n_bins : int or None, optional
         Number of bins used to clamp the selected index. Default is the power
@@ -529,6 +536,10 @@ def percentiles_from_hist(
 # ---- MAP estimation (Pinot & Grappe, J Sci Cycling 2014) ----------------
 
 
+# Fit window: 10 min to 4 h on the log-linear PO/Logt relationship is where the
+# aerobic metabolism dominates per the paper. Candidates 3-7 min cover the
+# typical TMAP range — the first record PO that re-enters the ±2-SD band of
+# the fit, scanning from short to long, is MAP.
 #: Minimum duration in seconds for points used in the MAP regression.
 MAP_FIT_MIN_S: int = 600
 #: Maximum duration in seconds for points used in the MAP regression.
@@ -558,6 +569,9 @@ class MapCandidate:
 
     duration_s: int
     max_power: float
+    # "above"   = sits over the upper 2-SD band (anaerobic-dominated)
+    # "in_band" = within ±2 SD of the regression
+    # "below"   = under the lower band (rare; usually missing data)
     status: str
 
 
@@ -600,9 +614,12 @@ class MapEstimate:
         Inclusive maximum candidate duration in seconds.
     """
 
+    # Regression PO = a * ln(t_min) + b
     slope: float
     intercept: float
     r_squared: float
+    # Residual standard deviation of the regression. The "confidence band"
+    # in the paper is ±2 * residual_sd around the regression line.
     residual_sd: float
     fit_points: list[tuple[int, float]]
     candidates: list[MapCandidate]
@@ -721,10 +738,15 @@ def compute_map(
 # ---- FTP estimation -----------------------------------------------------
 
 
+# 3–20 min fitting window for the critical-power models. The lower bound
+# excludes anaerobic-dominated efforts; the upper bound stays short enough
+# that record-power data is dense and reliable.
 #: Minimum duration in seconds for points used to fit critical-power models.
 FTP_FIT_MIN_S: int = 180
 #: Maximum duration in seconds for points used to fit critical-power models.
 FTP_FIT_MAX_S: int = 1200
+# CP → FTP conversion factor. The literature reports CP ≈ 1.04 · FTP, so
+# FTP ≈ 0.96 · CP (see Karsten et al., Sports Med 2021).
 #: Dimensionless critical-power-to-FTP conversion factor, multiplying CP by 0.96.
 CP_TO_FTP_RATIO: float = 0.96
 
@@ -806,11 +828,16 @@ class FtpEstimate:
         Inclusive maximum CP-fit duration in seconds.
     """
 
+    # Input record powers used to fit the CP models (3–20 min window).
     fit_points: list[tuple[int, float]]
+    # Method 1: P_20min × 0.95 (the classic Allen/Coggan field test).
     ftp_20min: float | None
+    # Method 2: direct 60-min record power.
     ftp_60min: float | None
+    # Method 3: 2-parameter linear CP model.
     cp2: CpTwoParam | None
     ftp_cp2: float | None
+    # Method 4: 3-parameter Morton hyperbolic CP model.
     cp3: CpThreeParam | None
     ftp_cp3: float | None
     fit_min_s: int
@@ -909,11 +936,16 @@ def compute_ftp(
 ) -> FtpEstimate:
     """Estimate functional threshold power using four methods.
 
-    Compute the classic 20-minute power times 0.95, direct 60-minute power, a
-    two-parameter linear critical-power fit ``P = W' / t + CP``, and a
-    three-parameter Morton fit ``P = W' / (t - k) + CP``. Both CP estimates are
-    multiplied by 0.96 to obtain FTP. Missing inputs yield ``None`` for that
-    method while the others still run.
+    Methods:
+      1. ``20-min × 0.95``   — classic Allen/Coggan field test proxy.
+      2. ``60-min direct``   — the textbook definition of FTP.
+      3. ``CP (2-param)``    — linear regression P = W'/t + CP on 3-20 min,
+         FTP = 0.96 · CP.
+      4. ``CP (3-param)``    — Morton P = W'/(t-k) + CP on 3-20 min, fitted
+         by k-grid + linear LSQ. FTP = 0.96 · CP.
+
+    Missing inputs (e.g. no 60-min record) simply yield ``None`` for that
+    method; the others still run.
 
     Parameters
     ----------
