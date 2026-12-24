@@ -24,9 +24,11 @@ Detect stub revisions before applying anything.
   `context.run_migrations()` and raises. The abort is all-or-nothing, so finished
   revisions earlier on the upgrade path stay unapplied too, and the stub stays
   pending.
-- The API lifespan catches `EmptyUpgradeError`, logs a warning naming the
-  revisions, and **still starts** — an unfinished migration should not take the
-  server down, but it must not pretend the schema is current either.
+- In `local` and `test`, the API lifespan catches `EmptyUpgradeError`, logs a
+  warning naming the revisions, and **still starts** — an unfinished migration
+  should not take the development server down, but it must not pretend the schema
+  is current either. Other environments do not migrate at startup and refuse any
+  revision mismatch instead.
 
 Rejected alternatives: applying and stamping stubs and hoping the developer
 notices (silently wrong schema, the exact failure this prevents); hard-failing the
@@ -35,10 +37,10 @@ a CI-only check (the local and deployed databases are the ones that get corrupte
 
 ## Consequences
 
-- A pending stub is visible: a warning at startup, and every revision on the path
-  still listed as pending by Alembic.
-- The API stays up on the old schema, but the CLI does not: `db init`, `sync`, the
-  backfills, and `files migrate-to-db` fail with `EmptyUpgradeError`. That
+- A pending stub is visible in `local` and `test`: a warning at startup, and every
+  revision on the path still listed as pending by Alembic.
+- The local/test API stays up on the old schema, but the CLI does not: `db init`,
+  `sync`, the backfills, and `files migrate-to-db` fail with `EmptyUpgradeError`. That
   asymmetry is deliberate — a running API serves fewer features, while a CLI that
   half-migrated would be worse — but it surprises people, so the message names the
   offending revisions.
@@ -48,5 +50,6 @@ a CI-only check (the local and deployed databases are the ones that get corrupte
 - The hub test suite skips when migrations cannot be applied, so one stub revision
   turns CI green with everything skipped. Check the skip count, not just the exit
   code.
-- Anything that creates the schema must go through this path (`db init`, the API
-  lifespan, and commands that call `init_schema()`), or it bypasses the guard.
+- Anything that creates the schema must go through this path (`db init`, the
+  local/test API lifespan, and commands that call `init_schema()`), or it bypasses
+  the guard. Other API environments only check the revision and never create it.

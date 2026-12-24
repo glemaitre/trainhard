@@ -8,10 +8,16 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from trainhard_hub.common.config import Settings
 from trainhard_hub.infrastructure.database.migrations.unfinished import EmptyUpgradeError
-from trainhard_hub.infrastructure.database.session import get_engine, init_schema
+from trainhard_hub.infrastructure.database.session import (
+    SchemaRevisionError,
+    check_schema_revision,
+    get_engine,
+    init_schema,
+)
 from trainhard_hub.interfaces.http.errors import register_exception_handlers
 from trainhard_hub.interfaces.http.routers import analytics as analytics_router
 from trainhard_hub.interfaces.http.routers import api_keys as api_keys_router
@@ -28,6 +34,39 @@ from trainhard_hub.interfaces.http.routers import workouts as workouts_router
 log = logging.getLogger(__name__)
 
 
+class _SchemaRevisionErrorMiddleware:
+    """Send the revision mismatch reason without Starlette's formatted traceback."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "lifespan":
+            await self.app(scope, receive, send)
+            return
+
+        startup_failed: Message | None = None
+
+        async def hold_startup_failed(message: Message) -> None:
+            nonlocal startup_failed
+            if message["type"] == "lifespan.startup.failed":
+                startup_failed = message
+            else:
+                await send(message)
+
+        try:
+            await self.app(scope, receive, hold_startup_failed)
+        except SchemaRevisionError as exc:
+            await send({"type": "lifespan.startup.failed", "message": str(exc)})
+            raise
+        except BaseException:
+            if startup_failed is not None:
+                await send(startup_failed)
+            raise
+        if startup_failed is not None:
+            await send(startup_failed)
+
+
 def _configure_logging(settings: Settings) -> None:
     root = logging.getLogger()
     if root.handlers:
@@ -42,11 +81,15 @@ def _configure_logging(settings: Settings) -> None:
 
 @asynccontextmanager
 async def _lifespan(_api: FastAPI) -> AsyncIterator[None]:
-    _configure_logging(Settings.load())
-    try:
-        init_schema()
-    except EmptyUpgradeError as exc:
-        log.warning("%s The API is starting without applying it.", exc)
+    settings = Settings.load()
+    _configure_logging(settings)
+    if settings.env in {"local", "test"}:
+        try:
+            init_schema()
+        except EmptyUpgradeError as exc:
+            log.warning("%s The API is starting without applying it.", exc)
+    else:
+        check_schema_revision()
     get_engine()
     yield
 
@@ -61,6 +104,7 @@ def create_app() -> FastAPI:
         allow_methods=list(settings.cors.allow_methods),
         allow_headers=list(settings.cors.allow_headers),
     )
+    api.add_middleware(_SchemaRevisionErrorMiddleware)
     register_exception_handlers(api)
     api.include_router(auth_router.router)
     api.include_router(users_router.router)

@@ -201,8 +201,9 @@ live in the `dev` feature and stay in the `default` environment. A
 `trainhard/` and `hub/` sources and `alembic.ini`. Both packages are editable
 installs, so they must stay at `/app/trainhard` and `/app/hub`. The container
 runs `trainhard_hub.interfaces.http.app:app` with uvicorn on port 8000 as uid
-10001, applies `alembic upgrade head` at startup, and sets
-`TRAINHARD__ENV=production`.
+10001 and sets `TRAINHARD__ENV=production`. At startup it checks the database
+revision without migrating and refuses to start if it differs from the code's
+head; run `pixi run migrate` before starting or upgrading the container.
 
 It carries no `hub/config.toml` or `hub/config.local.toml`, so every setting
 comes from `TRAINHARD__*` variables:
@@ -221,6 +222,7 @@ another address. HTTPS deployments also set `TRAINHARD__COOKIE__SECURE=true`.
 ```bash
 # Build from a clean checkout, then run it against the dev stack
 pixi run up
+pixi run migrate
 docker build -f docker/api/Dockerfile -t trainhard-api .
 docker run --rm --network host \
   -e TRAINHARD__DB__HOST=localhost -e TRAINHARD__DB__USER=postgres \
@@ -231,7 +233,8 @@ docker run --rm --network host \
 
 `--network host` lets the container reach the dev stack on `localhost`, and the
 dev Postgres needs the password above over TCP. The CI `API image` job builds this
-image and fails when `GET /openapi.json` never returns 200.
+image, migrates the test database, and fails when `GET /openapi.json` never returns
+200.
 
 `docker/api/Dockerfile.dev` is the development variant: the same pixi pattern on
 the `default` environment, with uvicorn `--reload` watching `hub/src` and
