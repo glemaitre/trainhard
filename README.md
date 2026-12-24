@@ -208,41 +208,57 @@ same version as CI), which holds runtime dependencies only; dev and docs tools
 `trainhard/` and `hub/` sources and `alembic.ini`. Both packages are editable
 installs, so they must stay at `/app/trainhard` and `/app/hub`. The container
 runs `trainhard_hub.interfaces.http.app:app` with uvicorn on port 8000 as uid
-10001 and sets `TRAINHARD__ENV=production`. At startup it checks the database
-revision without migrating and refuses to start if it differs from the code's
-head. Deployments must run `trainhard db init` before starting or upgrading the
-container; in a checkout, that command is `pixi run migrate`.
+10001 and sets `TRAINHARD__ENV=production`. At startup it validates the settings,
+then checks the database revision without migrating and refuses to start if it
+differs from the code's head. Deployments must run `trainhard db init` with valid
+non-development settings before starting or upgrading the container. In a checkout,
+that command is `pixi run migrate`.
 
 It carries no `hub/config.toml` or `hub/config.local.toml`, so every setting
 comes from `TRAINHARD__*` variables:
 
 | Variable | Example |
 |----------|---------|
-| `TRAINHARD__DB__{HOST,PORT,USER,PASSWORD,NAME}` | `localhost`, `5435`, `postgres`, `postgres`, `trainhard` |
-| `TRAINHARD__STORAGE__{BACKEND,ENDPOINT_URL,BUCKET,ACCESS_KEY,SECRET_KEY}` | `s3`, `http://localhost:9000`, `trainhard-activity-files`, `trainhard`, `trainhard-dev` |
-| `TRAINHARD__IDP__{BASE_URL,CLIENT_ID,CLIENT_SECRET}` | `http://localhost:9090/realms/trainhard`, `trainhard-local`, `trainhard-local-secret` |
+| `TRAINHARD__DB__{HOST,PORT,USER,PASSWORD,NAME}` | `db.example.com`, `5432`, `trainhard`, `db-password`, `trainhard` |
+| `TRAINHARD__STORAGE__{BACKEND,ENDPOINT_URL,REGION,BUCKET,ACCESS_KEY,SECRET_KEY}` | `s3`, `https://s3.example.com`, `us-east-1`, `trainhard-activity-files`, `access-key`, `secret-key` |
+| `TRAINHARD__IDP__{BASE_URL,CLIENT_ID,CLIENT_SECRET}` | `https://idp.example.com/realms/trainhard`, `trainhard-production`, `production-secret` |
+| `TRAINHARD__API_URL` | `https://api.example.com` |
+| `TRAINHARD__UI_URL` | `https://ui.example.com` |
+| `TRAINHARD__COOKIE__SECURE` | `true` |
 | `TRAINHARD__ENCRYPTION__KEY` | output of `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
+
+Set the database, IdP, API/UI URL, secure-cookie, and encryption variables for
+every deployment; set all storage variables when `BACKEND=s3`. Outside `local`
+and `test`, startup and every CLI command refuse development defaults.
+`trainhard db init` needs these settings too. The IdP client ID and secret must
+differ from their defaults, the three URLs must have hostnames other than `localhost` and
+`127.0.0.1`, and `TRAINHARD__COOKIE__SECURE=true` is required.
 
 `TRAINHARD__IDP__BASE_URL` is the issuer the browser sees; set
 `TRAINHARD__IDP__INTERNAL_BASE_URL` when the container reaches Keycloak on
-another address. HTTPS deployments also set `TRAINHARD__COOKIE__SECURE=true`.
+another address.
 
 ```bash
-# Build from a clean checkout, then run it against the dev stack
+# Build from a clean checkout, then run it against the dev stack in local mode
 pixi run up
 pixi run migrate
 docker build -f docker/api/Dockerfile -t trainhard-api .
 docker run --rm --network host \
+  -e TRAINHARD__ENV=local \
   -e TRAINHARD__DB__HOST=localhost -e TRAINHARD__DB__USER=postgres \
   -e TRAINHARD__DB__PASSWORD=postgres -e TRAINHARD__DB__NAME=trainhard \
   -e TRAINHARD__ENCRYPTION__KEY="$(pixi run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" \
   trainhard-api
 ```
 
-`--network host` lets the container reach the dev stack on `localhost`, and the
-dev Postgres needs the password above over TCP. The CI `API image` job builds this
-image, migrates the `trainhard` database, and fails when `GET /openapi.json` never
-returns 200.
+The image sets `TRAINHARD__ENV=production`; the override above is only for this
+dev-stack example. Local mode permits the development defaults and applies
+migrations at API startup instead of performing production's read-only revision
+check. `--network host` lets the container reach the dev stack on `localhost`,
+and the dev Postgres needs the password above over TCP. The CI `API image` job
+builds this image, migrates the `trainhard` database, starts the container in
+production mode with valid non-development placeholder settings, and fails when
+`GET /openapi.json` never returns 200.
 
 `docker/api/Dockerfile.dev` is the development variant: the same pixi pattern on
 the `default` environment, with uvicorn `--reload` watching `hub/src` and

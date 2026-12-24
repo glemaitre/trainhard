@@ -19,7 +19,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import defer
 from typer.core import TyperGroup
 
-from trainhard_hub.common.config import Settings
+from trainhard_hub.common.config import DevelopmentDefaultsError, Settings
 from trainhard_hub.domain.identity.service import (
     get_user_by_email,
     resolve_tp_cookie,
@@ -184,6 +184,12 @@ def main(
 ) -> None:
     """TrainingPeaks mirror: sync, analyse, serve."""
     _configure_logging(verbose)
+    try:
+        Settings.load().require_no_development_defaults()
+    except DevelopmentDefaultsError as exc:
+        for problem in str(exc).splitlines():
+            typer.secho(f"error: {problem}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
 
 
 @db_app.command("init")

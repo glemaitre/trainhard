@@ -11,6 +11,13 @@
 #
 # Nested keys can also be set via environment variables with prefix TRAINHARD__
 # and delimiter __ (for example TRAINHARD__DB__HOST=db).
+#
+# When TRAINHARD__ENV is neither `local` nor `test`, the API and every CLI command
+# (including `db init`) refuse development defaults. Set all of these:
+# - TRAINHARD__IDP__CLIENT_ID and TRAINHARD__IDP__CLIENT_SECRET
+# - TRAINHARD__IDP__BASE_URL, TRAINHARD__API_URL and TRAINHARD__UI_URL, with
+#   hostnames other than localhost or 127.0.0.1 (use HTTPS in production)
+# - TRAINHARD__COOKIE__SECURE=true
 
 # Local development logs at DEBUG (`config.local.toml`); these are the production
 # values, and also the code defaults. Uncomment to use them locally.
@@ -30,8 +37,9 @@ api_url = "http://localhost:8000"
 [cookie]
 httponly = true
 # The code default is `false`, and local development needs that over plain
-# http://localhost, where the browser would drop a secure cookie. Any HTTPS
-# deployment must uncomment this line.
+# http://localhost, where the browser would drop a secure cookie. Every
+# environment other than `local` and `test` refuses this default; uncomment this
+# line for a deployed environment.
 # secure = true
 samesite = "lax"
 

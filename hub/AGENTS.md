@@ -18,7 +18,7 @@ curve math back into this package.
   Create migrations with `pixi run alembic revision` (optionally `--autogenerate`) so
   `revision` is a random Alembic id — never invent or "continue" sequential hex ids.
 - Always use `logging.getLogger(__name__)`, never the root logger.
-- CLI errors surface as a one-line `error: …` via Typer — do not let `RuntimeError` bubble into a traceback.
+- CLI errors surface as one `error: …` line per problem via Typer — do not let `RuntimeError` bubble into a traceback.
 - `trainhard_hub.sdk` talks HTTP only; it must not import domain or infrastructure.
 - Do not hit live TrainingPeaks in tests. Fake `TPClient` behind the protocol.
 

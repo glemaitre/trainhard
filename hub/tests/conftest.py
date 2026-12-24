@@ -13,6 +13,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
+PRODUCTION_OVERRIDES = {
+    "TRAINHARD__IDP__CLIENT_ID": "trainhard-production",
+    "TRAINHARD__IDP__CLIENT_SECRET": "production-secret",
+    "TRAINHARD__IDP__BASE_URL": "https://idp.example.com/realms/trainhard",
+    "TRAINHARD__API_URL": "https://api.example.com",
+    "TRAINHARD__UI_URL": "https://ui.example.com",
+    "TRAINHARD__COOKIE__SECURE": "true",
+}
+
 os.environ["TRAINHARD__ENV"] = "test"
 os.environ["TRAINHARD_CONFIG_FILE"] = str(Path(__file__).parent / "_missing_config.toml")
 os.environ["TRAINHARD__DB__HOST"] = "localhost"

@@ -244,7 +244,12 @@ jobs:
             -e TRAINHARD__DB__PASSWORD=postgres \
             -e TRAINHARD__DB__NAME=trainhard \
             -e TRAINHARD__STORAGE__BACKEND=db \
-            -e TRAINHARD__IDP__BASE_URL=http://localhost:9090/realms/trainhard \
+            -e TRAINHARD__IDP__BASE_URL=https://idp.example.com/realms/trainhard \
+            -e TRAINHARD__IDP__CLIENT_ID=trainhard-ci \
+            -e TRAINHARD__IDP__CLIENT_SECRET=trainhard-ci-secret \
+            -e TRAINHARD__API_URL=https://api.example.com \
+            -e TRAINHARD__UI_URL=https://ui.example.com \
+            -e TRAINHARD__COOKIE__SECURE=true \
             -e TRAINHARD__ENCRYPTION__KEY="$(pixi run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" \
             trainhard-api:ci
           # Poll the observable condition; never wait a fixed time.
