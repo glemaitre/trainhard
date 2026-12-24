@@ -166,7 +166,8 @@ References
 * Hugues Monod and J. Scherrer, "The Work Capacity of a Synergic Muscular
   Group," *Ergonomics* 8(3), 329--338, 1965,
   `doi:10.1080/00140136508930810 <https://doi.org/10.1080/00140136508930810>`_.
-* R. Hugh Morton, "A 3-Parameter Critical Power Model," *Ergonomics*, 1996,
+* R. Hugh Morton, "A 3-Parameter Critical Power Model," *Ergonomics* 39(4),
+  611--619, 1996,
   `doi:10.1080/00140139608964484 <https://doi.org/10.1080/00140139608964484>`_.
 * Hunter Allen and Andrew Coggan, *Training and Racing with a Power Meter*, 2nd
   ed., VeloPress, 2010, ISBN 978-1-934030-55-4.

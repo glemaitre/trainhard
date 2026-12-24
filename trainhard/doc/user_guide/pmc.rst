@@ -30,12 +30,15 @@ side, :func:`trainhard.compute_pmc` applies
    \mathrm{TSB}_d = \mathrm{CTL}_d-\mathrm{ATL}_d.
 
 Each update is an exponentially weighted average with weight
-:math:`1/\tau` on the new day. Defaults are
+:math:`1/\tau` on the new day. Default time constants are
 :data:`trainhard.analytics.CTL_TAU_DEFAULT` = 42 days and
-:data:`trainhard.analytics.ATL_TAU_DEFAULT` = 7 days, matching the commonly used
-TrainingPeaks PMC rather than fitting an individual athlete. CTL therefore moves
-slowly, ATL responds faster, and TSB rises when fitness exceeds fatigue. Their
-numerical units are those of daily TSS, commonly displayed as TSS/day.
+:data:`trainhard.analytics.ATL_TAU_DEFAULT` = 7 days, commonly used in
+TrainingPeaks PMC displays rather than fitted to an individual athlete. CTL
+therefore moves slowly, ATL responds faster, and TSB rises when fitness exceeds
+fatigue. Their numerical units are those of daily TSS, commonly displayed as
+TSS/day. This function computes TSB from same-day CTL and ATL; TrainingPeaks
+shows Form as yesterday's CTL minus yesterday's ATL, so its displayed TSB is
+lagged by one day relative to this function's value.
 
 Input days and initial conditions
 ---------------------------------
@@ -61,7 +64,8 @@ are too low when earlier training exists. After roughly :math:`5\tau`, less than
 desired CTL display (or 35 days for ATL), with those earlier days present in
 ``daily_tss``, then slice the returned points, or supply reliable initial loads.
 Passing the athlete's full history is the simplest way to avoid an arbitrary
-warm-up.
+warm-up. The figure below uses 252 days, leaving 224 days of history before its
+final 28-day display window and exceeding the 210-day CTL guidance.
 
 .. plot::
    :caption: A zero initial state changes early PMC values compared with prior history.
@@ -74,11 +78,11 @@ warm-up.
    from trainhard import compute_pmc
 
    start = date(2026, 1, 1)
-   days = [start + timedelta(days=i) for i in range(84)]
+   days = [start + timedelta(days=i) for i in range(252)]
    daily_tss = {day: 80.0 if day.weekday() < 5 else 0.0 for day in days}
    full = compute_pmc(daily_tss, start=days[0], end=days[-1])
-   short = compute_pmc(daily_tss, start=days[56], end=days[-1])
-   displayed = full[56:]
+   short = compute_pmc(daily_tss, start=days[224], end=days[-1])
+   displayed = full[224:]
 
    fig, (history_ax, warmup_ax) = plt.subplots(1, 2, figsize=(11, 4))
    history_ax.plot(days, [point.ctl for point in full], label="CTL")
@@ -87,10 +91,10 @@ warm-up.
    history_ax.set(ylabel="PMC rate (TSS/day)", title="With prior history")
    history_ax.legend()
 
-   warmup_ax.plot(days[56:], [point.ctl for point in displayed], label="CTL with history")
-   warmup_ax.plot(days[56:], [point.atl for point in displayed], label="ATL with history")
-   warmup_ax.plot(days[56:], [point.ctl for point in short], "--", label="CTL from zero")
-   warmup_ax.plot(days[56:], [point.atl for point in short], "--", label="ATL from zero")
+   warmup_ax.plot(days[224:], [point.ctl for point in displayed], label="CTL with history")
+   warmup_ax.plot(days[224:], [point.atl for point in displayed], label="ATL with history")
+   warmup_ax.plot(days[224:], [point.ctl for point in short], "--", label="CTL from zero")
+   warmup_ax.plot(days[224:], [point.atl for point in short], "--", label="ATL from zero")
    warmup_ax.set(ylabel="PMC rate (TSS/day)", title="Last 28 days")
    warmup_ax.legend(fontsize=8)
    fig.autofmt_xdate()

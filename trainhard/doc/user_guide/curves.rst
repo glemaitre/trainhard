@@ -103,9 +103,12 @@ adds corresponding bins. For ride :math:`r`, duration :math:`d`, and bin
    H_{d,b} = \sum_r h_{r,d,b}.
 
 It also sums sample counts, counts retained rides, and selects the maximum
-retained ride peak and its day. Its ``fences=None`` default keeps every ride.
-The shared ladder and edges make addition valid; independently binned rides
-would not aggregate this way.
+retained ride peak and its day. Its ``fences=None`` default keeps every ride,
+while the hub excludes upper outliers by default when it supplies history-wide
+fences. The `library and analytics architecture map
+<https://github.com/glemaitre/trainhard/blob/main/docs/architecture/library-and-analytics.md>`_
+describes that application boundary. The shared ladder and edges make addition
+valid; independently binned rides would not aggregate this way.
 
 :func:`trainhard.analytics.outlier_fences` computes an upper Tukey fence from
 ride peaks at each duration:
@@ -138,18 +141,26 @@ Hampel spike removal
 --------------------
 
 :func:`trainhard.analytics.hampel_filter` uses a centered rolling median
-:math:`m_i`, absolute deviation :math:`d_i=|x_i-m_i|`, and rolling median
-absolute deviation :math:`s_i`. With default ``window=7`` samples and ``k=5.0``,
-it replaces :math:`x_i` by :math:`m_i` when
+:math:`m_i` and deviations :math:`d_j=|x_j-m_j|`, where each :math:`d_j` uses
+its own window median :math:`m_j`. For centered window :math:`W_i`, it defines
+:math:`s_i` as the median of those deviations. With default ``window=7`` samples
+and ``k=5.0``, it replaces :math:`x_i` by :math:`m_i` when
 
 .. math::
 
+   d_j = |x_j-m_j|,
+   \qquad
+   s_i = \operatorname{median}_{j\in W_i}(d_j),
+   \qquad
    d_i > k\,(1.4826)\,s_i.
 
-The factor 1.4826 scales MAD to approximate a standard deviation for normal
-data. Edge windows are shortened, missing inputs remain NaN, and zero MAD makes
-any non-zero deviation an outlier. This limits isolated sensor spikes but can
-also flatten real short efforts.
+This differs from the textbook Hampel identifier, which computes
+:math:`\operatorname{median}_{j\in W_i}|x_j-m_i|` around the single center
+:math:`m_i` rather than using each sample's own :math:`m_j`. The factor 1.4826
+scales MAD to approximate a standard deviation for normal data. Edge windows
+are shortened, missing inputs remain NaN, and zero MAD makes any non-zero
+deviation an outlier. This limits isolated sensor spikes but can also flatten
+real short efforts.
 
 See :doc:`/auto_examples/plot_power_curve`,
 :doc:`/auto_examples/plot_hr_curve`, and
