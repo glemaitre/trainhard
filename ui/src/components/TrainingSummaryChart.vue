@@ -197,7 +197,6 @@ const chartTheme = computed(() => {
     brandMuted: readThemeToken("--data-brand-muted"),
     brandSelected: readThemeToken("--data-brand-selected"),
     brandBorderMuted: readThemeToken("--data-brand-border-muted"),
-    slate: readThemeToken("--data-slate"),
     grid: readThemeToken("--data-grid"),
     fontTick: readThemeNumber("--chart-font-size-tick"),
     fontAxis: readThemeNumber("--chart-font-size-axis"),
@@ -265,7 +264,6 @@ const options = computed<ChartOptions<"bar">>(() => ({
         autoSkip: true,
         maxTicksLimit: 12,
         font: { size: chartTheme.value.fontTick },
-        color: chartTheme.value.slate,
       },
     },
     y: {
@@ -277,7 +275,7 @@ const options = computed<ChartOptions<"bar">>(() => ({
         font: { size: chartTheme.value.fontAxis },
       },
       grid: { color: chartTheme.value.grid },
-      ticks: { font: { size: chartTheme.value.fontTick }, color: chartTheme.value.slate },
+      ticks: { font: { size: chartTheme.value.fontTick } },
     },
   },
 }));
