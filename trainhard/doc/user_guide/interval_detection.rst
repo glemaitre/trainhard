@@ -35,7 +35,7 @@ samples as don't-care rather than as zero power.
    expected = series_from_segments(durations, starts, ends)
 
    fig, ax = plt.subplots(figsize=(7, 3))
-   ax.plot(np.linspace(0, expected.size - 1, expected.size), expected, color="C0")
+   ax.plot(np.arange(expected.size), expected, color="C0")  # spellchecker:disable-line
    for boundary in (20, 40):
        ax.axvline(boundary, color="0.7", linestyle="--", linewidth=1)
    ax.set(xlabel="Time (s)", ylabel="Expected power (W)", ylim=(80, 260))
@@ -53,14 +53,14 @@ at each lag.
 
 For lag :math:`\ell`, let :math:`I_\ell` contain the usable pairs, with observed
 samples :math:`x_{\ell+t}` and target samples :math:`y_t`. The channel score is
-the Pearson correlation
+the Pearson correlation, with both means computed over :math:`I_\ell`:
 
 .. math::
 
    r_\ell =
-   \frac{\sum_{t\in I_\ell}(x_{\ell+t}-\bar{x}_\ell)(y_t-\bar{y})}
+   \frac{\sum_{t\in I_\ell}(x_{\ell+t}-\bar{x}_\ell)(y_t-\bar{y}_\ell)}
         {\sqrt{\sum_{t\in I_\ell}(x_{\ell+t}-\bar{x}_\ell)^2}
-         \sqrt{\sum_{t\in I_\ell}(y_t-\bar{y})^2}}.
+         \sqrt{\sum_{t\in I_\ell}(y_t-\bar{y}_\ell)^2}}.
 
 A lag needs at least two pairs and at least half of the usable target samples,
 and both sides must have non-zero variance. A target channel with fewer than
@@ -69,8 +69,9 @@ two usable samples or no variance is not searched.
 Cadence can add a second channel. :func:`trainhard.analytics.build_1hz_cadence_series`
 rounds timestamps to seconds, keeps the last valid sample for duplicate seconds,
 and accepts values from 0 through :data:`trainhard.analytics.CADENCE_MAX_RPM`
-(250 rpm). It forward-fills at most ``GAP_FILL_S`` (5 s), leaving longer gaps as
-NaN so that coasting at 0 rpm remains distinct from missing data.
+(250 rpm). It forward-fills at most :data:`trainhard.analytics.GAP_FILL_S`
+(5 s), leaving longer gaps as NaN so that coasting at 0 rpm remains distinct
+from missing data.
 
 When both observed and expected cadence are supplied and the expected cadence
 has variance, the combined score at each lag is the arithmetic mean of the
@@ -162,8 +163,11 @@ How the application chooses and summarizes intervals
 
 The hub's ``uses_elastic_alignment`` adds an elastic candidate only for at least
 two structured steps, each at least ``MIN_ELASTIC_STEP_S`` (300 s) long, with at
-least two distinct resolved starting-power levels. ``align_workout_layout``
-always computes rigid alignment and adds that elastic candidate when eligible.
+least two distinct resolved starting-power levels. When MAP is known, the hub
+passes :math:`\sigma = 0.075 \times \mathrm{MAP}` (``SIGMA_OVER_MAP``) to the
+elastic fit, so the library default ``sigma`` does not apply there.
+``align_workout_layout`` always computes rigid alignment and adds that elastic
+candidate when eligible.
 If both candidates match, it compares them on a common loss over the union of
 their prescribed spans: squared error is normalized by observed variance for
 power and, when the prescription has at least two finite levels, cadence.
@@ -192,7 +196,7 @@ Normalized power applies a 30 s rolling mean and then the fourth-power mean:
 
 It requires at least ``NP_MIN_SAMPLES`` (30) finite power samples and at least
 one complete finite rolling window. Ascent sums altitude increases of at least
-``ASCENT_THRESHOLD_M`` (1.0 m).
+:data:`trainhard.analytics.ASCENT_THRESHOLD_M` (1.0 m).
 
 Limits and score interpretation
 -------------------------------
@@ -201,9 +205,10 @@ Limits and score interpretation
   alignment, unlike the 0 W default used for power curves. Longer gaps stay
   NaN. Too few finite pairs make a rigid lag unscored, and sparse elastic
   windows are penalized.
-* **Free riding or constant power:** Pearson correlation is undefined when
-  either side has no variance, so an unstructured ride cannot locate a shaped
-  target. A single-level prescription is a special case: the hub returns
+* **Free riding:** power usually has variance, so Pearson is defined. The risk
+  is a low score, or a chance score of at least 0.4 that produces a false match.
+* **Constant power:** Pearson is undefined when either side has zero variance.
+  A single-level prescription is a special case: the hub returns
   ``matched=True`` at offset 0 with a NaN score because there is no lag to
   search.
 * **Very short blocks:** few paired samples can make a lag unscored or its
@@ -216,3 +221,12 @@ Limits and score interpretation
   give a probability of correctness. Repeated similar blocks can produce
   ambiguous high scores. The elastic objective and the hub's candidate-selection
   loss are different quantities and cannot be compared with the Pearson score.
+
+References
+----------
+
+* Lawrence R. Rabiner, "A Tutorial on Hidden Markov Models and Selected
+  Applications in Speech Recognition," *Proceedings of the IEEE* 77(2),
+  257--286, 1989, `doi:10.1109/5.18626 <https://doi.org/10.1109/5.18626>`_.
+* Hunter Allen and Andrew Coggan, *Training and Racing with a Power Meter*,
+  2nd ed., VeloPress, 2010, ISBN 978-1-934030-55-4.

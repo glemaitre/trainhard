@@ -28,7 +28,7 @@ extensions = [
 
 autosummary_generate = True
 numpydoc_show_class_members = False
-autodoc_typehints = "none"
+autodoc_typehints = "signature"
 
 templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
