@@ -15,8 +15,11 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+#: Maximum number of missing seconds forward-filled in a 1 Hz cadence series.
 GAP_FILL_S: int = 5
+#: Maximum accepted cadence sample in revolutions per minute (rpm).
 CADENCE_MAX_RPM: float = 250.0
+#: Default minimum dimensionless Pearson correlation accepted as a rigid alignment match.
 MIN_ALIGN_SCORE: float = 0.4
 _VAR_EPS: float = 1e-12
 _STD_EPS: float = 1e-9
@@ -24,7 +27,22 @@ _STD_EPS: float = 1e-9
 
 @dataclass(frozen=True)
 class SeriesAlignment:
-    """Best rigid lag of a template inside an observed series."""
+    """Store the best rigid placement of a target series.
+
+    Contain the lag, correlation, and acceptance decision produced by
+    :func:`align_series`.
+
+    Attributes
+    ----------
+    offset : int
+        Seconds from the observed-series origin to the matched target. Zero
+        when no acceptable match is found.
+    score : float
+        Best mean Pearson correlation, dimensionless, or NaN when no lag can be
+        scored. This is retained even when ``matched`` is false.
+    matched : bool
+        Whether a finite best score meets the requested minimum score.
+    """
 
     offset: int
     score: float
@@ -37,6 +55,9 @@ def series_from_segments(
     values_end: Any | None = None,
 ) -> np.ndarray:
     """Rasterize piecewise-constant (or linear-ramp) segments to 1 Hz.
+
+    Concatenate fixed-length segments, optionally interpolating linearly between
+    each start and end value. Non-positive durations produce no samples.
 
     Parameters
     ----------
@@ -51,8 +72,14 @@ def series_from_segments(
 
     Returns
     -------
-    ndarray
-        Concatenated 1 Hz series.
+    numpy.ndarray
+        Concatenated one-dimensional float series with one sample per second.
+
+    Raises
+    ------
+    ValueError
+        If ``values_end`` is provided with a different length from ``values``,
+        or if ``durations`` and ``values`` have different lengths.
 
     Examples
     --------
@@ -91,10 +118,33 @@ def build_1hz_cadence_series(
     records: list[dict[str, Any]],
     start_time: datetime | None,
 ) -> np.ndarray:
-    """Contiguous 1 Hz cadence series, or empty if none is usable.
+    """Build a contiguous 1 Hz cadence series in revolutions per minute.
 
-    Missing samples stay NaN after a short forward-fill so coasting at 0 rpm
-    is distinct from a dropped sensor.
+    Round timestamps to seconds from ``start_time``, discard records before the
+    start, and keep the last valid sample for duplicate seconds. Accept cadence
+    from 0 through 250 rpm. Forward-fill missing samples for at most five
+    seconds and leave longer gaps as NaN so coasting at 0 rpm remains distinct
+    from a dropped sensor.
+
+    Parameters
+    ----------
+    records : list[dict[str, Any]]
+        Per-record dictionaries with ``timestamp`` and ``cadence`` in rpm.
+    start_time : datetime or None
+        Zero point for the output series. ``None`` produces an empty array.
+
+    Returns
+    -------
+    numpy.ndarray
+        One-dimensional float array with one cadence value in rpm per second;
+        unresolved gaps are NaN. Empty when no usable samples exist.
+
+    Examples
+    --------
+    >>> start = datetime(2026, 1, 1)
+    >>> records = [{"timestamp": start, "cadence": 90}]
+    >>> build_1hz_cadence_series(records, start).tolist()
+    [90.0]
     """
     if not records or start_time is None:
         return np.array([], dtype=np.float64)
@@ -145,22 +195,32 @@ def align_series(
     Parameters
     ----------
     observed : array-like
-        Longer 1 Hz series (typically ride power).
+        Longer 1 Hz series, typically ride power in watts.
     template : array-like
-        Shorter 1 Hz target to place inside ``observed``.
+        Shorter 1 Hz target to place inside ``observed``, in the same units.
     mask : array-like of bool, optional
-        Extra don't-care flags aligned with ``template``.
-    observed_aux, template_aux : array-like, optional
-        Second channel (typically cadence), same lengths as the power series.
+        Inclusion flags aligned with ``template``. False values are additional
+        don't-care samples.
+    observed_aux : array-like, optional
+        Second observed 1 Hz channel, typically cadence in rpm. Used only when
+        ``template_aux`` is also provided.
+    template_aux : array-like, optional
+        Second target 1 Hz channel in the same units as ``observed_aux``. Its
+        length must match ``template``.
     min_score : float, optional
-        Minimum *r* to accept a match. Below this, ``matched`` is False and
-        ``offset`` is 0.
+        Minimum dimensionless Pearson correlation to accept a match. Below this,
+        ``matched`` is False and ``offset`` is 0. Default is 0.4.
 
     Returns
     -------
     SeriesAlignment
-        ``offset`` is seconds from the start of ``observed``. ``score`` is the
-        best *r* even when ``matched`` is False.
+        Best offset in seconds, correlation, and acceptance decision. The score
+        is retained even when ``matched`` is False.
+
+    Raises
+    ------
+    ValueError
+        If ``mask`` or ``template_aux`` has a different length from ``template``.
 
     Examples
     --------

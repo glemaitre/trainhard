@@ -14,8 +14,12 @@ from trainhard.analytics import (
 from trainhard.io import parse_activity, parse_activity_from_bytes
 
 try:
+    #: Package version string from installed metadata or the VERSION.txt fallback
+    #: (0.1.dev0 in the source tree).
     __version__ = version("trainhard")
 except PackageNotFoundError:
+    #: Package version string from installed metadata or the VERSION.txt fallback
+    #: (0.1.dev0 in the source tree).
     __version__ = Path(__file__).with_name("VERSION.txt").read_text().strip()
 
 __all__ = [

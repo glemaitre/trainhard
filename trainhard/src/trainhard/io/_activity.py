@@ -18,22 +18,42 @@ from trainhard.io._gpx import parse_gpx_full_from_bytes
 
 
 def parse_activity_from_bytes(data: bytes) -> ParsedFit:
-    """Parse FIT or GPX bytes (optionally gzipped) into a common shape.
+    """Parse FIT or GPX bytes into a common in-memory representation.
+
+    Detect FIT data by its header and send all other input to the GPX parser.
+    Gzip-compressed workout files are decompressed by the selected parser. GPX
+    track points are converted to FIT-style field names and have no laps.
 
     Parameters
     ----------
     data : bytes
-        Raw file contents. Gzip-compressed payloads are accepted.
+        Raw FIT or GPX workout-file contents, optionally gzip-compressed.
 
     Returns
     -------
     ParsedFit
-        Session, laps, and records. GPX files have an empty ``laps`` list.
+        Parsed session summary, laps, records, and start time. The ``laps``
+        list is empty for GPX input.
+
+    Raises
+    ------
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
+    ValueError
+        If GPX input contains no track points.
+    xml.etree.ElementTree.ParseError
+        If non-FIT input is not well-formed XML.
 
     Examples
     --------
     >>> from trainhard import parse_activity
-    >>> parsed = parse_activity(b"not a real file")  # doctest: +SKIP
+    >>> parsed = parse_activity(workout_file_bytes)  # doctest: +SKIP
     """
     if is_fit_bytes(data):
         return parse_fit_full_from_bytes(data)
@@ -41,5 +61,44 @@ def parse_activity_from_bytes(data: bytes) -> ParsedFit:
 
 
 def parse_activity_track_from_bytes(data: bytes, *, max_points: int = 2000) -> ParsedTrack:
-    """Subsample a FIT or GPX file into map/chart-ready points."""
+    """Convert FIT or GPX bytes to subsampled map and chart points.
+
+    Parse the workout file with :func:`parse_activity_from_bytes` and retain at
+    most approximately ``max_points`` records, including the final record.
+
+    Parameters
+    ----------
+    data : bytes
+        Raw FIT or GPX workout-file contents, optionally gzip-compressed.
+    max_points : int, optional
+        Target maximum number of points. Values less than one disable
+        subsampling. Default is 2000.
+
+    Returns
+    -------
+    ParsedTrack
+        Subsampled points, lap boundaries, GPS bounds, and start time.
+
+    Raises
+    ------
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
+    ValueError
+        If GPX input contains no track points.
+    xml.etree.ElementTree.ParseError
+        If non-FIT input is not well-formed XML.
+
+    Examples
+    --------
+    >>> from trainhard.io import parse_activity_track_from_bytes
+    >>> track = parse_activity_track_from_bytes(  # doctest: +SKIP
+    ...     workout_file_bytes, max_points=500
+    ... )
+    """
     return track_from_parsed(parse_activity_from_bytes(data), max_points=max_points)

@@ -15,12 +15,30 @@ from fitparse import FitFile
 
 @dataclass
 class ParsedFit:
-    """One-pass parse of a FIT file. Holds session + laps + records.
+    """Store a complete parsed workout file.
 
-    `records` are flat dicts; the most useful keys per record are
+    Hold the session summary, laps, and per-record samples produced by the FIT
+    or GPX parser. Records are flat dictionaries with FIT-style keys such as
     ``timestamp``, ``position_lat``, ``position_long``, ``altitude``,
     ``enhanced_altitude``, ``speed``, ``enhanced_speed``, ``power``,
-    ``heart_rate``, ``cadence``, ``temperature``, ``distance``.
+    ``heart_rate``, ``cadence``, ``temperature``, and ``distance``. FIT values
+    retain the units supplied by ``fitparse``; GPX distances and altitudes are
+    meters, speeds are meters per second, power is watts, heart rate is bpm,
+    and cadence is rpm.
+
+    Attributes
+    ----------
+    session : dict[str, Any]
+        Session-summary fields. Times are seconds, distances are meters,
+        speeds are meters per second, power is watts, and heart rate is bpm
+        when those fields are present.
+    laps : list[dict[str, Any]]
+        Lap-summary dictionaries in workout-file order. Empty for GPX input.
+    records : list[dict[str, Any]]
+        Per-record sample dictionaries in workout-file order.
+    start_time : datetime or None
+        Timestamp of the first FIT record, or the first timestamped GPX track
+        point. ``None`` when no usable timestamp is available.
     """
 
     session: dict[str, Any] = field(default_factory=dict)
@@ -31,7 +49,18 @@ class ParsedFit:
 
 @dataclass
 class ParsedRide:
-    """Slim view of a FIT file: session summary plus laps, without records."""
+    """Store a FIT ride summary without per-record samples.
+
+    Provide the smaller representation used by callers that need only session
+    and lap data.
+
+    Attributes
+    ----------
+    session : dict[str, Any]
+        FIT session-summary fields, with units supplied by ``fitparse``.
+    laps : list[dict[str, Any]]
+        FIT lap-summary dictionaries in workout-file order.
+    """
 
     session: dict[str, Any] = field(default_factory=dict)
     laps: list[dict[str, Any]] = field(default_factory=list)
@@ -39,7 +68,29 @@ class ParsedRide:
 
 @dataclass
 class ParsedTrack:
-    """Per-record samples (subsampled) plus lap boundaries and map metadata."""
+    """Store subsampled ride points and map metadata.
+
+    Contain the chart-ready representation shared by FIT and GPX tracks.
+
+    Attributes
+    ----------
+    points : list[dict[str, Any]]
+        Sample dictionaries. ``t`` is seconds from the start, ``d`` and ``alt``
+        are meters, ``lat`` and ``lng`` are decimal degrees, ``speed`` is
+        meters per second, ``power`` is watts, ``hr`` is bpm, ``cadence`` is
+        rpm, and ``temp`` is degrees Celsius. Missing values are ``None``.
+    laps : list[dict[str, Any]]
+        Lap dictionaries with ``index`` as the zero-based lap number,
+        ``start_t`` and ``end_t`` in seconds, ``duration_s`` in seconds, and
+        ``distance_m`` in meters.
+    has_gps : bool
+        Whether at least one sampled point has both latitude and longitude.
+    bounds : dict[str, float] or None
+        Minimum and maximum latitude and longitude in decimal degrees, or
+        ``None`` when no sampled point has a complete GPS position.
+    start_time : datetime or None
+        Start timestamp copied from the parsed workout file.
+    """
 
     points: list[dict[str, Any]] = field(default_factory=list)
     laps: list[dict[str, Any]] = field(default_factory=list)
@@ -53,7 +104,35 @@ def _is_gzip(buf: bytes) -> bool:
 
 
 def decompress_if_gzip(data: bytes) -> bytes:
-    """TrainingPeaks serves every device file gzipped."""
+    """Decompress gzip workout-file bytes when a gzip header is present.
+
+    Return the input unchanged when its first two bytes are not the gzip magic
+    number. TrainingPeaks may serve device files either compressed or raw.
+
+    Parameters
+    ----------
+    data : bytes
+        Raw or gzip-compressed workout-file contents.
+
+    Returns
+    -------
+    bytes
+        Decompressed contents, or the original bytes when not gzipped.
+
+    Raises
+    ------
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the compressed data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
+
+    Examples
+    --------
+    >>> decompress_if_gzip(gzip.compress(b"workout")) == b"workout"
+    True
+    """
     return gzip.decompress(data) if _is_gzip(data) else data
 
 
@@ -75,11 +154,35 @@ def _serialize_fields(message: Any) -> dict[str, Any]:
 
 
 def is_fit_bytes(data: bytes) -> bool:
-    """True when `data` (optionally gzipped) looks like a FIT file.
+    """Return whether bytes contain a FIT workout file.
 
-    TrainingPeaks serves whatever the athlete originally uploaded — GPX and TCX
-    files come back from the same endpoint as FIT — so callers must sniff before
-    parsing. FIT headers carry the ASCII marker ``.FIT`` at offset 8.
+    Inspect the ASCII marker ``.FIT`` at offset 8 in the FIT header. Read the
+    header after decompression when the gzip magic number is present. Callers
+    must sniff the format because TrainingPeaks serves FIT, GPX, and TCX uploads
+    through the same endpoint.
+
+    Parameters
+    ----------
+    data : bytes
+        Raw or gzip-compressed workout-file contents.
+
+    Returns
+    -------
+    bool
+        ``True`` when the FIT marker is present; ``False`` for other formats,
+        short inputs, and gzip headers that raise ``OSError``.
+
+    Raises
+    ------
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
+
+    Examples
+    --------
+    >>> is_fit_bytes(b"not a FIT file")
+    False
     """
     try:
         if _is_gzip(data):
@@ -93,7 +196,37 @@ def is_fit_bytes(data: bytes) -> bool:
 
 
 def parse_fit_full_from_bytes(data: bytes) -> ParsedFit:
-    """Parse session + laps + records from raw FIT bytes (optionally gzip-compressed)."""
+    """Parse a complete FIT workout file from bytes.
+
+    Read the first session message, every lap message, and every record message
+    in one pass. Preserve record values as supplied by ``fitparse`` and use the
+    first record timestamp as the start time.
+
+    Parameters
+    ----------
+    data : bytes
+        Raw or gzip-compressed FIT workout-file contents.
+
+    Returns
+    -------
+    ParsedFit
+        Session summary, laps, records, and the first record timestamp.
+
+    Raises
+    ------
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
+
+    Examples
+    --------
+    >>> parsed = parse_fit_full_from_bytes(fit_bytes)  # doctest: +SKIP
+    """
     raw = decompress_if_gzip(data)
     fit = FitFile(BytesIO(raw))
     parsed = ParsedFit()
@@ -120,12 +253,74 @@ def parse_fit_full_from_bytes(data: bytes) -> ParsedFit:
 
 
 def parse_fit_full(path: Path) -> ParsedFit:
-    """Parse session + laps + records in a single pass through the file."""
+    """Parse a complete FIT workout file from a path.
+
+    Read the file, decompress it when necessary, and extract the session,
+    laps, and records in one pass.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Path to a raw or gzip-compressed FIT workout file.
+
+    Returns
+    -------
+    ParsedFit
+        Session summary, laps, records, and the first record timestamp.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``path`` does not exist.
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
+
+    Examples
+    --------
+    >>> parsed = parse_fit_full(Path("ride.fit"))  # doctest: +SKIP
+    """
     return parse_fit_full_from_bytes(_load_bytes(path))
 
 
 def parse_fit(path: Path) -> ParsedRide:
-    """Compatibility helper used by the ingest pipeline for the rides table."""
+    """Parse only the session and lap summaries from a FIT file.
+
+    Provide the compatibility representation used by the ingest pipeline for
+    ride rows. Per-record samples are parsed and then discarded.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Path to a raw or gzip-compressed FIT workout file.
+
+    Returns
+    -------
+    ParsedRide
+        Session summary and laps without per-record samples.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``path`` does not exist.
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
+
+    Examples
+    --------
+    >>> ride = parse_fit(Path("ride.fit"))  # doctest: +SKIP
+    """
     full = parse_fit_full(path)
     return ParsedRide(session=full.session, laps=full.laps)
 
@@ -154,15 +349,70 @@ def _safe_float(value: Any) -> float | None:
 
 
 def parse_track_from_bytes(data: bytes, *, max_points: int = 2000) -> ParsedTrack:
-    """Read all `record` and `lap` messages from FIT bytes, subsample to `max_points`.
+    """Convert FIT bytes to subsampled map and chart points.
 
-    Returns timestamps as seconds-from-start (`t`) and GPS as decimal degrees.
+    Parse all record and lap messages, then select evenly spaced records while
+    always retaining the final record. Point timestamps are seconds from the
+    first record and GPS positions are decimal degrees.
+
+    Parameters
+    ----------
+    data : bytes
+        Raw or gzip-compressed FIT workout-file contents.
+    max_points : int, optional
+        Target maximum number of points. Values less than one disable
+        subsampling. Default is 2000.
+
+    Returns
+    -------
+    ParsedTrack
+        Subsampled points, lap boundaries, GPS bounds, and start time.
+
+    Raises
+    ------
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
+
+    Examples
+    --------
+    >>> track = parse_track_from_bytes(fit_bytes, max_points=500)  # doctest: +SKIP
     """
     return track_from_parsed(parse_fit_full_from_bytes(data), max_points=max_points)
 
 
 def track_from_parsed(full: ParsedFit, *, max_points: int = 2000) -> ParsedTrack:
-    """Subsample an already-parsed activity into map/chart-ready points."""
+    """Convert a parsed workout file to subsampled map and chart points.
+
+    Select evenly spaced records with a stride derived from ``max_points`` and
+    always append the final record when sampling omitted it. Convert FIT
+    semicircle coordinates to decimal degrees and compute elapsed times and lap
+    boundaries relative to the first record. Return an empty track when the
+    parsed workout file has no records.
+
+    Parameters
+    ----------
+    full : ParsedFit
+        Complete parsed workout file containing records and optional laps.
+    max_points : int, optional
+        Target maximum number of points. Values less than one disable
+        subsampling. Default is 2000.
+
+    Returns
+    -------
+    ParsedTrack
+        Subsampled points, lap boundaries, GPS bounds, and start time. The
+        point count can exceed ``max_points`` by one to include the final record.
+
+    Examples
+    --------
+    >>> track = track_from_parsed(parsed, max_points=500)  # doctest: +SKIP
+    """
     raw_records = full.records
     start_time = full.start_time
 
@@ -255,8 +505,40 @@ def track_from_parsed(full: ParsedFit, *, max_points: int = 2000) -> ParsedTrack
 
 
 def parse_track(path: Path, *, max_points: int = 2000) -> ParsedTrack:
-    """Read all `record` and `lap` messages, subsample to `max_points`.
+    """Convert a FIT workout file to subsampled map and chart points.
 
-    Returns timestamps as seconds-from-start (`t`) and GPS as decimal degrees.
+    Read and decompress the file, parse all record and lap messages, and select
+    evenly spaced records. Point timestamps are seconds from the first record
+    and GPS positions are decimal degrees.
+
+    Parameters
+    ----------
+    path : pathlib.Path
+        Path to a raw or gzip-compressed FIT workout file.
+    max_points : int, optional
+        Target maximum number of points. Values less than one disable
+        subsampling. Default is 2000.
+
+    Returns
+    -------
+    ParsedTrack
+        Subsampled points, lap boundaries, GPS bounds, and start time.
+
+    Raises
+    ------
+    FileNotFoundError
+        If ``path`` does not exist.
+    fitparse.FitParseError
+        If the FIT data is invalid.
+    OSError
+        If the gzip header is present but the compressed data is invalid.
+    EOFError
+        If the gzip data ends prematurely.
+    zlib.error
+        If the gzip deflate data is invalid.
+
+    Examples
+    --------
+    >>> track = parse_track(Path("ride.fit"), max_points=500)  # doctest: +SKIP
     """
     return parse_track_from_bytes(_load_bytes(path), max_points=max_points)
