@@ -23,11 +23,12 @@ extensions = [
     "sphinx_copybutton",
     "sphinx_design",
     "sphinx_gallery.gen_gallery",
+    "matplotlib.sphinxext.plot_directive",
 ]
 
 autosummary_generate = True
 numpydoc_show_class_members = False
-autodoc_typehints = "description"
+autodoc_typehints = "none"
 
 templates_path = ["_templates"]
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]

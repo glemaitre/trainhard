@@ -101,4 +101,6 @@ plt.show()
 #
 # :func:`trainhard.align_elastic_segments` warps block durations, and
 # :func:`trainhard.analytics.series_from_segments` builds the clock-cut target
-# for comparison with the fitted boundaries.
+# for comparison with the fitted boundaries. Read
+# :doc:`/user_guide/interval_detection` for slack limits, ordered placement,
+# and score interpretation.

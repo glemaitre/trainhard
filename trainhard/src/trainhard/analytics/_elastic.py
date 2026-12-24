@@ -151,6 +151,10 @@ def align_elastic_segments(
         ``observed`` and is empty when unmatched; the final bound can equal
         ``observed.size``. The unextended fields are ``None`` when unmatched.
 
+    See Also
+    --------
+    :ref:`interval_detection_guide` : Read the interval-detection guide.
+
     Examples
     --------
     >>> observed = np.concatenate([

@@ -92,4 +92,5 @@ plt.show()
 #
 # :func:`trainhard.align_series` finds a fixed-duration placement, while
 # :func:`trainhard.analytics.series_from_segments` builds its 1 Hz target for
-# comparison with the observed ride.
+# comparison with the observed ride. Read :doc:`/user_guide/interval_detection`
+# for the lag search, score, and matching threshold.

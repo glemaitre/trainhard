@@ -222,6 +222,10 @@ def align_series(
     ValueError
         If ``mask`` or ``template_aux`` has a different length from ``template``.
 
+    See Also
+    --------
+    :ref:`interval_detection_guide` : Read the interval-detection guide.
+
     Examples
     --------
     >>> template = series_from_segments([3, 3], [200.0, 100.0])
