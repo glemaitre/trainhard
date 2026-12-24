@@ -289,7 +289,8 @@ def parse_fit_full(path: Path) -> ParsedFit:
 
     Examples
     --------
-    The doctest is skipped because it requires an external FIT file.
+    Replace ``ride.fit`` with the path to your FIT file. To parse bytes instead,
+    use :func:`parse_fit_full_from_bytes`.
 
     >>> parsed = parse_fit_full(Path("ride.fit"))  # doctest: +SKIP
     """
@@ -327,7 +328,7 @@ def parse_fit(path: Path) -> ParsedRide:
 
     Examples
     --------
-    The doctest is skipped because it requires an external FIT file.
+    Replace ``ride.fit`` with the path to your FIT file.
 
     >>> ride = parse_fit(Path("ride.fit"))  # doctest: +SKIP
     """
@@ -559,7 +560,8 @@ def parse_track(path: Path, *, max_points: int = 2000) -> ParsedTrack:
 
     Examples
     --------
-    The doctest is skipped because it requires an external FIT file.
+    Replace ``ride.fit`` with the path to your FIT file. To parse bytes instead,
+    use :func:`parse_track_from_bytes`.
 
     >>> track = parse_track(Path("ride.fit"), max_points=500)  # doctest: +SKIP
     """
