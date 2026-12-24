@@ -18,7 +18,8 @@ alembic = "alembic"
 migrate = "python -m trainhard_hub db init"
 seed = "python -m trainhard_hub db seed"
 api = "uvicorn trainhard_hub.interfaces.http.app:app --reload --host 127.0.0.1 --port 8000"
-ui-install = { cmd = "npm install", cwd = "ui" }
+ui-install = { cmd = "npm install", cwd = "ui", inputs = ["ui/package.json", "ui/package-lock.json"], outputs = ["ui/node_modules/.package-lock.json"] }
+dev = { cmd = "honcho -f Procfile.dev start", depends-on = ["ui-install", "up", "migrate"] }
 ui = { cmd = "npm run dev", cwd = "ui" }
 ui-build = { cmd = "npm run build", cwd = "ui" }
 ui-test = { cmd = "npm test", cwd = "ui" }
@@ -65,6 +66,7 @@ pytest-cov = ">=6,<7"
 pytest = ">=8,<9"
 ruff = ">=0.8.0"
 pre-commit = ">=4.0.1"
+honcho = ">=1.5,<3"
 
 [pypi-dependencies]
 fitparse = ">=1.2.0, <2"

@@ -80,7 +80,7 @@ are folded into the affected map and then deleted once implemented. See
   the `up.sh` provisioning script and the API/UI container images.
 - `data/` — legacy on-disk FIT root, read by `files migrate-to-db` and
   `files migrate-to-s3`; the S3 migration leaves these files in place.
-- `orca.yaml` — Orca workspace setup, dev tabs, and the per-workspace VM recipe.
+- `orca.yaml` — Orca default dev tab and the per-workspace VM recipe.
 - `pixi.toml` — every task and dependency; `pixi.lock` is authoritative.
 
 ## Commands
@@ -90,7 +90,8 @@ is the source of truth. Do not add a `justfile` or a second task runner.
 
 | Task                                             | Does                                                                                          |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| `pixi install`                                   | Create the `default` development environment (once per worktree; `orca.yaml` does it on setup). The API image uses the slim `prod` environment (`pixi install -e prod`) |
+| `pixi install`                                   | Create the `default` development environment explicitly. The API image uses the slim `prod` environment (`pixi install -e prod`) |
+| `pixi run dev`                                   | Install Python and UI dependencies, start the Compose stack, migrate, then run the API and UI with honcho |
 | `pixi run up` / `down` / `clean`                  | Start / stop / wipe the Compose stack (app Postgres, Mailpit, Keycloak, Silo)                  |
 | `pixi run migrate`                                | `python -m trainhard_hub db init` — Alembic to head                                             |
 | `pixi run seed`                                   | Opt-in local demo dataset; pass `--reset` to delete and rebuild its demo-owned rows            |
@@ -190,8 +191,13 @@ weekly and, when updates exist, opens one grouped pull request, which the user m
 
 ## Traps
 
+- **Orca runs setup and default tabs concurrently.** It cannot make a tab wait
+  for setup. `orca.yaml` therefore has no setup script and only one `dev` tab;
+  `pixi run dev` completes installation, service startup, and migrations before
+  honcho launches the API and UI. Do not split these steps back into concurrent
+  Orca commands.
 - **`pixi run seed` is opt-in and local-only.** It refuses to run unless
-  `TRAINHARD__ENV=local`; `pixi run up` and workspace setup never run it. Demo
+  `TRAINHARD__ENV=local`; `pixi run up` and `pixi run dev` never run it. Demo
   rows use reserved id ranges starting at `9_000_000_000` and fixed demo-athlete
   UUIDs. `--reset` deletes the demo athletes and only reserved demo rows in the
   dev workspace, keeping the dev login, workspace and user-created rows there.

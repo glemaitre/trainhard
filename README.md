@@ -41,20 +41,19 @@ GitHub Actions builds the documentation on every pull request and publishes it t
 ## Quickstart
 
 ```bash
-pixi install
-pixi run ui-install
-pixi run up
-pixi run seed      # optional
-pixi run api
-pixi run ui
+pixi run dev
 ```
 
-Run `pixi run api` and `pixi run ui` each in their own terminal; both stay in
-the foreground.
+`pixi run dev` installs the pixi environment and UI dependencies, starts the
+supporting services, applies migrations, and runs the API on
+http://127.0.0.1:8000 and the UI on http://127.0.0.1:5173. Honcho labels each
+output line with `api |` or `ui |`. Press Ctrl+C to stop both processes; the
+supporting containers keep running. In another terminal, run `pixi run seed`
+for optional demo data.
 
 Log in as `dev@trainhard.local` / `dev-password`. Seeding is optional and
 local-only (`TRAINHARD__ENV=local`): run it yourself when you want demo data;
-neither `pixi run up` nor workspace setup runs it. Allow about 3 minutes. The
+neither `pixi run up` nor `pixi run dev` runs it. Allow about 3 minutes. The
 demo dataset contains five athletes (four active and one empty), 300 rides
 spread over the past year, dated FTP/MAP/HR-max thresholds, past and future
 planned workouts, saved routes, and 90 recovery days per active athlete.
@@ -76,19 +75,24 @@ orphan the old ones.
 
 ## Setup
 
+`pixi run dev` performs the initial installation automatically. To prepare a
+checkout without starting the dev processes:
+
 ```bash
-# 1. Install env (one-time)
 pixi install
+pixi run ui-install
+```
 
-# 2. Optional secrets: copy hub/config.sample.toml to hub/config.toml
-#    (git-ignored). Local defaults live in hub/config.local.toml.
+Optional secrets: copy `hub/config.sample.toml` to `hub/config.toml`
+(git-ignored). Local defaults live in `hub/config.local.toml`. To install the
+git hooks (ruff, prettier, eslint, stylelint, vue-tsc), run:
 
-# 3. Optional: install git hooks (ruff, prettier, eslint, stylelint, vue-tsc)
+```bash
 pixi run pre-commit install
 ```
 
-Lint the whole tree with `pixi run lint` (same checks as CI). First-time UI
-lint needs `pixi run ui-install`.
+Lint the whole tree with `pixi run lint` (same checks as CI). UI lint needs the
+UI dependencies, installed by `pixi run dev` or `pixi run ui-install`.
 
 ### Upgrading an older checkout
 
@@ -133,10 +137,11 @@ docker volume rm trainhard-dev_ory-postgres-data
 ## Daily usage (hub)
 
 ```bash
-# Start supporting containers (Postgres :5435, Keycloak :9090, Mailpit :8025, Silo S3 :9000, console :9001)
-pixi run up
+# Install, start supporting containers, migrate, and run the API + UI together
+pixi run dev
 
-# Start the API and UI on the host
+# Or run the pieces separately
+pixi run up             # Postgres :5435, Keycloak :9090, Mailpit :8025, Silo :9000/:9001
 pixi run api            # FastAPI on http://127.0.0.1:8000
 pixi run ui             # Vite on  http://127.0.0.1:5173
 
@@ -149,7 +154,7 @@ pixi run trainhard sync --email you@example.com --athlete "Jane Doe" --start 202
 # Add -v before the subcommand for DEBUG logging (TP requests, responses, retries)
 pixi run trainhard -v sync --email you@example.com --athlete "Jane Doe" --start 2026-04-01 --end 2026-05-01
 
-# Stop the stack
+# Stop the supporting containers (Ctrl+C stops the API and UI)
 pixi run down
 ```
 
@@ -164,10 +169,11 @@ Theme is taken from [glemaitre/gravly](https://github.com/glemaitre/gravly)
 `[tasks]` in `pixi.toml`.
 
 ```bash
-# One-time: install JS deps (uses the nodejs that pixi pinned)
-pixi run ui-install
+# Install everything, start containers, migrate, and run the API + UI
+pixi run dev
 
-# Supporting containers, then API / UI on the host
+# Or install JS deps and start each process separately
+pixi run ui-install     # uses the nodejs that pixi pinned
 pixi run up
 pixi run api            # FastAPI on http://127.0.0.1:8000
 pixi run ui             # Vite on  http://127.0.0.1:5173
@@ -195,8 +201,8 @@ OAuth cookies on the API origin (`VITE_API_BASE_URL`, default
 `docker/api/Dockerfile` builds the hub API as a container. A pixi stage installs
 the locked `prod` environment (`pixi install --locked -e prod`, pixi 0.87.0, the
 same version as CI), which holds runtime dependencies only; dev and docs tools
-(`postgresql`, `nodejs`, `matplotlib`, Sphinx, `pytest`, `ruff`, `pre-commit`)
-live in the `dev` feature and stay in the `default` environment. A
+(`postgresql`, `nodejs`, `honcho`, `matplotlib`, Sphinx, `pytest`, `ruff`,
+`pre-commit`) live in the `dev` feature and stay in the `default` environment. A
 `debian:bookworm-slim` runtime stage then carries that environment plus the
 `trainhard/` and `hub/` sources and `alembic.ini`. Both packages are editable
 installs, so they must stay at `/app/trainhard` and `/app/hub`. The container
@@ -257,7 +263,8 @@ leaves root-owned `__pycache__` files in your bind-mounted checkout.
 
 For notebooks / scripts that talk to a **running hub API**, a tiny sync client
 returns pandas DataFrames so you can analyse stored rides without writing HTTP
-boilerplate. This is not the `trainhard` library — it requires `pixi run api`.
+boilerplate. This is not the `trainhard` library — it requires a running API
+(`pixi run dev` or `pixi run api`).
 
 ```python
 from trainhard_hub.sdk import Client
