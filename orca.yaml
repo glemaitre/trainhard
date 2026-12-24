@@ -1,17 +1,10 @@
 # Orca workspace config: read from the repo root for every new workspace.
-# `setup` runs once per worktree; `defaultTabs` open one terminal per dev service.
-scripts:
-  setup: pixi install && pixi run ui-install
-
+# Orca runs setup and default tabs at the same time, so one tab owns installation,
+# migrations, and service startup in order. UI port 5177 avoids the sk stack on
+# 5173-5176.
 defaultTabs:
-  - title: services
-    command: pixi run up && pixi run migrate
-  - title: api
-    command: pixi run api
-  # 5177: 5173-5176 are taken by the sk workspace's dev stack. The double `--` is
-  # pixi eating one and npm needing one to forward --port to vite.
-  - title: ui
-    command: pixi run ui -- -- --port 5177 --strictPort
+  - title: dev
+    command: TH_UI_PORT=5177 pixi run dev
 
 # Scaleway per-workspace VM (one disposable machine per Orca workspace), from
 # ~/orca-recipes. The id selects the provider/profile in orca-vm.sh; a create

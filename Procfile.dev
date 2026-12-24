@@ -1,0 +1,2 @@
+api: uvicorn trainhard_hub.interfaces.http.app:app --reload --host 127.0.0.1 --port 8000
+ui: npm --prefix ui run dev -- --port ${TH_UI_PORT:-5173} --strictPort

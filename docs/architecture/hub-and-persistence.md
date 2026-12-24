@@ -71,9 +71,10 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    `TRAINHARD__ENV=production`, and `.dockerignore` keeps `hub/config.toml` and
    `hub/config.local.toml` out of every image. `pixi.toml` splits the workspace
    into two environments that share one solve group, so both resolve to the same
-   versions: `default` (the `dev` feature: `postgresql`, `nodejs`, `matplotlib`,
-   Sphinx, `pytest`, `ruff`, `pre-commit`) for every pixi task and CI job, and
-   `prod` (runtime dependencies only) for the API image. `docker/api/Dockerfile`
+   versions: `default` (the `dev` feature: `postgresql`, `nodejs`, `honcho`,
+   `matplotlib`, Sphinx, `pytest`, `ruff`, `pre-commit`) for every pixi task and
+   CI job, and `prod` (runtime dependencies only) for the API image.
+   `docker/api/Dockerfile`
    installs the environment with `pixi install --locked -e prod` in a build stage
    and copies `.pixi/envs/prod`, `trainhard/`, `hub/` and `alembic.ini` into a
    `debian:bookworm-slim` runtime stage at the same `/app` paths, because both
@@ -145,8 +146,11 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    `db seed` is a thin wrapper too — env guard, `init_schema()`, `seed_demo_dataset`, summary —
    and refuses to run unless `Settings.env` is `local`, before any database
    access. `pixi run seed` is an opt-in alias that passes arguments such as
-   `--reset` through; neither `pixi run up` nor workspace setup invokes it. The
-   SDK talks HTTP only and must never import `domain` or `infrastructure`.
+   `--reset` through; neither `pixi run up` nor `pixi run dev` invokes it.
+   `pixi run dev` completes `ui-install`, `up`, and `migrate` before honcho
+   starts the API and UI from `Procfile.dev`; the standalone `api` and `ui` tasks
+   remain available. The SDK talks HTTP only and must never import `domain` or
+   `infrastructure`.
 
 ## Invariants & protected boundaries
 
