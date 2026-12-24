@@ -385,6 +385,7 @@
   --shadow-medium: 0 4px 6px -1px var(--palette-black-40), 0 2px 4px -1px var(--palette-black-30);
   --shadow-large: 0 10px 15px -3px var(--palette-black-40), 0 4px 6px -2px var(--palette-black-30);
   --shadow-card: 0 1px 3px var(--palette-black-30);
+  --data-ink: var(--palette-white);
   --data-track: var(--palette-slate-10);
   --sleep-deep: var(--palette-indigo-400);
   --sleep-light: var(--palette-sky-400);
