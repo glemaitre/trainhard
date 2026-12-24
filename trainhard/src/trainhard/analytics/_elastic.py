@@ -16,19 +16,25 @@ import pandas as pd
 
 from trainhard.analytics._align import MIN_ALIGN_SCORE, _as_1d
 
+#: Dimensionless weight for the squared normalized duration-deviation penalty.
 DURATION_LAMBDA: float = 0.35
+#: Dimensionless weight for boundary-edge scores in the Viterbi objective.
 EDGE_LAMBDA: float = 4.0
+#: Minimum boundary-edge scoring window in seconds; the grid size can increase it.
 EDGE_S: int = 30
-# Edge scores measure how much better a boundary explains its two sides, so a
-# deep dropout beside a spike scores arbitrarily high even when neither side is
-# near the target. Saturating keeps the term monotone near a boundary without
-# letting 30 s of data outweigh the whole body fit.
+#: Dimensionless saturation scale that limits each boundary-edge contribution.
 EDGE_SATURATION: float = 12.0
+#: Default Viterbi time-grid spacing in seconds.
 GRID_S: int = 10
+#: Maximum allowed duration half-width for each block in seconds.
 MAX_SLACK_S: int = 480
+#: Minimum allowed duration half-width for each block in seconds.
 MIN_SLACK_S: int = 120
+#: Dimensionless fraction of median absolute target power used for emission scale.
 SIGMA_FRAC: float = 0.08
+#: Default fraction of prescribed duration used as the slack half-width.
 SLACK_FRAC: float = 0.25
+#: Default centered rolling-mean window applied to observed power in seconds.
 SMOOTH_S: int = 60
 _NEG: float = -1e30
 _VAR_EPS: float = 1e-12
@@ -37,10 +43,32 @@ _MIN_TERMINAL_SAMPLES: int = 2
 
 @dataclass(frozen=True)
 class ElasticAlignment:
-    """Warped placement of prescribed segments inside an observed series.
+    """Store the duration-warped placement of prescribed segments.
 
-    ``unextended_bounds`` and ``unextended_score`` preserve the candidate before
-    the optional terminal decision so callers can select between aligners first.
+    Contain the offset, correlation, acceptance decision, and segment boundaries
+    produced by :func:`align_elastic_segments`. The unextended fields preserve
+    the candidate before the optional terminal decision.
+
+    Attributes
+    ----------
+    offset : int
+        Seconds from the observed-series origin to the first boundary. Zero when
+        no acceptable match is found.
+    score : float
+        Pearson correlation between the warped target and smoothed observed
+        power, dimensionless, or NaN when no placement can be scored.
+    matched : bool
+        Whether a finite score meets the requested minimum score.
+    bounds : numpy.ndarray
+        Integer segment-boundary times in seconds from the observed-series
+        origin, with one more edge than segments. The final bound can equal the
+        observed-series length. Empty when unmatched.
+    unextended_bounds : numpy.ndarray or None
+        Copy of ``bounds`` before the optional terminal extension, in seconds.
+        ``None`` when unmatched.
+    unextended_score : float or None
+        Dimensionless Pearson correlation before the optional terminal
+        extension. ``None`` when unmatched.
     """
 
     offset: int
@@ -66,28 +94,10 @@ def align_elastic_segments(
 ) -> ElasticAlignment:
     """Place ``targets`` in order with per-block duration slack.
 
-    Parameters
-    ----------
-    observed : array-like
-        1 Hz ride power (watts). Non-finite samples are ignored in a window.
-    durations : array-like of int
-        Prescribed length of each block in seconds.
-    targets : array-like of float
-        Prescribed watt level of each block. Non-finite targets are don't-care.
-    slack : float, optional
-        Fraction of each prescribed duration used as the half-width of the
-        allowed length band, before ``min_slack_s`` / ``max_slack_s`` clamps.
-    min_slack_s, max_slack_s : int, optional
-        Absolute clamps on the duration half-width, in seconds.
-    smooth_s : int, optional
-        Centered rolling-mean window applied to ``observed`` before scoring.
-    grid_s : int, optional
-        Viterbi time step in seconds.
-    sigma : float, optional
-        Gaussian emission scale in watts. Default is 8% of the median target.
-    min_score : float, optional
-        Minimum Pearson *r* between the warped piecewise target and smoothed
-        power. Below this, ``matched`` is False.
+    Use a left-to-right Viterbi search to stretch or shrink each block within
+    its allowed duration band. Score candidate placements by Gaussian emissions,
+    duration penalties, and boundary-edge evidence, then report the Pearson
+    correlation of the best warped target.
 
     After a matched Viterbi fit, the final bound alone can move to the exact
     recording end, capped by the last segment's existing slack band. Raw samples
@@ -101,14 +111,41 @@ def align_elastic_segments(
     the extended Pearson is below ``min_score``, the original matched fit is
     retained. Internal bounds always remain on the Viterbi grid.
 
+    Parameters
+    ----------
+    observed : array-like
+        1 Hz ride power (watts). Non-finite samples are ignored in a window.
+    durations : array-like of int
+        Prescribed length of each block in seconds.
+    targets : array-like of float
+        Prescribed watt level of each block. Non-finite targets are don't-care.
+    slack : float, optional
+        Dimensionless fraction of each prescribed duration used as the half-width
+        of the allowed length band before the absolute clamps. Default is 0.25.
+    min_slack_s : int, optional
+        Minimum duration half-width in seconds. Default is 120.
+    max_slack_s : int, optional
+        Maximum duration half-width in seconds. Default is 480.
+    smooth_s : int, optional
+        Centered rolling-mean window applied to ``observed`` before scoring, in
+        seconds. Default is 60.
+    grid_s : int, optional
+        Viterbi time-grid spacing in seconds. Non-positive values return an
+        unmatched result. Default is 10.
+    sigma : float, optional
+        Gaussian emission scale in watts. By default, use the greater of 20 W
+        and 8% of the median absolute finite target.
+    min_score : float, optional
+        Minimum dimensionless Pearson correlation between the warped target and
+        smoothed power. Below this, ``matched`` is False. Default is 0.4.
+
     Returns
     -------
     ElasticAlignment
-        ``bounds`` has one more edge than there are segments (seconds from the
-        start of ``observed``). The final bound can equal ``observed.size``
-        exactly, including for a ragged recording. ``unextended_bounds`` and
-        ``unextended_score`` contain the candidate before that terminal decision.
-        Empty when unmatched.
+        Offset, score, acceptance decision, segment boundaries, and the candidate
+        before terminal extension. ``bounds`` contains seconds from the start of
+        ``observed`` and is empty when unmatched; the final bound can equal
+        ``observed.size``. The unextended fields are ``None`` when unmatched.
 
     Examples
     --------

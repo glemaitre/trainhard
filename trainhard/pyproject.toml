@@ -53,6 +53,30 @@ include = [
     "/VERSION.txt",
 ]
 
+[tool.numpydoc_validation]
+checks = [
+    "GL08",
+    "SS01",
+    "SS02",
+    "SS03",
+    "SS05",
+    "ES01",
+    "PR01",
+    "PR02",
+    "PR03",
+    "PR07",
+    "PR08",
+    "PR09",
+    "PR10",
+    "RT01",
+    "RT02",
+    "RT03",
+    "RT04",
+]
+# Exclude private objects, but validate public objects in private modules.
+exclude = ['(?:^|\.)_[A-Za-z0-9_]*$']
+exclude_files = ['(^|/)tests?/']
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]

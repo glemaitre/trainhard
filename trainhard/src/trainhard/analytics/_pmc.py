@@ -15,13 +15,33 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-# Defaults match TrainingPeaks' Performance Manager.
-CTL_TAU_DEFAULT = 42  # days — "fitness" time constant
-ATL_TAU_DEFAULT = 7  # days — "fatigue" time constant
+#: Default chronic training-load (fitness) EWMA time constant in days.
+CTL_TAU_DEFAULT = 42
+#: Default acute training-load (fatigue) EWMA time constant in days.
+ATL_TAU_DEFAULT = 7
 
 
 @dataclass
 class PmcPoint:
+    """Store Performance Manager Chart values for one calendar day.
+
+    Contain the day's training stress and the exponentially weighted fitness,
+    fatigue, and form values after applying that day's training stress.
+
+    Attributes
+    ----------
+    day : datetime.date
+        Calendar day represented by the point.
+    tss : float
+        Training stress score assigned to the day; missing input days use zero.
+    ctl : float
+        Chronic training load, or fitness, in TSS units after the daily update.
+    atl : float
+        Acute training load, or fatigue, in TSS units after the daily update.
+    tsb : float
+        Training stress balance, or form, in TSS units; equal to ``ctl - atl``.
+    """
+
     day: date
     tss: float
     ctl: float
@@ -51,19 +71,33 @@ def compute_pmc(
 
     Parameters
     ----------
-    daily_tss : dict of date to float
-        Training stress per calendar day. Missing days are treated as rest.
-    start, end : date
-        Inclusive window. ``start > end`` returns an empty list.
-    initial_ctl, initial_atl : float, default 0.0
-        EWMA seeds on the morning of ``start``.
-    tau_ctl, tau_atl : int, default 42 and 7
-        Time constants in days. Must be positive.
+    daily_tss : dict[date, float]
+        Training stress score per calendar day. Missing days are rest days.
+    start : datetime.date
+        First calendar day in the inclusive output window.
+    end : datetime.date
+        Last calendar day in the inclusive output window. If ``start > end``,
+        return an empty list.
+    initial_ctl : float, optional
+        Chronic training load in TSS units on the morning of ``start``. Default
+        is 0.0.
+    initial_atl : float, optional
+        Acute training load in TSS units on the morning of ``start``. Default is
+        0.0.
+    tau_ctl : int, optional
+        Positive chronic-load time constant in days. Default is 42.
+    tau_atl : int, optional
+        Positive acute-load time constant in days. Default is 7.
 
     Returns
     -------
     list of PmcPoint
         One point per day with ``tss``, ``ctl``, ``atl``, and ``tsb``.
+
+    Raises
+    ------
+    ValueError
+        If ``tau_ctl`` or ``tau_atl`` is not positive and ``start <= end``.
 
     Examples
     --------

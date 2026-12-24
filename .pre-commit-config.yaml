@@ -29,6 +29,12 @@ repos:
         args: [--fix]
       - id: ruff-format
 
+  - repo: https://github.com/numpy/numpydoc
+    rev: v1.11.0
+    hooks:
+      - id: numpydoc-validation
+        files: ^trainhard/src/.*\.py$
+
   - repo: local
     hooks:
       - id: prettier

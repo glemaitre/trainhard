@@ -18,9 +18,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-# Durations covered (in seconds). Sprint → tempo/FTP windows + the long-tail
-# and 30-second-resolution 3–7 min points used by the Pinot & Grappe (2014) MAP
-# regression. Changing this set is a breaking change for stored histograms.
+#: Fixed rolling-window durations in seconds, from 1 second through 4 hours.
+#: Changing this tuple invalidates every stored power and heart-rate histogram.
 DURATIONS_S: tuple[int, ...] = (
     1,
     5,
@@ -49,17 +48,38 @@ DURATIONS_S: tuple[int, ...] = (
     14400,
 )
 
-# Histogram: 200 bins of 10 W, spanning 0–2000 W.
+#: Power histogram bin width in watts. Changing it invalidates stored histograms.
 BIN_WIDTH_W: int = 10
+#: Upper power histogram edge in watts. Changing it invalidates stored histograms.
 BIN_MAX_W: int = 2000
+#: Power histogram edges in watts. Changing them invalidates stored histograms.
 BIN_EDGES: np.ndarray = np.arange(0, BIN_MAX_W + BIN_WIDTH_W, BIN_WIDTH_W, dtype=np.int64)
-# Centre of each bin, used to derive percentile values from cumulative counts.
+#: Power histogram bin centres in watts, used to estimate percentile values.
 BIN_CENTERS: np.ndarray = (BIN_EDGES[:-1] + BIN_EDGES[1:]) / 2.0
-NBINS: int = len(BIN_EDGES) - 1  # == 200
+#: Number of power histogram bins. Changing it invalidates stored histograms.
+NBINS: int = len(BIN_EDGES) - 1
 
 
 @dataclass
 class PowerCurvePoint:
+    """Store the power-curve statistics for one duration.
+
+    Contain the peak rolling-mean power and the distribution of all rolling
+    means for a single window length.
+
+    Attributes
+    ----------
+    duration_s : int
+        Rolling-window duration in seconds.
+    max_power : float
+        Maximum rolling-mean power in watts, capped to preserve monotonicity
+        across ascending durations.
+    samples_count : int
+        Number of rolling-mean windows contributing to the point.
+    histogram : list[int]
+        Counts in the fixed power bins, with one count per bin.
+    """
+
     duration_s: int
     max_power: float
     samples_count: int
@@ -69,10 +89,30 @@ class PowerCurvePoint:
 def hampel_filter(values: np.ndarray, *, window: int = 7, k: float = 5.0) -> np.ndarray:
     """Replace samples that deviate far from a local median with that median.
 
-    Standard Hampel identifier — robust to isolated power-meter spikes while
-    preserving legitimate efforts. ``window`` is the symmetric rolling window;
-    ``k`` is the threshold in MAD units (≈σ for normal data). With k=5 a
-    legitimate sprint stays intact; only obvious 1–3 s spikes get clipped.
+    Apply the standard Hampel identifier to limit isolated power-meter spikes
+    while preserving legitimate efforts. The threshold is ``k`` median absolute
+    deviations (MAD), scaled by 1.4826 to approximate standard deviations for
+    normal data. Missing input samples remain NaN.
+
+    Parameters
+    ----------
+    values : numpy.ndarray
+        One-dimensional power samples in watts, normally at 1 Hz.
+    window : int, optional
+        Symmetric centered rolling-window length in samples. Default is 7.
+    k : float, optional
+        Dimensionless MAD threshold. Default is 5.0.
+
+    Returns
+    -------
+    numpy.ndarray
+        Float array with the same shape as ``values``; identified outliers are
+        replaced by their local median.
+
+    Examples
+    --------
+    >>> hampel_filter(np.array([100.0, 100.0, 100.0])).tolist()
+    [100.0, 100.0, 100.0]
     """
     if values.size == 0:
         return values
@@ -105,6 +145,34 @@ def build_1hz_power_series(
     When ``despike`` is True (default), an in-ride Hampel filter clips
     isolated sensor spikes (e.g. one or two samples reading thousands of W in
     an otherwise normal section). Set False to keep the raw series.
+
+    Parameters
+    ----------
+    records : list[dict[str, Any]]
+        Per-record dictionaries with ``timestamp`` and ``power`` in watts.
+    start_time : datetime or None
+        Zero point for the output series. ``None`` produces an empty array.
+    despike : bool, optional
+        Whether to apply the Hampel filter after filling gaps. Default is True.
+    fill_value : float or None, optional
+        Power in watts used to fill every remaining gap. Default is 0.0; ``None``
+        leaves unresolved gaps as NaN.
+    gap_fill_s : int, optional
+        Maximum number of missing seconds to forward-fill before applying
+        ``fill_value``. Default is 0, which disables forward-filling.
+
+    Returns
+    -------
+    numpy.ndarray
+        One-dimensional float array with one power value in watts per second.
+        Empty when no usable timestamped power samples exist.
+
+    Examples
+    --------
+    >>> start = datetime(2026, 1, 1)
+    >>> records = [{"timestamp": start, "power": 200}]
+    >>> build_1hz_power_series(records, start, despike=False).tolist()
+    [200.0]
     """
     if not records or start_time is None:
         return np.array([], dtype=np.float64)
@@ -147,14 +215,28 @@ def build_1hz_power_series(
 
 
 def enforce_monotonic_decreasing(values: list[float]) -> list[float]:
-    """Given values aligned with ASCENDING duration, ensure each is <= the
-    previous one.
+    """Cap each value at the preceding value in ascending-duration order.
 
-    A power-duration curve is mathematically non-increasing in `t`: the max
-    mean power over `t+1` seconds cannot exceed the max over `t` seconds (the
-    shorter window is contained in the longer one). Any violation in the
-    measured curve is a data artefact — usually a residual sensor spike — and
-    is clipped to the previous (shorter-duration) value.
+    A power-duration curve is mathematically non-increasing in ``t``: the maximum
+    mean power over ``t+1`` seconds cannot exceed the maximum over ``t`` seconds.
+    Clip any violation, usually caused by a residual sensor artifact, to the
+    preceding shorter-duration value. The input list is not modified.
+
+    Parameters
+    ----------
+    values : list[float]
+        Curve values ordered by ascending duration, typically power in watts or
+        heart rate in bpm.
+
+    Returns
+    -------
+    list[float]
+        New list in which each value is less than or equal to its predecessor.
+
+    Examples
+    --------
+    >>> enforce_monotonic_decreasing([300.0, 280.0, 290.0])
+    [300.0, 280.0, 280.0]
     """
     if not values:
         return list(values)
@@ -177,10 +259,11 @@ def compute_power_curve(
 
     Parameters
     ----------
-    power_1hz : ndarray
-        Contiguous 1 Hz power samples, typically from :func:`build_1hz_power_series`.
+    power_1hz : numpy.ndarray
+        Contiguous 1 Hz power samples in watts, typically from
+        :func:`build_1hz_power_series`.
     durations : tuple of int, optional
-        Window lengths in seconds. Defaults to :data:`DURATIONS_S`.
+        Window lengths in seconds. Default is :data:`DURATIONS_S`.
 
     Returns
     -------
@@ -222,7 +305,27 @@ def compute_power_curve(
 
 
 def has_power_data(records: list[dict[str, Any]]) -> bool:
-    """Return True if at least one record has a numeric power value."""
+    """Return whether any record contains a numeric power value.
+
+    Convert each non-missing ``power`` value to float and stop at the first
+    successful conversion. This check does not require a timestamp or a finite
+    value.
+
+    Parameters
+    ----------
+    records : list[dict[str, Any]]
+        Per-record dictionaries from a parsed workout file.
+
+    Returns
+    -------
+    bool
+        ``True`` when at least one ``power`` value can be converted to float.
+
+    Examples
+    --------
+    >>> has_power_data([{"power": "200"}, {"power": None}])
+    True
+    """
     for r in records:
         p = r.get("power")
         if p is None:
@@ -238,6 +341,7 @@ def has_power_data(records: list[dict[str, Any]]) -> bool:
 # ---- Aggregation ----------------------------------------------------------
 
 
+#: Minimum number of rides required to compute a duration's Tukey outlier fence.
 MIN_RIDES_FOR_FENCE: int = 4
 
 
@@ -246,16 +350,36 @@ def outlier_fences(
     *,
     iqr_k: float = 1.5,
 ) -> dict[int, float]:
-    """Per-duration Tukey upper fence (``Q3 + iqr_k * IQR``) on ride peaks.
+    """Compute per-duration Tukey upper fences for ride peaks.
 
-    ``rows`` is ``(duration_s, max_power)`` over the athlete's *whole* history.
-    Durations backed by fewer than :data:`MIN_RIDES_FOR_FENCE` rides get no
-    fence — too little data to tell a sensor spike from a good day.
+    Calculate ``Q3 + iqr_k * IQR`` from ``(duration_s, max_power)`` rows over the
+    athlete's whole history. Durations backed by fewer than
+    :data:`MIN_RIDES_FOR_FENCE` rides get no fence because too little data is
+    available to distinguish a sensor spike from a good day.
 
-    The fence has to come from the full history rather than from the rides
-    inside a requested window. A window-local fence classifies the same ride
-    differently depending on what else the window contains, which lets a long
-    window report a *lower* peak than a shorter window nested inside it.
+    Compute the fence from full history rather than a requested window. A
+    window-local fence classifies the same ride differently depending on what
+    else the window contains, which can let a long window report a lower peak
+    than a shorter window nested inside it.
+
+    Parameters
+    ----------
+    rows : list[tuple[int, float]]
+        ``(duration_s, max_power)`` pairs in seconds and watts.
+    iqr_k : float, optional
+        Dimensionless multiplier applied to the interquartile range. Default is
+        1.5.
+
+    Returns
+    -------
+    dict[int, float]
+        Mapping from duration in seconds to upper power fence in watts.
+        Durations with too few rows are omitted.
+
+    Examples
+    --------
+    >>> outlier_fences([(60, 100.0), (60, 200.0), (60, 300.0), (60, 400.0)])
+    {60: 550.0}
     """
     by_dur: dict[int, list[float]] = {}
     for duration_s, max_power in rows:
@@ -276,18 +400,41 @@ def aggregate_histograms(
     fences: dict[int, float] | None = None,
     n_bins: int = NBINS,
 ) -> tuple[dict[int, dict[str, Any]], dict[int, int]]:
-    """Combine per-ride curves into a per-duration aggregate.
+    """Combine per-ride curves into per-duration aggregates.
 
-    ``rows`` is an iterable of ``(duration_s, histogram, max_power, samples,
-    day)`` tuples. Bin counts sum across rows; ``max_power`` is the
-    max-of-maxes and ``best_day`` the day of the ride that holds it.
+    Sum histogram bin counts across rows, select the maximum of the ride peaks,
+    and record the day of the ride that holds it. When ``fences`` comes from
+    :func:`outlier_fences`, drop a ride entirely for a duration when its peak
+    exceeds that duration's fence; its histogram does not contribute either.
+    Pass ``None`` to keep every ride.
 
-    ``fences`` comes from :func:`outlier_fences`. A ride whose peak exceeds its
-    duration's fence is dropped *entirely* for that duration (its histogram
-    does not contribute either), which guards the peak and percentile bands
-    against sensor spikes. Pass ``None`` to keep every ride.
+    Parameters
+    ----------
+    rows : list[tuple[int, list[int], float, int, date]]
+        ``(duration_s, histogram, max_power, samples_count, day)`` tuples.
+        Duration is in seconds, power is in watts, and sample and histogram
+        values are counts.
+    fences : dict[int, float] or None, optional
+        Mapping from duration in seconds to exclusive upper power fence in
+        watts. Default is None, which disables outlier exclusion.
+    n_bins : int, optional
+        Number of bins in each output histogram. Default is :data:`NBINS`.
 
-    Returns ``(aggregate, outliers_per_duration)``.
+    Returns
+    -------
+    tuple[dict[int, dict[str, Any]], dict[int, int]]
+        ``(aggregate, outliers_per_duration)``. Aggregate entries contain
+        ``histogram``, ``max_power``, ``best_day``, ``samples_count``, and
+        ``ride_count``; the second dictionary contains excluded-row counts by
+        duration in seconds.
+
+    Examples
+    --------
+    >>> aggregate, excluded = aggregate_histograms(
+    ...     [(60, [1, 2], 250.0, 60, date(2026, 1, 1))], n_bins=2
+    ... )
+    >>> excluded
+    {60: 0}
     """
     by_dur: dict[int, list[tuple[list[int], float, int, date]]] = {}
     for duration_s, hist, max_power, samples, day in rows:
@@ -333,8 +480,35 @@ def percentiles_from_hist(
 ) -> list[float | None]:
     """Estimate percentiles from a binned histogram using bin centres.
 
-    Resolution is one bin. Power curves default to watt bins; callers can
-    pass HR (or other) centres when aggregating a different quantity.
+    Find the first bin whose cumulative count reaches each quantile times the
+    total count. Resolution is one bin. Power curves default to watt centres;
+    callers can pass heart-rate or other centres for a different quantity.
+
+    Parameters
+    ----------
+    hist : list[int]
+        Histogram bin counts.
+    quantiles : tuple[float, ...]
+        Dimensionless quantiles, normally between 0 and 1 inclusive.
+    centers : numpy.ndarray or None, optional
+        Bin-centre values in the measured units. Default is the power
+        :data:`BIN_CENTERS` array in watts.
+    n_bins : int or None, optional
+        Number of bins used to clamp the selected index. Default is the power
+        :data:`NBINS` value.
+
+    Returns
+    -------
+    list[float or None]
+        Estimated percentile for each quantile in the units of ``centers``.
+        Every result is ``None`` when the histogram has zero total count.
+
+    Examples
+    --------
+    >>> percentiles_from_hist(
+    ...     [0, 5, 5], (0.5, 0.9), centers=np.array([5.0, 15.0, 25.0]), n_bins=3
+    ... )
+    [15.0, 25.0]
     """
     bin_centers = BIN_CENTERS if centers is None else centers
     bins = NBINS if n_bins is None else n_bins
@@ -355,34 +529,80 @@ def percentiles_from_hist(
 # ---- MAP estimation (Pinot & Grappe, J Sci Cycling 2014) ----------------
 
 
-# Fit window: 10 min to 4 h on the log-linear PO/Logt relationship is where the
-# aerobic metabolism dominates per the paper. Candidates 3-7 min cover the
-# typical TMAP range — the first record PO that re-enters the ±2-SD band of
-# the fit, scanning from short to long, is MAP.
+#: Minimum duration in seconds for points used in the MAP regression.
 MAP_FIT_MIN_S: int = 600
+#: Maximum duration in seconds for points used in the MAP regression.
 MAP_FIT_MAX_S: int = 14400
+#: Minimum candidate duration in seconds for maximal aerobic power.
 MAP_CANDIDATE_MIN_S: int = 180
+#: Maximum candidate duration in seconds for maximal aerobic power.
 MAP_CANDIDATE_MAX_S: int = 420
 
 
 @dataclass
 class MapCandidate:
+    """Store one candidate point's relation to the MAP regression band.
+
+    Classify a record-power point as above, within, or below the regression's
+    plus-or-minus two-residual-standard-deviation band.
+
+    Attributes
+    ----------
+    duration_s : int
+        Candidate rolling-window duration in seconds.
+    max_power : float
+        Candidate maximum rolling-mean power in watts.
+    status : str
+        Band classification: ``"above"``, ``"in_band"``, or ``"below"``.
+    """
+
     duration_s: int
     max_power: float
-    # "above"   = sits over the upper 2-SD band (anaerobic-dominated)
-    # "in_band" = within ±2 SD of the regression
-    # "below"   = under the lower band (rare; usually missing data)
     status: str
 
 
 @dataclass
 class MapEstimate:
-    # Regression PO = a * ln(t_min) + b
+    """Store a maximal aerobic power regression and its candidate points.
+
+    Contain the fitted log-linear power-duration relationship, the candidates
+    examined for the first in-band point, and the resulting MAP estimate.
+
+    Attributes
+    ----------
+    slope : float
+        Regression slope in watts per natural-logarithm unit of duration in
+        minutes for ``PO = slope * ln(t_min) + intercept``.
+    intercept : float
+        Regression intercept in watts.
+    r_squared : float
+        Dimensionless coefficient of determination for the fit.
+    residual_sd : float
+        Residual standard deviation in watts; the band is plus or minus twice
+        this value around the regression line.
+    fit_points : list[tuple[int, float]]
+        Sorted ``(duration_s, max_power)`` pairs used in the regression, in
+        seconds and watts.
+    candidates : list[MapCandidate]
+        Sorted candidate points and their regression-band classifications.
+    map_power : float or None
+        Power of the first in-band candidate in watts, or ``None`` when no
+        candidate is in band.
+    map_duration_s : int or None
+        Duration of the first in-band candidate in seconds, or ``None``.
+    fit_min_s : int
+        Inclusive minimum regression duration in seconds.
+    fit_max_s : int
+        Inclusive maximum regression duration in seconds.
+    candidate_min_s : int
+        Inclusive minimum candidate duration in seconds.
+    candidate_max_s : int
+        Inclusive maximum candidate duration in seconds.
+    """
+
     slope: float
     intercept: float
     r_squared: float
-    # Residual standard deviation of the regression. The "confidence band"
-    # in the paper is ±2 * residual_sd around the regression line.
     residual_sd: float
     fit_points: list[tuple[int, float]]
     candidates: list[MapCandidate]
@@ -402,14 +622,37 @@ def compute_map(
     candidate_min_s: int = MAP_CANDIDATE_MIN_S,
     candidate_max_s: int = MAP_CANDIDATE_MAX_S,
 ) -> MapEstimate | None:
-    """Estimate Maximal Aerobic Power per Pinot & Grappe (2014).
+    """Estimate maximal aerobic power with the Pinot and Grappe (2014) method.
 
-    Fits ``PO = a * ln(t_min) + b`` on points whose duration falls inside
-    ``[fit_min_s, fit_max_s]``, then walks candidates in
-    ``[candidate_min_s, candidate_max_s]`` from short to long. The first
-    candidate whose max_power lands within ±2 * residual_sd of the regression
-    is MAP (y) and TMAP (x). Returns ``None`` if fewer than 3 fit-window
-    points are available.
+    Fit ``PO = a * ln(t_min) + b`` to positive points whose durations fall inside
+    ``[fit_min_s, fit_max_s]``. Walk positive candidates in
+    ``[candidate_min_s, candidate_max_s]`` from short to long and select the
+    first whose power lands within plus or minus two residual standard
+    deviations of the regression. Its power is MAP and its duration is TMAP.
+
+    Parameters
+    ----------
+    points : list[tuple[int, float]]
+        ``(duration_s, max_power)`` record-power pairs in seconds and watts.
+    fit_min_s : int, optional
+        Inclusive minimum regression duration in seconds. Default is 600.
+    fit_max_s : int, optional
+        Inclusive maximum regression duration in seconds. Default is 14400.
+    candidate_min_s : int, optional
+        Inclusive minimum MAP-candidate duration in seconds. Default is 180.
+    candidate_max_s : int, optional
+        Inclusive maximum MAP-candidate duration in seconds. Default is 420.
+
+    Returns
+    -------
+    MapEstimate or None
+        Regression, classified candidates, and the first in-band MAP candidate.
+        ``None`` when fewer than three positive fit-window points are available.
+
+    Examples
+    --------
+    >>> compute_map([(600, 300.0), (1200, 250.0)]) is None
+    True
     """
     fit_pts = sorted(
         [(d, p) for d, p in points if fit_min_s <= d <= fit_max_s and p > 0],
@@ -478,18 +721,30 @@ def compute_map(
 # ---- FTP estimation -----------------------------------------------------
 
 
-# 3–20 min fitting window for the critical-power models. The lower bound
-# excludes anaerobic-dominated efforts; the upper bound stays short enough
-# that record-power data is dense and reliable.
+#: Minimum duration in seconds for points used to fit critical-power models.
 FTP_FIT_MIN_S: int = 180
+#: Maximum duration in seconds for points used to fit critical-power models.
 FTP_FIT_MAX_S: int = 1200
-# CP → FTP conversion factor. The literature reports CP ≈ 1.04 · FTP, so
-# FTP ≈ 0.96 · CP (see Karsten et al., Sports Med 2021).
+#: Dimensionless critical-power-to-FTP conversion factor, multiplying CP by 0.96.
 CP_TO_FTP_RATIO: float = 0.96
 
 
 @dataclass
 class CpTwoParam:
+    """Store a two-parameter critical-power model fit.
+
+    Contain the linear model ``P = W' / t + CP`` and its goodness of fit.
+
+    Attributes
+    ----------
+    cp : float
+        Critical power asymptote in watts.
+    w_prime_j : float
+        Anaerobic work capacity, W prime, in joules.
+    r_squared : float
+        Dimensionless coefficient of determination for the linear fit.
+    """
+
     cp: float
     w_prime_j: float
     r_squared: float
@@ -497,6 +752,23 @@ class CpTwoParam:
 
 @dataclass
 class CpThreeParam:
+    """Store a three-parameter Morton critical-power model fit.
+
+    Contain the hyperbolic model ``P = W' / (t - k) + CP`` and its goodness of
+    fit.
+
+    Attributes
+    ----------
+    cp : float
+        Critical power asymptote in watts.
+    w_prime_j : float
+        Anaerobic work capacity, W prime, in joules.
+    k_s : float
+        Negative time parameter in seconds.
+    r_squared : float
+        Dimensionless coefficient of determination for the selected fit.
+    """
+
     cp: float
     w_prime_j: float
     k_s: float
@@ -505,16 +777,40 @@ class CpThreeParam:
 
 @dataclass
 class FtpEstimate:
-    # Input record powers used to fit the CP models (3–20 min window).
+    """Store four functional threshold power estimates and their inputs.
+
+    Contain the 20-minute, 60-minute, two-parameter CP, and three-parameter CP
+    methods. Unavailable methods are represented by ``None``.
+
+    Attributes
+    ----------
+    fit_points : list[tuple[int, float]]
+        Sorted ``(duration_s, max_power)`` pairs used to fit the CP models, in
+        seconds and watts.
+    ftp_20min : float or None
+        Twenty-minute record power multiplied by 0.95, in watts.
+    ftp_60min : float or None
+        Direct 60-minute record power in watts.
+    cp2 : CpTwoParam or None
+        Two-parameter critical-power fit, or ``None`` when it cannot be fit.
+    ftp_cp2 : float or None
+        Two-parameter critical power multiplied by 0.96, in watts.
+    cp3 : CpThreeParam or None
+        Three-parameter Morton critical-power fit, or ``None`` when it cannot
+        be fit.
+    ftp_cp3 : float or None
+        Three-parameter critical power multiplied by 0.96, in watts.
+    fit_min_s : int
+        Inclusive minimum CP-fit duration in seconds.
+    fit_max_s : int
+        Inclusive maximum CP-fit duration in seconds.
+    """
+
     fit_points: list[tuple[int, float]]
-    # Method 1: P_20min × 0.95 (the classic Allen/Coggan field test).
     ftp_20min: float | None
-    # Method 2: direct 60-min record power.
     ftp_60min: float | None
-    # Method 3: 2-parameter linear CP model.
     cp2: CpTwoParam | None
     ftp_cp2: float | None
-    # Method 4: 3-parameter Morton hyperbolic CP model.
     cp3: CpThreeParam | None
     ftp_cp3: float | None
     fit_min_s: int
@@ -558,6 +854,20 @@ def _fit_cp_three_param(
         return None
 
     def fit_at_k(k: float) -> tuple[float, float, float, float]:
+        """Evaluate the linear critical-power fit at one time parameter.
+
+        Fit power against the reciprocal of ``durations - k`` by least squares.
+
+        Parameters
+        ----------
+        k : float
+            Negative Morton time parameter in seconds.
+
+        Returns
+        -------
+        tuple[float, float, float, float]
+            W prime in joules, CP in watts, residual sum of squares, and ``k``.
+        """
         denom = durations - k
         x = 1.0 / denom
         slope, intercept = np.polyfit(x, powers, 1)
@@ -597,18 +907,34 @@ def compute_ftp(
     fit_min_s: int = FTP_FIT_MIN_S,
     fit_max_s: int = FTP_FIT_MAX_S,
 ) -> FtpEstimate:
-    """Estimate FTP using four methods from a power-duration record.
+    """Estimate functional threshold power using four methods.
 
-    Methods:
-      1. ``20-min × 0.95``   — classic Allen/Coggan field test proxy.
-      2. ``60-min direct``   — the textbook definition of FTP.
-      3. ``CP (2-param)``    — linear regression P = W'/t + CP on 3-20 min,
-         FTP = 0.96 · CP.
-      4. ``CP (3-param)``    — Morton P = W'/(t-k) + CP on 3-20 min, fitted
-         by k-grid + linear LSQ. FTP = 0.96 · CP.
+    Compute the classic 20-minute power times 0.95, direct 60-minute power, a
+    two-parameter linear critical-power fit ``P = W' / t + CP``, and a
+    three-parameter Morton fit ``P = W' / (t - k) + CP``. Both CP estimates are
+    multiplied by 0.96 to obtain FTP. Missing inputs yield ``None`` for that
+    method while the others still run.
 
-    Missing inputs (e.g. no 60-min record) simply yield ``None`` for that
-    method; the others still run.
+    Parameters
+    ----------
+    points : list[tuple[int, float]]
+        ``(duration_s, max_power)`` record-power pairs in seconds and watts.
+        Non-positive powers are ignored and later duplicate durations replace
+        earlier ones.
+    fit_min_s : int, optional
+        Inclusive minimum duration in seconds for both CP fits. Default is 180.
+    fit_max_s : int, optional
+        Inclusive maximum duration in seconds for both CP fits. Default is 1200.
+
+    Returns
+    -------
+    FtpEstimate
+        All four FTP estimates, the available CP fits, and the CP-fit inputs.
+
+    Examples
+    --------
+    >>> compute_ftp([(1200, 200.0)]).ftp_20min
+    190.0
     """
     by_duration = {int(d): float(p) for d, p in points if p > 0}
 

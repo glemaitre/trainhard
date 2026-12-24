@@ -14,6 +14,7 @@ from typing import Any
 
 from trainhard.io._fit import ParsedFit, decompress_if_gzip
 
+#: Mean Earth radius in metres, used for haversine distance between GPS fixes.
 EARTH_RADIUS_M = 6_371_000.0
 
 # Elevation deltas below this are GPS noise rather than real climbing.
@@ -134,10 +135,35 @@ def _summarise(records: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def parse_gpx_full_from_bytes(data: bytes) -> ParsedFit:
-    """Parse GPX bytes (optionally gzip-compressed) into the ParsedFit shape.
+    """Parse GPX bytes into the common parsed-workout representation.
 
-    Distance and speed are derived from consecutive GPS fixes, since GPX stores
-    neither.
+    Convert track points to FIT-style record fields and derive cumulative
+    distance and instantaneous speed from consecutive GPS fixes because GPX
+    stores neither. Summarize elapsed time, distance, speed, heart rate, power,
+    cadence, ascent, and descent in the session dictionary. GPX has no lap
+    structure, so the returned laps list is empty.
+
+    Parameters
+    ----------
+    data : bytes
+        Raw or gzip-compressed GPX workout-file contents.
+
+    Returns
+    -------
+    ParsedFit
+        GPX session summary, an empty laps list, track-point records, and the
+        first valid track-point timestamp.
+
+    Raises
+    ------
+    ValueError
+        If the GPX document contains no track points.
+    xml.etree.ElementTree.ParseError
+        If the input is not well-formed XML.
+
+    Examples
+    --------
+    >>> parsed = parse_gpx_full_from_bytes(gpx_bytes)  # doctest: +SKIP
     """
     root = ET.fromstring(decompress_if_gzip(data))
 

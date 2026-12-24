@@ -1,6 +1,14 @@
 trainhard
 =========
 
+Version
+-------
+
+.. py:data:: trainhard.__version__
+
+   Package version string from installed metadata or the ``VERSION.txt``
+   fallback (``0.1.dev0`` in the source tree).
+
 Parsing
 -------
 

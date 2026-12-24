@@ -11,13 +11,46 @@ import pandas as pd
 
 from trainhard.analytics._align import GAP_FILL_S
 
+#: Minimum altitude increase in metres counted as ascent in window summaries.
 ASCENT_THRESHOLD_M: float = 1.0
+#: Minimum number of finite power samples required for normalized power, in seconds.
 NP_MIN_SAMPLES: int = 30
 
 
 @dataclass(frozen=True)
 class WindowSummary:
-    """Per-window ride stats aligned with a device lap row."""
+    """Store ride statistics for one prescribed time window.
+
+    Align finite 1 Hz channel summaries with a device lap or another requested
+    window. Missing channels are represented by ``None``.
+
+    Attributes
+    ----------
+    start_s : float
+        Inclusive window start in seconds from the series origin.
+    end_s : float
+        Exclusive window end in seconds from the series origin.
+    total_elapsed_time_s : float
+        Clipped window duration in seconds.
+    avg_power : float or None
+        Mean finite power in watts, or ``None`` when no finite samples exist.
+    max_power : float or None
+        Maximum finite power in watts, or ``None`` when no finite samples exist.
+    normalized_power : float or None
+        Coggan normalized power in watts, or ``None`` when it is undefined.
+    avg_heart_rate : float or None
+        Mean finite heart rate in beats per minute (bpm).
+    max_heart_rate : float or None
+        Maximum finite heart rate in bpm.
+    avg_cadence : float or None
+        Mean finite cadence in revolutions per minute (rpm).
+    total_distance_m : float or None
+        Change in cumulative distance across finite samples in metres.
+    avg_speed_mps : float or None
+        Distance change divided by window duration in metres per second.
+    total_ascent_m : float or None
+        Sum of altitude increases of at least one metre, in metres.
+    """
 
     start_s: float
     end_s: float
@@ -37,7 +70,33 @@ def build_1hz_distance_series(
     records: list[dict[str, Any]],
     start_time: datetime | None,
 ) -> np.ndarray:
-    """Contiguous 1 Hz cumulative distance (metres), or empty if none is usable."""
+    """Build a contiguous 1 Hz cumulative-distance series in metres.
+
+    Round timestamps to seconds from ``start_time``, keep the last finite
+    distance for duplicate seconds, and discard records before the start.
+    Forward-fill gaps for at most five seconds and leave longer gaps as NaN.
+
+    Parameters
+    ----------
+    records : list[dict[str, Any]]
+        Per-record dictionaries with ``timestamp`` and cumulative ``distance``
+        in metres.
+    start_time : datetime or None
+        Zero point for the output series. ``None`` produces an empty array.
+
+    Returns
+    -------
+    numpy.ndarray
+        One-dimensional float array of cumulative distance in metres per second;
+        unresolved gaps are NaN. Empty when no usable samples exist.
+
+    Examples
+    --------
+    >>> start = datetime(2026, 1, 1)
+    >>> records = [{"timestamp": start, "distance": 12.5}]
+    >>> build_1hz_distance_series(records, start).tolist()
+    [12.5]
+    """
     return _build_1hz_numeric(records, start_time, keys=("distance",))
 
 
@@ -45,7 +104,34 @@ def build_1hz_altitude_series(
     records: list[dict[str, Any]],
     start_time: datetime | None,
 ) -> np.ndarray:
-    """Contiguous 1 Hz altitude (metres), or empty if none is usable."""
+    """Build a contiguous 1 Hz altitude series in metres.
+
+    Read ``enhanced_altitude`` before the ``altitude`` fallback, round timestamps
+    to seconds from ``start_time``, and keep the last finite value for duplicate
+    seconds. Forward-fill gaps for at most five seconds and leave longer gaps as
+    NaN.
+
+    Parameters
+    ----------
+    records : list[dict[str, Any]]
+        Per-record dictionaries with ``timestamp`` and ``enhanced_altitude`` or
+        ``altitude`` in metres.
+    start_time : datetime or None
+        Zero point for the output series. ``None`` produces an empty array.
+
+    Returns
+    -------
+    numpy.ndarray
+        One-dimensional float array of altitude in metres per second; unresolved
+        gaps are NaN. Empty when no usable samples exist.
+
+    Examples
+    --------
+    >>> start = datetime(2026, 1, 1)
+    >>> records = [{"timestamp": start, "enhanced_altitude": 125.0}]
+    >>> build_1hz_altitude_series(records, start).tolist()
+    [125.0]
+    """
     return _build_1hz_numeric(records, start_time, keys=("enhanced_altitude", "altitude"))
 
 
@@ -63,22 +149,35 @@ def summarize_windows(
     Windows are clipped to the longest provided series. Empty clips are skipped.
     Missing channels stay ``None``. Normalized power follows Coggan: a 30 s
     rolling mean, then the 4th-power mean of that series. It is undefined when
-    the window has fewer than 30 finite power samples.
+    the window has fewer than 30 finite power samples. All optional channels
+    treat non-finite samples as gaps, not zeros. Shorter channels are padded
+    with NaN to the longest provided series.
 
     Parameters
     ----------
     windows : array-like of shape (n, 2)
         Inclusive start and exclusive end, in seconds from the series origin.
-    power, hr, cadence, distance_m, altitude_m : array-like, optional
-        Parallel 1 Hz series. Non-finite samples are gaps, not zeros.
+    power : array-like, optional
+        Parallel 1 Hz power samples in watts.
+    hr : array-like, optional
+        Parallel 1 Hz heart-rate samples in beats per minute (bpm).
+    cadence : array-like, optional
+        Parallel 1 Hz cadence samples in revolutions per minute (rpm).
+    distance_m : array-like, optional
+        Parallel 1 Hz cumulative-distance samples in metres.
+    altitude_m : array-like, optional
+        Parallel 1 Hz altitude samples in metres.
 
     Returns
     -------
     list of WindowSummary
+        Statistics for each non-empty clipped window, in input order.
 
     Examples
     --------
-    >>> summarize_windows([(0, 4), (4, 8)], power=[100, 100, 200, 200, 50, 50, 50, 50])
+    >>> summaries = summarize_windows(
+    ...     [(0, 4), (4, 8)], power=[100, 100, 200, 200, 50, 50, 50, 50]
+    ... )
     """
     power_a = _optional_array(power)
     hr_a = _optional_array(hr)
@@ -205,7 +304,12 @@ def _nanmax(values: np.ndarray | None) -> float | None:
 
 
 def normalized_power(values: np.ndarray | None) -> float | None:
-    """Compute normalized power (Coggan): a 30 s rolling mean, then its 4th-power mean.
+    """Compute Coggan normalized power from 1 Hz power samples.
+
+    Apply a 30-second rolling mean and then the fourth-root of the mean fourth
+    power of the finite rolling means. A rolling window containing a non-finite
+    sample is excluded. At least 30 finite input samples are required, but gaps
+    can still leave no valid rolling window.
 
     Parameters
     ----------

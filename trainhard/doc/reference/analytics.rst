@@ -14,6 +14,12 @@ trainhard.analytics
    trainhard.analytics.build_1hz_distance_series
    trainhard.analytics.build_1hz_altitude_series
 
+.. py:data:: trainhard.analytics.GAP_FILL_S
+   :value: 5
+
+   Maximum number of missing seconds forward-filled in the public 1 Hz
+   heart-rate series.
+
 Power curve and thresholds
 --------------------------
 
@@ -24,10 +30,93 @@ Power curve and thresholds
    trainhard.analytics.compute_map
    trainhard.analytics.compute_ftp
    trainhard.analytics.PowerCurvePoint
+   trainhard.analytics.CpTwoParam
+   trainhard.analytics.CpThreeParam
+   trainhard.analytics.FtpEstimate
+   trainhard.analytics.MapCandidate
+   trainhard.analytics.MapEstimate
+   trainhard.analytics.hampel_filter
+   trainhard.analytics.has_power_data
+   trainhard.analytics.enforce_monotonic_decreasing
+   trainhard.analytics.outlier_fences
+   trainhard.analytics.aggregate_histograms
+   trainhard.analytics.percentiles_from_hist
 
 The module path
 :func:`trainhard.analytics.compute_power_curve <trainhard.compute_power_curve>`
 links to its canonical top-level page.
+
+.. py:data:: trainhard.analytics.DURATIONS_S
+
+   The 25 fixed rolling-window durations in seconds: 1, 5, 10, 20, 30, 60, 120,
+   180, 210, 240, 270, 300, 330, 360, 390, 420, 600, 1200, 1800, 2700, 3600,
+   5400, 7200, 10800, and 14400. Changing this tuple invalidates every stored
+   power and heart-rate histogram.
+
+.. py:data:: trainhard.analytics.BIN_WIDTH_W
+   :value: 10
+
+   Power histogram bin width in watts. Changing it invalidates stored histograms.
+
+.. py:data:: trainhard.analytics.BIN_MAX_W
+   :value: 2000
+
+   Upper power histogram edge in watts. Changing it invalidates stored histograms.
+
+.. py:data:: trainhard.analytics.BIN_EDGES
+
+   Integer power histogram edges in watts: 201 edges from 0 through 2010 in
+   10 W steps. Changing them invalidates stored histograms.
+
+.. py:data:: trainhard.analytics.BIN_CENTERS
+
+   The 200 power histogram bin centres in watts, from 5 through 2005 in 10 W
+   steps, derived from ``BIN_EDGES``.
+
+.. py:data:: trainhard.analytics.NBINS
+   :value: 200
+
+   Number of power histogram bins. Changing it invalidates stored histograms.
+
+.. py:data:: trainhard.analytics.MIN_RIDES_FOR_FENCE
+   :value: 4
+
+   Minimum number of rides required to compute a duration's Tukey outlier fence.
+
+.. py:data:: trainhard.analytics.MAP_FIT_MIN_S
+   :value: 600
+
+   Minimum duration in seconds for points used in the MAP regression.
+
+.. py:data:: trainhard.analytics.MAP_FIT_MAX_S
+   :value: 14400
+
+   Maximum duration in seconds for points used in the MAP regression.
+
+.. py:data:: trainhard.analytics.MAP_CANDIDATE_MIN_S
+   :value: 180
+
+   Minimum candidate duration in seconds for maximal aerobic power.
+
+.. py:data:: trainhard.analytics.MAP_CANDIDATE_MAX_S
+   :value: 420
+
+   Maximum candidate duration in seconds for maximal aerobic power.
+
+.. py:data:: trainhard.analytics.FTP_FIT_MIN_S
+   :value: 180
+
+   Minimum duration in seconds for points used to fit critical-power models.
+
+.. py:data:: trainhard.analytics.FTP_FIT_MAX_S
+   :value: 1200
+
+   Maximum duration in seconds for points used to fit critical-power models.
+
+.. py:data:: trainhard.analytics.CP_TO_FTP_RATIO
+   :value: 0.96
+
+   Dimensionless critical-power-to-FTP conversion factor.
 
 Heart-rate curve
 ----------------
@@ -37,10 +126,47 @@ Heart-rate curve
    :nosignatures:
 
    trainhard.analytics.HrCurvePoint
+   trainhard.analytics.has_hr_data
 
 The module path
 :func:`trainhard.analytics.compute_hr_curve <trainhard.compute_hr_curve>`
 links to its canonical top-level page.
+
+.. py:data:: trainhard.analytics.HR_MIN_BPM
+   :value: 40.0
+
+   Minimum accepted heart-rate sample in beats per minute (bpm).
+
+.. py:data:: trainhard.analytics.HR_MAX_BPM
+   :value: 230.0
+
+   Maximum accepted heart-rate sample in beats per minute (bpm).
+
+.. py:data:: trainhard.analytics.HR_BIN_WIDTH_BPM
+   :value: 1
+
+   Heart-rate histogram bin width in bpm. Changing it invalidates stored histograms.
+
+.. py:data:: trainhard.analytics.BIN_MAX_BPM
+   :value: 250
+
+   Upper heart-rate histogram edge in bpm. Changing it invalidates stored
+   histograms.
+
+.. py:data:: trainhard.analytics.HR_BIN_EDGES
+
+   Integer heart-rate histogram edges in bpm: 251 edges from 0 through 250 in
+   1 bpm steps. Changing them invalidates stored histograms.
+
+.. py:data:: trainhard.analytics.HR_BIN_CENTERS
+
+   The 250 heart-rate histogram bin centres in bpm, from 0.5 through 249.5 in
+   1 bpm steps, derived from ``HR_BIN_EDGES``.
+
+.. py:data:: trainhard.analytics.HR_NBINS
+   :value: 250
+
+   Number of heart-rate histogram bins. Changing it invalidates stored histograms.
 
 PMC
 ---
@@ -51,9 +177,18 @@ PMC
 
    trainhard.analytics.PmcPoint
 
-The module path
-:func:`trainhard.analytics.compute_pmc <trainhard.compute_pmc>`
+The module path :func:`trainhard.analytics.compute_pmc <trainhard.compute_pmc>`
 links to its canonical top-level page.
+
+.. py:data:: trainhard.analytics.CTL_TAU_DEFAULT
+   :value: 42
+
+   Default chronic training-load (fitness) EWMA time constant in days.
+
+.. py:data:: trainhard.analytics.ATL_TAU_DEFAULT
+   :value: 7
+
+   Default acute training-load (fatigue) EWMA time constant in days.
 
 Alignment
 ---------
@@ -71,6 +206,17 @@ The module paths
 :func:`trainhard.analytics.align_elastic_segments <trainhard.align_elastic_segments>`
 link to their canonical top-level pages.
 
+.. py:data:: trainhard.analytics.CADENCE_MAX_RPM
+   :value: 250.0
+
+   Maximum accepted cadence sample in revolutions per minute (rpm).
+
+.. py:data:: trainhard.analytics.MIN_ALIGN_SCORE
+   :value: 0.4
+
+   Default minimum dimensionless Pearson correlation accepted as a rigid
+   alignment match.
+
 Window summaries
 ----------------
 
@@ -84,3 +230,8 @@ Window summaries
 The module path
 :func:`trainhard.analytics.summarize_windows <trainhard.summarize_windows>`
 links to its canonical top-level page.
+
+.. py:data:: trainhard.analytics.ASCENT_THRESHOLD_M
+   :value: 1.0
+
+   Minimum altitude increase in metres counted as ascent in window summaries.
