@@ -82,5 +82,5 @@ convention = "numpy"
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["D"]
-"examples/**" = ["D", "T"]
+"examples/**" = ["D", "B018"]
 "doc/**" = ["D"]
