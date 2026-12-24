@@ -31,7 +31,7 @@ prescription_table = pd.DataFrame(
         "target_power_w": targets,
     }
 )
-prescription_table  # noqa: B018
+prescription_table
 
 # %%
 # Create the observed ride
@@ -57,7 +57,7 @@ observed_table.iloc[40:50]
 # passes the minimum threshold.
 
 fit = align_series(observed, template)
-fit  # noqa: B018
+fit
 
 # %%
 # Compare the target with the ride
@@ -91,7 +91,5 @@ plt.show()
 # ----------
 #
 # :func:`trainhard.align_series` finds a fixed-duration placement, while
-# :func:`trainhard.analytics.series_from_segments` builds its 1 Hz target. Read
-# the `interval-detection guide
-# <https://glemaitre.github.io/trainhard/user_guide/interval_detection.html>`_
-# for the lag search, score, and matching threshold.
+# :func:`trainhard.analytics.series_from_segments` builds its 1 Hz target for
+# comparison with the observed ride.

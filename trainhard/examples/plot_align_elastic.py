@@ -38,7 +38,7 @@ comparison_table = pd.DataFrame(
         "target_power_w": targets,
     }
 )
-comparison_table  # noqa: B018
+comparison_table
 
 # %%
 # Fit the elastic alignment
@@ -49,7 +49,7 @@ comparison_table  # noqa: B018
 # the offset in seconds, Pearson score, match decision, and block boundaries.
 
 fit = align_elastic_segments(observed, durations, targets)
-fit  # noqa: B018
+fit
 
 # %%
 # Read the aligned block boundaries
@@ -68,7 +68,7 @@ bounds_table = pd.DataFrame(
         "target_power_w": targets,
     }
 )
-bounds_table  # noqa: B018
+bounds_table
 
 # %%
 # Compare elastic and clock-cut targets
@@ -100,7 +100,5 @@ plt.show()
 # ----------
 #
 # :func:`trainhard.align_elastic_segments` warps block durations, and
-# :func:`trainhard.analytics.series_from_segments` builds the clock-cut target.
-# Read the `interval-detection guide
-# <https://glemaitre.github.io/trainhard/user_guide/interval_detection.html>`_
-# for slack limits, ordered placement, and score interpretation.
+# :func:`trainhard.analytics.series_from_segments` builds the clock-cut target
+# for comparison with the fitted boundaries.

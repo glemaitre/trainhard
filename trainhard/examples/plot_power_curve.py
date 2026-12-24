@@ -35,7 +35,7 @@ power += rng.normal(0.0, 8.0, size=power.size)
 # from the curve calculated in the next cell.
 
 power_preview = pd.DataFrame({"time_s": np.arange(power.size), "power_w": power}).head()
-power_preview  # noqa: B018
+power_preview
 
 # %%
 # Calculate selected curve points
@@ -59,7 +59,7 @@ curve_table = pd.DataFrame(
         if point.duration_s in selected_durations
     ]
 )
-curve_table  # noqa: B018
+curve_table
 
 # %%
 # Plot the complete curve
@@ -86,6 +86,5 @@ plt.show()
 # ----------
 #
 # :func:`trainhard.compute_power_curve` returns MMP and a histogram for each
-# duration. See the `user guide <https://glemaitre.github.io/trainhard/user_guide/>`_
-# for the duration ladder, histogram aggregation, and threshold-estimation
-# limits.
+# duration, providing the rolling-window results used for curve aggregation and
+# threshold estimation.

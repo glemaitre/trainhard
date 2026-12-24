@@ -36,7 +36,7 @@ daily_table = pd.DataFrame(
     [(day, daily_tss[day]) for day in sorted(daily_tss)],
     columns=["day", "training_stress_tss"],
 )
-daily_table  # noqa: B018
+daily_table
 
 # %%
 # Calculate PMC samples
@@ -44,7 +44,8 @@ daily_table  # noqa: B018
 #
 # :func:`trainhard.compute_pmc` returns one sample per day. This compact table
 # keeps every seventh day: CTL is the 42-day fitness average, ATL is the 7-day
-# fatigue average, and TSB is CTL minus ATL. All four value columns use TSS.
+# fatigue average, and TSB is CTL minus ATL. Daily training stress is measured
+# in TSS; CTL, ATL, and TSB are rates in TSS per day (TSS/d).
 
 points = compute_pmc(daily_tss, start=start, end=start + timedelta(days=27))
 pmc_table = pd.DataFrame(
@@ -52,14 +53,14 @@ pmc_table = pd.DataFrame(
         {
             "day": point.day,
             "training_stress_tss": point.tss,
-            "ctl_tss": round(point.ctl, 1),
-            "atl_tss": round(point.atl, 1),
-            "tsb_tss": round(point.tsb, 1),
+            "ctl_tss_per_day": round(point.ctl, 1),
+            "atl_tss_per_day": round(point.atl, 1),
+            "tsb_tss_per_day": round(point.tsb, 1),
         }
         for point in points[::7]
     ]
 )
-pmc_table  # noqa: B018
+pmc_table
 
 # %%
 # Plot fitness, fatigue, and form
@@ -67,7 +68,7 @@ pmc_table  # noqa: B018
 #
 # The lines use every daily sample rather than the weekly table above. CTL moves
 # slowly, ATL responds faster, and TSB rises when fitness exceeds fatigue. The
-# vertical axis gives the PMC value in TSS.
+# vertical axis gives these rates in TSS per day (TSS/d).
 
 fig, ax = plt.subplots()
 days = [point.day for point in points]
@@ -75,7 +76,7 @@ ax.plot(days, [point.ctl for point in points], label="CTL")
 ax.plot(days, [point.atl for point in points], label="ATL")
 ax.plot(days, [point.tsb for point in points], label="TSB")
 ax.set_xlabel("Date")
-ax.set_ylabel("PMC value (TSS)")
+ax.set_ylabel("PMC rate (TSS/d)")
 ax.set_title("Performance Manager Chart")
 ax.legend()
 ax.grid(alpha=0.3)
@@ -87,6 +88,5 @@ plt.show()
 # Conclusion
 # ----------
 #
-# :func:`trainhard.compute_pmc` turns daily TSS into CTL, ATL, and TSB. See the
-# `user guide <https://glemaitre.github.io/trainhard/user_guide/>`_ for the
-# averaging equations, warm-up, and why full training history matters.
+# :func:`trainhard.compute_pmc` turns daily TSS into CTL, ATL, and TSB rates,
+# with missing days contributing zero training stress.

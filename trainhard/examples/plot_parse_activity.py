@@ -46,7 +46,7 @@ GPX = b"""<?xml version="1.0" encoding="UTF-8"?>
 # empty.
 
 parsed = parse_activity(GPX)
-parsed  # noqa: B018
+parsed
 
 # %%
 # Inspect the records
@@ -87,13 +87,12 @@ summary_table = pd.DataFrame(
         "laps": [len(parsed.laps)],
     }
 )
-summary_table  # noqa: B018
+summary_table
 
 # %%
 # Conclusion
 # ----------
 #
 # :func:`trainhard.parse_activity` returns the common
-# :class:`trainhard.io.ParsedFit` shape for FIT and GPX workout files. Continue
-# with the `user guide <https://glemaitre.github.io/trainhard/user_guide/>`_ for
-# the parsing and 1 Hz series conventions.
+# :class:`trainhard.io.ParsedFit` shape for FIT and GPX workout files, so later
+# parsing and 1 Hz series steps can share one input.
