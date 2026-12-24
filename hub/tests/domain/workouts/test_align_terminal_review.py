@@ -55,9 +55,7 @@ def _build(
     if fade is not None:
         fraction, seconds = fade
         effort[-seconds:] *= np.linspace(1.0, 1.0 - fraction, seconds)
-    observed = np.concatenate(
-        [effort] + [np.full(duration, watts) for duration, watts in tail]
-    )
+    observed = np.concatenate([effort] + [np.full(duration, watts) for duration, watts in tail])
     rng = np.random.default_rng(seed)
     kind, sd, *rest = noise
     observed = observed + (
@@ -91,7 +89,19 @@ def _align(observed: np.ndarray, spec: list[tuple[int, float]], monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("spec", "scale", "tail", "noise", "seed", "fade", "mode", "offset", "bounds", "error", "trailing"),
+    (
+        "spec",
+        "scale",
+        "tail",
+        "noise",
+        "seed",
+        "fade",
+        "mode",
+        "offset",
+        "bounds",
+        "error",
+        "trailing",
+    ),
     [
         pytest.param(
             CH * 3,
@@ -144,7 +154,23 @@ def _align(observed: np.ndarray, spec: list[tuple[int, float]], monkeypatch):
             None,
             "elastic",
             300,
-            [300, 1600, 1920, 2240, 2570, 2890, 3220, 3540, 3870, 4190, 4510, 4840, 5160, 5430, 6220],
+            [
+                300,
+                1600,
+                1920,
+                2240,
+                2570,
+                2890,
+                3220,
+                3540,
+                3870,
+                4190,
+                4510,
+                4840,
+                5160,
+                5430,
+                6220,
+            ],
             -236,
             [(6220.0, 6756.0)],
             id="s11-same-mean-tail-cap",

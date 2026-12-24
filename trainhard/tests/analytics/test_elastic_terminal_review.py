@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import numpy as np
-from trainhard.analytics import align_elastic_segments
-from trainhard.analytics import _elastic
+
+from trainhard.analytics import _elastic, align_elastic_segments
 
 DURATIONS = [1800, 1200, 600]
 TARGETS = [171.0, 210.0, 240.0]
