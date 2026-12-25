@@ -26,6 +26,8 @@ from trainhard.analytics import (
     percentiles_from_hist,
 )
 
+from trainhard_hub.domain.athletes.service import weights_on
+from trainhard_hub.domain.exceptions import DomainError
 from trainhard_hub.domain.identity.service import require_athlete_access
 from trainhard_hub.infrastructure.database.models import (
     PlannedWorkout,
@@ -101,6 +103,44 @@ def _drop_outlier_rides(
     )
     kept_rows = [row for row in rows if row[0] not in excluded_ride_ids]
     return kept_rows, len(rows) - len(kept_rows)
+
+
+def _power_rows_for_aggregation(
+    session: Session,
+    athlete_id: uuid.UUID,
+    rows: list[tuple[Any, ...]],
+    fences: dict[int, float] | None,
+    per_kg: bool,
+) -> tuple[list[tuple[Any, ...]], int]:
+    weights = None
+    if per_kg:
+        days = {row[6] for row in rows if row[6] is not None}
+        lookup_day = date.today()
+        lookup_days = days or {lookup_day}
+        weights = weights_on(session, athlete_id, lookup_days)
+        if any(row[6] is None or weights.get(row[6]) is None for row in rows) or (
+            not rows and weights.get(lookup_day) is None
+        ):
+            raise DomainError(
+                "per_kg=true requires a workout day and weight_kg value for every ride",
+                status_code=422,
+            )
+
+    kept_rows, excluded_count = _drop_outlier_rides(rows, fences)
+    if weights is None:
+        return kept_rows, excluded_count
+    return [
+        (
+            ride_id,
+            duration_s,
+            histogram,
+            float(max_power) / weights[day],
+            samples_count,
+            workout_id,
+            day,
+        )
+        for ride_id, duration_s, histogram, max_power, samples_count, workout_id, day in kept_rows
+    ], excluded_count
 
 
 def _hr_max_for_range(
@@ -210,7 +250,11 @@ def athlete_hr_max(
     )
 
 
-@router.get("/api/athletes/{athlete_id}/power-curve", response_model=PowerCurveOut)
+@router.get(
+    "/api/athletes/{athlete_id}/power-curve",
+    response_model=PowerCurveOut,
+    response_model_exclude_defaults=True,
+)
 def athlete_power_curve(
     athlete_id: uuid.UUID,
     current_user: Annotated[User, Depends(get_current_active_user)],
@@ -226,6 +270,10 @@ def athlete_power_curve(
         description="Tukey-fence filter rides with an outlying peak at any duration "
         "against the athlete's whole history. "
         "Default ON.",
+    ),
+    per_kg: bool = Query(
+        default=False,
+        description="Divide each ride by its day's body weight before aggregation.",
     ),
 ) -> PowerCurveOut:
     resolved_start, resolved_end = _resolve_period(period, start, end)
@@ -251,6 +299,7 @@ def athlete_power_curve(
     rows = session.execute(stmt).all()
 
     if not rows:
+        _power_rows_for_aggregation(session, athlete_id, rows, None, per_kg)
         return PowerCurveOut(
             athlete_id=athlete_id,
             start=resolved_start,
@@ -259,12 +308,17 @@ def athlete_power_curve(
             ride_count=0,
             excluded_outliers=0,
             exclude_outliers=exclude_outliers,
+            per_kg=per_kg,
             points=[],
         )
 
     ride_ids = {wid for _rid, _d, _h, _mp, _sc, wid, _day in rows}
-    rows, excluded_count = _drop_outlier_rides(
-        rows, _history_fences(session, athlete_id) if exclude_outliers else None
+    rows, excluded_count = _power_rows_for_aggregation(
+        session,
+        athlete_id,
+        rows,
+        _history_fences(session, athlete_id) if exclude_outliers else None,
+        per_kg,
     )
     agg, _ = aggregate_histograms(
         [(d, h, mp, sc, day) for _rid, d, h, mp, sc, _wid, day in rows],
@@ -276,9 +330,12 @@ def athlete_power_curve(
     raw_p90 = [None] * len(sorted_durations)
     raw_p95 = [None] * len(sorted_durations)
     raw_p99 = [None] * len(sorted_durations)
-    for i, d in enumerate(sorted_durations):
-        p50, p90, p95, p99 = percentiles_from_hist(agg[d]["histogram"], (0.50, 0.90, 0.95, 0.99))
-        raw_p50[i], raw_p90[i], raw_p95[i], raw_p99[i] = p50, p90, p95, p99
+    if not per_kg:
+        for i, d in enumerate(sorted_durations):
+            p50, p90, p95, p99 = percentiles_from_hist(
+                agg[d]["histogram"], (0.50, 0.90, 0.95, 0.99)
+            )
+            raw_p50[i], raw_p90[i], raw_p95[i], raw_p99[i] = p50, p90, p95, p99
 
     def _cap(series: list[float | None]) -> list[float | None]:
         # Apply monotonicity only over the non-null prefix.
@@ -316,6 +373,7 @@ def athlete_power_curve(
         ride_count=len(ride_ids),
         excluded_outliers=excluded_count,
         exclude_outliers=exclude_outliers,
+        per_kg=per_kg,
         points=points,
     )
 
@@ -485,7 +543,11 @@ def athlete_hr_distribution(
     )
 
 
-@router.get("/api/athletes/{athlete_id}/map", response_model=MapOut)
+@router.get(
+    "/api/athletes/{athlete_id}/map",
+    response_model=MapOut,
+    response_model_exclude_defaults=True,
+)
 def athlete_map(
     athlete_id: uuid.UUID,
     current_user: Annotated[User, Depends(get_current_active_user)],
@@ -497,13 +559,15 @@ def athlete_map(
         description="Shortcut window — overrides start/end when set.",
     ),
     exclude_outliers: bool = Query(default=True),
+    per_kg: bool = Query(default=False),
 ) -> MapOut:
     """Maximal Aerobic Power per Pinot & Grappe (J Sci Cycling, 2014).
 
     Aggregates the best mean-maximal power per duration over the period
     (max-of-max across rides, Tukey-filtered when ``exclude_outliers``),
     then fits the log-linear regression on 10 min-4 h and walks
-    candidates 3-7 min for the deflection point.
+    candidates 3-7 min for the deflection point. With ``per_kg``, each ride is
+    normalized by its day's weight first and all power outputs are W/kg.
     """
     resolved_start, resolved_end = _resolve_period(period, start, end)
 
@@ -532,6 +596,7 @@ def athlete_map(
         start=resolved_start,
         end=resolved_end,
         period=period,
+        per_kg=per_kg,
         ride_count=0,
         slope=None,
         intercept=None,
@@ -548,11 +613,16 @@ def athlete_map(
     )
 
     if not rows:
+        _power_rows_for_aggregation(session, athlete_id, rows, None, per_kg)
         return empty
 
     ride_ids = {wid for _rid, _d, _h, _mp, _sc, wid, _day in rows}
-    rows, _ = _drop_outlier_rides(
-        rows, _history_fences(session, athlete_id) if exclude_outliers else None
+    rows, _ = _power_rows_for_aggregation(
+        session,
+        athlete_id,
+        rows,
+        _history_fences(session, athlete_id) if exclude_outliers else None,
+        per_kg,
     )
     agg, _ = aggregate_histograms(
         [(d, h, mp, sc, day) for _rid, d, h, mp, sc, _wid, day in rows],
@@ -572,6 +642,7 @@ def athlete_map(
         start=resolved_start,
         end=resolved_end,
         period=period,
+        per_kg=per_kg,
         ride_count=len(ride_ids),
         slope=est.slope,
         intercept=est.intercept,
@@ -595,7 +666,11 @@ def athlete_map(
     )
 
 
-@router.get("/api/athletes/{athlete_id}/ftp", response_model=FtpOut)
+@router.get(
+    "/api/athletes/{athlete_id}/ftp",
+    response_model=FtpOut,
+    response_model_exclude_defaults=True,
+)
 def athlete_ftp(
     athlete_id: uuid.UUID,
     current_user: Annotated[User, Depends(get_current_active_user)],
@@ -607,9 +682,11 @@ def athlete_ftp(
         description="Shortcut window — overrides start/end when set.",
     ),
     exclude_outliers: bool = Query(default=True),
+    per_kg: bool = Query(default=False),
 ) -> FtpOut:
     """FTP via four methods: 20-min × 0.95, 60-min direct, 2-param CP,
-    3-param Morton CP. CP estimates are scaled by 0.96 to give FTP.
+    3-param Morton CP. CP estimates are scaled by 0.96 to give FTP. With
+    ``per_kg``, powers are W/kg and CP W' is J/kg.
     """
 
     resolved_start, resolved_end = _resolve_period(period, start, end)
@@ -638,14 +715,20 @@ def athlete_ftp(
     points: list[tuple[int, float]] = []
     if rows:
         ride_ids = {wid for _rid, _d, _h, _mp, _sc, wid, _day in rows}
-        rows, _ = _drop_outlier_rides(
-            rows, _history_fences(session, athlete_id) if exclude_outliers else None
+        rows, _ = _power_rows_for_aggregation(
+            session,
+            athlete_id,
+            rows,
+            _history_fences(session, athlete_id) if exclude_outliers else None,
+            per_kg,
         )
         agg, _ = aggregate_histograms(
             [(d, h, mp, sc, day) for _rid, d, h, mp, sc, _wid, day in rows],
             fences=None,
         )
         points = [(d, float(entry["max_power"])) for d, entry in agg.items()]
+    elif per_kg:
+        _power_rows_for_aggregation(session, athlete_id, rows, None, True)
 
     est = compute_ftp(points)
 
@@ -654,6 +737,7 @@ def athlete_ftp(
         start=resolved_start,
         end=resolved_end,
         period=period,
+        per_kg=per_kg,
         ride_count=len(ride_ids),
         fit_points=[FtpFitPoint(duration_s=d, max_power=p) for d, p in est.fit_points],
         ftp_20min=est.ftp_20min,

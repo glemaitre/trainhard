@@ -144,6 +144,8 @@ class Athlete(Base):
     map_source: Mapped[str | None] = mapped_column(String(32))
     hr_max_bpm: Mapped[float | None] = mapped_column(Float)
     hr_source: Mapped[str | None] = mapped_column(String(32))
+    weight_kg: Mapped[float | None] = mapped_column(Float)
+    weight_source: Mapped[str | None] = mapped_column(String(32))
     thresholds_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     owner: Mapped[User | None] = relationship(
@@ -243,7 +245,10 @@ class AthleteRecoveryDay(Base):
 class AthleteThresholdEvent(Base):
     __tablename__ = "athlete_threshold_events"
     __table_args__ = (
-        CheckConstraint("metric IN ('ftp', 'map', 'hr_max')", name="threshold_event_metric"),
+        CheckConstraint(
+            "metric IN ('ftp', 'map', 'hr_max', 'weight_kg')",
+            name="threshold_event_metric",
+        ),
         UniqueConstraint(
             "athlete_id",
             "metric",

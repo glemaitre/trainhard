@@ -4,17 +4,20 @@ import uuid
 from collections.abc import Callable
 from datetime import date, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
-from trainhard.analytics import HR_NBINS, NBINS
+from sqlalchemy import event
+from trainhard.analytics import HR_NBINS, NBINS, compute_ftp, compute_map
 from trainhard_hub.domain.ingest.sync import _copy_ride_metrics_to_workout
 from trainhard_hub.infrastructure.database.models import (
+    AthleteThresholdEvent,
     PlannedWorkout,
     Ride,
     RideHrCurve,
     RidePowerCurve,
     Workout,
 )
-from trainhard_hub.infrastructure.database.session import session_scope
+from trainhard_hub.infrastructure.database.session import get_engine, session_scope
 
 
 def _headers(user: dict[str, str]) -> dict[str, str]:
@@ -91,6 +94,56 @@ def _seed_training(athlete_id: uuid.UUID) -> tuple[int, date]:
                 )
             )
     return workout_id, day
+
+
+def _seed_power_ride(
+    athlete_id: uuid.UUID,
+    workout_id: int,
+    day: date,
+    peaks: tuple[tuple[int, float], ...],
+) -> None:
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=athlete_id,
+                workout_day=day,
+                title="Per-kg ride",
+                sport="Bike",
+                completed=True,
+            )
+        )
+        session.flush()
+        ride = Ride(workout_id=workout_id, sport="cycling")
+        session.add(ride)
+        session.flush()
+        hist = [0] * NBINS
+        hist[25] = 8
+        for duration_s, max_power in peaks:
+            session.add(
+                RidePowerCurve(
+                    ride_id=ride.id,
+                    workout_id=workout_id,
+                    duration_s=duration_s,
+                    max_power=max_power,
+                    samples_count=duration_s,
+                    histogram=list(hist),
+                )
+            )
+
+
+def _add_weight_events(athlete_id: uuid.UUID, events: tuple[tuple[date, float], ...]) -> None:
+    with session_scope() as session:
+        for day, value in events:
+            session.add(
+                AthleteThresholdEvent(
+                    athlete_id=athlete_id,
+                    metric="weight_kg",
+                    value=value,
+                    source="manual",
+                    effective_on=day,
+                )
+            )
 
 
 def test_pmc_hr_max_and_power_curve(client: TestClient, registered_user: dict[str, str]) -> None:
@@ -183,6 +236,130 @@ def test_pmc_hr_max_and_power_curve(client: TestClient, registered_user: dict[st
     assert ride_curve.json()["points"]
 
 
+def test_per_kg_normalizes_each_ride_before_curve_ftp_and_map(
+    client: TestClient,
+    registered_user: dict[str, str],
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    heavy_day = date.today() - timedelta(days=10)
+    light_day = date.today() - timedelta(days=5)
+    heavy_peaks = (
+        (1, 900.0),
+        (60, 450.0),
+        (180, 380.0),
+        (300, 340.0),
+        (600, 310.0),
+        (1200, 290.0),
+        (1800, 270.0),
+        (3600, 250.0),
+    )
+    light_peaks = tuple((duration, power * 0.8) for duration, power in heavy_peaks)
+    _seed_power_ride(
+        athlete_id, uuid.uuid4().int % 2_000_000_000 + 5_000_000, heavy_day, heavy_peaks
+    )
+    _seed_power_ride(
+        athlete_id, uuid.uuid4().int % 2_000_000_000 + 6_000_000, light_day, light_peaks
+    )
+    _add_weight_events(athlete_id, ((heavy_day, 80.0), (light_day, 60.0)))
+    headers = _headers(registered_user)
+    paths = ("power-curve", "ftp", "map")
+
+    absolute: dict[str, dict] = {}
+    for path in paths:
+        url = f"/api/athletes/{athlete_id}/{path}"
+        params = {"period": "all", "exclude_outliers": "false"}
+        default = client.get(url, headers=headers, params=params)
+        explicit_false = client.get(url, headers=headers, params={**params, "per_kg": "false"})
+        assert default.status_code == 200, default.text
+        assert default.content == explicit_false.content
+        assert "per_kg" not in default.json()
+        absolute[path] = default.json()
+
+    absolute_curve = {point["duration_s"]: point for point in absolute["power-curve"]["points"]}
+    assert absolute_curve[1200]["max_power"] == 290.0
+    assert absolute_curve[1200]["best_day"] == heavy_day.isoformat()
+    assert absolute["ftp"]["ftp_20min"] == 290.0 * 0.95
+    assert absolute["ftp"]["ftp_60min"] == 250.0
+
+    statements: list[str] = []
+
+    def count_weight_queries(*args) -> None:
+        statement = args[2]
+        if statement.lstrip().startswith("SELECT") and "athlete_threshold_events" in statement:
+            statements.append(statement)
+
+    engine = get_engine()
+    event.listen(engine, "before_cursor_execute", count_weight_queries)
+    try:
+        normalized: dict[str, dict] = {}
+        for path in paths:
+            statements.clear()
+            response = client.get(
+                f"/api/athletes/{athlete_id}/{path}",
+                headers=headers,
+                params={
+                    "period": "all",
+                    "exclude_outliers": "false",
+                    "per_kg": "true",
+                },
+            )
+            assert response.status_code == 200, response.text
+            assert len(statements) == 1
+            normalized[path] = response.json()
+            assert normalized[path]["per_kg"] is True
+    finally:
+        event.remove(engine, "before_cursor_execute", count_weight_queries)
+
+    curve = {point["duration_s"]: point for point in normalized["power-curve"]["points"]}
+    for point in curve.values():
+        assert point["best_day"] == light_day.isoformat()
+        assert all(point[key] is None for key in ("p50", "p90", "p95", "p99"))
+    assert curve[1200]["max_power"] == pytest.approx(290.0 * 0.8 / 60.0)
+
+    normalized_points = [(duration, power * 0.8 / 60.0) for duration, power in heavy_peaks]
+    expected_ftp = compute_ftp(normalized_points)
+    assert normalized["ftp"]["ftp_20min"] == pytest.approx(290.0 * 0.8 / 60.0 * 0.95)
+    assert normalized["ftp"]["ftp_60min"] == pytest.approx(250.0 * 0.8 / 60.0)
+    assert expected_ftp.cp2 is not None
+    assert normalized["ftp"]["cp2"]["w_prime_j"] == pytest.approx(expected_ftp.cp2.w_prime_j)
+
+    expected_map = compute_map(normalized_points)
+    assert expected_map is not None
+    actual_fit_points = normalized["map"]["fit_points"]
+    assert [point["duration_s"] for point in actual_fit_points] == [
+        duration for duration, _power in expected_map.fit_points
+    ]
+    for actual, (_duration, expected_power) in zip(
+        actual_fit_points, expected_map.fit_points, strict=True
+    ):
+        assert actual["max_power"] == pytest.approx(expected_power)
+    assert normalized["map"]["map_power"] == pytest.approx(expected_map.map_power)
+
+
+def test_per_kg_requires_weight_for_every_ride(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    for path in ("power-curve", "ftp", "map"):
+        empty = client.get(
+            f"/api/athletes/{athlete_id}/{path}",
+            headers=_headers(registered_user),
+            params={"per_kg": "true"},
+        )
+        assert empty.status_code == 422
+        assert "weight_kg" in empty.json()["detail"]
+
+    _seed_training(athlete_id)
+    for path in ("power-curve", "ftp", "map"):
+        response = client.get(
+            f"/api/athletes/{athlete_id}/{path}",
+            headers=_headers(registered_user),
+            params={"period": "all", "exclude_outliers": "false", "per_kg": "true"},
+        )
+        assert response.status_code == 422
+        assert "weight_kg" in response.json()["detail"]
+
+
 def test_outlier_ride_is_excluded_at_every_duration(
     client: TestClient, registered_user: dict[str, str]
 ) -> None:
@@ -248,6 +425,28 @@ def test_outlier_ride_is_excluded_at_every_duration(
     assert {duration_s: point["max_power"] for duration_s, point in points.items()} == dict(
         zip(durations, normal_ride_peaks, strict=True)
     )
+
+    _add_weight_events(
+        athlete_id,
+        tuple(
+            (date.today() - timedelta(days=index + 1), 50.0 + index)
+            for index in range(len(workout_ids))
+        ),
+    )
+    normalized_response = client.get(
+        f"/api/athletes/{athlete_id}/power-curve",
+        headers=_headers(registered_user),
+        params={"period": "all", "exclude_outliers": "true", "per_kg": "true"},
+    )
+    assert normalized_response.status_code == 200, normalized_response.text
+    normalized_body = normalized_response.json()
+    assert normalized_body["ride_count"] == body["ride_count"]
+    assert normalized_body["excluded_outliers"] == body["excluded_outliers"]
+    normalized_points = {point["duration_s"]: point for point in normalized_body["points"]}
+    expected_normalized = (400.0 / 50.0, 400.0 / 53.0, 401.0 / 54.0)
+    for duration_s, expected in zip(durations, expected_normalized, strict=True):
+        assert normalized_points[duration_s]["ride_count"] == points[duration_s]["ride_count"]
+        assert normalized_points[duration_s]["max_power"] == pytest.approx(expected)
 
 
 def test_power_curve_preserves_rising_stored_peaks(
