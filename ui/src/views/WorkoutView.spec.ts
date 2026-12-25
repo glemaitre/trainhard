@@ -60,6 +60,7 @@ import RideOverviewStats from "../components/RideOverviewStats.vue";
 import LapTable from "../components/LapTable.vue";
 import LapAnalysisBar from "../components/LapAnalysisBar.vue";
 import PowerUnitToggle from "../components/PowerUnitToggle.vue";
+import PowerCurveCompare from "../components/PowerCurveCompare.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
 import WorkoutView from "./WorkoutView.vue";
 
@@ -168,6 +169,14 @@ function workoutDetail(workoutId: number): WorkoutDetail {
       laps: [lap, { ...lap, lap_index: 2 }],
     },
   };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
 }
 
 const track: Track = {
@@ -467,6 +476,101 @@ describe("WorkoutView", () => {
     expect(toggle.text()).toContain("Set your weight in the profile to use W/kg");
     expect(wrapper.getComponent(RideOverviewStats).props("perKg")).toBe(false);
     expect(wrapper.getComponent(RideOverviewStats).text()).toContain("200 W");
+  });
+
+  it("switches all power chart tabs and refetches comparison curves", async () => {
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: { value: 250, source: "manual", effective_on: "2026-02-01" },
+      map: { value: 320, source: "manual", effective_on: "2026-02-01" },
+      hr_max: null,
+      weight_kg: { value: 72.4, source: "manual", effective_on: "2026-02-01" },
+    });
+    vi.mocked(api.athletePowerCurve).mockImplementation((_athleteId, opts) =>
+      Promise.resolve({
+        ...athletePowerCurve,
+        points: athletePowerCurve.points.map((point) => ({
+          ...point,
+          max_power: opts?.perKg ? point.max_power / 50 : point.max_power,
+        })),
+      })
+    );
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+    vi.mocked(api.athletePowerCurve).mockClear();
+
+    usePowerUnit().perKg.value = true;
+    await vi.waitFor(() =>
+      expect(api.athletePowerCurve).toHaveBeenCalledWith("a1", {
+        period: "3m",
+        perKg: true,
+      })
+    );
+    await flushPromises();
+    expect(power.findComponent(MetricChart).props("perKg")).toBe(true);
+    expect(power.findComponent(MetricChart).props("weightKg")).toBe(50);
+
+    power.findComponent(MetricChart).vm.$emit("update:range", { start: 0, end: 1800 });
+    await wrapper.vm.$nextTick();
+    await power
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Distribution")!
+      .trigger("click");
+    const table = power.getComponent(PowerZoneDistributionTable);
+    expect(table.props("thresholdValue")).toBe("6.40 W/kg");
+    expect(table.props("totalSeconds")).toBe(1800);
+    expect(table.props("rows").every((row) => row.rangeLabel.includes("W/kg"))).toBe(true);
+
+    await power
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Mean max")!
+      .trigger("click");
+    let meanMax = power.getComponent(WorkoutMeanMaxChart);
+    let comparison = meanMax.getComponent(PowerCurveCompare);
+    expect(comparison.props("unit")).toBe("W/kg");
+    expect(comparison.props("ride")!.points[0]!.max_power).toBe(4.4);
+    expect(comparison.props("windows")![0]!.points[0]!.max_power).toBe(8.4);
+
+    await power.getComponent(PowerUnitToggle).findAll("button")[0].trigger("click");
+    await vi.waitFor(() =>
+      expect(api.athletePowerCurve).toHaveBeenLastCalledWith("a1", { period: "3m" })
+    );
+    await flushPromises();
+    meanMax = power.getComponent(WorkoutMeanMaxChart);
+    comparison = meanMax.getComponent(PowerCurveCompare);
+    expect(comparison.props("unit")).toBe("W");
+    expect(comparison.props("ride")!.points[0]!.max_power).toBe(220);
+    expect(comparison.props("windows")![0]!.points[0]!.max_power).toBe(420);
+  });
+
+  it("ignores stale comparison replies without refetching ride or HR curves", async () => {
+    const stale = deferred<AthletePowerCurve>();
+    const current = deferred<AthletePowerCurve>();
+    vi.mocked(api.athletePowerCurve).mockImplementation((_athleteId, opts) =>
+      opts?.perKg ? stale.promise : current.promise
+    );
+    const { wrapper } = await mountWorkout();
+    current.resolve(athletePowerCurve);
+    await flushPromises();
+    vi.mocked(api.ridePowerCurve).mockClear();
+    vi.mocked(api.athleteHrCurve).mockClear();
+
+    usePowerUnit().perKg.value = true;
+    await wrapper.vm.$nextTick();
+    usePowerUnit().perKg.value = false;
+    await wrapper.vm.$nextTick();
+    await flushPromises();
+
+    stale.resolve({
+      ...athletePowerCurve,
+      points: athletePowerCurve.points.map((point) => ({ ...point, max_power: 999 })),
+    });
+    await flushPromises();
+    await clickPowerView(wrapper, "Mean max");
+
+    const comparison = card(wrapper, "Power").getComponent(PowerCurveCompare);
+    expect(comparison.props("windows")![0]!.points[0]!.max_power).toBe(420);
+    expect(api.ridePowerCurve).not.toHaveBeenCalled();
+    expect(api.athleteHrCurve).not.toHaveBeenCalled();
   });
 
   it("shows a lone device lap and disables the empty detected view", async () => {

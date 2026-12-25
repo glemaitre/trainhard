@@ -80,9 +80,13 @@ presentation, chart series, and route guards — no domain logic beyond that.
     watt FTP/MAP responses for the threshold editor, so display conversion
     never turns an aggregate back into watts for saving.
 12. **Ride power uses ride-day weight.** `WorkoutView` reads `weight_kg` from
-    the workout detail and passes it with the shared unit to overview and lap
-    components. A missing ride weight keeps those displays in watts and
-    disables the ride's W/kg toggle.
+    the workout detail and passes it with the shared unit to overview, lap, and
+    raw-chart components. A missing ride weight keeps those displays in watts
+    and disables the ride's W/kg toggle.
+13. **Ride comparisons keep their API units.** Mean-max formats only *This
+    ride* with the ride-day weight; comparison curves are refetched with
+    `per_kg=true` on a unit change. Zone-time assignment stays in watts while
+    its labels are scaled, preserving range selection and zone membership.
 
 ## Invariants & protected boundaries
 

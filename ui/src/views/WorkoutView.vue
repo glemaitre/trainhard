@@ -32,7 +32,7 @@ import {
 } from "../lib/powerCurveWindows";
 import { formatIsoDay, timeWindowParams, todayIso } from "../lib/timeWindow";
 import { currentPmcPoint } from "../lib/pmc";
-import { fmtActivityWhen } from "../lib/format";
+import { fmtActivityWhen, fmtPowerWithWeight, hasPositiveWeight } from "../lib/format";
 import { workoutOverviewStats } from "../lib/workoutOverviewStats";
 import { METRIC_SPECS, fmtChartTime } from "../lib/metrics";
 import { heartRateZoneRowsFromMax, powerZoneRowsFromMap } from "../lib/zones";
@@ -128,6 +128,7 @@ const pcLoading = ref(false);
 const pcError = ref<string | null>(null);
 let loadToken = 0;
 let pcToken = 0;
+let powerComparisonToken = 0;
 
 const cards = ref<HTMLElement | null>(null);
 type CardRef = InstanceType<typeof ExpandableCard> | null;
@@ -196,7 +197,12 @@ const activityWhenLabel = computed(() =>
 );
 
 const m = computed(() => (workout.value ? workoutOverviewStats(workout.value) : null));
-const ridePowerPerKg = computed(() => storedPowerPerKg.value && workout.value?.weight_kg != null);
+const ridePowerPerKg = computed(
+  () => storedPowerPerKg.value && hasPositiveWeight(workout.value?.weight_kg)
+);
+const workspacePowerPerKg = computed(
+  () => storedPowerPerKg.value && hasPositiveWeight(athleteDetail.value?.weight_kg)
+);
 
 const deviceLaps = computed(() => workout.value?.ride?.laps ?? []);
 const detectedLaps = computed(() => {
@@ -529,7 +535,7 @@ const powerDistributionThreshold = computed(() => {
   if (!threshold || threshold.value == null) return null;
   return {
     label: "MAP",
-    value: `${Math.round(threshold.value)} W`,
+    value: fmtPowerWithWeight(threshold.value, workout.value?.weight_kg, ridePowerPerKg.value),
     date: formatIsoDay(threshold.effective_on),
   };
 });
@@ -545,7 +551,12 @@ const heartRateDistributionThreshold = computed(() => {
 });
 
 const powerZoneTimeDistribution = computed(() =>
-  computePowerZoneTimes(powerPoints.value, powerZonesRows.value)
+  computePowerZoneTimes(
+    powerPoints.value,
+    powerZonesRows.value,
+    ridePowerPerKg.value,
+    workout.value?.weight_kg ?? null
+  )
 );
 const hrZoneTimeDistribution = computed(() =>
   computeHrZoneTimes(heartRatePoints.value, hrZonesRows.value)
@@ -648,7 +659,8 @@ async function loadComparisonSeries(
   fetchCurve: (
     athleteId: string,
     params: ReturnType<typeof timeWindowParams>
-  ) => Promise<AthletePowerCurve>
+  ) => Promise<AthletePowerCurve>,
+  isCurrent: () => boolean = () => true
 ) {
   const w = workout.value;
   if (!w) return;
@@ -664,12 +676,12 @@ async function loadComparisonSeries(
   target.value[index] = { ...series, loading: true, error: null };
   try {
     const data = await fetchCurve(w.athlete_id, params);
-    if (token !== pcToken) return;
+    if (token !== pcToken || !isCurrent()) return;
     const current = target.value.findIndex((item) => item.id === id);
     if (current < 0) return;
     target.value[current] = { ...target.value[current], data, loading: false, error: null };
   } catch (e) {
-    if (token !== pcToken) return;
+    if (token !== pcToken || !isCurrent()) return;
     const current = target.value.findIndex((item) => item.id === id);
     if (current < 0) return;
     target.value[current] = {
@@ -682,7 +694,14 @@ async function loadComparisonSeries(
 }
 
 async function loadPowerComparisonSeries(id: string) {
-  await loadComparisonSeries(powerComparisonSeries, id, api.athletePowerCurve);
+  const token = ++powerComparisonToken;
+  await loadComparisonSeries(
+    powerComparisonSeries,
+    id,
+    (athleteId, params) =>
+      api.athletePowerCurve(athleteId, ridePowerPerKg.value ? { ...params, perKg: true } : params),
+    () => token === powerComparisonToken
+  );
 }
 
 async function loadHrComparisonSeries(id: string) {
@@ -914,6 +933,7 @@ function onEditToggle() {
 async function load() {
   const token = ++loadToken;
   pcToken += 1;
+  powerComparisonToken += 1;
   loading.value = true;
   error.value = null;
   workout.value = null;
@@ -1010,6 +1030,17 @@ watch(
   }
 );
 watch(() => props.workoutId, load);
+watch(ridePowerPerKg, () => {
+  if (!workout.value || tt.loading.value || (!tt.track.value && !tt.error.value)) return;
+  powerComparisonToken += 1;
+  powerComparisonSeries.value = powerComparisonSeries.value.map((item) => ({
+    ...item,
+    data: null,
+    loading: false,
+    error: null,
+  }));
+  void Promise.all(powerComparisonSeries.value.map((item) => loadPowerComparisonSeries(item.id)));
+});
 watch([workout, athleteDetail, headline, viewMode], updateCrumb);
 watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 watch(editing, (value) => emit("update:editing", value));
@@ -1036,6 +1067,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
       <WorkspaceStatsPane
         :map-watts="athleteDetail.map_watts"
         :ftp-watts="athleteDetail.ftp_watts"
+        :per-kg="workspacePowerPerKg"
+        :weight-kg="athleteDetail.weight_kg"
         :hr-max-bpm="athleteDetail.hr_max_bpm"
         :ctl="glancePmc?.ctl ?? null"
         :atl="glancePmc?.atl ?? null"
@@ -1124,6 +1157,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   :group="activeTemplateGroup"
                   :ftp-watts="effectiveThresholds?.ftp?.value"
                   :map-watts="effectiveThresholds?.map?.value"
+                  :per-kg="ridePowerPerKg"
+                  :weight-kg="workout.weight_kg"
                   editable
                   :editing-metrics="editing"
                   :measurement-points="fullTrackPoints"
@@ -1231,6 +1266,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   :color-token="powerSpec.colorToken"
                   :fill-color-token="powerSpec.fillToken"
                   :unit="powerSpec.unit"
+                  :per-kg="ridePowerPerKg"
+                  :weight-kg="workout.weight_kg"
                   :xs="analysisXs"
                   :distance-xs="analysisDistanceXs"
                   :ys="powerYs"
@@ -1280,7 +1317,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             >
               <WorkoutMeanMaxChart
                 title="Mean Max Power"
-                unit="W"
+                :per-kg="ridePowerPerKg"
+                :weight-kg="workout.weight_kg"
                 :ride="powerRideCurve"
                 :ride-range="powerRideCurveRange"
                 :windows="powerComparisonWindows"
