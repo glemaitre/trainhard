@@ -38,6 +38,7 @@ Power curve and thresholds
    trainhard.analytics.has_power_data
    trainhard.analytics.enforce_monotonic_decreasing
    trainhard.analytics.outlier_fences
+   trainhard.analytics.outlier_rides
    trainhard.analytics.aggregate_histograms
    trainhard.analytics.percentiles_from_hist
 

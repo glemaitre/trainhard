@@ -16,7 +16,8 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
 - **`analytics/_power_curve.py`:** `DURATIONS_S` and the power bin constants,
   `build_1hz_power_series`, `compute_power_curve`, `has_power_data`, `compute_ftp`,
   `compute_map`, the 2- and 3-parameter CP fits, `hampel_filter`, `outlier_fences`,
-  `percentiles_from_hist`, `aggregate_histograms`, `enforce_monotonic_decreasing`.
+  `outlier_rides`, `percentiles_from_hist`, `aggregate_histograms`,
+  `enforce_monotonic_decreasing`.
 - **`analytics/_hr_curve.py`:** the HR bin constants, `build_1hz_hr_series`,
   `compute_hr_curve`, `has_hr_data`.
 - **`analytics/_align.py`, `_elastic.py`:** `align_series` plus
@@ -69,6 +70,9 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
   ([ADR 0003](../adr/2026-12-21-per-ride-histogram-curves.md)).
 - **Curve helpers are pure functions of the rows you pass them.** Athlete scope,
   date range, and Tukey fences over history are the hub's decision, never the library's.
+- **Outlier exclusion keeps one ride set across durations.** The hub removes a
+  ride flagged by `outlier_rides` at every duration before aggregation, so
+  exclusion alone cannot make MMP(k*t) exceed MMP(t).
 - **MMP monotonicity is enforced on read:** a longer duration's peak is capped at
   the shorter duration below it, so a noisy sample cannot produce an impossible curve.
 - **No writers.** The library never encodes FIT or GPX; workout templates and

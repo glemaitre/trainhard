@@ -103,9 +103,9 @@ adds corresponding bins. For ride :math:`r`, duration :math:`d`, and bin
    H_{d,b} = \sum_r h_{r,d,b}.
 
 It also sums sample counts, counts retained rides, and selects the maximum
-retained ride peak and its day. Its ``fences=None`` default keeps every ride,
-while the hub excludes upper outliers by default when it supplies history-wide
-fences. The `library and analytics architecture map
+retained ride peak and its day. Its ``fences=None`` default keeps every ride.
+The hub excludes upper outliers by default by removing flagged rides before
+aggregation. The `library and analytics architecture map
 <https://github.com/glemaitre/trainhard/blob/main/docs/architecture/library-and-analytics.md>`_
 describes that application boundary. The shared ladder and edges make addition
 valid; independently binned rides would not aggregate this way.
@@ -119,8 +119,16 @@ ride peaks at each duration:
 
 where :math:`k` is ``iqr_k=1.5`` by default. At least
 :data:`trainhard.analytics.MIN_RIDES_FOR_FENCE` = 4 rides are required;
-otherwise that duration has no fence. When fences are supplied, a ride whose
-peak is strictly above :math:`U_d` loses its entire histogram for that duration.
+otherwise that duration has no fence.
+
+:func:`trainhard.analytics.outlier_rides` compares ``(ride_key, duration_s,
+peak)`` rows with these fences. A peak strictly above :math:`U_d` flags its
+ride; a duration without a fence never flags one. Remove every flagged ride at
+every duration before calling ``aggregate_histograms(fences=None)``. This keeps
+the ride set fixed across durations. Supplying fences directly to
+``aggregate_histograms`` instead filters each duration independently and can
+make :math:`\mathrm{MMP}(kt) > \mathrm{MMP}(t)`.
+
 Compute fences from full history so a requested date window does not change how
 the same ride is classified. Exclusion can also remove a genuine exceptional
 ride, so retained and excluded counts matter.

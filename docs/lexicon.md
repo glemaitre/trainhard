@@ -113,9 +113,10 @@ fixes that: pick the word these tables give you, and never use a bare
   which is why percentiles (`p50`, `p90`, `p95`, `p99`) are possible for a date
   range. Changing the bin edges or durations is a breaking change for stored
   histograms.
-- **outlier fence**: a Tukey fence per duration over the athlete's ride history,
-  used to drop sensor spikes from aggregated curves
-  (`exclude_outliers=true` by default).
+- **outlier fence**: a Tukey fence per duration over the athlete's ride history.
+  When `exclude_outliers=true` (the default), `outlier_rides` flags a ride whose
+  peak is strictly above the fence for its duration and the hub drops that ride
+  at every duration. Durations without a fence never flag a ride.
 - **NP** / **IF** / **TSS**: normalized power (4th-power mean), intensity
   factor (NP/FTP), and training stress score, per the Coggan formulas.
 - **FTP**: functional threshold power. Four estimates are exposed: 20-min ×

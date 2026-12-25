@@ -67,6 +67,7 @@ from trainhard.analytics._power_curve import (
     hampel_filter,
     has_power_data,
     outlier_fences,
+    outlier_rides,
     percentiles_from_hist,
 )
 from trainhard.analytics._windows import (
@@ -136,6 +137,7 @@ __all__ = [
     "has_power_data",
     "normalized_power",
     "outlier_fences",
+    "outlier_rides",
     "percentiles_from_hist",
     "series_from_segments",
     "summarize_windows",
