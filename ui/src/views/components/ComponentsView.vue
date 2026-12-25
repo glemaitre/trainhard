@@ -17,6 +17,7 @@ import ComponentsViewLapAnalysis from "./ComponentsViewLapAnalysis.vue";
 import ComponentsViewRouteRecords from "./ComponentsViewRouteRecords.vue";
 import ComponentsViewRecovery from "./ComponentsViewRecovery.vue";
 import ComponentsViewWeight from "./ComponentsViewWeight.vue";
+import ComponentsViewPowerUnit from "./ComponentsViewPowerUnit.vue";
 
 const catalogItems: WorkspaceNavItem[] = [
   { key: "dropdown", label: "Dropdown", icon: "fa-solid fa-caret-down" },
@@ -33,6 +34,7 @@ const catalogItems: WorkspaceNavItem[] = [
   { key: "route-records", label: "Route records", icon: "fa-solid fa-route" },
   { key: "recovery", label: "Recovery", icon: "fa-solid fa-moon" },
   { key: "weight", label: "Weight", icon: "fa-solid fa-weight-scale" },
+  { key: "power-unit", label: "Power unit", icon: "fa-solid fa-bolt" },
   { key: "typography", label: "Typography", icon: "fa-solid fa-font" },
 ];
 
@@ -75,6 +77,7 @@ function onSelect(key: string) {
       <ComponentsViewRouteRecords v-else-if="activeTab === 'route-records'" />
       <ComponentsViewRecovery v-else-if="activeTab === 'recovery'" />
       <ComponentsViewWeight v-else-if="activeTab === 'weight'" />
+      <ComponentsViewPowerUnit v-else-if="activeTab === 'power-unit'" />
       <ComponentsViewTypography v-else-if="activeTab === 'typography'" />
     </div>
   </WorkspaceLayout>

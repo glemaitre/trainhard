@@ -12,6 +12,7 @@ import type {
 } from "../lib/api";
 import type { PowerCurveWindow } from "../lib/powerCurveWindows";
 import type { ThemeToken } from "../lib/theme";
+import { fmtPowerWithWeight, hasPositiveWeight } from "../lib/format";
 import { timeWindowRangeLabels, type TimeWindow } from "../lib/timeWindow";
 import { MAP_FROM_FTP_RATIO } from "../lib/zones";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
@@ -23,6 +24,7 @@ import MenuSelect, { type MenuSelectOption } from "./MenuSelect.vue";
 import NumericInput from "./NumericInput.vue";
 import PowerCurveCompare from "./PowerCurveCompare.vue";
 import PowerCurveWindows from "./PowerCurveWindows.vue";
+import PowerUnitToggle from "./PowerUnitToggle.vue";
 import ResizablePlot from "./ResizablePlot.vue";
 import TimeWindowSelect from "./TimeWindowSelect.vue";
 import ThresholdHistoryTable from "./ThresholdHistoryTable.vue";
@@ -52,6 +54,8 @@ const TODAY = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
 const props = defineProps<{
   storedFtp: number | null;
   storedMap: number | null;
+  perKg: boolean;
+  weightKg: number | null;
   storedFtpSource: FtpSource | null;
   storedMapSource: MapSource | null;
   thresholdsUpdatedAt: string | null;
@@ -92,6 +96,7 @@ const EMPTY_HISTORY: ThresholdHistoryPage = { items: [], total: 0, page: 1, page
 
 const emit = defineEmits<{
   expanded: [boolean];
+  "update:perKg": [boolean];
   "update:estimateWindow": [TimeWindow];
   "update:powerCurveWindows": [PowerCurveWindow[]];
   save: [
@@ -128,6 +133,8 @@ const powerCurveWindowsModel = computed({
   get: () => props.powerCurveWindows,
   set: (next: PowerCurveWindow[]) => emit("update:powerCurveWindows", next),
 });
+
+const displayPerKg = computed(() => props.perKg && hasPositiveWeight(props.weightKg));
 
 const availableFtpMethods = computed<FtpMethod[]>(() => {
   const d = props.ftpData;
@@ -246,6 +253,11 @@ const mapSourceOptions = computed<MenuSelectOption[]>(() => [
   { value: "manual", label: "Manual override…" },
 ]);
 
+function powerLabel(value: number | null): string {
+  if (value == null) return "not set";
+  return fmtPowerWithWeight(value, props.weightKg, displayPerKg.value);
+}
+
 watch(
   () => [props.storedFtp, props.storedMap, props.storedFtpSource, props.storedMapSource] as const,
   () => {
@@ -276,6 +288,11 @@ function save() {
   >
     <template #actions>
       <div class="header-actions">
+        <PowerUnitToggle
+          :per-kg="displayPerKg"
+          :weight-kg="weightKg"
+          @update:per-kg="emit('update:perKg', $event)"
+        />
         <div class="pills" aria-label="Saved power thresholds">
           <span class="pill" :class="{ ghost: storedFtp == null }">
             <i
@@ -285,7 +302,7 @@ function save() {
               :title="FTP_UNSET_HINT"
               :aria-label="FTP_UNSET_HINT"
             />
-            FTP {{ storedFtp != null ? `${Math.round(storedFtp)} W` : "not set" }}
+            FTP {{ powerLabel(storedFtp) }}
           </span>
           <span class="pill" :class="{ ghost: storedMap == null }">
             <i
@@ -295,7 +312,7 @@ function save() {
               :title="MAP_UNSET_HINT"
               :aria-label="MAP_UNSET_HINT"
             />
-            MAP {{ storedMap != null ? `${Math.round(storedMap)} W` : "not set" }}
+            MAP {{ powerLabel(storedMap) }}
           </span>
         </div>
         <div class="segmented" role="tablist" aria-label="Power view">
@@ -373,7 +390,13 @@ function save() {
     </div>
 
     <div v-else id="power-panel-zones" role="tabpanel" aria-labelledby="power-view-zones">
-      <ZonesTable :ftp="storedFtp" :map="storedMap" :show-summary="false" />
+      <ZonesTable
+        :ftp="storedFtp"
+        :map="storedMap"
+        :show-summary="false"
+        :per-kg="displayPerKg"
+        :weight-kg="weightKg"
+      />
     </div>
 
     <template #expandableContent>
