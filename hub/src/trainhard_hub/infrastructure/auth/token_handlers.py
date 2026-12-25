@@ -101,14 +101,17 @@ def decode_api_key_user_id(token: str) -> uuid.UUID:
         raise UnauthorizedError("Could not validate credentials") from exc
 
 
-def _stamp_last_used(session: Session, key_id: int, now: datetime) -> None:
+def _stamp_last_used(session: Session, row: UserApiKey, now: datetime) -> None:
+    threshold = now - timedelta(minutes=1)
+    if row.last_used_at is not None and row.last_used_at >= threshold:
+        return
     session.execute(
         update(UserApiKey)
         .where(
-            UserApiKey.id == key_id,
+            UserApiKey.id == row.id,
             or_(
                 UserApiKey.last_used_at.is_(None),
-                UserApiKey.last_used_at < now - timedelta(minutes=1),
+                UserApiKey.last_used_at < threshold,
             ),
         )
         .values(last_used_at=now)
@@ -129,7 +132,7 @@ def verify_api_key(session: Session, token: str) -> uuid.UUID:
         )
     )
     if row is not None:
-        _stamp_last_used(session, row.id, now)
+        _stamp_last_used(session, row, now)
         return user_id
 
     rows = session.scalars(
@@ -142,14 +145,15 @@ def verify_api_key(session: Session, token: str) -> uuid.UUID:
     ).all()
     for row in rows:
         try:
-            if _password_hash.verify(secret, row.key_hash):
-                session.execute(
-                    update(UserApiKey).where(UserApiKey.id == row.id).values(key_hash=key_hash)
-                )
-                _stamp_last_used(session, row.id, now)
-                return user_id
+            verified = _password_hash.verify(secret, row.key_hash)
         except Exception:
             continue
+        if verified:
+            session.execute(
+                update(UserApiKey).where(UserApiKey.id == row.id).values(key_hash=key_hash)
+            )
+            _stamp_last_used(session, row, now)
+            return user_id
     raise UnauthorizedError("Could not validate credentials")
 
 

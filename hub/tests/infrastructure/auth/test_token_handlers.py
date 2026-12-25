@@ -26,17 +26,9 @@ def test_looks_like_api_key_accepts_b64_user_secret() -> None:
 
 def test_sha256_api_key_authenticates_without_argon2(
     client: TestClient,
-    session: Session,
     registered_user: dict[str, str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    secret = registered_user["token"].split(":", 1)[1]
-    row = session.scalar(
-        select(UserApiKey).where(UserApiKey.user_id == uuid.UUID(registered_user["id"]))
-    )
-    assert row is not None
-    row.key_hash = hashlib.sha256(secret.encode()).hexdigest()
-    session.commit()
     argon2_verify = Mock(return_value=False)
     monkeypatch.setattr(token_handlers._password_hash, "verify", argon2_verify)
 

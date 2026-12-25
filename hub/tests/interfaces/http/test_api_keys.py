@@ -40,7 +40,7 @@ def test_create_list_revoke_api_key(
 
 
 @pytest.mark.parametrize("hash_kind", ["sha256", "argon2"])
-@pytest.mark.parametrize("case", ["revoked", "expired", "wrong"])
+@pytest.mark.parametrize("case", ["revoked", "expired", "wrong", "other_user"])
 def test_invalid_api_keys_return_401(
     client: TestClient,
     session: Session,
@@ -62,7 +62,13 @@ def test_invalid_api_keys_return_401(
     elif case == "expired":
         row.expires_at = datetime.now(UTC) - timedelta(minutes=1)
     session.commit()
-    presented = f"{user_part}:{secret}wrong" if case == "wrong" else user["token"]
+    presented = user["token"]
+    if case == "wrong":
+        presented = f"{user_part}:{secret}wrong"
+    elif case == "other_user":
+        other_user = make_user()
+        other_user_part = other_user["token"].split(":", 1)[0]
+        presented = f"{other_user_part}:{secret}"
 
     response = client.get("/api/users/me", headers={"X-API-Key": presented})
 

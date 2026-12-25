@@ -167,6 +167,9 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   ([ADR 0008](../adr/2026-12-21-keycloak-oidc-and-api-keys.md)):** one server owns
   identities, reset and lockout, and per-request introspection makes revocation
   immediate instead of waiting for expiry.
+- **Plain SHA-256 instead of argon2 for API key secrets:** the secret is 64 random bytes,
+  so a slow hash adds no protection against brute force; neither HMAC nor a key-id prefix
+  is needed because the user id and digest already identify the row.
 - **Realm import, not Admin REST `POST /users`, preserves a supplied user `id`:**
   import honours the id; the Admin REST call ignores it, so existing ids must be
   imported rather than created through that endpoint.
