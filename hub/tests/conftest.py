@@ -10,7 +10,6 @@ from pathlib import Path
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
 PRODUCTION_OVERRIDES = {
@@ -45,6 +44,7 @@ from trainhard_hub.common.config import Settings, reset_settings_cache  # noqa: 
 from trainhard_hub.domain.identity.api_keys import create_api_key  # noqa: E402
 from trainhard_hub.domain.identity.service import create_user_with_roles, user_summary  # noqa: E402
 from trainhard_hub.infrastructure.database.session import (  # noqa: E402
+    ensure_database,
     init_schema,
     reset_engine,
     session_scope,
@@ -54,23 +54,10 @@ from trainhard_hub.interfaces.http.app import create_app  # noqa: E402
 reset_settings_cache()
 TEST_SETTINGS = Settings.load()
 TEST_DB_URL = TEST_SETTINGS.db_url
-ADMIN_URL = (
-    f"postgresql+psycopg://{TEST_SETTINGS.db.user}:{TEST_SETTINGS.db.password.get_secret_value()}"
-    f"@{TEST_SETTINGS.db.host}:{TEST_SETTINGS.db.port}/postgres"
-)
 
 
 def _ensure_test_database() -> None:
-    engine = create_engine(ADMIN_URL, isolation_level="AUTOCOMMIT")
-    db_name = TEST_SETTINGS.db.name
-    with engine.connect() as conn:
-        exists = conn.execute(
-            text("SELECT 1 FROM pg_database WHERE datname = :n"),
-            {"n": db_name},
-        ).scalar()
-        if not exists:
-            conn.execute(text(f'CREATE DATABASE "{db_name}"'))
-    engine.dispose()
+    ensure_database(TEST_SETTINGS)
 
 
 @pytest.fixture(autouse=True)

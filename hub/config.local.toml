@@ -8,7 +8,6 @@ user = "postgres"
 password = "postgres"
 host = "localhost"
 port = 5435
-name = "trainhard"
 
 [storage]
 backend = "s3"

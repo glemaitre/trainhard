@@ -48,7 +48,8 @@ user = "postgres"
 password = "postgres"
 host = "localhost"
 port = 5435
-name = "trainhard"
+# Leave unset for automatic per-worktree names.
+# name = "trainhard"
 
 [storage]
 # Workout-file storage: "db" (Postgres BYTEA, the code default) or "s3" (any

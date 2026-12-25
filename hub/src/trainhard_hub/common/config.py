@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
+import subprocess
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -38,12 +40,47 @@ def _uses_development_url(value: str) -> bool:
     return urlsplit(value).hostname in {"localhost", "127.0.0.1"}
 
 
+def _default_database_name() -> str:
+    if os.getenv("TRAINHARD__ENV", "local") != "local":
+        return "trainhard"
+    try:
+        result = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(_HUB_DIR),
+                "rev-parse",
+                "--show-toplevel",
+                "--git-dir",
+                "--git-common-dir",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        top_level, git_dir, common_dir = result.stdout.splitlines()
+        git_path = Path(git_dir)
+        common_path = Path(common_dir)
+        if not git_path.is_absolute():
+            git_path = _HUB_DIR / git_path
+        if not common_path.is_absolute():
+            common_path = _HUB_DIR / common_path
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return "trainhard"
+
+    # The main checkout keeps its existing database; only linked worktrees diverge.
+    if git_path.resolve() == common_path.resolve():
+        return "trainhard"
+    digest = hashlib.sha256(str(Path(top_level).resolve()).encode()).hexdigest()[:16]
+    return f"trainhard_{digest}"
+
+
 class DatabaseConfig(FrozenBaseModel):
     user: str = "postgres"
     password: SecretStr = SecretStr("")
     host: str = "localhost"
     port: int = 5435
-    name: str = "trainhard"
+    name: str = Field(default_factory=_default_database_name)
 
 
 class StorageConfiguration(FrozenBaseModel):
@@ -113,7 +150,7 @@ class Settings(BaseSettings):
     ui_url: str = "http://localhost:5173"
     api_url: str = "http://localhost:8000"
     data_dir: Path = Field(default_factory=lambda: Path("./data").resolve())
-    db: DatabaseConfig = DatabaseConfig()
+    db: DatabaseConfig = Field(default_factory=DatabaseConfig)
     storage: StorageConfiguration = StorageConfiguration()
     idp: IdentityProviderConfiguration = IdentityProviderConfiguration()
     cookie: CookiePolicy = CookiePolicy()
