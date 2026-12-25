@@ -103,7 +103,8 @@ is the source of truth. Do not add a `justfile` or a second task runner.
 | `pixi run ui` / `ui-build` / `ui-test` / `ui-install` | Vite dev server / production build / vitest / `npm install`                                 |
 | `pixi run trainhard <cmd>`                        | The product CLI: `db` (`init`, `seed`, `post-deploy`), `sync`, `athletes`, `power-curve`, `hr-curve`, `track`, `files`, `users` |
 | `pixi run alembic …`                              | Alembic itself, for `revision`                                                                  |
-| `pixi run test-lib` / `test` / `ui-test`          | The three test suites                                                                           |
+| `pixi run test-lib` / `test` / `ui-test`          | The library, hub, and UI test suites                                                            |
+| `pixi run test-release`                           | Release-promoter tests with fake commands and temporary Git repositories                        |
 | `pixi run docs`                                   | Sphinx site for the library into `trainhard/doc/_build/html`                                    |
 | `pixi run lint`                                   | pre-commit over all files                                                                       |
 
@@ -157,11 +158,12 @@ or the gallery examples changed.
 ## Tests
 
 ```bash
-pixi run test-lib   # trainhard/tests + src doctests — no Docker
-pixi run up         # needed for hub tests (Postgres on :5435)
-pixi run test       # hub/tests — integration against Postgres
-pixi run ui-test    # vitest in ui/
-pixi run lint       # pre-commit, same checks as CI
+pixi run test-lib      # trainhard/tests + src doctests — no Docker
+pixi run up            # needed for hub tests (Postgres on :5435)
+pixi run test          # hub/tests — integration against Postgres
+pixi run ui-test       # vitest in ui/
+pixi run test-release  # release logic — fake commands and local Git fixtures
+pixi run lint          # pre-commit, same checks as CI
 ```
 
 Hub tests are **integration tests**: `hub/tests/conftest.py` points
@@ -195,7 +197,11 @@ tests pass, the `Publish images` job in `tests.yaml` pushes the exact API image
 that `test-api-image` smoke-tested (passed between jobs as an artifact) and
 builds the UI image for `linux/amd64`, tagging both with the full commit SHA at
 `ghcr.io/glemaitre/trainhard-api` and `ghcr.io/glemaitre/trainhard-ui`. Pull
-requests do not publish. Dependabot checks GitHub Actions
+requests do not publish. The `test-release` job covers the tag-release promoter.
+`.github/workflows/release.yaml` promotes those same-digest SHA images for a
+validated CalVer tag, publishes generated release notes, and proposes the
+`trainhard-infra` release-file PR; see [Application releases](../README.md#application-releases)
+for prerequisites and the maintainer procedure. Dependabot checks GitHub Actions
 weekly and, when updates exist, opens one grouped pull request, which the user merges.
 
 ## Traps
