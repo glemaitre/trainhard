@@ -411,6 +411,8 @@ defineExpose({
               </span>
               <PowerTargetFields
                 :model-value="blockLayout.default_power ?? { basis: 'map', value: 0.575 }"
+                :per-kg="perKg"
+                :weight-kg="weightKg"
                 basis-aria-label="Default power basis"
                 value-aria-label="Default power value"
                 @update:model-value="patchDefaultPower"

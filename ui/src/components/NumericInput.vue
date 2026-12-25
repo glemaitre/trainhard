@@ -19,6 +19,7 @@ const props = withDefaults(
     min?: number;
     max?: number;
     integer?: boolean;
+    digits?: number;
     required?: boolean;
     disabled?: boolean;
   }>(),
@@ -35,12 +36,13 @@ const focused = ref(false);
 const committed = ref<number | null>(props.modelValue);
 const hint = ref<string | null>(null);
 const hintPos = ref({ top: "0px", left: "0px" });
-const raw = ref(props.modelValue == null ? "" : String(props.modelValue));
+const raw = ref(format(props.modelValue));
 
 let hintTimer: ReturnType<typeof setTimeout> | null = null;
 
 function format(value: number | null): string {
-  return value == null ? "" : String(value);
+  if (value == null) return "";
+  return props.digits == null ? String(value) : value.toFixed(props.digits);
 }
 
 function negativesAllowed(): boolean {
@@ -214,8 +216,8 @@ function onKeydown(event: KeyboardEvent) {
 onBeforeUnmount(hideHint);
 
 watch(
-  () => props.modelValue,
-  (value) => {
+  () => [props.modelValue, props.digits] as const,
+  ([value]) => {
     committed.value = value;
     if (!focused.value) raw.value = format(value);
   }

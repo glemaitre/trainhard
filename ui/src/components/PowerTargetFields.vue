@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import type { PowerBasis, PowerTarget } from "../lib/api";
+import { hasPositiveWeight, scalePower } from "../lib/format";
 import MenuSelect from "./MenuSelect.vue";
 import NumericInput from "./NumericInput.vue";
 
@@ -15,18 +17,31 @@ const props = withDefaults(
     label?: string;
     basisAriaLabel?: string;
     valueAriaLabel?: string;
+    perKg?: boolean;
+    weightKg?: number | null;
   }>(),
   {
     label: "",
     basisAriaLabel: "Power basis",
     valueAriaLabel: "Power value",
+    perKg: false,
+    weightKg: null,
   }
 );
 const emit = defineEmits<{ "update:modelValue": [value: PowerTarget] }>();
 
+const displayPerKg = computed(() => props.perKg && hasPositiveWeight(props.weightKg));
+const basisOptions = computed(() =>
+  BASIS_OPTIONS.map((option) =>
+    option.value === "watts" && displayPerKg.value ? { ...option, label: "W/kg" } : option
+  )
+);
+
 function displayValue(target: PowerTarget): number | null {
   if (target.basis === "free" || target.value == null) return null;
-  return target.basis === "watts" ? Math.round(target.value) : Math.round(target.value * 1000) / 10;
+  if (target.basis !== "watts") return Math.round(target.value * 1000) / 10;
+  if (!displayPerKg.value) return Math.round(target.value);
+  return Math.round(scalePower(target.value, true, props.weightKg) * 100) / 100;
 }
 
 function changePowerBasis(basis: PowerBasis) {
@@ -54,9 +69,15 @@ function changePowerBasis(basis: PowerBasis) {
 function changePowerValue(raw: number | null) {
   const current = props.modelValue;
   if (current.basis === "free" || raw == null) return;
+  // Normalize floating-point noise without rounding to whole watts.
   emit("update:modelValue", {
     basis: current.basis,
-    value: current.basis === "watts" ? raw : raw / 100,
+    value:
+      current.basis === "watts"
+        ? displayPerKg.value
+          ? Number((raw * props.weightKg!).toPrecision(12))
+          : raw
+        : raw / 100,
   });
 }
 </script>
@@ -71,14 +92,15 @@ function changePowerValue(raw: number | null) {
         size="6"
         maxlength="6"
         :aria-label="valueAriaLabel"
-        :integer="modelValue.basis === 'watts'"
+        :integer="modelValue.basis === 'watts' && !displayPerKg"
+        :digits="modelValue.basis === 'watts' && displayPerKg ? 2 : undefined"
         :min="0"
         :model-value="displayValue(modelValue)"
         @update:model-value="changePowerValue"
       />
       <MenuSelect
         :model-value="modelValue.basis"
-        :options="BASIS_OPTIONS"
+        :options="basisOptions"
         :aria-label="basisAriaLabel"
         align="left"
         @update:model-value="changePowerBasis($event as PowerBasis)"
