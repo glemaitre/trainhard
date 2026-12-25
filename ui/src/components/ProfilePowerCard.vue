@@ -650,6 +650,8 @@ function save() {
                 :loading="ftpHistoryLoading ?? false"
                 :error="ftpHistoryError ?? null"
                 :deleting-id="deletingHistoryId ?? null"
+                :per-kg="displayPerKg"
+                :weight-kg="weightKg"
                 @page="emit('history-page', 'ftp', $event)"
                 @delete="emit('delete-history', $event)"
               />
@@ -664,6 +666,8 @@ function save() {
                 :loading="mapHistoryLoading ?? false"
                 :error="mapHistoryError ?? null"
                 :deleting-id="deletingHistoryId ?? null"
+                :per-kg="displayPerKg"
+                :weight-kg="weightKg"
                 @page="emit('history-page', 'map', $event)"
                 @delete="emit('delete-history', $event)"
               />

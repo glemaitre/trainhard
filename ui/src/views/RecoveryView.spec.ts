@@ -1,7 +1,9 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import RecoveryView from "./RecoveryView.vue";
+import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
+import { usePowerUnit } from "../composables/usePowerUnit";
 import { api, type RecoveryDay } from "../lib/api";
 
 const day: RecoveryDay = {
@@ -55,9 +57,10 @@ async function mountView({ attach = false, month = [day] }: MountOptions = {}) {
     athlete_id: "a1",
     first_name: "Ada",
     last_name: "Lovelace",
-    map_watts: null,
-    ftp_watts: null,
+    map_watts: 320,
+    ftp_watts: 250,
     hr_max_bpm: null,
+    weight_kg: 72.4,
   } as never);
 
   const router = createRouter({
@@ -83,7 +86,22 @@ async function mountView({ attach = false, month = [day] }: MountOptions = {}) {
   return { wrapper, router };
 }
 
+afterEach(() => {
+  usePowerUnit().perKg.value = false;
+});
+
 describe("RecoveryView", () => {
+  it("passes current weight and the shared unit to workspace stats", async () => {
+    usePowerUnit().perKg.value = true;
+    const { wrapper } = await mountView();
+
+    const stats = wrapper.getComponent(WorkspaceStatsPane);
+    expect(stats.props("perKg")).toBe(true);
+    expect(stats.props("weightKg")).toBe(72.4);
+    expect(stats.text()).toContain("4.42 W/kg");
+    expect(stats.text()).toContain("3.45 W/kg");
+  });
+
   it("wraps the day in the workspace shell with a back control, title and date", async () => {
     const { wrapper } = await mountView();
 

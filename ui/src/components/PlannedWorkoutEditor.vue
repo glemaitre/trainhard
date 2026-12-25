@@ -54,6 +54,8 @@ const props = withDefaults(
     templates?: WorkoutTemplate[];
     templateId?: string | null;
     completedStats?: WorkoutOverviewStats | null;
+    completedPerKg?: boolean;
+    completedWeightKg?: number | null;
     coachComments?: string | null;
     completedTrack?: Track | null;
     trackLoading?: boolean;
@@ -73,6 +75,8 @@ const props = withDefaults(
     templates: () => [],
     templateId: null,
     completedStats: null,
+    completedPerKg: false,
+    completedWeightKg: null,
     coachComments: null,
     completedTrack: null,
     trackLoading: false,
@@ -285,7 +289,12 @@ defineExpose({
           </div>
         </div>
 
-        <RideOverviewStats v-if="completedStats" :stats="completedStats" />
+        <RideOverviewStats
+          v-if="completedStats"
+          :stats="completedStats"
+          :per-kg="completedPerKg"
+          :weight-kg="completedWeightKg"
+        />
         <div v-else class="overview-stats" aria-label="Workout summary">
           <div v-if="!editingEstimates" class="summary-stats">
             <div>

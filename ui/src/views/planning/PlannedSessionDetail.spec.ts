@@ -33,6 +33,7 @@ import {
 } from "../../lib/api";
 import MetricHint from "../../components/MetricHint.vue";
 import PlannedWorkoutEditor from "../../components/PlannedWorkoutEditor.vue";
+import RideOverviewStats from "../../components/RideOverviewStats.vue";
 import PowerUnitToggle from "../../components/PowerUnitToggle.vue";
 import WorkspaceStatsPane from "../../components/WorkspaceStatsPane.vue";
 import PlannedRouteCard from "../../components/PlannedRouteCard.vue";
@@ -317,9 +318,22 @@ describe("PlannedSessionDetail", () => {
     expect(usePowerUnit().perKg.value).toBe(true);
     expect(editor.props("perKg")).toBe(true);
     expect(editor.props("weightKg")).toBe(72.4);
+    expect(wrapper.getComponent(WorkspaceStatsPane).props("perKg")).toBe(true);
+    expect(wrapper.getComponent(WorkspaceStatsPane).props("weightKg")).toBe(72.4);
     expect(wrapper.emitted("update:dirty")?.length).toBe(dirtyEvents);
     expect(wrapper.emitted("update:dirty")?.at(-1)).toEqual([false]);
     expect(api.patchPlannedWorkout).not.toHaveBeenCalled();
+  });
+
+  it("uses completed-ride weight separately from planning weight", async () => {
+    vi.mocked(api.plannedWorkout).mockResolvedValue({ ...planned, completed_workout_id: 44 });
+    usePowerUnit().perKg.value = true;
+    const { wrapper } = await mountDetail();
+
+    const stats = wrapper.getComponent(RideOverviewStats);
+    expect(stats.props("perKg")).toBe(true);
+    expect(stats.props("weightKg")).toBe(50);
+    expect(stats.text()).toContain("4.00 W/kg");
   });
 
   it("shows the plan estimates and notes", async () => {

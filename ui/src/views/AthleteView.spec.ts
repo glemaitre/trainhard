@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AthleteView from "./AthleteView.vue";
 import { usePowerUnit } from "../composables/usePowerUnit";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
+import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import type { SyncProgressEvent } from "../lib/api";
 
 const apiMock = vi.hoisted(() => ({
@@ -164,6 +165,8 @@ describe("AthleteView", () => {
       expect(apiMock.athleteMap).toHaveBeenCalledTimes(2);
       expect(apiMock.athleteFtp).toHaveBeenCalledTimes(2);
     });
+    expect(wrapper.getComponent(WorkspaceStatsPane).props("perKg")).toBe(true);
+    expect(wrapper.getComponent(WorkspaceStatsPane).props("weightKg")).toBe(72.4);
     expect(apiMock.athletePowerCurve.mock.calls[0][1]).toMatchObject({ perKg: true });
     expect(apiMock.athleteMap.mock.calls.some((call) => call[1]?.perKg === true)).toBe(true);
     expect(apiMock.athleteFtp.mock.calls.some((call) => call[1]?.perKg === true)).toBe(true);
