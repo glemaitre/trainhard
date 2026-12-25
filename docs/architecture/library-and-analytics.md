@@ -73,8 +73,12 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
 - **Outlier exclusion keeps one ride set across durations.** The hub removes a
   ride flagged by `outlier_rides` at every duration before aggregation, so
   exclusion alone cannot make MMP(k*t) exceed MMP(t).
-- **MMP monotonicity is enforced on read:** a longer duration's peak is capped at
-  the shorter duration below it, so a noisy sample cannot produce an impossible curve.
+- **Power MMP is not capped:** `max_power` is the true maximum rolling mean. Per
+  ride, only integer-multiple durations are guaranteed to be non-increasing
+  (`MMP(k*t) <= MMP(t)`); efforts separated by rest can raise MMP at other
+  durations. HR curves and p50–p99 percentile bands are still capped. Rows stored by
+  earlier versions remain capped until `pixi run trainhard power-curve backfill --force`
+  recomputes them.
 - **No writers.** The library never encodes FIT or GPX; workout templates and
   planning live in the hub.
 

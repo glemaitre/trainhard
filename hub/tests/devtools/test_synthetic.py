@@ -96,17 +96,19 @@ def test_short_rides_keep_one_record_per_second(duration_s: int) -> None:
     assert len(parsed.records) == duration_s
 
 
-def test_power_curve_is_non_increasing_and_peaks_at_one_second() -> None:
+def test_power_curve_integer_multiple_durations_are_non_increasing() -> None:
     profile = _profile(duration_s=1800)
     parsed = parse_activity_from_bytes(generate_gpx(profile, start=START, seed=7))
 
     series = build_1hz_power_series(parsed.records, parsed.start_time)
     assert series.size == profile.duration_s
     curve = compute_power_curve(series)
-    maxima = [point.max_power for point in curve]
-    assert maxima == sorted(maxima, reverse=True)
-
     by_duration = {point.duration_s: point.max_power for point in curve}
+    for d1 in by_duration:
+        for d2 in by_duration:
+            if d2 % d1 == 0:
+                assert by_duration[d2] <= by_duration[d1] + 1e-9
+
     assert by_duration[1] > by_duration[1200]
 
 

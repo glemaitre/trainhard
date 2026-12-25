@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+import numpy as np
+
 from trainhard.analytics import (
     BIN_CENTERS,
     NBINS,
     aggregate_histograms,
+    compute_power_curve,
     enforce_monotonic_decreasing,
     outlier_fences,
     outlier_rides,
@@ -25,6 +28,11 @@ def _rows(
 def test_enforce_monotonic_decreasing() -> None:
     assert enforce_monotonic_decreasing([400.0, 410.0, 300.0]) == [400.0, 400.0, 300.0]
     assert enforce_monotonic_decreasing([]) == []
+
+
+def test_power_curve_preserves_genuine_increase() -> None:
+    curve = compute_power_curve(np.repeat([100.0, 0.0, 100.0], 10), durations=(10, 20, 30))
+    assert [round(point.max_power, 1) for point in curve] == [100.0, 50.0, 66.7]
 
 
 def test_percentiles_from_empty_histogram() -> None:

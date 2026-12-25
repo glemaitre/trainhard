@@ -27,16 +27,22 @@ window produces no point. The peak is the maximum rolling mean: mean maximal
 power (MMP) for power and peak rolling-mean heart rate for heart rate.
 ``samples_count`` counts the windows behind the point.
 
-For values ordered by ascending duration, :func:`trainhard.analytics.enforce_monotonic_decreasing`
-caps each peak at the preceding capped value:
+For heart-rate values ordered by ascending duration,
+:func:`trainhard.analytics.enforce_monotonic_decreasing` caps each peak at the
+preceding capped value:
 
 .. math::
 
    y'_1 = y_1, \qquad y'_i = \min(y_i, y'_{i-1}).
 
-Both curve builders apply this cap before returning. It prevents a longer
-window from appearing harder than a shorter one because of residual artifacts,
-but it also hides the original increase rather than correcting its source.
+The heart-rate curve builder applies this cap before returning. Power peaks are
+not capped: ``max_power`` remains the true maximum rolling mean.
+
+MMP is guaranteed to be non-increasing only when the longer duration is an
+integer multiple of the shorter one. Efforts separated by rest can make it rise
+between other durations. For example, 10 s at 100 W, 10 s at 0 W, and 10 s at
+100 W produce 100 W at 10 s, 50 W at 20 s, and 66.7 W at 30 s. The 30 s window
+contains both efforts, while every 20 s window averages 50 W.
 
 Why each ride stores a histogram
 --------------------------------
