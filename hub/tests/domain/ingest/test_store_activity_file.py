@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from trainhard.io import parse_activity_from_bytes, track_from_parsed
 from trainhard_hub.domain.ingest import sync as ingest_sync
 from trainhard_hub.domain.ingest.sync import store_activity_file
 from trainhard_hub.infrastructure.database.models import (
@@ -82,6 +83,19 @@ def test_store_activity_file_persists_ride_curves_and_bytes(session: Session) ->
     hr_rows = session.scalars(select(RideHrCurve).where(RideHrCurve.ride_id == ride.id)).all()
     assert power_rows
     assert hr_rows
+
+    expected = track_from_parsed(parse_activity_from_bytes(content))
+    assert ride.track is not None
+    assert ride.track["points"] == expected.points
+    assert ride.track["laps"] == expected.laps
+    assert ride.track["has_gps"] == expected.has_gps
+    assert ride.track["bounds"] == expected.bounds
+    candidates = ("alt", "speed", "power", "hr", "cadence", "temp")
+    assert ride.track["available_metrics"] == [
+        metric
+        for metric in candidates
+        if any(point.get(metric) is not None for point in expected.points)
+    ]
 
     # The ride metrics land on the workout, as sync does today.
     assert workout.max_hr == max(hr for _, hr in samples)
@@ -301,6 +315,11 @@ def test_store_activity_file_re_derives_ride_for_different_samples(session: Sess
     assert second is not None
     assert second.max_heart_rate == max(hr for _, hr in second_samples)
     assert second.max_heart_rate != first_max_hr
+    assert second.track is not None
+    assert first.track is not None
+    assert second.track["points"] != first.track["points"]
+    expected = track_from_parsed(parse_activity_from_bytes(_gpx_1hz(second_samples)))
+    assert second.track["points"] == expected.points
     rides = session.scalars(select(Ride).where(Ride.workout_id == workout.workout_id)).all()
     assert len(rides) == 1
 
@@ -332,3 +351,87 @@ def test_store_activity_file_removes_stale_ride_when_replacement_does_not_parse(
     )
     assert stored is not None
     assert get_fit_storage().get(stored) == content
+
+
+def test_backfill_tracks_fills_every_ride_and_can_run_twice(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard_hub.domain.ingest.sync import backfill_tracks
+
+    workouts = [_workout(session), _workout(session)]
+    rides = [
+        store_activity_file(
+            session,
+            workout,
+            file_id="gpx-1",
+            file_name="ride.gpx",
+            content=_gpx_1hz([(100.0 + index, 120.0) for index in range(60)]),
+        )
+        for workout in workouts
+    ]
+    assert all(ride is not None for ride in rides)
+    for ride in rides:
+        assert ride is not None
+        ride.track = None
+    session.commit()
+
+    workout_ids = [workout.workout_id for workout in workouts]
+    first = backfill_tracks(workout_ids=workout_ids)
+    assert first == {
+        "considered": 2,
+        "computed": 2,
+        "skipped": 0,
+        "missing": 0,
+        "failed": 0,
+    }
+
+    session.expire_all()
+    stored = session.scalars(select(Ride).where(Ride.workout_id.in_(workout_ids))).all()
+    assert len(stored) == 2
+    assert all(ride.track is not None for ride in stored)
+
+    def fail_read(*args: object, **kwargs: object) -> None:
+        raise AssertionError("an idempotent backfill must not read workout files")
+
+    monkeypatch.setattr(
+        "trainhard_hub.infrastructure.storage.ConfiguredFitFileStorage.get", fail_read
+    )
+    second = backfill_tracks(workout_ids=workout_ids)
+    assert second == {
+        "considered": 2,
+        "computed": 0,
+        "skipped": 2,
+        "missing": 0,
+        "failed": 0,
+    }
+
+    for workout in workouts:
+        session.delete(workout)
+    session.commit()
+
+
+def test_backfill_tracks_counts_parse_failures(session: Session) -> None:
+    from trainhard_hub.domain.ingest.sync import backfill_tracks
+
+    workout = _workout(session)
+    ride = store_activity_file(
+        session,
+        workout,
+        file_id="gpx-1",
+        file_name="ride.gpx",
+        content=_gpx_1hz([(100.0, 120.0)]),
+    )
+    assert ride is not None
+    workout_file = session.scalar(
+        select(WorkoutFile).where(WorkoutFile.workout_id == workout.workout_id)
+    )
+    assert workout_file is not None
+    ride.track = None
+    workout_file.content = b"not an activity file"
+    session.commit()
+
+    stats = backfill_tracks(workout_ids=[workout.workout_id])
+
+    assert stats == {"considered": 1, "computed": 0, "skipped": 0, "missing": 0, "failed": 1}
+    session.delete(workout)
+    session.commit()

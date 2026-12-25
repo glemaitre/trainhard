@@ -52,6 +52,10 @@ fixes that: pick the word these tables give you, and never use a bare
 - **storage key**: the content-addressed key of one workout file object,
   `activity-files/<sha256>` (`workout_files.storage_key`). Set only on `s3` rows;
   two rows share one key when they hold identical bytes.
+- **stored track**: the deferred JSON cache on `rides.track` holding the default
+  2,000-point chart points, laps, GPS bounds, and available metrics. The workout
+  file remains the source of truth; alignment fields and detected laps stay
+  separate live ride data.
 - **ride type**: the catalog entry describing how a workout is prescribed —
   steps, durations, targets, environment (`workout_session_templates`). The UI
   says "ride type"; the API path is `/api/workout-templates`. A workout's ride

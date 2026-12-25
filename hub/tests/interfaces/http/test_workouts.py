@@ -472,6 +472,73 @@ def _seed_gpx_workout(athlete_id: str, samples: list[float]) -> int:
     return workout_id
 
 
+def test_default_track_uses_cache_without_storage_or_parse(
+    client: TestClient,
+    registered_user: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers = _headers(registered_user)
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    workout_id = _seed_gpx_workout(athlete_id, _interval_samples())
+    first = client.get(f"/api/workouts/{workout_id}/track", headers=headers)
+    assert first.status_code == 200, first.text
+
+    def fail_read(*args: object, **kwargs: object) -> None:
+        raise AssertionError("a cached default track must not read or parse the workout file")
+
+    monkeypatch.setattr(
+        "trainhard_hub.infrastructure.storage.ConfiguredFitFileStorage.get", fail_read
+    )
+    monkeypatch.setattr(
+        "trainhard_hub.interfaces.http.routers.workouts.parse_activity_in_process", fail_read
+    )
+
+    second = client.get(f"/api/workouts/{workout_id}/track", headers=headers)
+    assert second.status_code == 200, second.text
+    assert second.json() == first.json()
+
+    from trainhard_hub.domain.workouts.align import persist_detected_intervals_from_file
+
+    with session_scope() as session:
+        workout = session.get(Workout, workout_id)
+        assert workout is not None
+        assert persist_detected_intervals_from_file(session, workout) is not None
+
+
+def test_track_does_not_use_cache_from_another_workout_file(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = _headers(registered_user)
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    workout_id = uuid.uuid4().int % 10**9
+    first_content = _gpx_power([100.0] * 60)
+    second_content = _gpx_power([200.0] * 60)
+
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=uuid.UUID(athlete_id),
+                workout_day=date.today(),
+            )
+        )
+        session.flush()
+        first = WorkoutFile(workout_id=workout_id, file_id="first", content=first_content)
+        second = WorkoutFile(workout_id=workout_id, file_id="second", content=second_content)
+        session.add_all([first, second])
+        session.flush()
+
+        from trainhard.io import parse_activity_from_bytes
+        from trainhard_hub.domain.ingest.sync import store_parsed_ride
+
+        store_parsed_ride(session, workout_id, second.id, parse_activity_from_bytes(second_content))
+
+    response = client.get(f"/api/workouts/{workout_id}/track", headers=headers)
+
+    assert response.status_code == 200, response.text
+    assert {point["power"] for point in response.json()["points"]} == {100.0}
+
+
 def _ride_detected(workout_id: int) -> tuple[Ride, list[RideDetectedLap]]:
     with session_scope() as session:
         ride = session.scalar(select(Ride).where(Ride.workout_id == workout_id))

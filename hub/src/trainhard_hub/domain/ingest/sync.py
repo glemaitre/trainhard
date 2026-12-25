@@ -13,7 +13,7 @@ from itertools import batched
 from pathlib import Path
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, defer
 from trainhard.analytics import (
@@ -29,6 +29,7 @@ from trainhard.io import ParsedFit, parse_activity_from_bytes
 from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.planning.match import MatchAmbiguity, match_workouts_to_plans
 from trainhard_hub.domain.workouts.align import persist_detected_intervals
+from trainhard_hub.domain.workouts.track import build_track_data
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
     Ride,
@@ -294,6 +295,7 @@ def store_parsed_ride(
     ride = _ride_from_session(parsed.session)
     ride.workout_id = workout_id
     ride.workout_file_id = workout_file_id
+    ride.track = build_track_data(parsed)
     for i, lap in enumerate(parsed.laps):
         ride.laps.append(_lap_from_dict(i, lap))
     for pc in _power_curve_rows(ride, workout_id, parsed):
@@ -364,6 +366,53 @@ def store_activity_file(
             session.flush()
         return None
     return ride
+
+
+def backfill_tracks(
+    workout_ids: list[int] | None = None,
+    *,
+    force: bool = False,
+) -> dict[str, int]:
+    """Rebuild missing default tracks from their stored workout files."""
+    stats = {"considered": 0, "computed": 0, "skipped": 0, "missing": 0, "failed": 0}
+    storage = get_fit_storage()
+
+    with session_scope() as session:
+        stmt = (
+            select(Ride, WorkoutFile)
+            .join(WorkoutFile, WorkoutFile.id == Ride.workout_file_id)
+            .options(defer(WorkoutFile.content))
+        )
+        if workout_ids:
+            stmt = stmt.where(Ride.workout_id.in_(workout_ids))
+        if not force:
+            skipped_stmt = (
+                select(func.count())
+                .select_from(Ride)
+                .join(WorkoutFile, WorkoutFile.id == Ride.workout_file_id)
+                .where(Ride.track.is_not(None))
+            )
+            if workout_ids:
+                skipped_stmt = skipped_stmt.where(Ride.workout_id.in_(workout_ids))
+            stats["skipped"] = session.scalar(skipped_stmt) or 0
+            stats["considered"] = stats["skipped"]
+            stmt = stmt.where(Ride.track.is_(None))
+        for ride, wf in session.execute(stmt):
+            stats["considered"] += 1
+            try:
+                raw = storage.get(wf)
+            except FileNotFoundError:
+                stats["missing"] += 1
+                continue
+            try:
+                parsed = parse_activity_from_bytes(raw)
+            except Exception:
+                stats["failed"] += 1
+                log.exception("parse failed for workout_file %s", wf.id)
+                continue
+            ride.track = build_track_data(parsed)
+            stats["computed"] += 1
+    return stats
 
 
 async def sync_workout_files(

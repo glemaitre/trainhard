@@ -28,3 +28,18 @@ def test_production_refuses_development_defaults_before_database_access(
     assert lines
     assert all(line.startswith("error: ") for line in lines)
     assert "Traceback" not in result.stderr
+
+
+def test_track_backfill_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cli_app, "init_schema", lambda: None)
+
+    def fake_backfill(*, force: bool) -> dict[str, int]:
+        assert force is False
+        return {"considered": 3, "computed": 1, "skipped": 1, "missing": 0, "failed": 1}
+
+    monkeypatch.setattr(cli_app, "backfill_tracks", fake_backfill)
+
+    result = runner.invoke(cli_app.app, ["track", "backfill"])
+
+    assert result.exit_code == 0, result.output
+    assert "considered=3 computed=1 skipped=1 missing=0 failed=1" in result.output

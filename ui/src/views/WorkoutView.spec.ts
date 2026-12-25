@@ -698,6 +698,7 @@ describe("WorkoutView", () => {
     const { crumb } = useBreadcrumb();
     const { wrapper } = await mountWorkout();
     const overview = card(wrapper, "Overview");
+    const curveLoadCount = vi.mocked(api.ridePowerCurve).mock.calls.length;
 
     await overview.get('[aria-label="Edit"]').trigger("click");
     await wrapper.get('[aria-label="Title"]').setValue("Tuesday endurance");
@@ -711,6 +712,7 @@ describe("WorkoutView", () => {
     });
     expect(wrapper.get(".bar-heading .bar-title").text()).toBe("Tuesday endurance");
     expect(crumb.value?.current).toBe("Tuesday endurance");
+    expect(vi.mocked(api.ridePowerCurve).mock.calls).toHaveLength(curveLoadCount);
   });
 
   it("traces the tagged session targets over the ride", async () => {
@@ -1366,7 +1368,7 @@ describe("WorkoutView", () => {
     ).toEqual(["tone-0", "tone-1", "tone-0", "tone-none"]);
   });
 
-  it("offers the Analysis pane even when the track arrives after the workout", async () => {
+  it("waits for the track before loading analysis and comparison curves", async () => {
     let arrive: (value: Track) => void = () => {};
     vi.mocked(api.track).mockReturnValue(
       new Promise<Track>((resolve) => {
@@ -1376,14 +1378,32 @@ describe("WorkoutView", () => {
     const { wrapper } = await mountWorkout();
 
     expect(card(wrapper, "Power").find(".more").exists()).toBe(true);
+    expect(api.ridePowerCurve).not.toHaveBeenCalled();
+    expect(api.athletePowerCurve).not.toHaveBeenCalled();
+    expect(api.athleteHrCurve).not.toHaveBeenCalled();
+    await clickPowerView(wrapper, "Mean max");
+    expect(card(wrapper, "Power").text()).toContain("Loading power curves…");
 
     arrive(track);
     await flushPromises();
 
+    expect(api.ridePowerCurve).toHaveBeenCalledWith(7);
+    expect(api.athletePowerCurve).toHaveBeenCalled();
+    expect(api.athleteHrCurve).toHaveBeenCalled();
     await card(wrapper, "Power").get(".more").trigger("click");
 
     expect(card(wrapper, "Power").find(".lap-analysis").exists()).toBe(true);
     expect(card(wrapper, "Power").findAll(".seg")).toHaveLength(2);
+  });
+
+  it("loads power curves when the track request fails", async () => {
+    vi.mocked(api.track).mockRejectedValue(new Error("track unavailable"));
+
+    await mountWorkout();
+
+    expect(api.ridePowerCurve).toHaveBeenCalledWith(7);
+    expect(api.athletePowerCurve).toHaveBeenCalled();
+    expect(api.athleteHrCurve).toHaveBeenCalled();
   });
 
   it("resets to the full ride when the Analysis pane is collapsed", async () => {

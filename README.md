@@ -316,7 +316,8 @@ ride.track.groupby(ride.track["t"] // 60)["hr"].mean()      # 1-minute HR averag
 ```
 
 Pass `max_points=N` to `c.ride()` (default 2000) to control track resolution —
-higher = closer to raw FIT, lower = lighter payload.
+higher = closer to raw FIT, lower = lighter payload. The default reads the stored
+track; other values parse the workout file.
 
 ### Power-duration curve
 
@@ -329,7 +330,8 @@ across rides by summing bin counts, so the API exposes percentile bands
 date ranges.
 
 ```bash
-# Backfill curves for already-synced rides (idempotent unless --force)
+# Backfill tracks and curves for already-synced rides (idempotent unless --force)
+pixi run trainhard track backfill
 pixi run trainhard power-curve backfill
 ```
 
@@ -347,8 +349,9 @@ print(df[["duration_s", "max_power", "p50", "p90", "p95", "p99"]])
 writes new files to **Silo**. A sync uploads the raw `.fit` / `.fit.gz` (or GPX)
 bytes to the `trainhard-activity-files` bucket under the content-addressed key
 `activity-files/<sha256>` and records the backend and key on the row. Per-second
-samples are **not** expanded into their own table — the API re-parses the stored
-bytes on demand for `/api/workouts/{id}/track` via `trainhard.io`.
+samples are **not** expanded into their own table — the API serves the default
+`/api/workouts/{id}/track` from the stored track on the ride. Cache misses and
+non-default point counts re-parse the stored bytes via `trainhard.io`.
 
 Postgres keeps the metadata and the parsed summaries:
 
@@ -358,7 +361,7 @@ Postgres schema (db: trainhard):
   workouts        — TP API metadata + planned/actual summary (TSS, HR, power…)
   workout_files   — file metadata + storage_backend = db|file|s3 + storage_key;
                     content BYTEA holds the bytes only for `db` rows
-  rides           — parsed session summary (1 row per file)
+  rides           — parsed ride summary + deferred stored track (1 row per file)
   ride_laps       — parsed lap rows (N per ride)
 ```
 
