@@ -31,6 +31,15 @@ class Base(DeclarativeBase):
     type_annotation_map = {dict[str, Any]: JSONB}
 
 
+class Backfill(Base):
+    __tablename__ = "backfills"
+
+    name: Mapped[str] = mapped_column(String(80), primary_key=True)
+    completed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class User(Base):
     __tablename__ = "users"
 

@@ -30,10 +30,10 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   lifespan middleware), `deps.py` (request dependencies), `errors.py` (`DomainError`
   → HTTP), `schemas.py` (response models
   and shared authorization helpers), `routers/` (11 routers).
-- **`interfaces/cli/app.py`:** the Typer app — sub-apps `db` (`init`, `seed`),
-  `athletes`, `power-curve`, `hr-curve`, `track` (`backfill`), `users`, `files`
-  (`migrate-to-db`, `migrate-to-s3`, `gc`), plus `serve` and `sync`. Its top-level
-  `TyperGroup` subclass maps a database `OperationalError` that escapes a command
+- **`interfaces/cli/app.py`:** the Typer app — sub-apps `db` (`init`, `seed`,
+  `post-deploy`), `athletes`, `power-curve`, `hr-curve`, `track` (`backfill`),
+  `users`, `files` (`migrate-to-db`, `migrate-to-s3`, `gc`), plus `serve` and `sync`.
+  Its top-level `TyperGroup` subclass maps a database `DBAPIError` that escapes a command
   to the error contract;
   `files migrate-to-s3` and `files gc` keep their own top-level handlers, and the
   group's database-error mapping does not cover `serve`.
@@ -106,9 +106,10 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    `rides`, `ride_laps`, `ride_detected_laps`), curves (`ride_power_curve`,
    `ride_hr_curve`), planning (`workout_session_templates`, `planned_workouts`,
    `saved_routes`), thresholds (`athlete_threshold_events`), recovery
-   (`athlete_recovery_days`). JSON/JSONB columns hold upstream payloads
-   (`workouts.raw`, `rides.raw_session`, `ride_laps.raw_lap`, recovery `raw` and
-   `hypnogram`, `saved_routes.geometry`); anything queried is a real column.
+   (`athlete_recovery_days`), and platform (`backfills`). JSON/JSONB columns hold
+   upstream payloads (`workouts.raw`, `rides.raw_session`, `ride_laps.raw_lap`,
+   recovery `raw` and `hypnogram`, `saved_routes.geometry`); anything queried is a
+   real column.
    `rides.track` is a deferred JSON stored track containing the default
    2,000-point chart representation, so workout-detail queries do not load it.
 4. **One engine, short SQLAlchemy scopes.** `session_scope()` commits on success,
@@ -162,13 +163,15 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    `MigrationContext` and `ScriptDirectory` to compare the database and code
    revisions read-only, and raises `SchemaRevisionError` for a mismatch or an empty
    database. Run `trainhard db init` as a separate step before starting or upgrading
-   the API.
+   the API. `db post-deploy` uses the same read-only head check in every environment
+   and never applies migrations itself.
 7. **Entry points:** `create_app()` builds FastAPI from settings (CORS from
    `settings.cors`, one `DomainError` handler, 11 routers); the Typer app maps
    domain exceptions to a one-line `error: …` and exposes `files migrate-to-db`,
    `files migrate-to-s3` (exit 1 on any failed row, 2 on a fatal error), and
    `files gc` (dry run by default, `--delete` opt-in, exit 2 on failure), and
    `track backfill` (skips current tracks unless `--force`);
+   `db post-deploy` checks for schema head and runs pending registered backfills;
    `db seed` is a thin wrapper too — env guard, `init_schema()`, `seed_demo_dataset`, summary —
    and refuses to run unless `Settings.env` is `local`, before any database
    access. `pixi run seed` is an opt-in alias that passes arguments such as
@@ -257,7 +260,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
 - **CLI errors use one `error: …` line per problem.** Exit 2; never let a
   `RuntimeError` or `httpx` transport error reach the user as a traceback.
   TrainingPeaks and Polar client failures use the same path. A database
-  `OperationalError` that escapes a command is mapped at the group level to
+  `DBAPIError` that escapes a command is mapped at the group level to
   `error: Postgres: <first line of the driver error>`, plus a best-effort
   ``is `pixi run up` running?`` hint when the connection could not be reached at
   all: a refused or unresolvable connection gets it, a rejected credential or a

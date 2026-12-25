@@ -1,7 +1,7 @@
 """add syncs and pending plan matches
 
 Revision ID: 09252b634f89
-Revises: 1bfec86c4e1f
+Revises: 4c3c76f78613
 Create Date: 2026-12-25 13:55:37.501369
 """
 from __future__ import annotations
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "09252b634f89"
-down_revision: str | Sequence[str] | None = "1bfec86c4e1f"
+down_revision: str | Sequence[str] | None = "4c3c76f78613"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

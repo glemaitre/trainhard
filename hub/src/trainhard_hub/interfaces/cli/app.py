@@ -15,7 +15,7 @@ import click
 import httpx
 import typer
 from sqlalchemy import func, select, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import defer
 from typer.core import TyperGroup
 
@@ -25,6 +25,7 @@ from trainhard_hub.domain.identity.service import (
     resolve_tp_cookie,
     user_summary,
 )
+from trainhard_hub.domain.ingest.backfills import run_pending_backfills
 from trainhard_hub.domain.ingest.polar_sync import sync_polar_athlete
 from trainhard_hub.domain.ingest.sync import (
     backfill_hr_curves,
@@ -35,6 +36,7 @@ from trainhard_hub.domain.ingest.sync import (
 from trainhard_hub.domain.invitations.service import create_invitation
 from trainhard_hub.infrastructure.database.models import Athlete, User, WorkoutFile
 from trainhard_hub.infrastructure.database.session import (
+    check_schema_revision,
     get_engine,
     init_schema,
     session_scope,
@@ -50,7 +52,7 @@ from trainhard_hub.infrastructure.trainingpeaks.client import TPClient
 log = logging.getLogger(__name__)
 
 
-def _db_error_line(exc: OperationalError) -> str:
+def _db_error_line(exc: DBAPIError) -> str:
     """One-line reason from the driver's first line; never `str(exc)` (SQL + parameters)."""
     orig = str(exc.orig) if exc.orig is not None else ""
     reason = " ".join(next(iter(orig.splitlines()), "").split()) or type(exc).__name__
@@ -61,12 +63,12 @@ def _db_error_line(exc: OperationalError) -> str:
 
 
 class _DbErrorGroup(TyperGroup):
-    """Map an escaping Postgres `OperationalError` to the CLI's one-line error contract."""
+    """Map an escaping Postgres `DBAPIError` to the CLI's one-line error contract."""
 
     def invoke(self, ctx: click.Context) -> Any:
         try:
             return super().invoke(ctx)
-        except OperationalError as exc:
+        except DBAPIError as exc:
             log.debug("CLI command failed", exc_info=True)
             typer.secho(_db_error_line(exc), fg=typer.colors.RED, err=True)
             raise typer.Exit(code=2) from None
@@ -200,6 +202,22 @@ def db_init() -> None:
     """Apply Alembic migrations (alembic upgrade head)."""
     init_schema()
     typer.echo("Schema migrated to head.")
+
+
+@db_app.command("post-deploy")
+def db_post_deploy() -> None:
+    """Run every registered backfill not yet completed on this database."""
+    try:
+        check_schema_revision()
+        completed = run_pending_backfills()
+    except DBAPIError:
+        raise
+    except RuntimeError as exc:
+        log.debug("db post-deploy failed", exc_info=True)
+        message = " ".join(str(exc).split()) or type(exc).__name__
+        typer.secho(f"error: {message}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=2) from None
+    typer.echo(f"completed={','.join(completed) if completed else 'none'}")
 
 
 @db_app.command("seed")

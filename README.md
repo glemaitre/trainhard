@@ -383,7 +383,14 @@ date ranges.
 # Backfill tracks and curves for already-synced rides (idempotent unless --force)
 pixi run trainhard track backfill
 pixi run trainhard power-curve backfill
+pixi run trainhard hr-curve backfill
 ```
+
+After migrations and the deployment health check, run
+`pixi run trainhard db post-deploy`. It executes each registered curve backfill not
+yet recorded on this database, in registration order, and refuses a schema behind
+head. A failure stops the command so the next invocation retries the pending
+backfills.
 
 ```python
 with Client() as c:

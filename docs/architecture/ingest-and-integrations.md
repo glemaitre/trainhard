@@ -25,6 +25,9 @@ break without warning, and are kept behind one client class each.
 - **`domain/ingest/sync_state.py`:** durable `Sync` status and progress creation,
   conditional progress updates, completion, latest-status lookup, and marking
   active rows interrupted at API startup.
+- **`domain/ingest/backfills.py`:** `BACKFILLS` (the ordered `power-curve` and
+  `hr-curve` registry) and `run_pending_backfills`, which records each success in
+  `backfills`.
 - **`domain/ingest/polar_sync.py`:** `sync_polar_athlete`, `apply_sleep` /
   `apply_recharge` / `apply_activity`, `iso_duration_seconds`, `_activity_windows`.
 - **`interfaces/http/routers/{sync,polar}.py`:** `POST /api/athletes/{id}/sync`,
@@ -83,7 +86,12 @@ break without warning, and are kept behind one client class each.
    flags in the same transaction. Later syncs therefore do not relink user-unlinked
    plans or repeat old ambiguities. Backfills recompute stored tracks and curves from
    the stored workout file (`track backfill`, `power-curve backfill`, and
-   `hr-curve backfill`, each skipping current derived data unless `--force`).
+   `hr-curve backfill`, each skipping current derived data unless `--force`). After
+   migrations and the health check, deployment runs `trainhard db post-deploy`: it
+   refuses a schema behind head, executes unrecorded entries in `BACKFILLS` order,
+   and commits each name to `backfills` only after success. A failure exits nonzero
+   and stops the command; the failed and later entries remain pending, while earlier
+   ones are not repeated.
 7. **Polar** is Authorization Code with scope `accesslink.read_all`. The callback
    exchanges the code, registers the user (`409` means already registered, not an
    error), refuses a Polar account already linked elsewhere, and stores the
@@ -112,6 +120,11 @@ break without warning, and are kept behind one client class each.
   workout ids and real TrainingPeaks ids never overlap, and `--reset` can name
   exactly what it owns. Demo athletes have no `tp_athlete_id`, so sync never
   touches them.
+- **Registered backfills are idempotent and serving-safe.** To add one, append a
+  stable name and callable to `BACKFILLS`; never rename a released entry, because
+  its completion record is keyed by that name. The API must keep serving while its
+  data is missing or partially backfilled. Curve endpoints return empty points and
+  the UI shows its no-data state until the backfill commits.
 - **The stored track is derived with the ride.** `store_parsed_ride` builds the
   default track from the same parsed records as the laps and curves, so replacing
   a workout file replaces the cache. `track backfill` rebuilds missing tracks and
