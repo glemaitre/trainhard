@@ -148,6 +148,10 @@ fixes that: pick the word these tables give you, and never use a bare
   may delete it (`--min-age` whole hours, default 24). It protects in-flight
   uploads, whose object exists before the row that will reference it commits.
 - **migration**: one Alembic revision under `infrastructure/database/migrations/versions/`.
+- **backfill**: one rebuild of derived ride data from stored workout files. A
+  **registered backfill** is an entry in `BACKFILLS`; the `backfills` table records
+  its stable name and `completed_at`. `trainhard db post-deploy` executes each
+  unrecorded registered backfill in registration order.
 - **stub migration**: a revision whose `upgrade()` is still `pass` or
   `raise NotImplementedError`. Its presence aborts the whole pending upgrade, so
   nothing on the path is applied or stamped — the stub included.

@@ -62,7 +62,7 @@ def _use_database(monkeypatch: pytest.MonkeyPatch, name: str, env: str) -> Setti
 def _revision_message(current: str | None, head: str) -> str:
     return (
         f"database is at revision {current or '<none>'} but the code expects {head}; "
-        'run "trainhard db init" before starting the API'
+        'run "trainhard db init" to migrate the database'
     )
 
 

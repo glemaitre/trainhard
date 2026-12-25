@@ -98,7 +98,7 @@ is the source of truth. Do not add a `justfile` or a second task runner.
 | `pixi run seed`                                   | Opt-in local demo dataset; pass `--reset` to delete and rebuild its demo-owned rows            |
 | `pixi run api`                                    | FastAPI on `127.0.0.1:8000`                                                                     |
 | `pixi run ui` / `ui-build` / `ui-test` / `ui-install` | Vite dev server / production build / vitest / `npm install`                                 |
-| `pixi run trainhard <cmd>`                        | The product CLI: `sync`, `athletes`, `power-curve`, `hr-curve`, `track`, `files`, `users`       |
+| `pixi run trainhard <cmd>`                        | The product CLI: `db` (`init`, `seed`, `post-deploy`), `sync`, `athletes`, `power-curve`, `hr-curve`, `track`, `files`, `users` |
 | `pixi run alembic …`                              | Alembic itself, for `revision`                                                                  |
 | `pixi run test-lib` / `test` / `ui-test`          | The three test suites                                                                           |
 | `pixi run docs`                                   | Sphinx site for the library into `trainhard/doc/_build/html`                                    |
