@@ -96,7 +96,7 @@ is the source of truth. Do not add a `justfile` or a second task runner.
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | `pixi install`                                   | Create the `default` development environment explicitly. The API image uses the slim `prod` environment (`pixi install -e prod`) |
 | `pixi run dev`                                   | Install Python and UI dependencies, start the Compose stack, migrate, then run the API and UI with honcho |
-| `pixi run up` / `down` / `clean`                  | Start / stop / wipe the Compose stack (app Postgres, Mailpit, Keycloak, Silo)                  |
+| `pixi run up` / `down` / `clean`                  | Start / stop / remove the Compose stack; `clean` preserves volumes and databases               |
 | `pixi run migrate`                                | `python -m trainhard_hub db init` — Alembic to head                                             |
 | `pixi run seed`                                   | Opt-in local demo dataset; pass `--reset` to delete and rebuild its demo-owned rows            |
 | `pixi run api`                                    | FastAPI on `127.0.0.1:8000`                                                                     |
@@ -205,6 +205,12 @@ weekly and, when updates exist, opens one grouped pull request, which the user m
   `pixi run dev` completes installation, service startup, and migrations before
   honcho launches the API and UI. Do not split these steps back into concurrent
   Orca commands.
+- **Worktree databases are logical, not full-stack isolation.** The main checkout
+  uses `trainhard`; a linked worktree derives a stable `trainhard_<hash>` name.
+  `pixi run up` creates a missing selected database without changing an existing
+  one, and all app processes resolve the same name. Keycloak, S3, Mailpit, host
+  ports, and the Postgres volume stay shared. `pixi run clean` preserves volumes;
+  see the README for explicit selection and per-database cleanup.
 - **`pixi run seed` is opt-in and local-only.** It refuses to run unless
   `TRAINHARD__ENV=local`; `pixi run up` and `pixi run dev` never run it. Demo
   rows use reserved id ranges starting at `9_000_000_000` and fixed demo-athlete
@@ -299,9 +305,10 @@ weekly and, when updates exist, opens one grouped pull request, which the user m
   run by default. Do not run `--delete` while `sync` or `files migrate-to-s3` is
   writing: gc decides from a listing, and a concurrent re-upload of the same key
   can be removed. Point gc at the database that owns the bucket, because it
-  decides from one database's rows: `--delete` under a different
-  `TRAINHARD__DB__NAME` treats the owner's objects as orphans. One bucket per
-  database.
+  decides from one database's rows. In local mode, `--delete` is refused when
+  other databases exist on the Postgres server unless `--force` is passed; only
+  override that guard after verifying that no other database uses the bucket.
+  A dry run does not prove ownership. One bucket per database.
 - **A backup now covers two stores: Postgres and the bucket.** `pg_dump` no
   longer contains the activity files, and dropping the Postgres volume leaves the
   objects in place. A restore needs both, and the two must be kept consistent.

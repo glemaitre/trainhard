@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy.engine import Engine
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Engine, make_url
 from trainhard_hub.common.config import Settings
-from trainhard_hub.infrastructure.database.session import init_schema
+from trainhard_hub.infrastructure.database.session import ensure_database, init_schema
 from trainhard_hub.interfaces.cli import app as cli_app
 from trainhard_hub.interfaces.http import app as http_app
 
@@ -35,6 +37,37 @@ def _isolate_logger(
     monkeypatch.setattr(logger, "propagate", True)
     monkeypatch.setattr(logger, "disabled", False)
     logger.setLevel(level)
+
+
+def test_ensure_database_is_idempotent_and_preserves_data(
+    test_config: Settings, engine: Engine
+) -> None:
+    _ = engine
+    name = f"ensure_{uuid.uuid4().hex}"
+    settings = test_config.model_copy(
+        update={"db": test_config.db.model_copy(update={"name": name})}
+    )
+    admin = create_engine(
+        make_url(test_config.db_url).set(database="postgres"), isolation_level="AUTOCOMMIT"
+    )
+    db_engine: Engine | None = None
+    try:
+        ensure_database(settings)
+        db_engine = create_engine(settings.db_url)
+        with db_engine.begin() as connection:
+            connection.execute(text("CREATE TABLE ensure_marker (value integer)"))
+            connection.execute(text("INSERT INTO ensure_marker VALUES (42)"))
+
+        ensure_database(settings)
+
+        with db_engine.connect() as connection:
+            assert connection.scalar(text("SELECT value FROM ensure_marker")) == 42
+    finally:
+        if db_engine is not None:
+            db_engine.dispose()
+        with admin.connect() as connection:
+            connection.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        admin.dispose()
 
 
 def test_init_schema_preserves_existing_loggers(

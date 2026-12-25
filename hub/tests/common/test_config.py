@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -58,6 +60,81 @@ def test_sample_copy_keeps_local_values(monkeypatch, tmp_path) -> None:
     shutil.copy(REAL_HUB_DIR / "config.sample.toml", tmp_path / "config.toml")
     reset_settings_cache()
     assert Settings.load() == local_only
+
+
+def _fake_git_checkout(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, linked: bool) -> None:
+    hub_dir = tmp_path / "hub"
+    top_level = tmp_path / "checkout"
+    common_dir = tmp_path / ".git"
+    git_dir = common_dir / "worktrees" / "one" if linked else common_dir
+    common_output = str(common_dir) if linked else "../.git"
+    result = subprocess.CompletedProcess(
+        args=[], returncode=0, stdout=f"{top_level}\n{git_dir}\n{common_output}\n"
+    )
+    monkeypatch.setenv("TRAINHARD__ENV", "local")
+    monkeypatch.setenv("TRAINHARD_CONFIG_FILE", str(hub_dir / "missing.toml"))
+    monkeypatch.delenv("TRAINHARD__DB__NAME", raising=False)
+    monkeypatch.setattr(config_module, "_HUB_DIR", hub_dir)
+    monkeypatch.setattr(config_module.subprocess, "run", lambda *args, **kwargs: result)
+    reset_settings_cache()
+
+
+def test_main_checkout_keeps_default_database(monkeypatch, tmp_path) -> None:
+    _fake_git_checkout(monkeypatch, tmp_path, linked=False)
+
+    assert Settings.load().db.name == "trainhard"
+
+
+def test_linked_worktree_gets_stable_safe_database_name(monkeypatch, tmp_path) -> None:
+    _fake_git_checkout(monkeypatch, tmp_path, linked=True)
+
+    first = Settings.load().db.name
+    reset_settings_cache()
+
+    assert Settings.load().db.name == first
+    assert re.fullmatch(r"trainhard_[0-9a-f]{16}", first)
+
+
+def test_linked_worktrees_get_different_database_names(monkeypatch, tmp_path) -> None:
+    _fake_git_checkout(monkeypatch, tmp_path / "one", linked=True)
+    first = Settings.load().db.name
+
+    _fake_git_checkout(monkeypatch, tmp_path / "two", linked=True)
+
+    assert Settings.load().db.name != first
+
+
+def test_explicit_database_name_overrides_worktree_default(monkeypatch, tmp_path) -> None:
+    _fake_git_checkout(monkeypatch, tmp_path, linked=True)
+    monkeypatch.setenv("TRAINHARD__DB__NAME", "chosen")
+    reset_settings_cache()
+
+    assert Settings.load().db.name == "chosen"
+
+
+def test_git_failure_keeps_default_database(monkeypatch, tmp_path) -> None:
+    _fake_git_checkout(monkeypatch, tmp_path, linked=True)
+
+    def fail_git(*args, **kwargs) -> None:
+        raise OSError("git unavailable")
+
+    monkeypatch.setattr(config_module.subprocess, "run", fail_git)
+    reset_settings_cache()
+
+    assert Settings.load().db.name == "trainhard"
+
+
+def test_production_keeps_default_database_without_git(monkeypatch, tmp_path) -> None:
+    _fake_git_checkout(monkeypatch, tmp_path, linked=True)
+    monkeypatch.setenv("TRAINHARD__ENV", "production")
+
+    def fail_git(*args, **kwargs) -> None:
+        raise AssertionError("production should not inspect git")
+
+    monkeypatch.setattr(config_module.subprocess, "run", fail_git)
+    reset_settings_cache()
+
+    assert Settings.load().db.name == "trainhard"
 
 
 def test_env_overrides_toml(monkeypatch, tmp_path) -> None:

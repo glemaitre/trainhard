@@ -409,14 +409,16 @@ def files_gc(
     force: bool = typer.Option(
         False,
         "--force",
-        help="Allow --delete when no workout_files row references any S3 object",
+        help="Override empty-database and shared-Postgres safety checks",
     ),
 ) -> None:
     """Delete S3 objects under activity-files/ that no workout_files row references.
 
     A dry run unless --delete is passed. Objects younger than --min-age hours are
     kept. If no row references any object, --delete is refused unless --force is
-    passed, so an empty or misconfigured database cannot empty the bucket.
+    passed, so an empty or misconfigured database cannot empty the bucket. Local
+    deletion also requires --force when other databases exist on the Postgres
+    server, because their S3 references cannot be checked.
     """
 
     def referenced_for(keys: list[str]) -> set[str]:
@@ -440,6 +442,24 @@ def files_gc(
                     .distinct()
                 )
             )
+            if delete and not force and settings.env == "local":
+                excluded = {
+                    settings.db.name,
+                    "postgres",
+                    "template0",
+                    "template1",
+                    "trainhard_test",
+                }
+                other_databases = sorted(
+                    set(session.execute(text("SELECT datname FROM pg_database")).scalars())
+                    - excluded
+                )
+                if other_databases:
+                    names = ", ".join(other_databases)
+                    raise RuntimeError(
+                        f"other databases exist on this Postgres server ({names}); "
+                        "their S3 references cannot be checked; refusing --delete without --force"
+                    )
         if delete and not referenced and not force:
             raise RuntimeError(
                 "no workout_files row references an S3 object; refusing --delete without --force"
