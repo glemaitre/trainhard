@@ -227,9 +227,9 @@ class Client:
         shortcut (``"3m"``, ``"6m"``, ``"1y"``, ``"all"``). When ``period`` is
         set it overrides the explicit dates server-side.
 
-        ``exclude_outliers`` (default True) drops rides whose per-duration peak
-        is a Tukey-fence upper outlier (sensor spikes). Set to False to see
-        raw maxes.
+        ``exclude_outliers`` (default True) drops every ride whose peak at any
+        duration is above that duration's Tukey fence (sensor spikes). Set to
+        False to see raw maxes.
         """
         params: dict[str, str] = {}
         if start is not None:

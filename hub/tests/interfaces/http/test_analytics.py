@@ -183,6 +183,73 @@ def test_pmc_hr_max_and_power_curve(client: TestClient, registered_user: dict[st
     assert ride_curve.json()["points"]
 
 
+def test_outlier_ride_is_excluded_at_every_duration(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    durations = (60, 120, 180)
+    peaks_by_ride = [
+        (400.0, 100.0, 90.0),
+        (401.0, 200.0, 190.0),
+        (402.0, 300.0, 290.0),
+        (403.0, 400.0, 390.0),
+        (1000.0, 450.0, 440.0),
+    ]
+    normal_ride_peaks = (404.0, 402.0, 401.0)
+    workout_ids = [uuid.uuid4().int % 2_000_000_000 + 3_000_000 for _ in peaks_by_ride]
+    rides = list(zip(workout_ids, peaks_by_ride, strict=True))
+    rides.append((workout_ids[-1], normal_ride_peaks))
+    with session_scope() as session:
+        for ride_index, workout_id in enumerate(workout_ids):
+            session.add(
+                Workout(
+                    workout_id=workout_id,
+                    athlete_id=athlete_id,
+                    workout_day=date.today() - timedelta(days=ride_index + 1),
+                    title="Outlier history",
+                    sport="Bike",
+                    completed=True,
+                )
+            )
+        session.flush()
+        for workout_id, peaks in rides:
+            ride = Ride(workout_id=workout_id, sport="cycling")
+            session.add(ride)
+            session.flush()
+            for duration_s, max_power in zip(durations, peaks, strict=True):
+                session.add(
+                    RidePowerCurve(
+                        ride_id=ride.id,
+                        workout_id=workout_id,
+                        duration_s=duration_s,
+                        max_power=max_power,
+                        samples_count=duration_s,
+                        histogram=[0] * NBINS,
+                    )
+                )
+
+    response = client.get(
+        f"/api/athletes/{athlete_id}/power-curve",
+        headers=_headers(registered_user),
+        params={"period": "all", "exclude_outliers": "true"},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ride_count"] == 5
+    assert body["excluded_outliers"] == 3
+    points = {point["duration_s"]: point for point in body["points"]}
+    assert set(points) == set(durations)
+    assert {duration_s: point["ride_count"] for duration_s, point in points.items()} == {
+        60: 5,
+        120: 5,
+        180: 5,
+    }
+    assert {duration_s: point["max_power"] for duration_s, point in points.items()} == dict(
+        zip(durations, normal_ride_peaks, strict=True)
+    )
+
+
 def test_analytics_requires_access(
     client: TestClient,
     registered_user: dict[str, str],

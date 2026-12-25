@@ -11,6 +11,7 @@ rides: bin counts sum, and percentiles fall out of the combined CDF.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
@@ -401,6 +402,53 @@ def outlier_fences(
     return fences
 
 
+def outlier_rides(
+    rows: Iterable[tuple[Any, int, float]],
+    fences: dict[int, float],
+) -> set[Any]:
+    """Return ride keys whose peak exceeds any duration's outlier fence.
+
+    Compare each ``(ride_key, duration_s, peak)`` row strictly against the fence
+    for its duration. A ride is returned when any fenced duration flags it;
+    durations without a fence never flag a ride. Remove these rides before
+    aggregation so every duration retains the same ride set. Dropping rides
+    independently per duration can instead make a longer duration's aggregate
+    MMP exceed a shorter one, violating MMP(k*t) <= MMP(t).
+
+    Parameters
+    ----------
+    rows : iterable of tuple[Any, int, float]
+        ``(ride_key, duration_s, peak)`` rows. Duration is in seconds and peak
+        is in the measured units, such as watts or beats per minute.
+    fences : dict[int, float]
+        Mapping from duration in seconds to exclusive upper fence, typically
+        from :func:`outlier_fences`.
+
+    Returns
+    -------
+    set[Any]
+        Ride keys with at least one peak strictly above its duration's fence.
+
+    Examples
+    --------
+    >>> outlier_rides(
+    ...     [
+    ...         ("ride-a", 60, 301.0),
+    ...         ("ride-a", 120, 200.0),
+    ...         ("ride-b", 60, 300.0),
+    ...         ("ride-b", 180, 999.0),
+    ...     ],
+    ...     {60: 300.0, 120: 250.0},
+    ... )
+    {'ride-a'}
+    """
+    return {
+        ride_key
+        for ride_key, duration_s, peak in rows
+        if duration_s in fences and peak > fences[duration_s]
+    }
+
+
 def aggregate_histograms(
     rows: list[tuple[int, list[int], float, int, date]],
     *,
@@ -434,6 +482,12 @@ def aggregate_histograms(
         ``histogram``, ``max_power``, ``best_day``, ``samples_count``, and
         ``ride_count``; the second dictionary contains excluded-row counts by
         duration in seconds.
+
+    Warnings
+    --------
+    Per-duration ``fences`` can change the retained ride set between durations
+    and break MMP(k*t) <= MMP(t). Use :func:`outlier_rides` to remove flagged
+    rides before aggregation, then pass ``fences=None``.
 
     Examples
     --------

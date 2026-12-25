@@ -5,8 +5,9 @@ Aggregate power curves across rides
 Learn how to combine per-ride histograms, estimate percentiles, and exclude
 sensor spikes with Tukey fences. Use
 :func:`trainhard.analytics.aggregate_histograms`,
-:func:`trainhard.analytics.percentiles_from_hist`, and
-:func:`trainhard.analytics.outlier_fences` together across a ride history.
+:func:`trainhard.analytics.percentiles_from_hist`,
+:func:`trainhard.analytics.outlier_fences`, and
+:func:`trainhard.analytics.outlier_rides` together across a ride history.
 """
 
 # %%
@@ -28,6 +29,7 @@ from trainhard import compute_power_curve
 from trainhard.analytics import (
     aggregate_histograms,
     outlier_fences,
+    outlier_rides,
     percentiles_from_hist,
 )
 
@@ -48,10 +50,19 @@ for ride_index in range(8):
     day = date(2026, 1, 1) + timedelta(days=ride_index)
     curve = compute_power_curve(power, durations=durations)
     for point in curve:
-        rows.append((point.duration_s, point.histogram, point.max_power, point.samples_count, day))
-        peak_rows.append((point.duration_s, point.max_power, day))
+        rows.append(
+            (
+                ride_index,
+                point.duration_s,
+                point.histogram,
+                point.max_power,
+                point.samples_count,
+                day,
+            )
+        )
+        peak_rows.append((ride_index, point.duration_s, point.max_power, day))
 
-peak_table = pd.DataFrame(peak_rows, columns=["duration_s", "max_power_w", "day"])
+peak_table = pd.DataFrame(peak_rows, columns=["ride_id", "duration_s", "max_power_w", "day"])
 peak_table["max_power_w"] = peak_table["max_power_w"].round(1)
 peak_table[peak_table["duration_s"] == 60]
 
@@ -61,9 +72,11 @@ peak_table[peak_table["duration_s"] == 60]
 #
 # :func:`trainhard.analytics.outlier_fences` groups ride peaks by duration and
 # computes ``Q3 + 1.5 * IQR``. At least four rides are required. The spiked ride
-# lies above each fence, while the seven ordinary rides remain below them.
+# lies above at least one fence, while the seven ordinary rides remain below them.
 
-fences = outlier_fences([(duration_s, max_power) for duration_s, max_power, _ in peak_rows])
+fences = outlier_fences(
+    [(duration_s, max_power) for _ride_id, duration_s, max_power, _day in peak_rows]
+)
 fence_table = pd.DataFrame(
     [
         {"duration_s": duration_s, "upper_fence_w": round(fence, 1)}
@@ -73,21 +86,42 @@ fence_table = pd.DataFrame(
 fence_table
 
 # %%
+# Exclude outlier rides at every duration
+# ---------------------------------------
+#
+# :func:`trainhard.analytics.outlier_rides` returns the key of each ride above a
+# fence at any duration. Filtering by ride before aggregation keeps the ride set
+# fixed; filtering each duration independently can make a longer duration's MMP
+# exceed a shorter one.
+
+excluded_ride_ids = outlier_rides(
+    [(ride_id, duration_s, max_power) for ride_id, duration_s, max_power, _day in peak_rows],
+    fences,
+)
+kept_rows = [row for row in rows if row[0] not in excluded_ride_ids]
+pd.DataFrame({"excluded_ride_id": sorted(excluded_ride_ids)})
+
+# %%
 # Aggregate the retained histograms
 # ---------------------------------
 #
-# :func:`trainhard.analytics.aggregate_histograms` sums bin counts across rides
-# for each duration. Supplying the fences drops an outlying ride's entire
-# histogram for that duration. The result reports kept and excluded ride counts,
-# the best retained peak, and its day.
+# :func:`trainhard.analytics.aggregate_histograms` sums bin counts across the
+# retained rides for each duration. Passing ``fences=None`` keeps the ride-level
+# exclusion applied above. The result reports kept ride counts, the best
+# retained peak, and its day.
 
-aggregate, excluded = aggregate_histograms(rows, fences=fences)
+aggregate, _ = aggregate_histograms(
+    [
+        (duration_s, histogram, max_power, samples_count, day)
+        for _ride_id, duration_s, histogram, max_power, samples_count, day in kept_rows
+    ],
+    fences=None,
+)
 aggregate_table = pd.DataFrame(
     [
         {
             "duration_s": duration_s,
             "rides_kept": aggregate[duration_s]["ride_count"],
-            "rides_excluded": excluded[duration_s],
             "best_power_w": round(aggregate[duration_s]["max_power"], 1),
             "best_day": aggregate[duration_s]["best_day"],
         }
@@ -125,17 +159,23 @@ percentile_table
 # Plot the fence and aggregated histogram
 # ---------------------------------------
 #
-# The left panel shows each ride's 60-second peak and its upper fence. The right
-# panel shows the retained rolling-window counts in each non-empty 10 W bin for
-# the same duration. Both power axes are in watts.
+# The left panel shows each ride's 60-second peak and its upper fence; red points
+# belong to rides excluded at every duration. The right panel shows the retained
+# rolling-window counts in each non-empty 10 W bin for the same duration. Both
+# power axes are in watts.
 
 fig, (peak_ax, hist_ax) = plt.subplots(1, 2, figsize=(11, 4))
-sixty_second_rows = [row for row in peak_rows if row[0] == 60]
-sixty_second_peaks = np.array([power for _, power, _ in sixty_second_rows])
+sixty_second_rows = [row for row in peak_rows if row[1] == 60]
+sixty_second_peaks = np.array(
+    [max_power for _ride_id, _duration_s, max_power, _day in sixty_second_rows]
+)
 peak_ax.scatter(
-    [day for _, _, day in sixty_second_rows],
+    [day for _ride_id, _duration_s, _max_power, day in sixty_second_rows],
     sixty_second_peaks,
-    c=np.where(sixty_second_peaks > fences[60], "C3", "C0"),
+    c=[
+        "C3" if ride_id in excluded_ride_ids else "C0"
+        for ride_id, _duration_s, _max_power, _day in sixty_second_rows
+    ],
 )
 peak_ax.axhline(fences[60], color="C3", linestyle="--", label="Upper fence")
 peak_ax.set_xlabel("Ride day")
@@ -160,8 +200,9 @@ plt.show()
 # Conclusion
 # ----------
 #
-# :func:`trainhard.analytics.outlier_fences` protects each duration,
-# :func:`trainhard.analytics.aggregate_histograms` combines the retained rides,
-# and :func:`trainhard.analytics.percentiles_from_hist` summarizes their shared
-# histogram without storing every rolling window. See
+# :func:`trainhard.analytics.outlier_fences` sets history-wide thresholds,
+# :func:`trainhard.analytics.outlier_rides` excludes flagged rides at every
+# duration, :func:`trainhard.analytics.aggregate_histograms` combines the
+# retained rides, and :func:`trainhard.analytics.percentiles_from_hist`
+# summarizes their shared histogram without storing every rolling window. See
 # :doc:`/user_guide/curves` for the aggregation, fence, and percentile equations.
