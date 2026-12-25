@@ -112,6 +112,10 @@ break without warning, and are kept behind one client class each.
   workout ids and real TrainingPeaks ids never overlap, and `--reset` can name
   exactly what it owns. Demo athletes have no `tp_athlete_id`, so sync never
   touches them.
+- **The stored track is derived with the ride.** `store_parsed_ride` builds the
+  default track from the same parsed records as the laps and curves, so replacing
+  a workout file replaces the cache. `track backfill` rebuilds missing tracks and
+  skips current ones on a second run. The workout file remains the source of truth.
 - **Tests never touch the network.** `fake_tp` / `fake_polar` monkeypatch both the
   router and the ingest module. A new integration call must be added to the fake in
   the same change, or every sync test breaks.

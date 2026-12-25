@@ -888,8 +888,6 @@ async function restoreSync() {
       void syncActivities();
     } else if (status.status === "interrupted" || status.status === "error") {
       syncError.value = status.message;
-      syncLogOpen.value = false;
-      syncLogRunning.value = false;
     }
   } catch {
     // The workspace still loads when no sync status is available.
