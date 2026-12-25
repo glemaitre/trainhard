@@ -56,6 +56,7 @@ import {
   type TimeWindow,
 } from "../lib/timeWindow";
 import { currentPmcPoint } from "../lib/pmc";
+import { hasPositiveWeight } from "../lib/format";
 import { recoveryBaselines } from "../lib/recoveryBaseline";
 import {
   cssVar,
@@ -185,7 +186,9 @@ const glancePmc = computed(() => currentPmcPoint(profilePmcData.value?.points));
 const showGlanceStats = computed(
   () => activeSection.value === "profile" || activeSection.value === "planning"
 );
-const powerPerKg = computed(() => storedPowerPerKg.value && athlete.value?.weight_kg != null);
+const powerPerKg = computed(
+  () => storedPowerPerKg.value && hasPositiveWeight(athlete.value?.weight_kg)
+);
 
 /** Dates the stored thresholds took effect, shown in the glance tooltips. */
 const currentThresholds = ref<EffectiveThresholds | null>(null);
@@ -340,7 +343,7 @@ async function loadProfilePowerCurveSeries(id: string) {
   const index = profilePcSeries.value.findIndex((item) => item.id === id);
   if (index < 0) return;
   const series = profilePcSeries.value[index];
-  const params = timeWindowParams(series.window);
+  const params = { ...timeWindowParams(series.window), perKg: powerPerKg.value };
   if (series.window.preset === "custom" && params.start == null) {
     profilePcSeries.value[index] = { ...series, data: null, loading: false, error: null };
     return;
@@ -348,6 +351,7 @@ async function loadProfilePowerCurveSeries(id: string) {
   profilePcSeries.value[index] = { ...series, loading: true, error: null };
   try {
     const data = await api.athletePowerCurve(athlete.value.athlete_id, params);
+    if (params.perKg !== powerPerKg.value) return;
     const current = profilePcSeries.value.findIndex((item) => item.id === id);
     if (current < 0) return;
     profilePcSeries.value[current] = {
@@ -357,6 +361,7 @@ async function loadProfilePowerCurveSeries(id: string) {
       error: null,
     };
   } catch (e) {
+    if (params.perKg !== powerPerKg.value) return;
     const current = profilePcSeries.value.findIndex((item) => item.id === id);
     if (current < 0) return;
     profilePcSeries.value[current] = {
@@ -493,9 +498,11 @@ async function loadProfileHrCurve() {
 
 const profileEstimateWindow = ref<TimeWindow>({ preset: "3m" });
 const profileMapData = ref<AthleteMap | null>(null);
+const profileMapChartData = ref<AthleteMap | null>(null);
 const profileMapLoading = ref(false);
 const profileMapError = ref<string | null>(null);
 const profileFtpData = ref<AthleteFtp | null>(null);
+const profileFtpChartData = ref<AthleteFtp | null>(null);
 const profileFtpLoading = ref(false);
 const profileFtpError = ref<string | null>(null);
 const thresholdsSaving = ref(false);
@@ -562,25 +569,60 @@ async function loadWeightChartHistory() {
 async function loadProfileEstimates() {
   if (!athlete.value) return;
   const opts = timeWindowParams(profileEstimateWindow.value);
+  const perKg = powerPerKg.value;
   profileMapLoading.value = true;
   profileFtpLoading.value = true;
   profileMapError.value = null;
   profileFtpError.value = null;
   try {
-    const [map, ftp] = await Promise.all([
-      api.athleteMap(athlete.value.athlete_id, opts),
-      api.athleteFtp(athlete.value.athlete_id, opts),
+    const mapWatts = api.athleteMap(athlete.value.athlete_id, opts);
+    const ftpWatts = api.athleteFtp(athlete.value.athlete_id, opts);
+    const [map, ftp, mapChart, ftpChart] = await Promise.all([
+      mapWatts,
+      ftpWatts,
+      perKg ? api.athleteMap(athlete.value.athlete_id, { ...opts, perKg: true }) : mapWatts,
+      perKg ? api.athleteFtp(athlete.value.athlete_id, { ...opts, perKg: true }) : ftpWatts,
     ]);
+    if (perKg !== powerPerKg.value) return;
     profileMapData.value = map;
     profileFtpData.value = ftp;
+    profileMapChartData.value = mapChart;
+    profileFtpChartData.value = ftpChart;
   } catch (e) {
+    if (perKg !== powerPerKg.value) return;
     profileMapError.value = (e as Error).message;
     profileFtpError.value = (e as Error).message;
   } finally {
-    profileMapLoading.value = false;
-    profileFtpLoading.value = false;
+    if (perKg === powerPerKg.value) {
+      profileMapLoading.value = false;
+      profileFtpLoading.value = false;
+    }
   }
 }
+
+function clearProfilePowerData() {
+  profilePcSeries.value = profilePcSeries.value.map((item) => ({
+    ...item,
+    data: null,
+    loading: false,
+    error: null,
+  }));
+  profileMapData.value = null;
+  profileMapChartData.value = null;
+  profileFtpData.value = null;
+  profileFtpChartData.value = null;
+  profileMapLoading.value = false;
+  profileFtpLoading.value = false;
+  profileMapError.value = null;
+  profileFtpError.value = null;
+}
+
+watch(powerPerKg, () => {
+  clearProfilePowerData();
+  if (activeSection.value !== "profile" || !athlete.value) return;
+  void loadProfilePowerCurve();
+  void loadProfileEstimates();
+});
 
 watch(profileEstimateWindow, () => {
   if (activeSection.value === "profile") loadProfileEstimates();
@@ -1430,6 +1472,8 @@ async function onSelect(key: string) {
             :thresholds-updated-at="athlete.thresholds_updated_at"
             :ftp-data="profileFtpData"
             :map-data="profileMapData"
+            :ftp-chart-data="profileFtpChartData"
+            :map-chart-data="profileMapChartData"
             :ftp-loading="profileFtpLoading"
             :map-loading="profileMapLoading"
             :ftp-error="profileFtpError"

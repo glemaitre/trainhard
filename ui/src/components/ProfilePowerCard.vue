@@ -61,6 +61,8 @@ const props = defineProps<{
   thresholdsUpdatedAt: string | null;
   ftpData: AthleteFtp | null;
   mapData: AthleteMap | null;
+  ftpChartData: AthleteFtp | null;
+  mapChartData: AthleteMap | null;
   ftpLoading: boolean;
   mapLoading: boolean;
   ftpError: string | null;
@@ -214,20 +216,20 @@ const ftpSourceOptions = computed<MenuSelectOption[]>(() => [
     value: method,
     label:
       props.ftpData?.[method] != null
-        ? `${FTP_METHOD_LABELS[method]} (${Math.round(props.ftpData[method]!)} W)`
+        ? `${FTP_METHOD_LABELS[method]} (${estimateLabel(props.ftpData[method]!)})`
         : FTP_METHOD_LABELS[method],
   })),
   {
     value: "map",
     label:
-      ftpFromMap.value != null ? `MAP × 0.79 (${Math.round(ftpFromMap.value)} W)` : "MAP × 0.79",
+      ftpFromMap.value != null ? `MAP × 0.79 (${estimateLabel(ftpFromMap.value)})` : "MAP × 0.79",
     disabled: ftpFromMap.value === null,
   },
   {
     value: "tp",
     label:
       props.tpFtp != null
-        ? `TrainingPeaks zones (${Math.round(props.tpFtp)} W)`
+        ? `TrainingPeaks zones (${estimateLabel(props.tpFtp)})`
         : "TrainingPeaks zones (not synced)",
     disabled: props.tpFtp === null,
   },
@@ -239,14 +241,14 @@ const mapSourceOptions = computed<MenuSelectOption[]>(() => [
     value: "estimate",
     label:
       props.mapData?.map_power != null
-        ? `Pinot & Grappe (${Math.round(props.mapData.map_power)} W)`
+        ? `Pinot & Grappe (${estimateLabel(props.mapData.map_power)})`
         : "Pinot & Grappe",
   },
   {
     value: "ftp",
     label:
       draftFtp.value != null
-        ? `FTP / 0.79 (${Math.round(draftFtp.value / MAP_FROM_FTP_RATIO)} W)`
+        ? `FTP / 0.79 (${estimateLabel(draftFtp.value / MAP_FROM_FTP_RATIO)})`
         : "FTP / 0.79",
     disabled: draftFtp.value === null,
   },
@@ -256,6 +258,11 @@ const mapSourceOptions = computed<MenuSelectOption[]>(() => [
 function powerLabel(value: number | null): string {
   if (value == null) return "not set";
   return fmtPowerWithWeight(value, props.weightKg, displayPerKg.value);
+}
+
+function estimateLabel(value: number): string {
+  const watts = `${Math.round(value)} W`;
+  return displayPerKg.value ? `${watts} (${powerLabel(value)})` : watts;
 }
 
 watch(
@@ -373,6 +380,7 @@ function save() {
           :athlete="null"
           :windows="powerCurveChartWindows"
           :heading="false"
+          :unit="displayPerKg ? 'W/kg' : 'W'"
         >
           <template #selectors>
             <ChartLegendSelect title="Mean Max Power" :series="powerCurveLegendSeries" scrollable>
@@ -432,6 +440,9 @@ function save() {
                 <div class="threshold-value" :class="{ muted: draftFtp == null }">
                   <template v-if="draftFtp != null">
                     {{ Math.round(draftFtp) }}<span class="threshold-unit">W</span>
+                    <span v-if="displayPerKg" class="threshold-alternate">
+                      {{ powerLabel(draftFtp) }}
+                    </span>
                   </template>
                   <template v-else>—</template>
                 </div>
@@ -479,6 +490,9 @@ function save() {
                 <div class="threshold-value" :class="{ muted: draftMap == null }">
                   <template v-if="draftMap != null">
                     {{ Math.round(draftMap) }}<span class="threshold-unit">W</span>
+                    <span v-if="displayPerKg" class="threshold-alternate">
+                      {{ powerLabel(draftMap) }}
+                    </span>
                   </template>
                   <template v-else>—</template>
                 </div>
@@ -589,11 +603,11 @@ function save() {
             <p v-if="ftpLoading" class="state-line">Loading FTP estimate…</p>
             <p v-else-if="ftpError" class="state-line error">{{ ftpError }}</p>
             <ResizablePlot
-              v-else-if="ftpData && ftpData.fit_points.length >= 2"
+              v-else-if="ftpChartData && ftpChartData.fit_points.length >= 2"
               storage-key="profile-power-estimate"
               label="Resize FTP estimators height"
             >
-              <FtpChart :data="ftpData" />
+              <FtpChart :data="ftpChartData" :per-kg="displayPerKg" />
             </ResizablePlot>
             <p v-else class="state-line">
               Not enough record powers in the 3 – 20 min window to fit a CP model.
@@ -604,11 +618,11 @@ function save() {
             <p v-if="mapLoading" class="state-line">Loading MAP regression…</p>
             <p v-else-if="mapError" class="state-line error">{{ mapError }}</p>
             <ResizablePlot
-              v-else-if="mapData && mapData.fit_points.length >= 3"
+              v-else-if="mapChartData && mapChartData.fit_points.length >= 3"
               storage-key="profile-power-estimate"
               label="Resize MAP regression height"
             >
-              <MapChart :data="mapData" />
+              <MapChart :data="mapChartData" :per-kg="displayPerKg" />
             </ResizablePlot>
             <p v-else class="state-line">
               Not enough record powers in the 10 min – 4 h window to fit the regression.
@@ -943,6 +957,14 @@ function save() {
 .threshold-unit {
   margin-left: var(--numbers-4);
   color: var(--content-tertiary);
+  font-size: var(--text-size-control);
+  font-weight: var(--font-weight-medium);
+}
+
+.threshold-alternate {
+  display: inline-block;
+  margin-left: var(--numbers-8);
+  color: var(--content-secondary);
   font-size: var(--text-size-control);
   font-weight: var(--font-weight-medium);
 }

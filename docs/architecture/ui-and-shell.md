@@ -75,6 +75,10 @@ presentation, chart series, and route guards — no domain logic beyond that.
     in localStorage. Views resolve it against the relevant weight and pass
     `perKg` and weight props to dumb components; profile threshold pills and
     zones use the athlete's current weight.
+11. **Profile aggregates keep their API units.** `AthleteView` requests power
+    curves and FTP/MAP charts with `per_kg` when selected. It keeps separate
+    watt FTP/MAP responses for the threshold editor, so display conversion
+    never turns an aggregate back into watts for saving.
 
 ## Invariants & protected boundaries
 
