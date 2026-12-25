@@ -336,6 +336,73 @@ container has no host Git metadata. Without it, local startup falls back to
 Keep `--user "$(id -u):$(id -g)"`: without it the container runs as root and
 leaves root-owned `__pycache__` files in your bind-mounted checkout.
 
+## Application releases
+
+Application releases use CalVer tags `vYYYY.MM.DD`, with `.1`, `.2`, and so on
+for later releases on the same day. Create the unsuffixed tag first. These tags
+do **not** version the Python library: do not change `trainhard/VERSION.txt` or
+`trainhard/src/trainhard/VERSION.txt` for an application release.
+
+### Prerequisites
+
+- The `origin/main` commit's `tests` workflow, including `Publish images`, must
+have finished so both `ghcr.io/glemaitre/trainhard-api:<sha>` and
+`ghcr.io/glemaitre/trainhard-ui:<sha>` exist. An older `main` commit is valid.
+- The GitHub environment `release` must restrict deployments to selected tags
+  matching `v*`. The workflow independently validates the exact CalVer format,
+  calendar date, and `origin/main` ancestry. Use a repository ruleset that allows
+  only the maintainer to create `v*` tags, and protect `trainhard-infra`'s `main`
+  branch from direct pushes so the PAT cannot bypass pull-request review.
+- Store `TRAINHARD_INFRA_PAT` as a secret in that environment, not as a
+  repository secret. Use a fine-grained PAT restricted to the single repository
+  `glemaitre/trainhard-infra`, with only **Contents: Read and write** and
+  **Pull requests: Read and write** repository permissions. The workflow exposes
+  it only to the infra-PR step.
+- Merge the `trainhard-infra` deployment automation from
+  [trainhard-infra#25](https://github.com/glemaitre/trainhard-infra/issues/25)
+  so its `release` file triggers deployment.
+
+### Cut a release
+
+Push an annotated tag for the full 40-character lowercase commit SHA:
+
+```bash
+git tag -a v2026.12.25 -m "Release v2026.12.25" <commit-sha>
+git push origin v2026.12.25
+```
+
+For a later release on the same day, use `v2026.12.25.1`, then `.2`, and so on.
+Do not move or reuse a tag. Push one tag at a time. If a release run is canceled
+while pending, rerun that same run after the active release finishes; reruns
+safely reuse matching artifacts. The workflow peels the tag to its commit and
+refuses a commit that is not an ancestor of `origin/main`.
+
+Before changing release artifacts, automation inspects both SHA images and any
+existing CalVer tags. If a SHA image is absent, open the `origin/main` commit's
+`tests` workflow run, rerun its failed jobs through `Publish images`, wait for
+both SHA tags, and then rerun the release workflow. Promotion uses
+`docker buildx imagetools create`, never a rebuild, and verifies that each
+CalVer image has exactly its SHA source's raw manifest digest.
+
+Automation then publishes a GitHub release with generated notes and opens a
+`trainhard-infra` PR changing only `release`:
+
+```text
+tag=v2026.12.25
+sha=<full-40-character-lowercase-commit-sha>
+```
+
+The PR body links the GitHub release and lists migrations added since the
+previous CalVer tag reachable from the release commit. The first release lists
+all existing migrations; an empty list is reported as `None`. Review and merge
+that PR to deploy. Deployment remains pinned to the full SHA; CalVer image tags
+are same-digest aliases, not a new deployment contract.
+
+Reruns reuse matching image tags, releases, and PRs. Any mismatch fails instead
+of overwriting an artifact. Run the local release-logic tests with
+`pixi run test-release`; they use fake commands and temporary Git repositories,
+not real release services.
+
 ## Python SDK (`trainhard_hub.sdk`)
 
 For notebooks / scripts that talk to a **running hub API**, a tiny sync client

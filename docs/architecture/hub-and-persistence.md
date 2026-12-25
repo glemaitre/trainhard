@@ -62,6 +62,10 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   counts differ from a clean seed.
 - **`sdk.py`:** the HTTP-only notebook client (`Client`, `Ride`,
   `NoFitFileError`). `api.py` and `cli.py` are compatibility shims.
+- **Application release automation:** `.github/workflows/release.yaml` and
+  `.github/scripts/release.py` own CalVer tag validation, same-digest GHCR image
+  promotion, GitHub releases, and the `trainhard-infra` release-file PR.
+  `.github/tests/test_release.py` uses fake commands and local Git fixtures.
 
 ## How it works today
 
@@ -180,9 +184,25 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    starts the API and UI from `Procfile.dev`; the standalone `api` and `ui` tasks
    remain available. The SDK talks HTTP only and must never import `domain` or
    `infrastructure`.
+8. **Application releases:** A `vYYYY.MM.DD[.N]` tag must peel to a full
+   lowercase SHA ancestral to `origin/main`. Before mutation, the promoter
+   inspects both SHA images and existing CalVer targets. It copies missing
+   targets with `docker buildx imagetools create`, verifies raw manifest digest
+   equality, reuses matching GitHub releases, and creates missing releases with
+   generated notes. The infra PR changes only `release` and derives its
+   migration list with an added-files diff with rename detection disabled from
+   the previous reachable CalVer tag, or from all migrations at the release
+   commit for the first release. The fine-grained infra PAT is present only in
+   the final PR step.
 
 ## Invariants & protected boundaries
 
+- **CalVer image tags are same-digest aliases; deployment stays pinned to the
+  full SHA.** Never rebuild or force-overwrite a release artifact. Both source
+  images must exist before promotion, every versioned raw manifest digest must
+  equal its SHA source, and mismatches stop the rerun. The infra PR changes only
+  `release`. Application tags do not version the Python library or change
+  `trainhard/VERSION.txt` and `trainhard/src/trainhard/VERSION.txt`.
 - **Workout-file bytes move through `get_fit_storage()`.** Rows with `db`, `file`
   and `s3` backends coexist: a read always follows the row, a write follows
   `[storage] backend`. Local development writes to S3 (`config.local.toml`); the
@@ -274,6 +294,10 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")
 
+- **Promote existing image manifests instead of rebuilding them:** the CalVer
+  tag must identify the exact API image tested on `main` and its UI counterpart,
+  so release automation copies and verifies manifests rather than producing new
+  ones.
 - **A deferred JSON stored track instead of a compressed object next to the
   workout file:** local fixture measurement showed Postgres TOAST compressing the
   repetitive points heavily, while one column avoids another object key, storage
