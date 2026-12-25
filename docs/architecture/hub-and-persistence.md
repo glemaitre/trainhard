@@ -9,7 +9,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
 - **`common/config.py`:** `Settings` (frozen pydantic-settings), the TOML/env
   layering, `Settings.load()`, `get_settings` / `reset_settings_cache`,
   `DevelopmentDefaultsError`, `Settings.require_no_development_defaults`,
-  `require_secret_key`, `db_url`, `polar_configured`. Nothing else lives here.
+  `require_secret_key`, `db_url`, `polar_configured`, and the linked-worktree
+  database-name default. Nothing else lives here.
 - **`domain/`:** `exceptions.py` (the `DomainError` family, which carries its own
   `status_code`) and one package per use case — `identity`, `invitations`,
   `athletes`, `workouts`, `planning`, `ingest`. No HTTP, no CLI, no route models.
@@ -18,8 +19,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   downsampling and non-blocking fallback parser used by ingest and HTTP readers.
 - **`infrastructure/database/`:** `models.py` (every table, the single source of
   truth), `session.py` (`get_engine`, `reset_engine`, `session_scope`,
-  `init_schema`, `check_schema_revision`, `SchemaRevisionError`), `migrations/`
-  (`env.py`, `unfinished.py`, `versions/`).
+  `init_schema`, `ensure_database`, `check_schema_revision`, `SchemaRevisionError`),
+  `migrations/` (`env.py`, `unfinished.py`, `versions/`).
 - **`infrastructure/storage.py`:** the `FitFileStorage` protocol,
   `DatabaseFitFileStorage`, `S3FitFileStorage`, the read-by-row / write-by-config
   `ConfiguredFitFileStorage`, and `get_fit_storage`.
@@ -142,7 +143,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    (default 24), and owns the whole prefix, including nested keys such as
    `activity-files/tmp/x`. It is a dry run unless `--delete` is passed, and it
    refuses `--delete` when no row references any object unless `--force` is
-   passed. A failed `delete_objects` call stops the run with one `error: …` line
+   passed. Local deletion also requires `--force` when other databases exist on
+   the Postgres server, because their S3 references cannot be checked. A failed
+   `delete_objects` call stops the run with one `error: …` line
    (exit 2) and prints no counters; re-run or dry-run to see what remains. Do not
    run `files gc --delete` while `sync` or `files migrate-to-s3` is running: gc
    decides from a listing, and a concurrent re-upload of the same key can be
@@ -185,9 +188,11 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   it keeps any key a row references and any object inside the grace period. Do not
   run `files gc --delete` while `sync` or `files migrate-to-s3` is running: gc
   decides from a listing, so a concurrent re-upload of the same key can be
-  removed. A missing object raises `FileNotFoundError`; `/track` returns 410 when
-  its fallback needs that file. `exists()` trusts `storage_key` and makes no
-  network call.
+  removed. Local `--delete` also requires `--force` when other databases exist
+  on the Postgres server, preventing one worktree from collecting another's
+  objects; a dry run does not prove ownership. A missing object raises
+  `FileNotFoundError`; `/track` returns 410 when its fallback needs that file.
+  `exists()` trusts `storage_key` and makes no network call.
   `files migrate-to-db` is the exception: it always writes into Postgres with
   `DatabaseFitFileStorage`.
   Conversely, `files migrate-to-s3` always writes into S3, even when the
@@ -205,6 +210,14 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   do not load it.
 - **`models.py` is the only schema definition.** Migrations describe how to reach
   it; nothing else declares columns.
+- **Linked worktrees use separate logical development databases.** The main
+  checkout keeps `trainhard`; a linked worktree derives a stable PostgreSQL-safe
+  `trainhard_<hash>` name from its resolved path. `docker/scripts/up.sh` creates
+  the selected database only when missing, while migrations, API, and CLI resolve
+  the same `Settings.db.name`. `TRAINHARD__DB__NAME` or `db.name` in
+  `hub/config.toml` overrides the default. The Postgres volume, Keycloak, S3,
+  Mailpit, and host ports remain shared. `pixi run clean` preserves every volume;
+  deleting one worktree's database requires an explicit, targeted `DROP DATABASE`.
 - **Use `Depends(get_session)` in handlers.** Opening `session_scope()` inside a
   route is a bug. Never create a second engine; use `get_engine` / `reset_engine`.
 - **Migrations are append-only and idempotent-safe.** One logical revision per

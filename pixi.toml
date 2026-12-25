@@ -9,7 +9,8 @@ version = "0.1.0"
 compose = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.keycloak.yml"
 up = "bash docker/scripts/up.sh"
 down = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.keycloak.yml down --remove-orphans"
-clean = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.keycloak.yml down --remove-orphans --volumes --rmi local"
+# Keep volumes: worktree databases share the Postgres volume and need explicit cleanup.
+clean = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.keycloak.yml down --remove-orphans --rmi local"
 logs = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.keycloak.yml logs -f --tail 100"
 ps = "docker compose -f docker/docker-compose.yml -f docker/docker-compose.keycloak.yml ps -a"
 

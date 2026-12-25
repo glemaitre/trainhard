@@ -6,8 +6,8 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from sqlalchemy import create_engine
-from sqlalchemy.engine import Engine
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 
 from trainhard_hub.common.config import Settings
@@ -37,6 +37,24 @@ def reset_engine() -> None:
         _engine.dispose()
     _engine = None
     _SessionFactory = None
+
+
+def ensure_database(settings: Settings | None = None) -> None:
+    """Create the selected database when missing, without changing existing data."""
+    settings = settings or Settings.load()
+    admin_url = make_url(settings.db_url).set(database="postgres")
+    engine = create_engine(admin_url, isolation_level="AUTOCOMMIT")
+    try:
+        with engine.connect() as connection:
+            exists = connection.execute(
+                text("SELECT 1 FROM pg_database WHERE datname = :name"),
+                {"name": settings.db.name},
+            ).scalar()
+            if not exists:
+                quoted_name = settings.db.name.replace('"', '""')
+                connection.execute(text(f'CREATE DATABASE "{quoted_name}"'))
+    finally:
+        engine.dispose()
 
 
 @contextmanager

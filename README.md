@@ -49,7 +49,8 @@ supporting services, applies migrations, and runs the API on
 http://127.0.0.1:8000 and the UI on http://localhost:5173. Honcho labels each
 line with the process name (`api.1`, `ui.1`) or `system`. Press Ctrl+C to stop
 both processes; the supporting containers keep running. In another terminal, run
-`pixi run seed` for optional demo data.
+`pixi run seed` for optional demo data. Linked Git worktrees automatically use
+separate logical app databases; see [Worktree databases](#worktree-databases).
 
 Log in as `dev@trainhard.local` / `dev-password`. Seeding is optional and
 local-only (`TRAINHARD__ENV=local`): run it yourself when you want demo data;
@@ -110,8 +111,9 @@ Deleting that row also deletes the stored TrainingPeaks cookie (a column on
 `users`), its API keys, the coach links and the invitations it sent, so you must
 reconnect TrainingPeaks at `/coach/profile` after logging in again. A workspace
 it owned is **not** handed to the new dev user — that is a different row — so the
-workspace is left orphaned and unreachable, not restored. `pixi run clean` also
-works, but it wipes all local data.
+workspace is left orphaned and unreachable, not restored. To reset instead, drop
+only the selected database as described in
+[Worktree databases](#worktree-databases).
 
 **The Keycloak PoC stack from PR #17.** If you ran the standalone
 `trainhard-keycloak` project, remove it before `pixi run up`; it binds the same
@@ -161,6 +163,48 @@ pixi run down
 
 Host-side CLI and pytest talk to app Postgres on `localhost:5435`
 (password `postgres`). Compose-only port overrides use `TH_*` variables.
+
+### Worktree databases
+
+The main checkout keeps the existing `trainhard` database. A linked Git worktree
+uses `trainhard_<hash>`, derived from its resolved path. `pixi run up` and
+`pixi run dev` create the selected database only when it is missing; repeating
+either preserves its data. Startup prints the name, and migrations, the API, and
+CLI commands resolve the same one.
+
+To choose a database explicitly, export its name in the terminal before running
+any pixi commands:
+
+```bash
+export TRAINHARD__DB__NAME=my_development
+pixi run dev
+```
+
+Use a lowercase PostgreSQL-safe name. The configured role needs `CREATEDB`
+permission when the database does not exist yet. If your ignored
+`hub/config.toml` came from an older sample, remove its `name = "trainhard"`
+line so it cannot override worktree derivation.
+
+Moving or renaming a worktree changes its hash and selects a new empty database;
+the old database remains and needs explicit cleanup.
+
+Only the logical app database is isolated. The Compose project, host ports,
+Postgres volume, Keycloak, S3, and Mailpit data remain shared, so run only one
+full dev stack at a time. Tests continue to use `trainhard_test`. While other
+databases exist on the local Postgres server, `files gc --delete` requires
+`--force`; override it only after verifying that no other database references
+the shared bucket.
+
+`pixi run down` and `pixi run clean` preserve all volumes and databases. To
+delete only this worktree's app database, stop its API and CLI processes, then
+substitute the name printed at startup:
+
+```bash
+docker exec trainhard-dev-db-1 psql -U postgres -d postgres \
+  -c 'DROP DATABASE "trainhard_<hash>" WITH (FORCE);'
+```
+
+Other volume cleanup is manual and can affect every worktree.
 
 ## Web UI
 
@@ -242,11 +286,12 @@ another address.
 # Build from a clean checkout, then run it against the dev stack in local mode
 pixi run up
 pixi run migrate
+DB_NAME="$(pixi run python -c 'from trainhard_hub.common.config import Settings; print(Settings.load().db.name)')"
 docker build -f docker/api/Dockerfile -t trainhard-api .
 docker run --rm --network host \
   -e TRAINHARD__ENV=local \
   -e TRAINHARD__DB__HOST=localhost -e TRAINHARD__DB__USER=postgres \
-  -e TRAINHARD__DB__PASSWORD=postgres -e TRAINHARD__DB__NAME=trainhard \
+  -e TRAINHARD__DB__PASSWORD=postgres -e TRAINHARD__DB__NAME="$DB_NAME" \
   -e TRAINHARD__ENCRYPTION__KEY="$(pixi run python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())')" \
   trainhard-api
 ```
@@ -280,8 +325,13 @@ yours; unlike the prod image it sets no `USER`, and it loads
 ```bash
 docker build -f docker/api/Dockerfile.dev -t trainhard-api:dev .
 docker run --rm --network host --user "$(id -u):$(id -g)" \
+  -e TRAINHARD__DB__NAME="$(pixi run python -c 'from trainhard_hub.common.config import Settings; print(Settings.load().db.name)')" \
   -v "$PWD/hub:/app/hub" -v "$PWD/trainhard:/app/trainhard" trainhard-api:dev
 ```
+
+Both container examples pass the host-derived name explicitly because the
+container has no host Git metadata. Without it, local startup falls back to
+`trainhard` and can migrate the main checkout's database.
 
 Keep `--user "$(id -u):$(id -g)"`: without it the container runs as root and
 leaves root-owned `__pycache__` files in your bind-mounted checkout.
@@ -389,7 +439,9 @@ migration is done, at the cost of an exclusive lock that blocks every reader of
 the table while the rewrite runs:
 
 ```bash
-pixi run compose exec db psql -U postgres -d trainhard -c "VACUUM FULL workout_files;"
+pixi run compose exec db psql -U postgres \
+  -d "$(pixi run python -c 'from trainhard_hub.common.config import Settings; print(Settings.load().db.name)')" \
+  -c "VACUUM FULL workout_files;"
 ```
 
 The `VACUUM FULL` step is optional: new and migrated syncs work without it.
@@ -406,8 +458,13 @@ The command keeps objects newer than `--min-age` whole hours (default 24) and
 keeps any object a row still references. It owns the whole `activity-files/`
 prefix: any unreferenced object under it older than the grace period is deleted,
 including nested keys such as `activity-files/tmp/x`. If no row references any
-object, `--delete` is refused unless `--force` is passed. Do not run
-`files gc --delete` while `sync` or `files migrate-to-s3` is running: gc decides
+object, `--delete` is refused unless `--force` is passed. In local mode, deletion
+is also refused when any other database exists on the Postgres server (apart
+from system databases, the current database, and `trainhard_test`), because
+their S3 references cannot be checked. Use a separate bucket per database, and
+pass `--force` only after verifying that no other database uses this bucket. A
+dry run does not prove ownership. Do not run `files gc --delete` while `sync` or
+`files migrate-to-s3` is running: gc decides
 from a listing, and a concurrent re-upload of the same key can be removed. A
 failed `delete_objects` call stops the run with one `error: …` line (exit 2) and
 prints no counters; re-run or dry-run to see what remains.

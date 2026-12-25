@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from unittest.mock import MagicMock
 
 import boto3
 import pytest
@@ -1085,6 +1086,57 @@ def test_gc_activity_files_treats_concurrent_404_as_gone() -> None:
 
     assert fake.deleted == []
     assert stats == {"count": 0, "bytes": 0}
+
+
+@pytest.mark.parametrize(
+    ("database_names", "arguments", "expected_exit"),
+    [
+        (["postgres", "template0", "template1", "trainhard_test"], ["--delete"], 0),
+        (
+            ["postgres", "template0", "template1", "trainhard_test", "custom_worktree"],
+            ["--delete"],
+            2,
+        ),
+        (
+            ["postgres", "template0", "template1", "trainhard_test", "custom_worktree"],
+            ["--delete", "--force"],
+            0,
+        ),
+    ],
+    ids=["single-database", "shared-server", "forced-shared-server"],
+)
+def test_files_gc_local_delete_checks_other_databases(
+    monkeypatch: pytest.MonkeyPatch,
+    test_config: Settings,
+    database_names: list[str],
+    arguments: list[str],
+    expected_exit: int,
+) -> None:
+    settings = test_config.model_copy(update={"env": "local"})
+    monkeypatch.setattr("trainhard_hub.interfaces.cli.app.Settings.load", lambda: settings)
+    monkeypatch.setattr("trainhard_hub.interfaces.cli.app.init_schema", lambda: None)
+    session = MagicMock()
+    session.scalars.return_value = ["activity-files/referenced"]
+    session.execute.return_value.scalars.return_value = [
+        *database_names,
+        test_config.db.name,
+    ]
+
+    @contextmanager
+    def fake_session_scope() -> Iterator[MagicMock]:
+        yield session
+
+    gc = MagicMock(return_value={"count": 0, "bytes": 0})
+    monkeypatch.setattr("trainhard_hub.interfaces.cli.app.session_scope", fake_session_scope)
+    monkeypatch.setattr("trainhard_hub.interfaces.cli.app.gc_activity_files", gc)
+
+    result = runner.invoke(app, ["files", "gc", *arguments, "--min-age", "0"])
+
+    assert result.exit_code == expected_exit, result.output
+    assert gc.call_count == int(expected_exit == 0)
+    if expected_exit:
+        assert "custom_worktree" in result.stderr
+        assert "refusing --delete without --force" in result.stderr
 
 
 class _EmptyReferencedSession:

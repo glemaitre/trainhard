@@ -45,8 +45,9 @@ Schema changes: Alembic revision under `migrations/versions/`. When
 skips (does not stamp) unfinished revisions whose `upgrade()` is still `pass` or
 `raise NotImplementedError`. In any other environment, startup only checks the
 database revision and refuses a mismatch; run `trainhard db init` separately.
-Fill in `upgrade()` before expecting the new schema. Destructive reset:
-`pixi run down` then `pixi run clean` (volumes) and `pixi run up`.
+Fill in `upgrade()` before expecting the new schema. `pixi run clean` preserves
+volumes. For a destructive reset, stop the app and drop only the selected database
+explicitly as documented in the README's "Worktree databases" section.
 
 ## Tests
 
