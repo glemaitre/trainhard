@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import sys
 from collections.abc import AsyncIterator
@@ -12,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from trainhard_hub.common.config import DevelopmentDefaultsError, Settings
+from trainhard_hub.domain.ingest.sync_state import interrupt_running_syncs
 from trainhard_hub.infrastructure.database.migrations.unfinished import EmptyUpgradeError
 from trainhard_hub.infrastructure.database.session import (
     SchemaRevisionError,
@@ -67,7 +69,7 @@ def _configure_logging(settings: Settings) -> None:
 
 
 @asynccontextmanager
-async def _lifespan(_api: FastAPI) -> AsyncIterator[None]:
+async def _lifespan(api: FastAPI) -> AsyncIterator[None]:
     settings = Settings.load()
     settings.require_no_development_defaults()
     _configure_logging(settings)
@@ -79,12 +81,17 @@ async def _lifespan(_api: FastAPI) -> AsyncIterator[None]:
     else:
         check_schema_revision()
     get_engine()
-    yield
+    await asyncio.to_thread(interrupt_running_syncs)
+    try:
+        yield
+    finally:
+        await api.state.sync_registry.aclose()
 
 
 def create_app() -> FastAPI:
     settings = Settings.load()
     api = FastAPI(title="trainhard", version="0.1.0", lifespan=_lifespan)
+    api.state.sync_registry = sync_router.SyncRegistry()
     api.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors.allow_origins),

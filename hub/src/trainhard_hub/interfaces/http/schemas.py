@@ -657,7 +657,16 @@ class SyncProgressEvent(BaseModel):
     athletes: int | None = None
     workouts: int | None = None
     files: int | None = None
+    failed: int | None = None
     ambiguities: list[MatchAmbiguityOut] | None = None
+
+
+class SyncStatusOut(BaseModel):
+    sync_id: uuid.UUID | None = None
+    status: Literal["idle", "running", "done", "error", "interrupted"]
+    message: str
+    current: int | None = None
+    total: int | None = None
 
 
 class PmcOut(BaseModel):

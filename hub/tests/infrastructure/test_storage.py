@@ -10,18 +10,18 @@ from pathlib import Path
 import pytest
 from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from trainhard_hub.common.config import Settings, reset_settings_cache
 from trainhard_hub.domain.ingest.sync import (
     backfill_hr_curves,
     backfill_power_curves,
-    sync_workout_files,
+    sync_athlete_window,
 )
-from trainhard_hub.infrastructure.database.models import Ride, Workout, WorkoutFile
+from trainhard_hub.infrastructure.database.models import Athlete, Ride, Workout, WorkoutFile
 from trainhard_hub.infrastructure.database.session import session_scope
 from trainhard_hub.infrastructure.storage import S3FitFileStorage, get_fit_storage
 
-from .fakes import FakeTPClient
+from .fakes import TP_WORKOUT, TP_WORKOUT_ID, FakeTPClient
 
 TP_ATHLETE_ID = 4242
 
@@ -61,6 +61,19 @@ def _seed_workout(athlete_id: str) -> int:
 
 def _s3_key(data: bytes) -> str:
     return f"activity-files/{hashlib.sha256(data).hexdigest()}"
+
+
+def _link_tp_workspace(athlete_id: str) -> uuid.UUID:
+    workspace_id = uuid.UUID(athlete_id)
+    with session_scope() as session:
+        session.execute(
+            text("DELETE FROM athletes WHERE tp_athlete_id = :tp_id"),
+            {"tp_id": TP_ATHLETE_ID},
+        )
+        athlete = session.get(Athlete, workspace_id)
+        assert athlete is not None
+        athlete.tp_athlete_id = TP_ATHLETE_ID
+    return workspace_id
 
 
 class _DownloadingTPClient(FakeTPClient):
@@ -125,10 +138,12 @@ def test_missing_s3_object_raises_and_track_returns_410(
 def test_synced_s3_workout_stores_no_bytes_and_still_serves_track(
     client: TestClient,
     registered_user: dict[str, str],
+    fake_tp: type,
+    test_config: Settings,
     monkeypatch: pytest.MonkeyPatch,
     s3_bucket: str,
 ) -> None:
-    _ = s3_bucket
+    _ = fake_tp, s3_bucket
     monkeypatch.setenv("TRAINHARD__STORAGE__BACKEND", "s3")
     reset_settings_cache()
     headers = _headers(registered_user)
@@ -170,21 +185,29 @@ def test_synced_s3_workout_stores_no_bytes_and_still_serves_track(
     )
     assert planned.status_code == 200, planned.text
 
-    workout_id = _seed_workout(athlete_id)
+    workspace_id = _link_tp_workspace(athlete_id)
+    workout_id = TP_WORKOUT_ID
     samples = [100.0] * 12 + [280.0] * 8 + [140.0] * 8 + [100.0] * 6
-    _DownloadingTPClient.content = _gpx(samples)
-    with session_scope() as session:
-        stored = asyncio.run(
-            sync_workout_files(
-                _DownloadingTPClient("fake-cookie"),
-                TP_ATHLETE_ID,
-                uuid.UUID(athlete_id),
-                workout_id,
-                {"workoutDeviceFileInfos": [{"fileId": "file-1", "fileName": "ride.gpx"}]},
-                session,
-            )
+    monkeypatch.setattr(_DownloadingTPClient, "content", _gpx(samples))
+    monkeypatch.setattr(_DownloadingTPClient, "workouts", [{**TP_WORKOUT, "workoutDay": today}])
+    monkeypatch.setattr(
+        _DownloadingTPClient,
+        "details",
+        {TP_WORKOUT_ID: {"workoutDeviceFileInfos": [{"fileId": "file-1", "fileName": "ride.gpx"}]}},
+    )
+    monkeypatch.setattr("trainhard_hub.domain.ingest.sync.TPClient", _DownloadingTPClient)
+    stats = asyncio.run(
+        sync_athlete_window(
+            cookie="fake-cookie",
+            athlete_id=None,
+            athlete_name=None,
+            start=date.fromisoformat(today),
+            end=date.fromisoformat(today),
+            settings=test_config,
+            workspace_id=workspace_id,
         )
-    assert stored == 1
+    )
+    assert stats["files"] == 1
 
     with session_scope() as session:
         wf = session.scalar(select(WorkoutFile).where(WorkoutFile.workout_id == workout_id))
@@ -270,43 +293,58 @@ def test_exists_does_not_call_the_object_store(monkeypatch: pytest.MonkeyPatch) 
     assert get_fit_storage().exists(wf) is False
 
 
-def test_sync_workout_files_logs_and_skips_unparsable_file(
+def test_sync_athlete_window_logs_and_skips_unparsable_file(
     registered_user: dict[str, str],
+    fake_tp: type,
+    test_config: Settings,
+    monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    _ = fake_tp
+
     class MixedDownloadsTPClient(_DownloadingTPClient):
         async def download_workout_file(
             self, athlete_id: int, workout_id: int, file_id: str | int
         ) -> tuple[bytes, str | None, str | None]:
             _ = athlete_id, workout_id
+            self.downloads.append(str(file_id))
             content = b"not an activity file" if file_id == "broken" else _gpx([100.0] * 60)
             return content, "application/gpx+xml", 'attachment; filename="ride.gpx"'
 
-    workout_id = _seed_workout(registered_user["owned_athlete_id"])
-    details = {
-        "workoutDeviceFileInfos": [
-            {"fileId": "broken", "fileName": "broken.gpx"},
-            {"fileId": "good", "fileName": "ride.gpx"},
-        ]
-    }
-    with (
-        caplog.at_level(logging.ERROR, logger="trainhard_hub.domain.ingest.sync"),
-        session_scope() as session,
-    ):
-        stored = asyncio.run(
-            sync_workout_files(
-                MixedDownloadsTPClient("fake-cookie"),
-                TP_ATHLETE_ID,
-                uuid.UUID(registered_user["owned_athlete_id"]),
-                workout_id,
-                details,
-                session,
+    workspace_id = _link_tp_workspace(registered_user["owned_athlete_id"])
+    workout_id = TP_WORKOUT_ID
+    monkeypatch.setattr(MixedDownloadsTPClient, "workouts", [dict(TP_WORKOUT)])
+    monkeypatch.setattr(
+        MixedDownloadsTPClient,
+        "details",
+        {
+            TP_WORKOUT_ID: {
+                "workoutDeviceFileInfos": [
+                    {"fileId": "broken", "fileName": "broken.gpx"},
+                    {"fileId": "good", "fileName": "ride.gpx"},
+                ]
+            }
+        },
+    )
+    monkeypatch.setattr("trainhard_hub.domain.ingest.sync.TPClient", MixedDownloadsTPClient)
+    with caplog.at_level(logging.ERROR, logger="trainhard_hub.domain.ingest.sync"):
+        stats = asyncio.run(
+            sync_athlete_window(
+                cookie="fake-cookie",
+                athlete_id=None,
+                athlete_name=None,
+                start=date(2026, 8, 1),
+                end=date(2026, 8, 1),
+                settings=test_config,
+                workspace_id=workspace_id,
             )
         )
 
-    assert stored == 2
+    assert stats["files"] == 2
+    assert stats["failed"] == 0
     assert f"Failed to parse device file broken.gpx for workout {workout_id}" in caplog.text
     with session_scope() as session:
+        assert session.get(Workout, workout_id) is not None
         files = session.scalars(
             select(WorkoutFile)
             .where(WorkoutFile.workout_id == workout_id)
@@ -317,3 +355,19 @@ def test_sync_workout_files_logs_and_skips_unparsable_file(
         rides = session.scalars(select(Ride).where(Ride.workout_id == workout_id)).all()
         assert len(rides) == 1
         assert rides[0].workout_file_id == files[1].id
+
+    second_stats = asyncio.run(
+        sync_athlete_window(
+            cookie="fake-cookie",
+            athlete_id=None,
+            athlete_name=None,
+            start=date(2026, 8, 1),
+            end=date(2026, 8, 1),
+            settings=test_config,
+            workspace_id=workspace_id,
+        )
+    )
+    second_client = MixedDownloadsTPClient.last_instance
+    assert second_stats["files"] == 0
+    assert second_client is not None
+    assert second_client.downloads == []

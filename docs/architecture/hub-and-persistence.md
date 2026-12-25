@@ -102,7 +102,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    it returns 200.
 3. **Schema:** 20 tables in `models.py`, grouped as identity (`users`,
    `user_api_keys`, `auth_oauth_states`), workspace (`athletes`, `coach_athletes`,
-   `invitations`, `polar_oauth_states`), activity (`workouts`, `workout_files`,
+   `invitations`, `polar_oauth_states`, `syncs`), activity (`workouts`, `workout_files`,
    `rides`, `ride_laps`, `ride_detected_laps`), curves (`ride_power_curve`,
    `ride_hr_curve`), planning (`workout_session_templates`, `planned_workouts`,
    `saved_routes`), thresholds (`athlete_threshold_events`), recovery
@@ -112,10 +112,13 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    real column.
    `rides.track` is a deferred JSON stored track containing the default
    2,000-point chart representation, so workout-detail queries do not load it.
-4. **One engine, one scope per request.** `session_scope()` commits on success,
+4. **One engine, short SQLAlchemy scopes.** `session_scope()` commits on success,
    rolls back on exception, and always closes. The engine is a lazily built
    singleton with `expire_on_commit=False`. Route handlers take the session from
-   `Depends(get_session)`.
+   `Depends(get_session)` and commit before starting a long sync or stream. Sync
+   work opens its own sessions in worker threads and commits each workout independently.
+   `syncs` stores API sync status and progress so startup can mark abandoned rows
+   `interrupted` without losing the last reported counters.
 5. **Workout-file bytes go through one storage seam.** `get_fit_storage()`
    returns `ConfiguredFitFileStorage`: `get`/`exists`/`delete` pick the backend
    from the row's `storage_backend` (`s3` → `S3FitFileStorage`, `db`/`file` →

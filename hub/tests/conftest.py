@@ -27,7 +27,7 @@ os.environ["TRAINHARD__DB__HOST"] = "localhost"
 os.environ["TRAINHARD__DB__PORT"] = "5435"
 os.environ["TRAINHARD__DB__USER"] = "postgres"
 os.environ["TRAINHARD__DB__PASSWORD"] = os.environ.get("TRAINHARD__DB__PASSWORD", "postgres")
-os.environ["TRAINHARD__DB__NAME"] = "trainhard_test"
+os.environ["TRAINHARD__DB__NAME"] = os.environ.get("TRAINHARD__DB__NAME", "trainhard_test")
 os.environ["TRAINHARD__ENCRYPTION__KEY"] = Fernet.generate_key().decode()
 os.environ["TRAINHARD__IDP__BASE_URL"] = "http://localhost:9090/realms/trainhard"
 os.environ["TRAINHARD__API_URL"] = "http://localhost:8000"
@@ -166,8 +166,12 @@ def registered_user(make_user: Callable[..., dict[str, str]]) -> dict[str, str]:
 
 @pytest.fixture()
 def fake_tp(monkeypatch: pytest.MonkeyPatch) -> type:
-    from .infrastructure.fakes import FakeTPClient
+    from .infrastructure.fakes import TP_WORKOUT, FakeTPClient
 
+    FakeTPClient.workouts = [dict(TP_WORKOUT)]
+    FakeTPClient.details = {}
+    FakeTPClient.files = {}
+    FakeTPClient.last_instance = None
     monkeypatch.setattr("trainhard_hub.interfaces.http.routers.users.TPClient", FakeTPClient)
     monkeypatch.setattr("trainhard_hub.domain.ingest.sync.TPClient", FakeTPClient)
     return FakeTPClient

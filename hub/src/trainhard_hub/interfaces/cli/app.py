@@ -659,7 +659,8 @@ def sync(
         recovery = stats.get("recovery_days", 0)
         typer.echo(
             f"Done. athletes={stats['athletes']} workouts={stats['workouts']} "
-            f"files={stats['files']} recovery_days={recovery}"
+            f"files={stats['files']} failed={stats.get('failed', 0)} "
+            f"recovery_days={recovery}"
         )
         return
 

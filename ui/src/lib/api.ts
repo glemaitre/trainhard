@@ -770,7 +770,16 @@ export interface SyncProgressEvent {
   athletes?: number | null;
   workouts?: number | null;
   files?: number | null;
+  failed?: number | null;
   ambiguities?: MatchAmbiguity[] | null;
+}
+
+export interface SyncStatus {
+  sync_id?: string | null;
+  status: "idle" | "running" | "done" | "error" | "interrupted";
+  message: string;
+  current?: number | null;
+  total?: number | null;
 }
 
 async function readSseJsonStream<T>(resp: Response, onEvent: (event: T) => void): Promise<void> {
@@ -816,6 +825,7 @@ export const api = {
   deleteThresholdEvent: (athleteId: string, eventId: number) =>
     deleteRequest(`/api/athletes/${athleteId}/thresholds/${eventId}`),
   syncAthlete: (athleteId: string) => postJson<SyncStats>(`/api/athletes/${athleteId}/sync`),
+  syncStatus: (athleteId: string) => get<SyncStatus>(`/api/athletes/${athleteId}/sync/status`),
   syncAthleteStream: async (athleteId: string, onEvent: (event: SyncProgressEvent) => void) => {
     const path = `/api/athletes/${athleteId}/sync/stream`;
     const resp = await fetchAuthed(path, { method: "POST" });

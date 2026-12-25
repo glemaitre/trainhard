@@ -166,6 +166,27 @@ class Athlete(Base):
     )
 
 
+class Sync(Base):
+    __tablename__ = "syncs"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('running', 'done', 'error', 'interrupted')",
+            name="sync_status",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("athletes.id", ondelete="CASCADE"), index=True
+    )
+    status: Mapped[str] = mapped_column(String(16), index=True)
+    message: Mapped[str] = mapped_column(Text)
+    current: Mapped[int | None] = mapped_column(Integer)
+    total: Mapped[int | None] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class PolarOauthState(Base):
     __tablename__ = "polar_oauth_states"
 
@@ -321,6 +342,7 @@ class Workout(Base):
     )
 
     workout_day: Mapped[date | None] = mapped_column(index=True)
+    plan_match_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     title: Mapped[str | None] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
     template_id: Mapped[str | None] = mapped_column(String(80))

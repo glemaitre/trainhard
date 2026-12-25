@@ -34,9 +34,16 @@ TP_WORKOUT = {
 
 
 class FakeTPClient:
+    workouts: list[dict[str, Any]] = [dict(TP_WORKOUT)]
+    details: dict[int, dict[str, Any] | None] = {}
+    files: dict[str, bytes | Exception] = {}
+    last_instance: FakeTPClient | None = None
+
     def __init__(self, cookie: str, timeout: float = 30.0) -> None:
         self.cookie = cookie
         self.timeout = timeout
+        self.downloads: list[str] = []
+        type(self).last_instance = self
 
     async def __aenter__(self) -> FakeTPClient:
         return self
@@ -61,16 +68,25 @@ class FakeTPClient:
     async def get_workouts(self, athlete_id: int, start: str, end: str) -> list[dict[str, Any]]:
         _ = start, end
         assert athlete_id == TP_ATHLETE["athleteId"]
-        return [dict(TP_WORKOUT)]
+        return [dict(workout) for workout in type(self).workouts]
 
     async def get_workout_details(self, athlete_id: int, workout_id: int) -> dict[str, Any] | None:
-        _ = athlete_id, workout_id
-        return None
+        _ = athlete_id
+        details = type(self).details.get(workout_id)
+        return dict(details) if details is not None else None
 
     async def download_workout_file(
         self, athlete_id: int, workout_id: int, file_id: str | int
     ) -> tuple[bytes, str | None, str | None]:
-        raise AssertionError("FIT download should not run in this fake")
+        _ = athlete_id, workout_id
+        key = str(file_id)
+        self.downloads.append(key)
+        result = type(self).files.get(key)
+        if isinstance(result, Exception):
+            raise result
+        if result is None:
+            raise AssertionError(f"No fake workout file for {key}")
+        return result, "application/gpx+xml", f'attachment; filename="{key}.gpx"'
 
 
 POLAR_USER_ID = 475

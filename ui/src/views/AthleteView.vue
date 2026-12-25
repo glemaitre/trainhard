@@ -821,7 +821,7 @@ const syncAction = computed(() => {
   if (syncError.value) {
     return {
       icon: "fa-solid fa-triangle-exclamation",
-      label: `Sync failed: ${syncError.value}`,
+      label: `Sync incomplete: ${syncError.value}`,
     };
   }
   return { icon: "fa-solid fa-rotate", label: "Sync all integrations" };
@@ -853,13 +853,19 @@ async function syncActivities() {
   syncLogRunning.value = true;
   syncLogCurrent.value = 0;
   syncLogTotal.value = 0;
+  let sawDone = false;
   try {
     await api.syncAthleteStream(props.athleteId, (event) => {
       applySyncProgress(event);
+      if (event.kind === "done") sawDone = true;
       if (event.kind === "error") {
         syncError.value = event.message;
       }
     });
+    if (!sawDone && !syncError.value) {
+      syncError.value = "Lost the sync progress; reload to see its status.";
+      return;
+    }
     if (syncError.value) return;
     await load();
     syncLogCloseTimer = setTimeout(() => {
@@ -875,6 +881,24 @@ async function syncActivities() {
     if (syncError.value) syncLogOpen.value = false;
   }
 }
+async function restoreSync() {
+  try {
+    const status = await api.syncStatus(props.athleteId);
+    if (status.status === "running") {
+      void syncActivities();
+    } else if (status.status === "interrupted" || status.status === "error") {
+      syncError.value = status.message;
+    }
+  } catch {
+    // The workspace still loads when no sync status is available.
+  }
+}
+
+async function initialize() {
+  await load();
+  await restoreSync();
+}
+
 async function saveRoles(body: { is_coach: boolean; is_athlete: boolean }) {
   await patchRoles(body);
 }
@@ -1004,13 +1028,13 @@ function refreshScrollspy() {
   els.forEach((el) => scrollspyObserver!.observe(el));
 }
 
-onMounted(load);
+onMounted(initialize);
 onBeforeUnmount(() => {
   clearCrumb();
   scrollspyObserver?.disconnect();
   if (syncLogCloseTimer != null) clearTimeout(syncLogCloseTimer);
 });
-watch(() => props.athleteId, load);
+watch(() => props.athleteId, initialize);
 watch([athlete, viewMode, activeSection, activeBlock], updateCrumb);
 
 watch(

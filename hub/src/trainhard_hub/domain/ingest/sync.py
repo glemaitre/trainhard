@@ -6,14 +6,15 @@ import asyncio
 import logging
 import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
-from itertools import batched
 from pathlib import Path
 from typing import Any, Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, defer
 from trainhard.analytics import (
@@ -39,9 +40,9 @@ from trainhard_hub.infrastructure.database.models import (
     Workout,
     WorkoutFile,
 )
-from trainhard_hub.infrastructure.database.session import session_scope
+from trainhard_hub.infrastructure.database.session import get_engine, session_scope
 from trainhard_hub.infrastructure.storage import get_fit_storage
-from trainhard_hub.infrastructure.trainingpeaks.client import TPClient
+from trainhard_hub.infrastructure.trainingpeaks.client import TPAuthError, TPClient
 
 log = logging.getLogger(__name__)
 
@@ -59,6 +60,7 @@ class SyncProgress:
     athletes: int | None = None
     workouts: int | None = None
     files: int | None = None
+    failed: int | None = None
     ambiguities: tuple[MatchAmbiguity, ...] | None = None
 
 
@@ -67,10 +69,48 @@ OnProgress = Callable[[SyncProgress], Awaitable[None]]
 TP_INTEGRATION = "TrainingPeaks"
 POLAR_INTEGRATION = "Polar"
 
-# Most workouts in a window are already synced, so the run is dominated by the
-# read-only `details` round trip. Fetch them a batch at a time; the database work
-# that follows stays serial on the single session.
-DETAIL_BATCH_SIZE = 8
+
+class SyncAlreadyRunningError(RuntimeError):
+    """Another API process or CLI sync holds this workspace's advisory lock."""
+
+
+async def _to_thread[T](func: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
+    task = asyncio.create_task(asyncio.to_thread(func, *args, **kwargs))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await asyncio.gather(task, return_exceptions=True)
+        raise
+
+
+def _acquire_workspace_sync_guard(workspace_id: uuid.UUID) -> tuple[Connection, str]:
+    connection = get_engine().connect().execution_options(isolation_level="AUTOCOMMIT")
+    key = str(workspace_id)
+    locked = bool(
+        connection.execute(
+            select(func.pg_try_advisory_lock(func.hashtextextended(key, 0)))
+        ).scalar_one()
+    )
+    if not locked:
+        connection.close()
+        raise SyncAlreadyRunningError(f"A sync is already running for workspace {workspace_id}")
+    return connection, key
+
+
+def _release_workspace_sync_guard(connection: Connection, key: str) -> None:
+    try:
+        connection.execute(select(func.pg_advisory_unlock(func.hashtextextended(key, 0))))
+    finally:
+        connection.close()
+
+
+@asynccontextmanager
+async def _workspace_sync_guard(workspace_id: uuid.UUID) -> AsyncIterator[None]:
+    connection, key = await _to_thread(_acquire_workspace_sync_guard, workspace_id)
+    try:
+        yield
+    finally:
+        await _to_thread(_release_workspace_sync_guard, connection, key)
 
 
 async def _emit(on_progress: OnProgress | None, event: SyncProgress) -> None:
@@ -138,6 +178,7 @@ def _ensure_workout_stub(
             athlete_id=athlete_id,
             workout_day=_parse_date(w.get("workoutDay") or w.get("startTimePlanned")),
             title=w.get("title"),
+            plan_match_pending=True,
             completed=w.get("completed"),
             tss_actual=float(w["tssActual"]) if w.get("tssActual") is not None else None,
         )
@@ -415,53 +456,6 @@ def backfill_tracks(
     return stats
 
 
-async def sync_workout_files(
-    client: TPClient,
-    tp_athlete_id: int,
-    workspace_id: uuid.UUID,
-    workout_id: int,
-    details: dict[str, Any] | None,
-    session: Session,
-) -> int:
-    storage = get_fit_storage()
-    infos = _file_infos(details)
-    if not infos:
-        return 0
-
-    workout = session.get(Workout, workout_id)
-    stored = 0
-    for info in infos:
-        file_id = str(info["fileId"])
-        existing_file = session.scalar(
-            select(WorkoutFile).where(
-                WorkoutFile.workout_id == workout_id,
-                WorkoutFile.file_id == file_id,
-            )
-        )
-        if existing_file is not None and storage.exists(existing_file):
-            continue
-
-        content, content_type, content_disposition = await client.download_workout_file(
-            tp_athlete_id, workout_id, file_id
-        )
-        fallback = f"workout_{workout_id}_file_{file_id}.fit.gz"
-        suggested = info.get("fileName") or _filename_from_disposition(
-            content_disposition, fallback
-        )
-
-        store_activity_file(
-            session,
-            workout,
-            file_id=file_id,
-            file_name=suggested,
-            content=content,
-            content_type=content_type,
-        )
-        stored += 1
-
-    return stored
-
-
 def backfill_power_curves(
     workout_ids: list[int] | None = None,
     *,
@@ -552,6 +546,176 @@ def backfill_hr_curves(
     return stats
 
 
+_DownloadedFile = tuple[str, str, str | None, bytes]
+
+
+def _missing_file_infos(workout_id: int, details: dict[str, Any] | None) -> list[dict[str, Any]]:
+    with session_scope() as session:
+        rows = session.scalars(
+            select(WorkoutFile)
+            .where(WorkoutFile.workout_id == workout_id)
+            .options(defer(WorkoutFile.content))
+        ).all()
+        existing = {row.file_id: row for row in rows}
+        storage = get_fit_storage()
+        pending: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for info in _file_infos(details):
+            file_id = str(info["fileId"])
+            if file_id in seen:
+                continue
+            seen.add(file_id)
+            row = existing.get(file_id)
+            if row is None or not storage.exists(row):
+                pending.append(info)
+        return pending
+
+
+def _commit_workout(
+    workspace_id: uuid.UUID,
+    workout_data: dict[str, Any],
+    files: list[_DownloadedFile],
+) -> int:
+    with session_scope() as session:
+        workout_id, _ = _ensure_workout_stub(session, workspace_id, workout_data)
+        session.flush()
+        workout = session.get(Workout, workout_id)
+        assert workout is not None
+        for file_id, file_name, content_type, content in files:
+            store_activity_file(
+                session,
+                workout,
+                file_id=file_id,
+                file_name=file_name,
+                content=content,
+                content_type=content_type,
+            )
+    return len(files)
+
+
+def _match_pending_workouts(workspace_id: uuid.UUID) -> list[MatchAmbiguity]:
+    with session_scope() as session:
+        workout_ids = list(
+            session.scalars(
+                select(Workout.workout_id).where(
+                    Workout.athlete_id == workspace_id,
+                    Workout.plan_match_pending.is_(True),
+                )
+            )
+        )
+        if not workout_ids:
+            return []
+        ambiguities = match_workouts_to_plans(session, workspace_id, workout_ids)
+        session.execute(
+            update(Workout)
+            .where(
+                Workout.athlete_id == workspace_id,
+                Workout.workout_id.in_(workout_ids),
+            )
+            .values(plan_match_pending=False)
+        )
+        return ambiguities
+
+
+def _workout_label(workout: dict[str, Any]) -> str:
+    title = str(workout.get("title") or "Workout")
+    day = str(workout.get("workoutDay") or workout.get("startTimePlanned") or "").split("T", 1)[0]
+    return f"{day} · {title}" if day else title
+
+
+async def _process_workout(
+    client: TPClient,
+    tp_athlete_id: int,
+    workspace_id: uuid.UUID,
+    workout: dict[str, Any],
+) -> tuple[int, str | None]:
+    workout_id = int(workout["workoutId"])
+    try:
+        details = await client.get_workout_details(tp_athlete_id, workout_id)
+    except TPAuthError:
+        raise
+    except Exception as exc:
+        log.warning("Failed to fetch workout %s: %s", workout_id, exc)
+        return 0, f"failed: {exc}"
+
+    infos = await _to_thread(_missing_file_infos, workout_id, details)
+    files: list[_DownloadedFile] = []
+    try:
+        for info in infos:
+            file_id = str(info["fileId"])
+            content, content_type, disposition = await client.download_workout_file(
+                tp_athlete_id, workout_id, file_id
+            )
+            fallback = f"workout_{workout_id}_file_{file_id}.fit.gz"
+            file_name = info.get("fileName") or _filename_from_disposition(disposition, fallback)
+            files.append((file_id, file_name, content_type, content))
+    except TPAuthError:
+        raise
+    except Exception as exc:
+        log.warning("Failed to download workout %s: %s", workout_id, exc)
+        return 0, f"failed: {exc}"
+
+    added = await _to_thread(_commit_workout, workspace_id, workout, files)
+    return added, None
+
+
+async def _sync_linked_workspace(
+    client: TPClient,
+    tp_athlete_id: int,
+    workspace_id: uuid.UUID,
+    start: date,
+    end: date,
+    settings: Settings,
+    stats: dict[str, int],
+    on_progress: OnProgress | None,
+) -> list[MatchAmbiguity]:
+    async with _workspace_sync_guard(workspace_id):
+        stats["athletes"] += 1
+        workouts = await client.get_workouts(tp_athlete_id, start.isoformat(), end.isoformat())
+        pending = [w for w in workouts if w.get("workoutId") is not None]
+        log.info(
+            "Athlete %s (tp=%s): %d workouts in range",
+            workspace_id,
+            tp_athlete_id,
+            len(pending),
+        )
+        await _emit(
+            on_progress,
+            SyncProgress(
+                kind="listed",
+                message=f"{len(pending)} workouts in range",
+                integration=TP_INTEGRATION,
+                current=0,
+                total=len(pending),
+            ),
+        )
+        for index, workout in enumerate(pending, start=1):
+            added, failure = await _process_workout(client, tp_athlete_id, workspace_id, workout)
+            stats["workouts"] += 1
+            stats["files"] += added
+            if failure is not None:
+                stats["failed"] += 1
+            detail = failure or (f"{added} new file(s)" if added else "already synced")
+            await _emit(
+                on_progress,
+                SyncProgress(
+                    kind="item",
+                    message=f"{_workout_label(workout)} — {detail}",
+                    integration=TP_INTEGRATION,
+                    current=index,
+                    total=len(pending),
+                    failed=stats["failed"],
+                ),
+            )
+
+        ambiguities = await _to_thread(_match_pending_workouts, workspace_id)
+        from trainhard_hub.domain.ingest.polar_sync import sync_polar_athlete
+
+        polar_stats = await sync_polar_athlete(workspace_id, settings, on_progress=on_progress)
+        stats["recovery_days"] = stats.get("recovery_days", 0) + polar_stats.get("days", 0)
+        return ambiguities
+
+
 async def sync_athlete_window(
     cookie: str,
     athlete_id: int | None,
@@ -563,7 +727,7 @@ async def sync_athlete_window(
     workspace_id: uuid.UUID | None = None,
     on_progress: OnProgress | None = None,
 ) -> dict[str, int]:
-    stats = {"athletes": 0, "workouts": 0, "files": 0}
+    stats = {"athletes": 0, "workouts": 0, "files": 0, "failed": 0}
     ambiguities: list[MatchAmbiguity] = []
 
     async with TPClient(cookie) as client:
@@ -602,79 +766,22 @@ async def sync_athlete_window(
                 else:
                     found = _find_athlete_by_tp_id(session, tp_id)
                     if found is None:
-                        log.info(
-                            "Skipping TP athlete %s: not linked to a workspace",
-                            tp_id,
-                        )
+                        log.info("Skipping TP athlete %s: not linked to a workspace", tp_id)
                         continue
                     workspace_uuid = found.id
-                stats["athletes"] += 1
-                workouts = await client.get_workouts(tp_id, start.isoformat(), end.isoformat())
-                pending = [w for w in workouts if w.get("workoutId") is not None]
-                log.info(
-                    "Athlete %s (tp=%s): %d workouts in range",
-                    workspace_uuid,
+
+            ambiguities.extend(
+                await _sync_linked_workspace(
+                    client,
                     tp_id,
-                    len(pending),
-                )
-                await _emit(
+                    workspace_uuid,
+                    start,
+                    end,
+                    settings,
+                    stats,
                     on_progress,
-                    SyncProgress(
-                        kind="listed",
-                        message=f"{len(pending)} workouts in range",
-                        integration=TP_INTEGRATION,
-                        current=0,
-                        total=len(pending),
-                    ),
                 )
-                index = 0
-                new_workout_ids: list[int] = []
-                for batch in batched(pending, DETAIL_BATCH_SIZE):
-                    batch_details = await asyncio.gather(
-                        *(client.get_workout_details(tp_id, int(w["workoutId"])) for w in batch)
-                    )
-                    for w, details in zip(batch, batch_details, strict=True):
-                        index += 1
-                        wid, created = _ensure_workout_stub(session, workspace_uuid, w)
-                        if created:
-                            new_workout_ids.append(wid)
-                        stats["workouts"] += 1
-                        session.flush()
-                        added = await sync_workout_files(
-                            client,
-                            tp_id,
-                            workspace_uuid,
-                            wid,
-                            details,
-                            session,
-                        )
-                        stats["files"] += added
-                        title = str(w.get("title") or "Workout")
-                        day = str(w.get("workoutDay") or w.get("startTimePlanned") or "").split(
-                            "T", 1
-                        )[0]
-                        detail = f"{added} new file(s)" if added else "already synced"
-                        label = f"{day} · {title}" if day else title
-                        await _emit(
-                            on_progress,
-                            SyncProgress(
-                                kind="item",
-                                message=f"{label} — {detail}",
-                                integration=TP_INTEGRATION,
-                                current=index,
-                                total=len(pending),
-                            ),
-                        )
-                ambiguities.extend(
-                    match_workouts_to_plans(session, workspace_uuid, new_workout_ids)
-                )
-
-            from trainhard_hub.domain.ingest.polar_sync import sync_polar_athlete
-
-            polar_stats = await sync_polar_athlete(
-                workspace_uuid, settings, on_progress=on_progress
             )
-            stats["recovery_days"] = stats.get("recovery_days", 0) + polar_stats.get("days", 0)
 
     await _emit(
         on_progress,
@@ -682,12 +789,14 @@ async def sync_athlete_window(
             kind="done",
             message=(
                 f"Done. athletes={stats['athletes']} "
-                f"workouts={stats['workouts']} files={stats['files']}"
+                f"workouts={stats['workouts']} files={stats['files']} "
+                f"failed={stats['failed']}"
             ),
             integration=TP_INTEGRATION,
             athletes=stats["athletes"],
             workouts=stats["workouts"],
             files=stats["files"],
+            failed=stats["failed"],
             ambiguities=tuple(ambiguities),
         ),
     )
