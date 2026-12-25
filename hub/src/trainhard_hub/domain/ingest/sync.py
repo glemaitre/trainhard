@@ -13,7 +13,7 @@ from itertools import batched
 from pathlib import Path
 from typing import Any, Literal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, defer
 from trainhard.analytics import (
@@ -374,7 +374,7 @@ def backfill_tracks(
     force: bool = False,
 ) -> dict[str, int]:
     """Rebuild missing default tracks from their stored workout files."""
-    stats = {"considered": 0, "computed": 0, "skipped": 0, "missing": 0}
+    stats = {"considered": 0, "computed": 0, "skipped": 0, "missing": 0, "failed": 0}
     storage = get_fit_storage()
 
     with session_scope() as session:
@@ -385,11 +385,20 @@ def backfill_tracks(
         )
         if workout_ids:
             stmt = stmt.where(Ride.workout_id.in_(workout_ids))
-        for ride, wf in session.execute(stmt).all():
+        if not force:
+            skipped_stmt = (
+                select(func.count())
+                .select_from(Ride)
+                .join(WorkoutFile, WorkoutFile.id == Ride.workout_file_id)
+                .where(Ride.track.is_not(None))
+            )
+            if workout_ids:
+                skipped_stmt = skipped_stmt.where(Ride.workout_id.in_(workout_ids))
+            stats["skipped"] = session.scalar(skipped_stmt) or 0
+            stats["considered"] = stats["skipped"]
+            stmt = stmt.where(Ride.track.is_(None))
+        for ride, wf in session.execute(stmt):
             stats["considered"] += 1
-            if not force and ride.track is not None:
-                stats["skipped"] += 1
-                continue
             try:
                 raw = storage.get(wf)
             except FileNotFoundError:
@@ -398,6 +407,7 @@ def backfill_tracks(
             try:
                 parsed = parse_activity_from_bytes(raw)
             except Exception:
+                stats["failed"] += 1
                 log.exception("parse failed for workout_file %s", wf.id)
                 continue
             ride.track = build_track_data(parsed)

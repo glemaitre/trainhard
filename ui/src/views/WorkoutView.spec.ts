@@ -1394,6 +1394,16 @@ describe("WorkoutView", () => {
     expect(card(wrapper, "Power").findAll(".seg")).toHaveLength(2);
   });
 
+  it("loads power curves when the track request fails", async () => {
+    vi.mocked(api.track).mockRejectedValue(new Error("track unavailable"));
+
+    await mountWorkout();
+
+    expect(api.ridePowerCurve).toHaveBeenCalledWith(7);
+    expect(api.athletePowerCurve).toHaveBeenCalled();
+    expect(api.athleteHrCurve).toHaveBeenCalled();
+  });
+
   it("resets to the full ride when the Analysis pane is collapsed", async () => {
     const { wrapper } = await mountWorkout();
     const power = card(wrapper, "Power");

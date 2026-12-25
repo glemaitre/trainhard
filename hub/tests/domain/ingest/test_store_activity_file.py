@@ -377,7 +377,13 @@ def test_backfill_tracks_fills_every_ride_and_can_run_twice(
 
     workout_ids = [workout.workout_id for workout in workouts]
     first = backfill_tracks(workout_ids=workout_ids)
-    assert first == {"considered": 2, "computed": 2, "skipped": 0, "missing": 0}
+    assert first == {
+        "considered": 2,
+        "computed": 2,
+        "skipped": 0,
+        "missing": 0,
+        "failed": 0,
+    }
 
     session.expire_all()
     stored = session.scalars(select(Ride).where(Ride.workout_id.in_(workout_ids))).all()
@@ -391,8 +397,41 @@ def test_backfill_tracks_fills_every_ride_and_can_run_twice(
         "trainhard_hub.infrastructure.storage.ConfiguredFitFileStorage.get", fail_read
     )
     second = backfill_tracks(workout_ids=workout_ids)
-    assert second == {"considered": 2, "computed": 0, "skipped": 2, "missing": 0}
+    assert second == {
+        "considered": 2,
+        "computed": 0,
+        "skipped": 2,
+        "missing": 0,
+        "failed": 0,
+    }
 
     for workout in workouts:
         session.delete(workout)
+    session.commit()
+
+
+def test_backfill_tracks_counts_parse_failures(session: Session) -> None:
+    from trainhard_hub.domain.ingest.sync import backfill_tracks
+
+    workout = _workout(session)
+    ride = store_activity_file(
+        session,
+        workout,
+        file_id="gpx-1",
+        file_name="ride.gpx",
+        content=_gpx_1hz([(100.0, 120.0)]),
+    )
+    assert ride is not None
+    workout_file = session.scalar(
+        select(WorkoutFile).where(WorkoutFile.workout_id == workout.workout_id)
+    )
+    assert workout_file is not None
+    ride.track = None
+    workout_file.content = b"not an activity file"
+    session.commit()
+
+    stats = backfill_tracks(workout_ids=[workout.workout_id])
+
+    assert stats == {"considered": 1, "computed": 0, "skipped": 0, "missing": 0, "failed": 1}
+    session.delete(workout)
     session.commit()

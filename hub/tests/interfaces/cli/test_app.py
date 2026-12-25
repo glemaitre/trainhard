@@ -35,11 +35,11 @@ def test_track_backfill_command(monkeypatch: pytest.MonkeyPatch) -> None:
 
     def fake_backfill(*, force: bool) -> dict[str, int]:
         assert force is False
-        return {"considered": 2, "computed": 1, "skipped": 1, "missing": 0}
+        return {"considered": 3, "computed": 1, "skipped": 1, "missing": 0, "failed": 1}
 
     monkeypatch.setattr(cli_app, "backfill_tracks", fake_backfill)
 
     result = runner.invoke(cli_app.app, ["track", "backfill"])
 
     assert result.exit_code == 0, result.output
-    assert "considered=2 computed=1 skipped=1 missing=0" in result.output
+    assert "considered=3 computed=1 skipped=1 missing=0 failed=1" in result.output

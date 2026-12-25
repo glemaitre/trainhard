@@ -250,6 +250,7 @@ def workout_track(
     if (
         max_points == DEFAULT_TRACK_MAX_POINTS
         and ride is not None
+        and ride.workout_file_id == wf.id
         and ride.track is not None
         and layout_fingerprint_is_current(session, workout, ride)
     ):
@@ -275,11 +276,11 @@ def workout_track(
             persist_detected_intervals(
                 session, workout, parsed.records, parsed.start_time, ride=ride
             )
-            if ride.track is None:
+            if ride.workout_file_id == wf.id and ride.track is None:
                 ride.track = build_track_data(parsed)
         track_data = (
             ride.track
-            if max_points == DEFAULT_TRACK_MAX_POINTS
+            if max_points == DEFAULT_TRACK_MAX_POINTS and ride.workout_file_id == wf.id
             else build_track_data(parsed, max_points=max_points)
         )
 

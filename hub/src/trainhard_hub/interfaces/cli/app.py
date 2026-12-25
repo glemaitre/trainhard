@@ -534,7 +534,7 @@ def track_backfill(
     stats = backfill_tracks(force=force)
     typer.echo(
         f"considered={stats['considered']} computed={stats['computed']} "
-        f"skipped={stats['skipped']} missing={stats['missing']}"
+        f"skipped={stats['skipped']} missing={stats['missing']} failed={stats['failed']}"
     )
 
 

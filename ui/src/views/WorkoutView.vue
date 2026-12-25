@@ -1000,9 +1000,9 @@ onBeforeUnmount(() => {
 });
 
 watch(
-  [() => tt.track.value, () => workout.value?.workout_id, () => workout.value?.ride != null],
-  ([track, workoutId, hasRide]) => {
-    if (track && workoutId && hasRide) void loadPowerCurves();
+  [() => tt.loading.value, () => workout.value?.workout_id, () => workout.value?.ride != null],
+  ([trackLoading, workoutId, hasRide]) => {
+    if (!trackLoading && workoutId && hasRide) void loadPowerCurves();
   }
 );
 watch(() => props.workoutId, load);
