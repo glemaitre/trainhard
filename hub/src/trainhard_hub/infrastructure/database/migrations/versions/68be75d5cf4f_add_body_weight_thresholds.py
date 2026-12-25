@@ -1,6 +1,6 @@
 """add body weight thresholds
 
-Revision ID: ba2379eb85a1
+Revision ID: 68be75d5cf4f
 Revises: 09252b634f89
 Create Date: 2026-12-25 21:31:45.525058
 """
@@ -12,7 +12,7 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "ba2379eb85a1"
+revision: str = "68be75d5cf4f"
 down_revision: str | Sequence[str] | None = "09252b634f89"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
@@ -30,6 +30,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Weight history cannot survive the narrower constraint; downgrade drops it.
     op.execute("DELETE FROM athlete_threshold_events WHERE metric = 'weight_kg'")
     op.drop_constraint("threshold_event_metric", "athlete_threshold_events", type_="check")
     op.create_check_constraint(

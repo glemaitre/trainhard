@@ -263,6 +263,54 @@ def test_per_kg_normalizes_each_ride_before_curve_ftp_and_map(
     _add_weight_events(athlete_id, ((heavy_day, 80.0), (light_day, 60.0)))
     headers = _headers(registered_user)
     paths = ("power-curve", "ftp", "map")
+    legacy_keys = {
+        "power-curve": {
+            "athlete_id",
+            "start",
+            "end",
+            "period",
+            "ride_count",
+            "excluded_outliers",
+            "exclude_outliers",
+            "points",
+        },
+        "ftp": {
+            "athlete_id",
+            "start",
+            "end",
+            "period",
+            "ride_count",
+            "fit_points",
+            "ftp_20min",
+            "ftp_60min",
+            "cp2",
+            "ftp_cp2",
+            "cp3",
+            "ftp_cp3",
+            "fit_min_s",
+            "fit_max_s",
+            "cp_to_ftp_ratio",
+        },
+        "map": {
+            "athlete_id",
+            "start",
+            "end",
+            "period",
+            "ride_count",
+            "slope",
+            "intercept",
+            "r_squared",
+            "residual_sd",
+            "fit_points",
+            "candidates",
+            "map_power",
+            "map_duration_s",
+            "fit_min_s",
+            "fit_max_s",
+            "candidate_min_s",
+            "candidate_max_s",
+        },
+    }
 
     absolute: dict[str, dict] = {}
     for path in paths:
@@ -272,8 +320,14 @@ def test_per_kg_normalizes_each_ride_before_curve_ftp_and_map(
         explicit_false = client.get(url, headers=headers, params={**params, "per_kg": "false"})
         assert default.status_code == 200, default.text
         assert default.content == explicit_false.content
-        assert "per_kg" not in default.json()
-        absolute[path] = default.json()
+        default_body = default.json()
+        assert default_body["per_kg"] is False
+        legacy_body = {key: value for key, value in default_body.items() if key != "per_kg"}
+        assert legacy_body == {
+            key: value for key, value in explicit_false.json().items() if key != "per_kg"
+        }
+        assert set(legacy_body) == legacy_keys[path]
+        absolute[path] = legacy_body
 
     absolute_curve = {point["duration_s"]: point for point in absolute["power-curve"]["points"]}
     assert absolute_curve[1200]["max_power"] == 290.0
@@ -347,7 +401,8 @@ def test_per_kg_requires_weight_for_every_ride(
             params={"per_kg": "true"},
         )
         assert empty.status_code == 422
-        assert "weight_kg" in empty.json()["detail"]
+        assert "at least one usable weight_kg event" in empty.json()["detail"]
+        assert "every ride" not in empty.json()["detail"]
 
     _seed_training(athlete_id)
     for path in ("power-curve", "ftp", "map"):

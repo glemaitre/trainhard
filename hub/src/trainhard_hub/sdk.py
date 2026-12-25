@@ -253,7 +253,7 @@ class Client:
         df.attrs["ride_count"] = payload.get("ride_count")
         df.attrs["excluded_outliers"] = payload.get("excluded_outliers")
         df.attrs["exclude_outliers"] = payload.get("exclude_outliers")
-        df.attrs["per_kg"] = payload.get("per_kg", False)
+        df.attrs["per_kg"] = payload["per_kg"]
         return df
 
     def pmc(

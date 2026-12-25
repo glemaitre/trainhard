@@ -322,12 +322,12 @@ def _preflight_seed(
     """Check catalog and threshold inputs before reset deletes any rows."""
     window_start = _window_start(run_date)
     for profile in _PROFILES:
-        ride_days = _ride_days(profile, run_date)
-        if ride_days:
-            for template_id in set(profile.interval_templates):
-                template = session.get(WorkoutSessionTemplate, template_id)
-                if template is None or template.archived_at is not None:
-                    raise RuntimeError(f"catalog template {template_id!r} not found; run `db init`")
+        if not _ride_days(profile, run_date):
+            continue
+        for template_id in set(profile.interval_templates):
+            template = session.get(WorkoutSessionTemplate, template_id)
+            if template is None or template.archived_at is not None:
+                raise RuntimeError(f"catalog template {template_id!r} not found; run `db init`")
         if reset and profile.demo:
             # The whole workspace is recreated, including its threshold history.
             continue
@@ -346,8 +346,7 @@ def _preflight_seed(
                 )
             ]
         occupied = {(event.metric, event.effective_on) for event in events}
-        metrics = (*_METRICS, "weight_kg") if ride_days else ("weight_kg",)
-        for metric in metrics:
+        for metric in (*_METRICS, "weight_kg"):
             offsets = _WEIGHT_OFFSETS if metric == "weight_kg" else _THRESHOLD_OFFSETS
             if _non_null_threshold_event(events, metric, window_start) is not None:
                 continue
@@ -425,13 +424,13 @@ def _seed_athlete(
     days = _ride_days(profile, run_date)
     with session_scope() as session:
         workspace_id = _workspace_id(session, profile, dev_workspace_id)
+        if not days:
+            # The empty demo athlete exists for empty-state screens only.
+            return
         athlete = session.get(Athlete, workspace_id)
         assert athlete is not None
         window_start = _window_start(run_date)
         _ensure_weights(session, athlete, profile, slot_index, window_start)
-        if not days:
-            # The empty demo athlete exists for empty-state screens only.
-            return
         _ensure_thresholds(session, athlete, profile, slot_index, window_start)
         base = DEMO_WORKOUT_ID_MIN + slot_index * _DEMO_WORKOUT_ID_SPAN
         # Only a workout that still holds a file counts as seeded: a workout left

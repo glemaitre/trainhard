@@ -413,15 +413,15 @@ def test_seed_summary_counts_and_api(client: TestClient, seeded: str) -> None:
     assert any(point["ctl"] > 0 for point in pmc.json()["points"]), pmc.text
 
 
-def test_seed_weight_history_for_every_athlete(seeded: str) -> None:
+def test_seed_weight_history_only_for_athletes_with_rides(seeded: str) -> None:
     _ = seeded
-    expected = {demo_athlete_id(slot): 3 for slot in DEMO_SLOTS}
+    expected = {demo_athlete_id(slot): 3 for slot in ACTIVE_SLOTS if slot != "dev"}
     expected[_dev_workspace_id()] = 3
     with session_scope() as session:
         rows = session.execute(
             select(AthleteThresholdEvent.athlete_id, func.count())
             .where(
-                AthleteThresholdEvent.athlete_id.in_(expected),
+                AthleteThresholdEvent.athlete_id.in_([*expected, demo_athlete_id("diego")]),
                 AthleteThresholdEvent.metric == "weight_kg",
             )
             .group_by(AthleteThresholdEvent.athlete_id)
@@ -917,7 +917,7 @@ def test_reset_keeps_rows_outside_the_demo_set(
         after_counts = {key: len(rows) for key, rows in _new_row_fingerprint().items()}
         assert after_counts["thresholds"] == (
             len(seed_module._METRICS) * len(ACTIVE_SLOTS) * len(seed_module._THRESHOLD_OFFSETS)
-            + (len(ACTIVE_SLOTS) + 1) * len(seed_module._WEIGHT_OFFSETS)
+            + len(ACTIVE_SLOTS) * len(seed_module._WEIGHT_OFFSETS)
         )
         assert after_counts["routes"] == 3 * len(ACTIVE_SLOTS)
         assert after_counts["recovery"] == seed_module.RECOVERY_DAYS * len(ACTIVE_SLOTS)

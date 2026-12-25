@@ -19,7 +19,7 @@ def test_power_curve_per_kg_parameter(
     def fake_get(path: str, params: dict[str, str] | None = None):
         assert path == "/api/athletes/athlete-id/power-curve"
         captured.update(params or {})
-        return {"points": [], "per_kg": per_kg} if per_kg else {"points": []}
+        return {"points": [], "per_kg": per_kg}
 
     monkeypatch.setattr(client, "_get", fake_get)
     try:
