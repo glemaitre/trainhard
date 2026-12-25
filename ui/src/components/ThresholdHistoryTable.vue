@@ -28,11 +28,13 @@ const rangeLabel = computed(() => {
 
 function metricLabel(metric: ThresholdEvent["metric"]): string {
   if (metric === "hr_max") return "HRmax";
+  if (metric === "weight_kg") return "Weight";
   return metric.toUpperCase();
 }
 
 function valueLabel(event: ThresholdEvent): string {
   if (event.value == null) return "Not set";
+  if (event.metric === "weight_kg") return `${event.value.toFixed(1)} kg`;
   return `${Math.round(event.value)} ${event.metric === "hr_max" ? "bpm" : "W"}`;
 }
 

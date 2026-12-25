@@ -32,6 +32,7 @@ import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "../components/PmcChart.vue
 import ExpandableCard from "../components/ExpandableCard.vue";
 import ProfileHrCard from "../components/ProfileHrCard.vue";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
+import ProfileWeightCard from "../components/ProfileWeightCard.vue";
 import ProfileRecoveryCard from "../components/ProfileRecoveryCard.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
@@ -83,6 +84,7 @@ const activeBlock = ref<string | null>(null);
 const workspace = ref<InstanceType<typeof WorkspaceLayout> | null>(null);
 const fitnessCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
 const powerCard = ref<InstanceType<typeof ProfilePowerCard> | null>(null);
+const weightCard = ref<InstanceType<typeof ProfileWeightCard> | null>(null);
 const hrCard = ref<InstanceType<typeof ProfileHrCard> | null>(null);
 const forecastingCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
 const forecastSummary = ref<InstanceType<typeof ForecastingWeeklySummary> | null>(null);
@@ -148,6 +150,7 @@ function syncRouteState(scrollToBlock = false) {
 function cardForBlock(key: string): { expand: () => void } | null {
   if (key === "fitness-status") return fitnessCard.value;
   if (key === "power") return powerCard.value;
+  if (key === "weight") return weightCard.value;
   if (key === "heart-rate") return hrCard.value;
   if (key === "forecasting") return forecastingCard.value;
   if (key === "route-records") return routeRecordsCard.value;
@@ -195,6 +198,8 @@ async function loadCurrentThresholds() {
     currentThresholds.value = null;
   }
 }
+
+const profileWeightWindow = ref<TimeWindow>({ preset: "1y" });
 
 // The Recovery card averages whatever window the reader picks in its header.
 const profileRecoveryWindow = ref<TimeWindow>({ preset: "1m" });
@@ -526,7 +531,30 @@ function thresholdHistoryState(metric: ThresholdMetric) {
 const ftpHistory = thresholdHistoryState("ftp");
 const mapHistory = thresholdHistoryState("map");
 const hrHistory = thresholdHistoryState("hr_max");
+const weightHistory = thresholdHistoryState("weight_kg");
+const weightChartEvents = ref<ThresholdEvent[]>([]);
+const weightChartLoading = ref(false);
+const weightChartError = ref<string | null>(null);
 const deletingHistoryId = ref<number | null>(null);
+
+async function loadWeightChartHistory() {
+  weightChartLoading.value = true;
+  weightChartError.value = null;
+  try {
+    const first = await api.thresholdHistory(props.athleteId, "weight_kg", 1, 100);
+    const rest = await Promise.all(
+      Array.from({ length: Math.max(0, Math.ceil(first.total / 100) - 1) }, (_, index) =>
+        api.thresholdHistory(props.athleteId, "weight_kg", index + 2, 100)
+      )
+    );
+    weightChartEvents.value = [...first.items, ...rest.flatMap((page) => page.items)];
+  } catch (e) {
+    weightChartEvents.value = [];
+    weightChartError.value = (e as Error).message;
+  } finally {
+    weightChartLoading.value = false;
+  }
+}
 
 async function loadProfileEstimates() {
   if (!athlete.value) return;
@@ -659,11 +687,34 @@ async function saveHrMax(body: {
   }
 }
 
+async function saveWeight(body: {
+  weight_kg: number;
+  weight_source: "manual";
+  threshold_effective_on: string;
+}) {
+  thresholdsSaving.value = true;
+  try {
+    athlete.value = await api.editAthlete(props.athleteId, body);
+    await Promise.all([weightHistory.load(1), loadWeightChartHistory(), loadCurrentThresholds()]);
+  } finally {
+    thresholdsSaving.value = false;
+  }
+}
+
 async function deleteThresholdHistory(event: ThresholdEvent) {
-  const label = event.metric === "hr_max" ? "HRmax" : event.metric.toUpperCase();
+  const label =
+    event.metric === "hr_max"
+      ? "HRmax"
+      : event.metric === "weight_kg"
+        ? "Weight"
+        : event.metric.toUpperCase();
   if (!confirm(`Delete the ${label} entry effective on ${event.effective_on}?`)) return;
-  const history =
-    event.metric === "ftp" ? ftpHistory : event.metric === "map" ? mapHistory : hrHistory;
+  const history = {
+    ftp: ftpHistory,
+    map: mapHistory,
+    hr_max: hrHistory,
+    weight_kg: weightHistory,
+  }[event.metric];
   deletingHistoryId.value = event.id;
   try {
     await api.deleteThresholdEvent(props.athleteId, event.id);
@@ -674,6 +725,7 @@ async function deleteThresholdHistory(event: ThresholdEvent) {
         current.items.length === 1 && current.page > 1 ? current.page - 1 : current.page
       ),
       loadCurrentThresholds(),
+      event.metric === "weight_kg" ? loadWeightChartHistory() : Promise.resolve(),
     ]);
   } finally {
     deletingHistoryId.value = null;
@@ -735,6 +787,8 @@ async function load() {
       ftpHistory.load(1),
       mapHistory.load(1),
       hrHistory.load(1),
+      weightHistory.load(1),
+      loadWeightChartHistory(),
       loadProfilePmc(),
       loadCurrentThresholds(),
       loadGlanceRecovery(),
@@ -1116,6 +1170,22 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       parentKey: "power",
     },
     {
+      key: "weight",
+      label: "Weight",
+      parentKey: "profile",
+      icon: "fa-solid fa-weight-scale",
+    },
+    {
+      key: "weight-edit",
+      label: "Set weight",
+      parentKey: "weight",
+    },
+    {
+      key: "weight-history",
+      label: "History",
+      parentKey: "weight",
+    },
+    {
       key: "heart-rate",
       label: "Heart rate",
       parentKey: "profile",
@@ -1382,6 +1452,26 @@ async function onSelect(key: string) {
             "
             @delete-history="deleteThresholdHistory"
             @save="saveThresholds"
+          />
+        </div>
+        <div id="block-weight" data-block-key="weight" class="block">
+          <ProfileWeightCard
+            ref="weightCard"
+            :stored-weight="athlete.weight_kg"
+            :window="profileWeightWindow"
+            :events="weightChartEvents"
+            :history="weightHistory.page"
+            :loading="weightChartLoading"
+            :error="weightChartError"
+            :history-loading="weightHistory.loading"
+            :history-error="weightHistory.error"
+            :saving="thresholdsSaving"
+            :deleting-history-id="deletingHistoryId"
+            @expanded="onCardExpanded"
+            @update:window="profileWeightWindow = $event"
+            @history-page="weightHistory.load($event)"
+            @delete-history="deleteThresholdHistory"
+            @save="saveWeight"
           />
         </div>
         <div id="block-heart-rate" data-block-key="heart-rate" class="block">

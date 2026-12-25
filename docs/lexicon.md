@@ -91,6 +91,8 @@ fixes that: pick the word these tables give you, and never use a bare
 - **body weight**: the athlete's mass in kilograms, stored as `weight_kg`
   threshold events with `weight_source`. A ride uses the latest event on or
   before its day, or the oldest event when the ride predates the first one.
+  The profile Weight card edits this history and plots it as a step line over
+  the selected time of interest.
 - **recovery day**: one workspace+date of Polar sleep, Nightly Recharge, and
   daily activity (`athlete_recovery_days`).
 - **integration**: an external source named in sync progress — `TrainingPeaks`

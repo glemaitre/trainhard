@@ -232,6 +232,8 @@ function athleteWithZones(): AthleteDetail {
     map_source: null,
     hr_max_bpm: 180,
     hr_source: null,
+    weight_kg: 72.4,
+    weight_source: "manual",
     thresholds_updated_at: null,
     polar_configured: false,
     polar_user_id: null,
@@ -362,6 +364,7 @@ beforeEach(() => {
     ftp: null,
     map: null,
     hr_max: null,
+    weight_kg: null,
   });
   vi.mocked(api.track).mockResolvedValue(track);
   vi.mocked(api.ridePowerCurve).mockResolvedValue(ridePowerCurve);
@@ -579,6 +582,7 @@ describe("WorkoutView", () => {
       ftp: { value: 250, source: "manual", effective_on: "2026-02-01" },
       map: null,
       hr_max: { value: 180, source: "observed", effective_on: "2026-02-05" },
+      weight_kg: { value: 72.4, source: "manual", effective_on: "2026-02-05" },
     });
     const { wrapper } = await mountWorkout();
 
@@ -727,6 +731,7 @@ describe("WorkoutView", () => {
       ftp: { value: 200, source: "manual", effective_on: "2026-03-01" },
       map: null,
       hr_max: null,
+      weight_kg: null,
     });
     vi.mocked(api.track).mockResolvedValue({
       ...track,
@@ -754,6 +759,7 @@ describe("WorkoutView", () => {
       ftp: { value: 200, source: "manual", effective_on: "2026-03-01" },
       map: null,
       hr_max: null,
+      weight_kg: null,
     });
     vi.mocked(api.track).mockResolvedValue({
       ...track,
@@ -819,6 +825,7 @@ describe("WorkoutView", () => {
       ftp: { value: 200, source: "manual", effective_on: "2026-03-01" },
       map: null,
       hr_max: null,
+      weight_kg: null,
     });
     vi.mocked(api.track).mockResolvedValue({
       ...track,
@@ -889,6 +896,7 @@ describe("WorkoutView", () => {
       ftp: { value: 200, source: "manual", effective_on: "2026-03-01" },
       map: null,
       hr_max: null,
+      weight_kg: null,
     });
     vi.mocked(api.track).mockResolvedValue({
       ...track,
@@ -1225,6 +1233,7 @@ describe("WorkoutView", () => {
       ftp: { value: 250, source: "manual", effective_on: "2026-02-01" },
       map: { value: 320, source: "manual", effective_on: "2026-02-01" },
       hr_max: { value: 188, source: "observed", effective_on: "2026-02-05" },
+      weight_kg: { value: 72.4, source: "manual", effective_on: "2026-02-05" },
     });
     const { wrapper } = await mountWorkout();
     const power = card(wrapper, "Power");
@@ -1273,6 +1282,7 @@ describe("WorkoutView", () => {
       ftp: { value: 250, source: "manual", effective_on: "2026-02-01" },
       map: { value: 320, source: "manual", effective_on: "2026-02-01" },
       hr_max: { value: 188, source: "observed", effective_on: "2026-02-05" },
+      weight_kg: { value: 72.4, source: "manual", effective_on: "2026-02-05" },
     });
     const { wrapper } = await mountWorkout();
     const power = card(wrapper, "Power");

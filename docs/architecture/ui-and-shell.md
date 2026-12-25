@@ -68,6 +68,9 @@ presentation, chart series, and route guards — no domain logic beyond that.
 8. **The ride page loads curves after its track.** `WorkoutView` waits for
    `useTrack` before requesting the ride power curve and the athlete power/HR
    comparison curves, so slow comparison requests do not hold up the chart.
+9. **The profile Weight card is view-fed.** `AthleteView` loads and mutates
+   weight threshold events; `ProfileWeightCard` only filters the selected time
+   window, draws the step chart, and emits save, paging, and delete events.
 
 ## Invariants & protected boundaries
 
