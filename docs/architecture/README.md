@@ -52,14 +52,16 @@ belong in [`../README.md`](../README.md), not here.
 3. The window's workouts, details, and missing files are fetched serially under the
    request throttle and a per-workspace advisory lock.
 4. Each workout commits its stub and `workout_files` rows (Postgres `content` or S3),
-   plus any parseable rides with laps, curve histograms, and aligned detected laps.
-   Parsing, storage, and SQL run off the event loop; committed work is skipped on resume.
+   plus any parseable rides with laps, curve histograms, a stored track, and aligned
+   detected laps. Parsing, storage, and SQL run off the event loop; committed work is
+   skipped on resume.
 5. Same-day 1:1 plan links happen once at the end using pending workout ids selected
    from the database, including earlier interrupted commits. Flags clear in the same
    transaction, so user-unlinked plans stay unlinked and old ambiguities are not repeated.
 6. Polar-linked workspaces ingest sleep, Nightly recharge, and daily activity.
-7. The UI reads summary rows for lists and re-parses the stored workout file on
-   demand for `/api/workouts/{id}/track`. Per-second samples are never rows.
+7. The UI reads summary rows for lists and the stored track for default
+   `/api/workouts/{id}/track` requests. Cache misses and non-default point counts
+   parse the workout file. Per-second samples are never rows.
 
 ## Maintenance rules
 

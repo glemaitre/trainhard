@@ -27,16 +27,22 @@ window produces no point. The peak is the maximum rolling mean: mean maximal
 power (MMP) for power and peak rolling-mean heart rate for heart rate.
 ``samples_count`` counts the windows behind the point.
 
-For values ordered by ascending duration, :func:`trainhard.analytics.enforce_monotonic_decreasing`
-caps each peak at the preceding capped value:
+For heart-rate values ordered by ascending duration,
+:func:`trainhard.analytics.enforce_monotonic_decreasing` caps each peak at the
+preceding capped value:
 
 .. math::
 
    y'_1 = y_1, \qquad y'_i = \min(y_i, y'_{i-1}).
 
-Both curve builders apply this cap before returning. It prevents a longer
-window from appearing harder than a shorter one because of residual artifacts,
-but it also hides the original increase rather than correcting its source.
+The heart-rate curve builder applies this cap before returning. Power peaks are
+not capped: ``max_power`` remains the true maximum rolling mean.
+
+MMP is guaranteed to be non-increasing only when the longer duration is an
+integer multiple of the shorter one. Efforts separated by rest can make it rise
+between other durations. For example, 10 s at 100 W, 10 s at 0 W, and 10 s at
+100 W produce 100 W at 10 s, 50 W at 20 s, and 66.7 W at 30 s. The 30 s window
+contains both efforts, while every 20 s window averages 50 W.
 
 Why each ride stores a histogram
 --------------------------------
@@ -103,9 +109,9 @@ adds corresponding bins. For ride :math:`r`, duration :math:`d`, and bin
    H_{d,b} = \sum_r h_{r,d,b}.
 
 It also sums sample counts, counts retained rides, and selects the maximum
-retained ride peak and its day. Its ``fences=None`` default keeps every ride,
-while the hub excludes upper outliers by default when it supplies history-wide
-fences. The `library and analytics architecture map
+retained ride peak and its day. Its ``fences=None`` default keeps every ride.
+The hub excludes upper outliers by default by removing flagged rides before
+aggregation. The `library and analytics architecture map
 <https://github.com/glemaitre/trainhard/blob/main/docs/architecture/library-and-analytics.md>`_
 describes that application boundary. The shared ladder and edges make addition
 valid; independently binned rides would not aggregate this way.
@@ -119,8 +125,16 @@ ride peaks at each duration:
 
 where :math:`k` is ``iqr_k=1.5`` by default. At least
 :data:`trainhard.analytics.MIN_RIDES_FOR_FENCE` = 4 rides are required;
-otherwise that duration has no fence. When fences are supplied, a ride whose
-peak is strictly above :math:`U_d` loses its entire histogram for that duration.
+otherwise that duration has no fence.
+
+:func:`trainhard.analytics.outlier_rides` compares ``(ride_key, duration_s,
+peak)`` rows with these fences. A peak strictly above :math:`U_d` flags its
+ride; a duration without a fence never flags one. Remove every flagged ride at
+every duration before calling ``aggregate_histograms(fences=None)``. This keeps
+the ride set fixed across durations. Supplying fences directly to
+``aggregate_histograms`` instead filters each duration independently and can
+make :math:`\mathrm{MMP}(kt) > \mathrm{MMP}(t)`.
+
 Compute fences from full history so a requested date window does not change how
 the same ride is classified. Exclusion can also remove a genuine exceptional
 ride, so retained and excluded counts matter.

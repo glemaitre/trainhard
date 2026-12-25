@@ -21,7 +21,7 @@ def _mock_http(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
     monkeypatch.setattr(httpx, "AsyncClient", make_client)
 
 
-def _fake_clock(monkeypatch: pytest.MonkeyPatch) -> tuple[list[float], list[float]]:
+def _fake_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     now = [0.0]
     sleeps: list[float] = []
     real_sleep = asyncio.sleep
@@ -39,17 +39,20 @@ def _fake_clock(monkeypatch: pytest.MonkeyPatch) -> tuple[list[float], list[floa
     monkeypatch.setattr(
         client_module,
         "asyncio",
-        SimpleNamespace(Lock=asyncio.Lock, sleep=fake_sleep),
+        SimpleNamespace(sleep=fake_sleep),
     )
-    return now, sleeps
+    return sleeps
 
 
 def _token_response() -> httpx.Response:
     return httpx.Response(200, json={"token": {"access_token": "test-token", "expires_in": 3600}})
 
 
-def test_download_waits_for_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
-    _, sleeps = _fake_clock(monkeypatch)
+@pytest.mark.parametrize(("retry_after", "expected_delay"), [("2", 2.0), ("120", 60.0)])
+def test_download_waits_for_retry_after(
+    monkeypatch: pytest.MonkeyPatch, retry_after: str, expected_delay: float
+) -> None:
+    sleeps = _fake_clock(monkeypatch)
     downloads = 0
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -58,7 +61,7 @@ def test_download_waits_for_retry_after(monkeypatch: pytest.MonkeyPatch) -> None
             return _token_response()
         downloads += 1
         if downloads == 1:
-            return httpx.Response(429, headers={"Retry-After": "2"})
+            return httpx.Response(429, headers={"Retry-After": retry_after})
         return httpx.Response(200, content=b"fit-bytes")
 
     _mock_http(monkeypatch, handle)
@@ -71,11 +74,11 @@ def test_download_waits_for_retry_after(monkeypatch: pytest.MonkeyPatch) -> None
 
     assert content == b"fit-bytes"
     assert downloads == 2
-    assert sleeps.count(2.0) == 1
+    assert sleeps.count(expected_delay) == 1
 
 
 def test_download_stops_after_bounded_retries(monkeypatch: pytest.MonkeyPatch) -> None:
-    _, sleeps = _fake_clock(monkeypatch)
+    sleeps = _fake_clock(monkeypatch)
     downloads = 0
 
     def handle(request: httpx.Request) -> httpx.Response:
@@ -96,29 +99,3 @@ def test_download_stops_after_bounded_retries(monkeypatch: pytest.MonkeyPatch) -
 
     assert downloads == 4
     assert sleeps.count(0.0) == 3
-
-
-def test_download_caps_retry_after(monkeypatch: pytest.MonkeyPatch) -> None:
-    _, sleeps = _fake_clock(monkeypatch)
-    downloads = 0
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        nonlocal downloads
-        if request.url.path == "/users/v3/token":
-            return _token_response()
-        downloads += 1
-        if downloads == 1:
-            return httpx.Response(429, headers={"Retry-After": "120"})
-        return httpx.Response(200, content=b"fit-bytes")
-
-    _mock_http(monkeypatch, handle)
-
-    async def run() -> None:
-        async with TPClient("fake-cookie") as client:
-            await client.download_workout_file(4242, 9_000_001, "file-1")
-
-    asyncio.run(run())
-
-    assert downloads == 2
-    assert sleeps.count(60.0) == 1
-    assert 120.0 not in sleeps

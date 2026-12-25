@@ -946,7 +946,6 @@ async function load() {
     if (nextWorkout) {
       seedLayoutDraft();
       void loadTemplates();
-      if (nextWorkout.ride) void loadPowerCurves();
       try {
         // The last two only feed the workspace panel, which embedded hosts drop.
         const [athleteResult, thresholdResult, pmcResult, currentThresholdResult] =
@@ -1000,6 +999,12 @@ onBeforeUnmount(() => {
   if (!props.embedded) clearCrumb();
 });
 
+watch(
+  [() => tt.loading.value, () => workout.value?.workout_id, () => workout.value?.ride != null],
+  ([trackLoading, workoutId, hasRide]) => {
+    if (!trackLoading && workoutId && hasRide) void loadPowerCurves();
+  }
+);
 watch(() => props.workoutId, load);
 watch([workout, athleteDetail, headline, viewMode], updateCrumb);
 watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
@@ -1190,8 +1195,12 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             </div>
           </template>
 
-          <p v-if="tt.loading.value" class="empty text-muted">Loading power data…</p>
-          <p v-else-if="tt.error.value" class="empty error">{{ tt.error.value }}</p>
+          <p v-if="powerView !== 'meanmax' && tt.loading.value" class="empty text-muted">
+            Loading power data…
+          </p>
+          <p v-else-if="powerView !== 'meanmax' && tt.error.value" class="empty error">
+            {{ tt.error.value }}
+          </p>
           <div
             v-else-if="powerView === 'ride'"
             id="power-panel-ride"
@@ -1244,7 +1253,9 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             />
           </div>
           <div v-else id="power-panel-meanmax" role="tabpanel" aria-labelledby="power-view-meanmax">
-            <p v-if="!powerRange && pcLoading" class="empty">Loading power curves…</p>
+            <p v-if="!powerRange && (pcLoading || tt.loading.value)" class="empty">
+              Loading power curves…
+            </p>
             <p v-else-if="!powerRange && pcError" class="empty error">{{ pcError }}</p>
             <ResizablePlot
               v-else-if="powerRideCurve"

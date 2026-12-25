@@ -30,6 +30,7 @@ from trainhard.io import ParsedFit, parse_activity_from_bytes
 from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.planning.match import MatchAmbiguity, match_workouts_to_plans
 from trainhard_hub.domain.workouts.align import persist_detected_intervals
+from trainhard_hub.domain.workouts.track import build_track_data
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
     Ride,
@@ -335,6 +336,7 @@ def store_parsed_ride(
     ride = _ride_from_session(parsed.session)
     ride.workout_id = workout_id
     ride.workout_file_id = workout_file_id
+    ride.track = build_track_data(parsed)
     for i, lap in enumerate(parsed.laps):
         ride.laps.append(_lap_from_dict(i, lap))
     for pc in _power_curve_rows(ride, workout_id, parsed):
@@ -405,6 +407,53 @@ def store_activity_file(
             session.flush()
         return None
     return ride
+
+
+def backfill_tracks(
+    workout_ids: list[int] | None = None,
+    *,
+    force: bool = False,
+) -> dict[str, int]:
+    """Rebuild missing default tracks from their stored workout files."""
+    stats = {"considered": 0, "computed": 0, "skipped": 0, "missing": 0, "failed": 0}
+    storage = get_fit_storage()
+
+    with session_scope() as session:
+        stmt = (
+            select(Ride, WorkoutFile)
+            .join(WorkoutFile, WorkoutFile.id == Ride.workout_file_id)
+            .options(defer(WorkoutFile.content))
+        )
+        if workout_ids:
+            stmt = stmt.where(Ride.workout_id.in_(workout_ids))
+        if not force:
+            skipped_stmt = (
+                select(func.count())
+                .select_from(Ride)
+                .join(WorkoutFile, WorkoutFile.id == Ride.workout_file_id)
+                .where(Ride.track.is_not(None))
+            )
+            if workout_ids:
+                skipped_stmt = skipped_stmt.where(Ride.workout_id.in_(workout_ids))
+            stats["skipped"] = session.scalar(skipped_stmt) or 0
+            stats["considered"] = stats["skipped"]
+            stmt = stmt.where(Ride.track.is_(None))
+        for ride, wf in session.execute(stmt):
+            stats["considered"] += 1
+            try:
+                raw = storage.get(wf)
+            except FileNotFoundError:
+                stats["missing"] += 1
+                continue
+            try:
+                parsed = parse_activity_from_bytes(raw)
+            except Exception:
+                stats["failed"] += 1
+                log.exception("parse failed for workout_file %s", wf.id)
+                continue
+            ride.track = build_track_data(parsed)
+            stats["computed"] += 1
+    return stats
 
 
 def backfill_power_curves(
@@ -497,12 +546,7 @@ def backfill_hr_curves(
     return stats
 
 
-@dataclass(frozen=True)
-class _DownloadedFile:
-    file_id: str
-    file_name: str
-    content_type: str | None
-    content: bytes
+_DownloadedFile = tuple[str, str, str | None, bytes]
 
 
 def _missing_file_infos(workout_id: int, details: dict[str, Any] | None) -> list[dict[str, Any]]:
@@ -514,13 +558,17 @@ def _missing_file_infos(workout_id: int, details: dict[str, Any] | None) -> list
         ).all()
         existing = {row.file_id: row for row in rows}
         storage = get_fit_storage()
-        pending: dict[str, dict[str, Any]] = {}
+        pending: list[dict[str, Any]] = []
+        seen: set[str] = set()
         for info in _file_infos(details):
             file_id = str(info["fileId"])
+            if file_id in seen:
+                continue
+            seen.add(file_id)
             row = existing.get(file_id)
             if row is None or not storage.exists(row):
-                pending[file_id] = info
-        return list(pending.values())
+                pending.append(info)
+        return pending
 
 
 def _commit_workout(
@@ -533,14 +581,14 @@ def _commit_workout(
         session.flush()
         workout = session.get(Workout, workout_id)
         assert workout is not None
-        for workout_file in files:
+        for file_id, file_name, content_type, content in files:
             store_activity_file(
                 session,
                 workout,
-                file_id=workout_file.file_id,
-                file_name=workout_file.file_name,
-                content=workout_file.content,
-                content_type=workout_file.content_type,
+                file_id=file_id,
+                file_name=file_name,
+                content=content,
+                content_type=content_type,
             )
     return len(files)
 
@@ -600,14 +648,7 @@ async def _process_workout(
             )
             fallback = f"workout_{workout_id}_file_{file_id}.fit.gz"
             file_name = info.get("fileName") or _filename_from_disposition(disposition, fallback)
-            files.append(
-                _DownloadedFile(
-                    file_id=file_id,
-                    file_name=file_name,
-                    content_type=content_type,
-                    content=content,
-                )
-            )
+            files.append((file_id, file_name, content_type, content))
     except TPAuthError:
         raise
     except Exception as exc:
@@ -686,8 +727,7 @@ async def sync_athlete_window(
     workspace_id: uuid.UUID | None = None,
     on_progress: OnProgress | None = None,
 ) -> dict[str, int]:
-    select_all = workspace_id is None and athlete_id is None and athlete_name is None
-    stats = {"athletes": 0, "workouts": 0, "files": 0, "failed": 0, "skipped": 0}
+    stats = {"athletes": 0, "workouts": 0, "files": 0, "failed": 0}
     ambiguities: list[MatchAmbiguity] = []
 
     async with TPClient(cookie) as client:
@@ -730,32 +770,18 @@ async def sync_athlete_window(
                         continue
                     workspace_uuid = found.id
 
-            try:
-                ambiguities.extend(
-                    await _sync_linked_workspace(
-                        client,
-                        tp_id,
-                        workspace_uuid,
-                        start,
-                        end,
-                        settings,
-                        stats,
-                        on_progress,
-                    )
-                )
-            except SyncAlreadyRunningError as exc:
-                if not select_all:
-                    raise
-                stats["skipped"] += 1
-                name = " ".join(
-                    part for part in (athlete.get("firstName"), athlete.get("lastName")) if part
-                )
-                message = f"{name or tp_id} — skipped: {exc}"
-                log.warning(message)
-                await _emit(
+            ambiguities.extend(
+                await _sync_linked_workspace(
+                    client,
+                    tp_id,
+                    workspace_uuid,
+                    start,
+                    end,
+                    settings,
+                    stats,
                     on_progress,
-                    SyncProgress(kind="item", message=message, integration=TP_INTEGRATION),
                 )
+            )
 
     await _emit(
         on_progress,
@@ -764,7 +790,7 @@ async def sync_athlete_window(
             message=(
                 f"Done. athletes={stats['athletes']} "
                 f"workouts={stats['workouts']} files={stats['files']} "
-                f"failed={stats['failed']} skipped={stats['skipped']}"
+                f"failed={stats['failed']}"
             ),
             integration=TP_INTEGRATION,
             athletes=stats["athletes"],

@@ -139,12 +139,10 @@ class _ActiveSync:
     subscribers: set[asyncio.Queue[SyncProgress | None]] = field(default_factory=set)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     closed: bool = False
-    latest: SyncProgress | None = None
 
     async def publish(self, event: SyncProgress) -> None:
         async with self.lock:
             self.events.append(event)
-            self.latest = event
             for queue in self.subscribers:
                 queue.put_nowait(event)
         await asyncio.to_thread(
@@ -219,28 +217,17 @@ class SyncRegistry:
             await active.publish(SyncProgress(kind="error", message=message))
             await asyncio.to_thread(finish_sync, active.sync_id, "interrupted", message)
             raise
-        except HTTPException as exc:
-            message = str(exc.detail)
-            await active.publish(SyncProgress(kind="error", message=message))
-            await asyncio.to_thread(finish_sync, active.sync_id, "error", message)
-            raise
-        except RuntimeError as exc:
-            await active.publish(SyncProgress(kind="error", message=str(exc)))
-            await asyncio.to_thread(finish_sync, active.sync_id, "error", str(exc))
-            raise
-        except Exception:
-            log.exception("Sync failed for workspace %s", active.workspace_id)
-            message = "Sync failed unexpectedly; start it again to resume."
+        except Exception as exc:
+            if isinstance(exc, RuntimeError):
+                message = str(exc)
+            else:
+                log.exception("Sync failed for workspace %s", active.workspace_id)
+                message = "Sync failed unexpectedly; start it again to resume."
             await active.publish(SyncProgress(kind="error", message=message))
             await asyncio.to_thread(finish_sync, active.sync_id, "error", message)
             raise
         else:
-            message = (
-                active.latest.message
-                if active.latest is not None and active.latest.kind == "done"
-                else "Sync completed."
-            )
-            await asyncio.to_thread(finish_sync, active.sync_id, "done", message)
+            await asyncio.to_thread(finish_sync, active.sync_id, "done", None)
             return stats
         finally:
             await active.close()
@@ -388,23 +375,10 @@ async def athlete_sync_stream(
 @router.get("/api/athletes/{athlete_id}/sync/status")
 async def athlete_sync_status(
     athlete_id: uuid.UUID,
-    request: Request,
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> SyncStatusOut:
     require_athlete_access(session, athlete_id, current_user)
-    registry = cast(SyncRegistry, request.app.state.sync_registry)
-    active = registry.current(athlete_id)
-    if active is not None:
-        event = active.latest
-        return SyncStatusOut(
-            sync_id=active.sync_id,
-            status="running",
-            message=event.message if event is not None else "Sync queued",
-            integration=event.integration if event is not None else None,
-            current=event.current if event is not None else None,
-            total=event.total if event is not None else None,
-        )
     status = await asyncio.to_thread(latest_sync, athlete_id)
     if status is None:
         return SyncStatusOut(status="idle", message="No sync recorded")

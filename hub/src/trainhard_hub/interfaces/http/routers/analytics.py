@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, timedelta
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
@@ -22,6 +22,7 @@ from trainhard.analytics import (
     compute_pmc,
     enforce_monotonic_decreasing,
     outlier_fences,
+    outlier_rides,
     percentiles_from_hist,
 )
 
@@ -86,6 +87,20 @@ def _hr_history_fences(session: Session, athlete_id: uuid.UUID) -> dict[int, flo
         .where(Workout.athlete_id == athlete_id)
     )
     return outlier_fences([(d, hr) for d, hr in session.execute(stmt).all()])
+
+
+def _drop_outlier_rides(
+    rows: list[tuple[Any, ...]], fences: dict[int, float] | None
+) -> tuple[list[tuple[Any, ...]], int]:
+    """Filter ``(ride_id, duration_s, histogram, peak, ...)`` rows by ride."""
+    if fences is None:
+        return rows, 0
+    excluded_ride_ids = outlier_rides(
+        [(ride_id, duration_s, peak) for ride_id, duration_s, _histogram, peak, *_ in rows],
+        fences,
+    )
+    kept_rows = [row for row in rows if row[0] not in excluded_ride_ids]
+    return kept_rows, len(rows) - len(kept_rows)
 
 
 def _hr_max_for_range(
@@ -208,8 +223,8 @@ def athlete_power_curve(
     ),
     exclude_outliers: bool = Query(
         default=True,
-        description="Tukey-fence filter rides whose per-duration peak is "
-        "an outlier (sensor spikes) against the athlete's whole history. "
+        description="Tukey-fence filter rides with an outlying peak at any duration "
+        "against the athlete's whole history. "
         "Default ON.",
     ),
 ) -> PowerCurveOut:
@@ -218,6 +233,7 @@ def athlete_power_curve(
     require_athlete_access(session, athlete_id, current_user)
     stmt = (
         select(
+            RidePowerCurve.ride_id,
             RidePowerCurve.duration_s,
             RidePowerCurve.histogram,
             RidePowerCurve.max_power,
@@ -246,14 +262,16 @@ def athlete_power_curve(
             points=[],
         )
 
-    agg, excluded = aggregate_histograms(
-        [(d, h, mp, sc, day) for d, h, mp, sc, _wid, day in rows],
-        fences=_history_fences(session, athlete_id) if exclude_outliers else None,
+    ride_ids = {wid for _rid, _d, _h, _mp, _sc, wid, _day in rows}
+    rows, excluded_count = _drop_outlier_rides(
+        rows, _history_fences(session, athlete_id) if exclude_outliers else None
     )
-    ride_ids = {wid for _d, _h, _mp, _sc, wid, _day in rows}
+    agg, _ = aggregate_histograms(
+        [(d, h, mp, sc, day) for _rid, d, h, mp, sc, _wid, day in rows],
+        fences=None,
+    )
 
     sorted_durations = sorted(agg.keys())
-    raw_max = [agg[d]["max_power"] for d in sorted_durations]
     raw_p50 = [None] * len(sorted_durations)
     raw_p90 = [None] * len(sorted_durations)
     raw_p95 = [None] * len(sorted_durations)
@@ -261,10 +279,6 @@ def athlete_power_curve(
     for i, d in enumerate(sorted_durations):
         p50, p90, p95, p99 = percentiles_from_hist(agg[d]["histogram"], (0.50, 0.90, 0.95, 0.99))
         raw_p50[i], raw_p90[i], raw_p95[i], raw_p99[i] = p50, p90, p95, p99
-
-    # Power-duration curves are non-increasing in t. Cap any violations
-    # caused by residual sensor noise.
-    capped_max = enforce_monotonic_decreasing(raw_max)
 
     def _cap(series: list[float | None]) -> list[float | None]:
         # Apply monotonicity only over the non-null prefix.
@@ -277,25 +291,18 @@ def athlete_power_curve(
     capped_p95 = _cap(raw_p95)
     capped_p99 = _cap(raw_p99)
 
-    # A capped point now shows the shorter duration's effort, so its date
-    # travels with the value.
-    best_days = [agg[d]["best_day"] for d in sorted_durations]
-    for i in range(1, len(best_days)):
-        if capped_max[i] != raw_max[i]:
-            best_days[i] = best_days[i - 1]
-
     points: list[PowerCurvePoint] = []
     for i, d in enumerate(sorted_durations):
         entry = agg[d]
         points.append(
             PowerCurvePoint(
                 duration_s=d,
-                max_power=capped_max[i],
+                max_power=entry["max_power"],
                 p50=capped_p50[i],
                 p90=capped_p90[i],
                 p95=capped_p95[i],
                 p99=capped_p99[i],
-                best_day=best_days[i],
+                best_day=entry["best_day"],
                 samples_count=entry["samples_count"],
                 ride_count=entry["ride_count"],
             )
@@ -307,7 +314,7 @@ def athlete_power_curve(
         end=resolved_end,
         period=period,
         ride_count=len(ride_ids),
-        excluded_outliers=sum(excluded.values()),
+        excluded_outliers=excluded_count,
         exclude_outliers=exclude_outliers,
         points=points,
     )
@@ -326,14 +333,15 @@ def athlete_hr_curve(
     ),
     exclude_outliers: bool = Query(
         default=True,
-        description="Tukey-fence filter rides whose per-duration peak is "
-        "an outlier against the athlete's whole history. Default ON.",
+        description="Tukey-fence filter rides with an outlying peak at any duration "
+        "against the athlete's whole history. Default ON.",
     ),
 ) -> HrCurveOut:
     resolved_start, resolved_end = _resolve_period(period, start, end)
     require_athlete_access(session, athlete_id, current_user)
     stmt = (
         select(
+            RideHrCurve.ride_id,
             RideHrCurve.duration_s,
             RideHrCurve.histogram,
             RideHrCurve.max_hr,
@@ -362,12 +370,15 @@ def athlete_hr_curve(
             points=[],
         )
 
-    agg, excluded = aggregate_histograms(
-        [(d, h, mh, sc, day) for d, h, mh, sc, _wid, day in rows],
-        fences=_hr_history_fences(session, athlete_id) if exclude_outliers else None,
+    ride_ids = {wid for _rid, _d, _h, _mh, _sc, wid, _day in rows}
+    rows, excluded_count = _drop_outlier_rides(
+        rows, _hr_history_fences(session, athlete_id) if exclude_outliers else None
+    )
+    agg, _ = aggregate_histograms(
+        [(d, h, mh, sc, day) for _rid, d, h, mh, sc, _wid, day in rows],
+        fences=None,
         n_bins=HR_NBINS,
     )
-    ride_ids = {wid for _d, _h, _mh, _sc, wid, _day in rows}
     sorted_durations = sorted(agg.keys())
     raw_max = [agg[d]["max_power"] for d in sorted_durations]
     raw_p50: list[float | None] = [None] * len(sorted_durations)
@@ -419,7 +430,7 @@ def athlete_hr_curve(
         end=resolved_end,
         period=period,
         ride_count=len(ride_ids),
-        excluded_outliers=sum(excluded.values()),
+        excluded_outliers=excluded_count,
         exclude_outliers=exclude_outliers,
         points=points,
     )
@@ -499,6 +510,7 @@ def athlete_map(
     require_athlete_access(session, athlete_id, current_user)
     stmt = (
         select(
+            RidePowerCurve.ride_id,
             RidePowerCurve.duration_s,
             RidePowerCurve.histogram,
             RidePowerCurve.max_power,
@@ -538,11 +550,14 @@ def athlete_map(
     if not rows:
         return empty
 
-    agg, _ = aggregate_histograms(
-        [(d, h, mp, sc, day) for d, h, mp, sc, _wid, day in rows],
-        fences=_history_fences(session, athlete_id) if exclude_outliers else None,
+    ride_ids = {wid for _rid, _d, _h, _mp, _sc, wid, _day in rows}
+    rows, _ = _drop_outlier_rides(
+        rows, _history_fences(session, athlete_id) if exclude_outliers else None
     )
-    ride_ids = {wid for _d, _h, _mp, _sc, wid, _day in rows}
+    agg, _ = aggregate_histograms(
+        [(d, h, mp, sc, day) for _rid, d, h, mp, sc, _wid, day in rows],
+        fences=None,
+    )
 
     # Best mean-maximal power per duration — max-of-max across the
     # (outlier-filtered) rides in the window.
@@ -602,6 +617,7 @@ def athlete_ftp(
     require_athlete_access(session, athlete_id, current_user)
     stmt = (
         select(
+            RidePowerCurve.ride_id,
             RidePowerCurve.duration_s,
             RidePowerCurve.histogram,
             RidePowerCurve.max_power,
@@ -621,11 +637,14 @@ def athlete_ftp(
     ride_ids: set[int] = set()
     points: list[tuple[int, float]] = []
     if rows:
-        agg, _ = aggregate_histograms(
-            [(d, h, mp, sc, day) for d, h, mp, sc, _wid, day in rows],
-            fences=_history_fences(session, athlete_id) if exclude_outliers else None,
+        ride_ids = {wid for _rid, _d, _h, _mp, _sc, wid, _day in rows}
+        rows, _ = _drop_outlier_rides(
+            rows, _history_fences(session, athlete_id) if exclude_outliers else None
         )
-        ride_ids = {wid for _d, _h, _mp, _sc, wid, _day in rows}
+        agg, _ = aggregate_histograms(
+            [(d, h, mp, sc, day) for _rid, d, h, mp, sc, _wid, day in rows],
+            fences=None,
+        )
         points = [(d, float(entry["max_power"])) for d, entry in agg.items()]
 
     est = compute_ftp(points)
@@ -830,17 +849,15 @@ def workout_power_curve(
         .order_by(RidePowerCurve.duration_s)
     ).all()
 
-    capped_max = enforce_monotonic_decreasing([float(mp) for _, mp, _ in rows])
-
     return RidePowerCurveOut(
         workout_id=workout_id,
         athlete_id=w.athlete_id,
         points=[
             RidePowerCurvePoint(
                 duration_s=int(d),
-                max_power=capped_max[i],
+                max_power=float(mp),
                 samples_count=int(sc),
             )
-            for i, (d, _mp, sc) in enumerate(rows)
+            for d, mp, sc in rows
         ],
     )

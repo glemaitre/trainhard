@@ -36,7 +36,7 @@ hub/src/trainhard_hub/
   sdk.py
 ```
 
-Data flow: CLI or HTTP → ingest use case → `TPClient` → upsert ORM rows → `trainhard.io` parse → `FitFileStorage.put` (BYTEA in `workout_files.content`, or an object in S3). Per-second FIT records are not stored as rows; `/track` re-parses the blob.
+Data flow: CLI or HTTP → ingest use case → `TPClient` → upsert ORM rows → `trainhard.io` parse → `FitFileStorage.put` (BYTEA in `workout_files.content`, or an object in S3). Per-second FIT records are not stored as rows; default `/track` reads the stored track cached on the ride, while cache misses and non-default point counts parse the workout file.
 
 Auth: OIDC (Keycloak) with HttpOnly cookies, plus user API keys. TrainingPeaks is optional, linked via `athletes.tp_athlete_id`. Coaches store an encrypted `Production_tpAuth` cookie. No SMTP — invite links are copied by hand.
 

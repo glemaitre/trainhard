@@ -20,11 +20,11 @@ break without warning, and are kept behind one client class each.
   shape and `OnProgress` callback, the workspace advisory lock, serial workout
   pipeline, `upsert_athlete`, `_ensure_workout_stub`, `store_activity_file` (one
   file → `WorkoutFile` row, stored bytes, optional parsed ride with laps/curves/
-  intervals and workout metrics), `store_parsed_ride`, `backfill_power_curves`,
-  and `backfill_hr_curves`.
+  track/intervals and workout metrics), `store_parsed_ride`, `backfill_tracks`,
+  `backfill_power_curves`, and `backfill_hr_curves`.
 - **`domain/ingest/sync_state.py`:** durable `Sync` status and progress creation,
-  updates, completion, latest-status lookup, and marking active rows interrupted
-  at API startup.
+  conditional progress updates, completion, latest-status lookup, and marking
+  active rows interrupted at API startup.
 - **`domain/ingest/polar_sync.py`:** `sync_polar_athlete`, `apply_sleep` /
   `apply_recharge` / `apply_activity`, `iso_duration_seconds`, `_activity_windows`.
 - **`interfaces/http/routers/{sync,polar}.py`:** `POST /api/athletes/{id}/sync`,
@@ -51,10 +51,10 @@ break without warning, and are kept behind one client class each.
    Postgres advisory lock per workspace, covering API and CLI syncs. Workouts,
    details, and files are processed serially. Downloaded bytes for the current
    workout stay in memory until one short transaction commits its stub, files,
-   rides, laps, curves, and intervals. Parsing, storage, and SQL run through
-   `asyncio.to_thread`; cancellation waits for an active thread before releasing
-   the advisory lock. Each active workspace sync pins one pooled connection for
-   its `AUTOCOMMIT` advisory lock, acquired and released off the event loop;
+   rides, laps, curves, stored tracks, and intervals. Parsing, storage, and SQL run
+   through `asyncio.to_thread`; cancellation waits for an active thread before
+   releasing the advisory lock. Each active workspace sync pins one pooled connection
+   for its `AUTOCOMMIT` advisory lock, acquired and released off the event loop;
    workout and progress transactions use additional short-lived connections.
 4. **Idempotency and failure handling.** Files are matched on `(workout_id, file_id)`
    plus `storage.exists`, so committed work is skipped and content-addressed S3
@@ -70,18 +70,20 @@ break without warning, and are kept behind one client class each.
    process-owned `SyncRegistry`, not in the response. SSE clients subscribe to
    replayable event history; disconnecting removes only that subscriber. A second
    stream joins the active sync, while a second non-stream request gets `409`.
-   The `syncs` table stores status, message, `current`, and `total`; every progress
-   event updates it off the event loop. The UI reads it on mount, rejoins active
-   progress, and shows a row marked `interrupted` at API startup as incomplete.
-   Validation failures happen before registry creation and write no status row.
-   The registry is deliberately single-process; multiple API replicas are unsupported.
+   The `syncs` table stores status, message, `current`, and `total`; conditional
+   updates write progress only while the row is running and unfinished. The status
+   endpoint reads only this table, and successful completion preserves its last
+   message. The UI reads it on mount, rejoins active progress, and shows interrupted
+   or failed status on the sync button. Validation failures happen before registry
+   creation and write no status row. The registry is deliberately single-process;
+   multiple API replicas are unsupported.
 6. **Pending plan matching and backfills.** New workout stubs set
    `plan_match_pending`. Once the serial loop finishes, matching selects only pending
    ids for the workspace, including commits from an interrupted sync, and clears the
    flags in the same transaction. Later syncs therefore do not relink user-unlinked
-   plans or repeat old ambiguities. Backfills recompute stored curves without
-   re-downloading (`power-curve backfill`, `hr-curve backfill`, each skipping unless
-   `--force`).
+   plans or repeat old ambiguities. Backfills recompute stored tracks and curves from
+   the stored workout file (`track backfill`, `power-curve backfill`, and
+   `hr-curve backfill`, each skipping current derived data unless `--force`).
 7. **Polar** is Authorization Code with scope `accesslink.read_all`. The callback
    exchanges the code, registers the user (`409` means already registered, not an
    error), refuses a Polar account already linked elsewhere, and stores the

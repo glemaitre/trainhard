@@ -25,8 +25,9 @@ it, and how the recorded power is measured against the prescription.
   `upsert_threshold_events`, `delete_threshold_event`, `recompute_threshold_cache`.
 - **`domain/workouts/align.py`:** `source_layout_for_workout`,
   `expanded_steps_for_workout`, `rasterize_expanded_steps`, `align_workout_layout`,
-  `persist_detected_intervals(_from_file)`, `LayoutMatch`, `DetectedInterval`, and
-  the alignment thresholds (`MIN_ELASTIC_STEP_S`, `SIGMA_OVER_MAP`).
+  `persist_detected_intervals(_from_file)`, `layout_fingerprint_is_current`,
+  `LayoutMatch`, `DetectedInterval`, and the alignment thresholds
+  (`MIN_ELASTIC_STEP_S`, `SIGMA_OVER_MAP`).
 - **`interfaces/http/routers/{planned,workouts}.py`:** catalog CRUD
   (`/api/workout-templates`), planned-workout CRUD plus link/unlink, and
   `PATCH /api/workouts/{id}` for title, ride type, and per-ride layout overrides.
@@ -114,7 +115,9 @@ it, and how the recorded power is measured against the prescription.
   drops a now-stale override unless the request sends its own layout.
 - **`layout_fingerprint` is the alignment cache key.** When the prescription,
   thresholds, or `ALIGNER_VERSION` changes the fingerprint changes, and the
-  intervals are recomputed.
+  intervals are recomputed. Readers check the fingerprint before downloading or
+  parsing the workout file; only a missing ride/track or a changed fingerprint
+  takes that fallback.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")
 

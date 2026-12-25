@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, cast
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from trainhard_hub.infrastructure.database.models import Sync
 from trainhard_hub.infrastructure.database.session import session_scope
@@ -39,26 +39,33 @@ def update_sync_progress(
     current: int | None,
     total: int | None,
 ) -> None:
+    values: dict[str, object] = {"message": message}
+    if current is not None:
+        values["current"] = current
+    if total is not None:
+        values["total"] = total
     with session_scope() as session:
-        row = session.get(Sync, sync_id)
-        if row is None or row.status != "running":
-            return
-        row.message = message
-        if current is not None:
-            row.current = current
-        if total is not None:
-            row.total = total
+        session.execute(
+            update(Sync)
+            .where(
+                Sync.id == sync_id,
+                Sync.status == "running",
+                Sync.finished_at.is_(None),
+            )
+            .values(**values)
+        )
 
 
 def finish_sync(
-    sync_id: uuid.UUID, status: Literal["done", "error", "interrupted"], message: str
+    sync_id: uuid.UUID, status: Literal["done", "error", "interrupted"], message: str | None
 ) -> None:
     with session_scope() as session:
         row = session.get(Sync, sync_id)
         if row is None:
             return
         row.status = status
-        row.message = message
+        if message is not None:
+            row.message = message
         row.finished_at = datetime.now(UTC)
 
 

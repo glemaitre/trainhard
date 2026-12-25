@@ -39,6 +39,7 @@ from trainhard_hub.domain.workouts.templates import (
     expand_block_layout,
     parse_block_layout,
 )
+from trainhard_hub.domain.workouts.track import parse_activity_in_process
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
     Ride,
@@ -532,6 +533,25 @@ def layout_fingerprint(
     return hashlib.sha256(raw.encode()).hexdigest()
 
 
+def _workout_layout_fingerprint(
+    session: Session, workout: Workout, ride: Ride
+) -> tuple[str, float | None]:
+    steps = _alignment_steps(expanded_steps_for_workout(session, workout))
+    default_power = default_power_for_workout(session, workout)
+    structured = _alignment_steps(structured_steps_for_workout(session, workout))
+    align_mode: AlignMode = "elastic" if uses_elastic_alignment(structured) else "rigid"
+    fingerprint = layout_fingerprint(
+        ride.workout_file_id, steps, default_power, align_mode=align_mode
+    )
+    return fingerprint, default_power
+
+
+def layout_fingerprint_is_current(session: Session, workout: Workout, ride: Ride) -> bool:
+    """Check the alignment cache key without reading the workout file."""
+    fingerprint, _ = _workout_layout_fingerprint(session, workout, ride)
+    return ride.layout_matched is not None and ride.layout_fingerprint == fingerprint
+
+
 def persist_detected_intervals(
     session: Session,
     workout: Workout,
@@ -547,13 +567,7 @@ def persist_detected_intervals(
         )
     if ride is None:
         return None
-    steps = _alignment_steps(expanded_steps_for_workout(session, workout))
-    default_power = default_power_for_workout(session, workout)
-    structured = _alignment_steps(structured_steps_for_workout(session, workout))
-    align_mode: AlignMode = "elastic" if uses_elastic_alignment(structured) else "rigid"
-    fingerprint = layout_fingerprint(
-        ride.workout_file_id, steps, default_power, align_mode=align_mode
-    )
+    fingerprint, default_power = _workout_layout_fingerprint(session, workout, ride)
     if ride.layout_matched is not None and ride.layout_fingerprint == fingerprint:
         return ride
 
@@ -594,7 +608,7 @@ def persist_detected_intervals(
 
 
 def persist_detected_intervals_from_file(session: Session, workout: Workout) -> Ride | None:
-    """Parse the stored activity blob and persist detected windows when a file exists."""
+    """Parse the stored activity blob only when the alignment fingerprint changed."""
     wf = session.scalar(
         select(WorkoutFile)
         .where(WorkoutFile.workout_id == workout.workout_id)
@@ -602,7 +616,13 @@ def persist_detected_intervals_from_file(session: Session, workout: Workout) -> 
     )
     if wf is None:
         return None
-    from trainhard.io import parse_activity_from_bytes
+    ride = session.scalar(select(Ride).where(Ride.workout_file_id == wf.id))
+    if ride is None:
+        ride = session.scalar(
+            select(Ride).where(Ride.workout_id == workout.workout_id).order_by(Ride.id)
+        )
+    if ride is not None and layout_fingerprint_is_current(session, workout, ride):
+        return ride
 
     from trainhard_hub.infrastructure.storage import get_fit_storage
 
@@ -610,12 +630,7 @@ def persist_detected_intervals_from_file(session: Session, workout: Workout) -> 
         data = get_fit_storage().get(wf)
     except FileNotFoundError:
         return None
-    parsed = parse_activity_from_bytes(data)
-    ride = session.scalar(select(Ride).where(Ride.workout_file_id == wf.id))
-    if ride is None:
-        ride = session.scalar(
-            select(Ride).where(Ride.workout_id == workout.workout_id).order_by(Ride.id)
-        )
+    parsed = parse_activity_in_process(data)
     if ride is None:
         from trainhard_hub.domain.ingest.sync import store_parsed_ride
 

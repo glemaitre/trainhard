@@ -778,7 +778,6 @@ export interface SyncStatus {
   sync_id?: string | null;
   status: "idle" | "running" | "done" | "error" | "interrupted";
   message: string;
-  integration?: string | null;
   current?: number | null;
   total?: number | null;
 }

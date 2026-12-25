@@ -61,10 +61,13 @@ presentation, chart series, and route guards — no domain logic beyond that.
    `useTheme().resolved`, as the current charts do.
 6. **The playground** at `/components` renders the dumb components from fixtures so
    they can be developed without a backend; it exists only in DEV builds.
-7. **Sync progress survives a reload.** `AthleteView` reads `GET .../sync/status` on
-   mount, rejoins a running SSE stream and its replayed progress, and keeps an
-   `interrupted` or failed status visible as incomplete. The progress component stays
-   dumb; the view owns all sync state and API calls.
+7. **Sync progress survives a reload.** `AthleteView` reads the status row from
+   `GET .../sync/status` on mount, rejoins a running SSE stream and its replayed
+   progress, and shows interrupted or failed status on the sync button. The view owns
+   all sync state and API calls.
+8. **The ride page loads curves after its track.** `WorkoutView` waits for
+   `useTrack` before requesting the ride power curve and the athlete power/HR
+   comparison curves, so slow comparison requests do not hold up the chart.
 
 ## Invariants & protected boundaries
 

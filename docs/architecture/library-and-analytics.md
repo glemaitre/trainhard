@@ -16,7 +16,8 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
 - **`analytics/_power_curve.py`:** `DURATIONS_S` and the power bin constants,
   `build_1hz_power_series`, `compute_power_curve`, `has_power_data`, `compute_ftp`,
   `compute_map`, the 2- and 3-parameter CP fits, `hampel_filter`, `outlier_fences`,
-  `percentiles_from_hist`, `aggregate_histograms`, `enforce_monotonic_decreasing`.
+  `outlier_rides`, `percentiles_from_hist`, `aggregate_histograms`,
+  `enforce_monotonic_decreasing`.
 - **`analytics/_hr_curve.py`:** the HR bin constants, `build_1hz_hr_series`,
   `compute_hr_curve`, `has_hr_data`.
 - **`analytics/_align.py`, `_elastic.py`:** `align_series` plus
@@ -69,8 +70,15 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
   ([ADR 0003](../adr/2026-12-21-per-ride-histogram-curves.md)).
 - **Curve helpers are pure functions of the rows you pass them.** Athlete scope,
   date range, and Tukey fences over history are the hub's decision, never the library's.
-- **MMP monotonicity is enforced on read:** a longer duration's peak is capped at
-  the shorter duration below it, so a noisy sample cannot produce an impossible curve.
+- **Outlier exclusion keeps one ride set across durations.** The hub removes a
+  ride flagged by `outlier_rides` at every duration before aggregation, so
+  exclusion alone cannot make MMP(k*t) exceed MMP(t).
+- **Power MMP is not capped:** `max_power` is the true maximum rolling mean. Per
+  ride, only integer-multiple durations are guaranteed to be non-increasing
+  (`MMP(k*t) <= MMP(t)`); efforts separated by rest can raise MMP at other
+  durations. HR curves and p50–p99 percentile bands are still capped. Rows stored by
+  earlier versions remain capped until `pixi run trainhard power-curve backfill --force`
+  recomputes them.
 - **No writers.** The library never encodes FIT or GPX; workout templates and
   planning live in the hub.
 

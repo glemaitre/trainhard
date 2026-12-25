@@ -69,7 +69,6 @@ import { clearCrumb, setCrumb, workspaceCrumbSelects } from "../composables/useB
 import { getViewMode, resolveViewMode, currentUser, viewMode, patchRoles } from "../lib/auth";
 import type { ActivityDescriptor } from "../lib/activity";
 import ActivityDetailDrawer from "./activities/ActivityDetailDrawer.vue";
-import { syncStreamFailure } from "./syncStream";
 
 const props = defineProps<{ athleteId: string }>();
 
@@ -806,7 +805,6 @@ const syncLogRunning = ref(false);
 const syncLogIntegration = ref("TrainingPeaks");
 const syncLogCurrent = ref(0);
 const syncLogTotal = ref(0);
-const syncLogMessage = ref("");
 let syncLogCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
 const syncAction = computed(() => {
@@ -830,7 +828,6 @@ const syncAction = computed(() => {
 });
 
 function applySyncProgress(event: SyncProgressEvent) {
-  syncLogMessage.value = event.message;
   if (event.integrations?.length) {
     syncLogIntegration.value = event.integrations[0];
   } else if (event.integration) {
@@ -856,21 +853,17 @@ async function syncActivities() {
   syncLogRunning.value = true;
   syncLogCurrent.value = 0;
   syncLogTotal.value = 0;
-  syncLogMessage.value = "";
   let sawDone = false;
-  let sawError = false;
   try {
     await api.syncAthleteStream(props.athleteId, (event) => {
       applySyncProgress(event);
       if (event.kind === "done") sawDone = true;
       if (event.kind === "error") {
-        sawError = true;
         syncError.value = event.message;
       }
     });
-    const streamFailure = syncStreamFailure(sawDone, sawError);
-    if (streamFailure) {
-      syncError.value = streamFailure;
+    if (!sawDone && !syncError.value) {
+      syncError.value = "Lost the sync progress; reload to see its status.";
       return;
     }
     if (syncError.value) return;
@@ -891,15 +884,11 @@ async function syncActivities() {
 async function restoreSync() {
   try {
     const status = await api.syncStatus(props.athleteId);
-    if (status.integration) syncLogIntegration.value = status.integration;
-    if (status.current != null) syncLogCurrent.value = status.current;
-    if (status.total != null) syncLogTotal.value = status.total;
     if (status.status === "running") {
       void syncActivities();
     } else if (status.status === "interrupted" || status.status === "error") {
       syncError.value = status.message;
-      syncLogMessage.value = status.message;
-      syncLogOpen.value = true;
+      syncLogOpen.value = false;
       syncLogRunning.value = false;
     }
   } catch {
@@ -1281,7 +1270,6 @@ async function onSelect(key: string) {
       :integration="syncLogIntegration"
       :current="syncLogCurrent"
       :total="syncLogTotal"
-      :message="syncLogMessage"
     />
     <div class="athlete-content">
       <template v-if="activeSection === 'profile'">

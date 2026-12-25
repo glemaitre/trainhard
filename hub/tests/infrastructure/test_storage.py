@@ -188,11 +188,13 @@ def test_synced_s3_workout_stores_no_bytes_and_still_serves_track(
     workspace_id = _link_tp_workspace(athlete_id)
     workout_id = TP_WORKOUT_ID
     samples = [100.0] * 12 + [280.0] * 8 + [140.0] * 8 + [100.0] * 6
-    _DownloadingTPClient.content = _gpx(samples)
-    _DownloadingTPClient.workouts = [{**TP_WORKOUT, "workoutDay": today}]
-    _DownloadingTPClient.details = {
-        TP_WORKOUT_ID: {"workoutDeviceFileInfos": [{"fileId": "file-1", "fileName": "ride.gpx"}]}
-    }
+    monkeypatch.setattr(_DownloadingTPClient, "content", _gpx(samples))
+    monkeypatch.setattr(_DownloadingTPClient, "workouts", [{**TP_WORKOUT, "workoutDay": today}])
+    monkeypatch.setattr(
+        _DownloadingTPClient,
+        "details",
+        {TP_WORKOUT_ID: {"workoutDeviceFileInfos": [{"fileId": "file-1", "fileName": "ride.gpx"}]}},
+    )
     monkeypatch.setattr("trainhard_hub.domain.ingest.sync.TPClient", _DownloadingTPClient)
     stats = asyncio.run(
         sync_athlete_window(
@@ -311,15 +313,19 @@ def test_sync_athlete_window_logs_and_skips_unparsable_file(
 
     workspace_id = _link_tp_workspace(registered_user["owned_athlete_id"])
     workout_id = TP_WORKOUT_ID
-    MixedDownloadsTPClient.workouts = [dict(TP_WORKOUT)]
-    MixedDownloadsTPClient.details = {
-        TP_WORKOUT_ID: {
-            "workoutDeviceFileInfos": [
-                {"fileId": "broken", "fileName": "broken.gpx"},
-                {"fileId": "good", "fileName": "ride.gpx"},
-            ]
-        }
-    }
+    monkeypatch.setattr(MixedDownloadsTPClient, "workouts", [dict(TP_WORKOUT)])
+    monkeypatch.setattr(
+        MixedDownloadsTPClient,
+        "details",
+        {
+            TP_WORKOUT_ID: {
+                "workoutDeviceFileInfos": [
+                    {"fileId": "broken", "fileName": "broken.gpx"},
+                    {"fileId": "good", "fileName": "ride.gpx"},
+                ]
+            }
+        },
+    )
     monkeypatch.setattr("trainhard_hub.domain.ingest.sync.TPClient", MixedDownloadsTPClient)
     with caplog.at_level(logging.ERROR, logger="trainhard_hub.domain.ingest.sync"):
         stats = asyncio.run(

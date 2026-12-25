@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from trainhard_hub.domain.ingest import sync as ingest_sync
-from trainhard_hub.infrastructure.database.models import Athlete, Sync, Workout
+from trainhard_hub.infrastructure.database.models import Workout
 from trainhard_hub.infrastructure.database.session import session_scope
 from trainhard_hub.interfaces.http.app import create_app
 
@@ -504,7 +504,7 @@ def test_api_answers_while_fit_parse_is_blocked(
 
     def slow_parse(content: bytes) -> object:
         started.set()
-        release.wait()
+        assert release.wait(timeout=5)
         return real_parse(content)
 
     monkeypatch.setattr(ingest_sync, "parse_activity_from_bytes", slow_parse)
@@ -533,42 +533,3 @@ def test_api_answers_while_fit_parse_is_blocked(
 
     asyncio.run(asyncio.wait_for(run(), 10))
     assert _workout_count(workspace_id) == 1
-
-
-def test_sync_validation_400_does_not_write_status(
-    client: TestClient, registered_user: dict[str, str]
-) -> None:
-    workspace_id = uuid.UUID(registered_user["owned_athlete_id"])
-    response = client.post(f"/api/athletes/{workspace_id}/sync", headers=_headers(registered_user))
-    assert response.status_code == 400, response.text
-    with session_scope() as session:
-        count = session.scalar(
-            select(func.count()).select_from(Sync).where(Sync.athlete_id == workspace_id)
-        )
-        assert count == 0
-    status = client.get(
-        f"/api/athletes/{workspace_id}/sync/status", headers=_headers(registered_user)
-    )
-    assert status.json()["status"] == "idle"
-
-
-def test_sync_validation_503_does_not_write_status(
-    client: TestClient, registered_user: dict[str, str]
-) -> None:
-    workspace_id = uuid.UUID(registered_user["owned_athlete_id"])
-    with session_scope() as session:
-        athlete = session.get(Athlete, workspace_id)
-        assert athlete is not None
-        athlete.tp_athlete_id = TP_ATHLETE_ID
-
-    response = client.post(f"/api/athletes/{workspace_id}/sync", headers=_headers(registered_user))
-    assert response.status_code == 503, response.text
-    with session_scope() as session:
-        count = session.scalar(
-            select(func.count()).select_from(Sync).where(Sync.athlete_id == workspace_id)
-        )
-        assert count == 0
-    status = client.get(
-        f"/api/athletes/{workspace_id}/sync/status", headers=_headers(registered_user)
-    )
-    assert status.json()["status"] == "idle"

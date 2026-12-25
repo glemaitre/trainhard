@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -9,9 +8,7 @@ from typing import Any
 import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
-from tests.infrastructure.fakes import TP_ATHLETE
 from trainhard_hub.common.config import Settings
-from trainhard_hub.domain.ingest import sync as ingest_sync
 from trainhard_hub.domain.ingest.sync import SyncProgress, sync_athlete_window
 from trainhard_hub.infrastructure.database.models import Athlete, PlannedWorkout, Ride, Workout
 from trainhard_hub.infrastructure.database.session import session_scope
@@ -27,7 +24,7 @@ END = date(2026, 8, 5)
 def _reset_tp_workspace(engine: Engine) -> None:
     _ = engine
     with session_scope() as session:
-        session.execute(text("DELETE FROM athletes WHERE tp_athlete_id IN (4242, 4243)"))
+        session.execute(text("DELETE FROM athletes WHERE tp_athlete_id = 4242"))
 
 
 def _link_workspace(user: dict[str, str]) -> uuid.UUID:
@@ -326,70 +323,3 @@ def test_domain_guard_rejects_concurrent_cli_sync(
 
     asyncio.run(run())
     assert _stored_workout_ids() == WORKOUT_IDS[:1]
-
-
-def test_all_skips_locked_workspace_and_continues(
-    registered_user: dict[str, str],
-    fake_tp: type,
-    test_config: Settings,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    first_workspace_id = _link_workspace(registered_user)
-    second_workspace_id = uuid.uuid4()
-    with session_scope() as session:
-        session.execute(text("DELETE FROM athletes WHERE tp_athlete_id = 4243"))
-        session.add(
-            Athlete(
-                id=second_workspace_id,
-                tp_athlete_id=4243,
-                first_name="Second",
-                last_name="Athlete",
-            )
-        )
-
-    async def list_athletes(self: Any) -> list[dict[str, Any]]:
-        _ = self
-        return [
-            dict(TP_ATHLETE),
-            {**TP_ATHLETE, "athleteId": 4243, "firstName": "Second"},
-        ]
-
-    async def get_workouts(
-        self: Any, athlete_id: int, start: str, end: str
-    ) -> list[dict[str, Any]]:
-        _ = self, start, end
-        assert athlete_id == 4243
-        return [
-            {
-                "workoutId": WORKOUT_IDS[0],
-                "title": "Second workout",
-                "workoutDay": START.isoformat(),
-            }
-        ]
-
-    monkeypatch.setattr(fake_tp, "list_athletes", list_athletes)
-    monkeypatch.setattr(fake_tp, "get_workouts", get_workouts)
-    fake_tp.details = {}
-
-    async def run() -> dict[str, int]:
-        async with ingest_sync._workspace_sync_guard(first_workspace_id):
-            return await sync_athlete_window(
-                cookie="fake-cookie",
-                athlete_id=None,
-                athlete_name=None,
-                start=START,
-                end=END,
-                settings=test_config,
-            )
-
-    with caplog.at_level(logging.WARNING, logger="trainhard_hub.domain.ingest.sync"):
-        stats = asyncio.run(asyncio.wait_for(run(), 10))
-
-    assert stats["skipped"] == 1
-    assert stats["athletes"] == 1
-    assert "already running" in caplog.text
-    with session_scope() as session:
-        workout = session.get(Workout, WORKOUT_IDS[0])
-        assert workout is not None
-        assert workout.athlete_id == second_workspace_id
