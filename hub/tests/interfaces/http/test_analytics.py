@@ -250,6 +250,85 @@ def test_outlier_ride_is_excluded_at_every_duration(
     )
 
 
+def test_power_curve_preserves_rising_stored_peaks(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    workout_id = uuid.uuid4().int % 2_000_000_000 + 3_000_000
+    workout_day = date.today() - timedelta(days=4)
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=athlete_id,
+                workout_day=workout_day,
+                title="Separated efforts",
+                sport="Bike",
+                completed=True,
+            )
+        )
+        session.flush()
+        ride = Ride(workout_id=workout_id, sport="cycling")
+        session.add(ride)
+        session.flush()
+        for duration_s, max_power in ((20, 50.0), (30, 66.7)):
+            session.add(
+                RidePowerCurve(
+                    ride_id=ride.id,
+                    workout_id=workout_id,
+                    duration_s=duration_s,
+                    max_power=max_power,
+                    samples_count=duration_s,
+                    histogram=[0] * NBINS,
+                )
+            )
+
+        second_workout_id = uuid.uuid4().int % 2_000_000_000 + 4_000_000
+        session.add(
+            Workout(
+                workout_id=second_workout_id,
+                athlete_id=athlete_id,
+                workout_day=workout_day - timedelta(days=1),
+                title="Lower longer effort",
+                sport="Bike",
+                completed=True,
+            )
+        )
+        session.flush()
+        second_ride = Ride(workout_id=second_workout_id, sport="cycling")
+        session.add(second_ride)
+        session.flush()
+        for duration_s, max_power in ((20, 55.0), (30, 40.0)):
+            session.add(
+                RidePowerCurve(
+                    ride_id=second_ride.id,
+                    workout_id=second_workout_id,
+                    duration_s=duration_s,
+                    max_power=max_power,
+                    samples_count=duration_s,
+                    histogram=[0] * NBINS,
+                )
+            )
+
+    headers = _headers(registered_user)
+    ride_response = client.get(f"/api/workouts/{workout_id}/power-curve", headers=headers)
+    assert ride_response.status_code == 200, ride_response.text
+    ride_points = {p["duration_s"]: p for p in ride_response.json()["points"]}
+    assert ride_points[20]["max_power"] == 50.0
+    assert ride_points[30]["max_power"] == 66.7
+
+    athlete_response = client.get(
+        f"/api/athletes/{athlete_id}/power-curve",
+        headers=headers,
+        params={"exclude_outliers": False},
+    )
+    assert athlete_response.status_code == 200, athlete_response.text
+    athlete_points = {p["duration_s"]: p for p in athlete_response.json()["points"]}
+    assert athlete_points[20]["max_power"] == 55.0
+    assert athlete_points[30]["max_power"] == 66.7
+    assert athlete_points[30]["best_day"] == workout_day.isoformat()
+
+
 def test_analytics_requires_access(
     client: TestClient,
     registered_user: dict[str, str],

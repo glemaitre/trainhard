@@ -272,7 +272,6 @@ def athlete_power_curve(
     )
 
     sorted_durations = sorted(agg.keys())
-    raw_max = [agg[d]["max_power"] for d in sorted_durations]
     raw_p50 = [None] * len(sorted_durations)
     raw_p90 = [None] * len(sorted_durations)
     raw_p95 = [None] * len(sorted_durations)
@@ -280,10 +279,6 @@ def athlete_power_curve(
     for i, d in enumerate(sorted_durations):
         p50, p90, p95, p99 = percentiles_from_hist(agg[d]["histogram"], (0.50, 0.90, 0.95, 0.99))
         raw_p50[i], raw_p90[i], raw_p95[i], raw_p99[i] = p50, p90, p95, p99
-
-    # Power-duration curves are non-increasing in t. Cap any violations
-    # caused by residual sensor noise.
-    capped_max = enforce_monotonic_decreasing(raw_max)
 
     def _cap(series: list[float | None]) -> list[float | None]:
         # Apply monotonicity only over the non-null prefix.
@@ -296,25 +291,18 @@ def athlete_power_curve(
     capped_p95 = _cap(raw_p95)
     capped_p99 = _cap(raw_p99)
 
-    # A capped point now shows the shorter duration's effort, so its date
-    # travels with the value.
-    best_days = [agg[d]["best_day"] for d in sorted_durations]
-    for i in range(1, len(best_days)):
-        if capped_max[i] != raw_max[i]:
-            best_days[i] = best_days[i - 1]
-
     points: list[PowerCurvePoint] = []
     for i, d in enumerate(sorted_durations):
         entry = agg[d]
         points.append(
             PowerCurvePoint(
                 duration_s=d,
-                max_power=capped_max[i],
+                max_power=entry["max_power"],
                 p50=capped_p50[i],
                 p90=capped_p90[i],
                 p95=capped_p95[i],
                 p99=capped_p99[i],
-                best_day=best_days[i],
+                best_day=entry["best_day"],
                 samples_count=entry["samples_count"],
                 ride_count=entry["ride_count"],
             )
@@ -861,17 +849,15 @@ def workout_power_curve(
         .order_by(RidePowerCurve.duration_s)
     ).all()
 
-    capped_max = enforce_monotonic_decreasing([float(mp) for _, mp, _ in rows])
-
     return RidePowerCurveOut(
         workout_id=workout_id,
         athlete_id=w.athlete_id,
         points=[
             RidePowerCurvePoint(
                 duration_s=int(d),
-                max_power=capped_max[i],
+                max_power=float(mp),
                 samples_count=int(sc),
             )
-            for i, (d, _mp, sc) in enumerate(rows)
+            for d, mp, sc in rows
         ],
     )

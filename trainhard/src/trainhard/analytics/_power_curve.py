@@ -80,8 +80,8 @@ class PowerCurvePoint:
     duration_s : int
         Rolling-window duration in seconds.
     max_power : float
-        Maximum rolling-mean power in watts, capped to preserve monotonicity
-        across ascending durations.
+        Maximum rolling-mean power in watts. It can rise with duration when
+        efforts are separated by rest.
     samples_count : int
         Number of rolling-mean windows contributing to the point.
     histogram : list[int]
@@ -225,16 +225,16 @@ def build_1hz_power_series(
 def enforce_monotonic_decreasing(values: list[float]) -> list[float]:
     """Cap each value at the preceding value in ascending-duration order.
 
-    A power-duration curve is mathematically non-increasing in ``t``: the maximum
-    mean power over ``t+1`` seconds cannot exceed the maximum over ``t`` seconds.
-    Clip any violation, usually caused by a residual sensor artifact, to the
-    preceding shorter-duration value. The input list is not modified.
+    Use this helper when a curve must be non-increasing, such as heart-rate peaks
+    or percentile bands. An increase is not necessarily an artifact: power can
+    genuinely rise between non-multiple durations when efforts are separated by
+    rest. The input list is not modified.
 
     Parameters
     ----------
     values : list[float]
-        Curve values ordered by ascending duration, typically power in watts or
-        heart rate in bpm.
+        Curve values ordered by ascending duration, such as heart rate in bpm or
+        percentile power in watts.
 
     Returns
     -------
@@ -261,9 +261,9 @@ def compute_power_curve(
 ) -> list[PowerCurvePoint]:
     """Compute max and histogram of t-second rolling-mean power for each ``t``.
 
-    Returned points are sorted by ascending duration and the ``max_power``
-    series is post-processed to be non-increasing (see
-    :func:`enforce_monotonic_decreasing`).
+    Returned points are sorted by ascending duration. Each ``max_power`` is the
+    uncapped maximum rolling mean and can rise between non-multiple durations
+    when efforts are separated by rest.
 
     Parameters
     ----------
@@ -306,9 +306,6 @@ def compute_power_curve(
             )
         )
     out.sort(key=lambda p: p.duration_s)
-    capped = enforce_monotonic_decreasing([p.max_power for p in out])
-    for i, p in enumerate(out):
-        p.max_power = capped[i]
     return out
 
 
