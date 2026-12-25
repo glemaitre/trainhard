@@ -131,6 +131,8 @@ const athlete: AthleteDetail = {
   map_source: null,
   hr_max_bpm: 188,
   hr_source: null,
+  weight_kg: 72.4,
+  weight_source: "manual",
   thresholds_updated_at: null,
   polar_configured: false,
   polar_user_id: null,
@@ -276,6 +278,7 @@ beforeEach(() => {
     ftp: { value: 250, source: "manual", effective_on: "2026-02-01" },
     map: { value: 320, source: "estimate", effective_on: "2026-02-01" },
     hr_max: { value: 188, source: "observed", effective_on: "2026-02-05" },
+    weight_kg: { value: 72.4, source: "manual", effective_on: "2026-02-05" },
   });
   vi.mocked(api.track).mockResolvedValue({
     points: [],

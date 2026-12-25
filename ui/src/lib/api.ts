@@ -49,7 +49,8 @@ export type FtpSource = FtpMethod | "manual" | "tp" | "map";
 export type MapSource = "estimate" | "manual" | "ftp";
 export type FtpMethod = "ftp_20min" | "ftp_60min" | "ftp_cp2" | "ftp_cp3";
 export type HrSource = "window_3m" | "window_6m" | "window_1y" | "observed" | "tp" | "manual";
-export type ThresholdMetric = "ftp" | "map" | "hr_max";
+export type WeightSource = "manual" | "tp";
+export type ThresholdMetric = "ftp" | "map" | "hr_max" | "weight_kg";
 
 export interface ThresholdEvent {
   id: number;
@@ -79,6 +80,7 @@ export interface EffectiveThresholds {
   ftp: EffectiveThreshold | null;
   map: EffectiveThreshold | null;
   hr_max: EffectiveThreshold | null;
+  weight_kg: EffectiveThreshold | null;
 }
 
 export interface AthleteDetail {
@@ -101,6 +103,8 @@ export interface AthleteDetail {
   map_source: MapSource | null;
   hr_max_bpm: number | null;
   hr_source: HrSource | null;
+  weight_kg: number | null;
+  weight_source: WeightSource | null;
   thresholds_updated_at: string | null;
 }
 
@@ -143,6 +147,8 @@ export interface AthleteEditPayload {
   map_source?: MapSource | null;
   hr_max_bpm?: number | null;
   hr_source?: HrSource | null;
+  weight_kg?: number | null;
+  weight_source?: WeightSource | null;
   threshold_effective_on?: string;
 }
 

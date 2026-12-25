@@ -47,6 +47,7 @@ describe("ComponentsView", () => {
       "Lap analysis",
       "Route records",
       "Recovery",
+      "Weight",
       "Typography",
     ]);
     expect(wrapper.text()).toContain("Short menu (left align)");
@@ -81,6 +82,13 @@ describe("ComponentsView", () => {
     const { wrapper } = await mountCatalog("#recovery");
     expect(wrapper.text()).toContain("Nightly Recharge");
     expect(wrapper.findAll(".battery")).toHaveLength(8);
+  });
+
+  it("shows the weight playground", async () => {
+    const { wrapper } = await mountCatalog("#weight");
+
+    expect(wrapper.text()).toContain("72.4 kg");
+    expect(wrapper.find('[aria-label="Time of interest"]').exists()).toBe(true);
   });
 
   it("shows the inputs playground", async () => {

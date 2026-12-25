@@ -71,7 +71,12 @@ describe("AthleteView sync streaming", () => {
     });
     apiMock.thresholdHistory.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 10 });
     apiMock.athletePmc.mockResolvedValue({ points: [], ride_count: 0 });
-    apiMock.effectiveThresholds.mockResolvedValue({ ftp: null, map: null, hr_max: null });
+    apiMock.effectiveThresholds.mockResolvedValue({
+      ftp: null,
+      map: null,
+      hr_max: null,
+      weight_kg: null,
+    });
     apiMock.recoveryDays.mockResolvedValue([]);
     apiMock.syncStatus.mockResolvedValue({ status: "idle", message: "No sync recorded" });
     apiMock.athletePowerCurve.mockResolvedValue({ points: [], ride_count: 0 });

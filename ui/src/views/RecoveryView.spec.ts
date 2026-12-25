@@ -49,6 +49,7 @@ async function mountView({ attach = false, month = [day] }: MountOptions = {}) {
     ftp: null,
     map: null,
     hr_max: null,
+    weight_kg: null,
   });
   vi.spyOn(api, "athlete").mockResolvedValue({
     athlete_id: "a1",
