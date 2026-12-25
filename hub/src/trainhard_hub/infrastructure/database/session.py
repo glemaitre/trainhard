@@ -95,5 +95,5 @@ def check_schema_revision() -> None:
     if current != head:
         raise SchemaRevisionError(
             f"database is at revision {current or '<none>'} but the code expects {head}; "
-            'run "trainhard db init" before starting the API'
+            'run "trainhard db init" to migrate the database'
         )
