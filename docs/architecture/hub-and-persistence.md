@@ -45,7 +45,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   heart rate, and never opens a database.
   `seed.py` (`seed_demo_dataset`) is the database-writing half. Each active
   workspace with rides gets four dated FTP/MAP/HR-max events and three dated
-  body-weight events; the empty demo athlete gets weight history only. Active
+  body-weight events; the empty demo athlete gets no threshold history. Active
   workspaces get about a year of rides through
   `store_activity_file`, linked and unmatched past planned workouts, nine future
   planned workouts over 28 days, three saved routes, and 90 Polar-shaped recovery
@@ -277,9 +277,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   `weights_on` resolves any number of ride days with one query. Per-kg power
   curve, FTP, and MAP requests filter outliers in watts, divide each retained
   ride by its own day's weight, then aggregate and fit. Percentiles are null,
-  missing ride-day weight returns 422. `per_kg` is echoed when true and omitted
-  when false, keeping legacy response bodies byte-identical. Workout detail
-  exposes the same day's `weight_kg`.
+  missing ride-day weight returns 422. `per_kg` is always echoed; false keeps
+  every legacy field and value, with only the additive echo changed. Workout
+  detail exposes the same day's `weight_kg`.
 - **The SDK stays HTTP-only.** It must not import `domain` or `infrastructure`.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")

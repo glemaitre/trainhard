@@ -105,27 +105,32 @@ def _drop_outlier_rides(
     return kept_rows, len(rows) - len(kept_rows)
 
 
-def _power_rows_for_aggregation(
+def _require_weights(
     session: Session,
     athlete_id: uuid.UUID,
     rows: list[tuple[Any, ...]],
-    fences: dict[int, float] | None,
-    per_kg: bool,
-) -> tuple[list[tuple[Any, ...]], int]:
-    weights = None
-    if per_kg:
-        days = {row[6] for row in rows if row[6] is not None}
-        lookup_day = date.today()
-        lookup_days = days or {lookup_day}
-        weights = weights_on(session, athlete_id, lookup_days)
-        if any(row[6] is None or weights.get(row[6]) is None for row in rows) or (
-            not rows and weights.get(lookup_day) is None
-        ):
-            raise DomainError(
-                "per_kg=true requires a workout day and weight_kg value for every ride",
-                status_code=422,
-            )
+) -> dict[date, float | None]:
+    days = {row[6] for row in rows if row[6] is not None}
+    lookup_day = date.today()
+    weights = weights_on(session, athlete_id, days or {lookup_day})
+    if not rows and weights.get(lookup_day) is None:
+        raise DomainError(
+            "per_kg=true requires at least one usable weight_kg event",
+            status_code=422,
+        )
+    if any(row[6] is None or weights.get(row[6]) is None for row in rows):
+        raise DomainError(
+            "per_kg=true requires a workout day and weight_kg value for every ride",
+            status_code=422,
+        )
+    return weights
 
+
+def _power_rows_for_aggregation(
+    rows: list[tuple[Any, ...]],
+    fences: dict[int, float] | None,
+    weights: dict[date, float | None] | None,
+) -> tuple[list[tuple[Any, ...]], int]:
     kept_rows, excluded_count = _drop_outlier_rides(rows, fences)
     if weights is None:
         return kept_rows, excluded_count
@@ -253,7 +258,6 @@ def athlete_hr_max(
 @router.get(
     "/api/athletes/{athlete_id}/power-curve",
     response_model=PowerCurveOut,
-    response_model_exclude_defaults=True,
 )
 def athlete_power_curve(
     athlete_id: uuid.UUID,
@@ -297,9 +301,9 @@ def athlete_power_curve(
     if resolved_end is not None:
         stmt = stmt.where(Workout.workout_day <= resolved_end)
     rows = session.execute(stmt).all()
+    weights = _require_weights(session, athlete_id, rows) if per_kg else None
 
     if not rows:
-        _power_rows_for_aggregation(session, athlete_id, rows, None, per_kg)
         return PowerCurveOut(
             athlete_id=athlete_id,
             start=resolved_start,
@@ -314,11 +318,9 @@ def athlete_power_curve(
 
     ride_ids = {wid for _rid, _d, _h, _mp, _sc, wid, _day in rows}
     rows, excluded_count = _power_rows_for_aggregation(
-        session,
-        athlete_id,
         rows,
         _history_fences(session, athlete_id) if exclude_outliers else None,
-        per_kg,
+        weights,
     )
     agg, _ = aggregate_histograms(
         [(d, h, mp, sc, day) for _rid, d, h, mp, sc, _wid, day in rows],
@@ -546,7 +548,6 @@ def athlete_hr_distribution(
 @router.get(
     "/api/athletes/{athlete_id}/map",
     response_model=MapOut,
-    response_model_exclude_defaults=True,
 )
 def athlete_map(
     athlete_id: uuid.UUID,
@@ -590,6 +591,7 @@ def athlete_map(
     if resolved_end is not None:
         stmt = stmt.where(Workout.workout_day <= resolved_end)
     rows = session.execute(stmt).all()
+    weights = _require_weights(session, athlete_id, rows) if per_kg else None
 
     empty = MapOut(
         athlete_id=athlete_id,
@@ -613,16 +615,13 @@ def athlete_map(
     )
 
     if not rows:
-        _power_rows_for_aggregation(session, athlete_id, rows, None, per_kg)
         return empty
 
     ride_ids = {wid for _rid, _d, _h, _mp, _sc, wid, _day in rows}
     rows, _ = _power_rows_for_aggregation(
-        session,
-        athlete_id,
         rows,
         _history_fences(session, athlete_id) if exclude_outliers else None,
-        per_kg,
+        weights,
     )
     agg, _ = aggregate_histograms(
         [(d, h, mp, sc, day) for _rid, d, h, mp, sc, _wid, day in rows],
@@ -669,7 +668,6 @@ def athlete_map(
 @router.get(
     "/api/athletes/{athlete_id}/ftp",
     response_model=FtpOut,
-    response_model_exclude_defaults=True,
 )
 def athlete_ftp(
     athlete_id: uuid.UUID,
@@ -710,25 +708,22 @@ def athlete_ftp(
     if resolved_end is not None:
         stmt = stmt.where(Workout.workout_day <= resolved_end)
     rows = session.execute(stmt).all()
+    weights = _require_weights(session, athlete_id, rows) if per_kg else None
 
     ride_ids: set[int] = set()
     points: list[tuple[int, float]] = []
     if rows:
         ride_ids = {wid for _rid, _d, _h, _mp, _sc, wid, _day in rows}
         rows, _ = _power_rows_for_aggregation(
-            session,
-            athlete_id,
             rows,
             _history_fences(session, athlete_id) if exclude_outliers else None,
-            per_kg,
+            weights,
         )
         agg, _ = aggregate_histograms(
             [(d, h, mp, sc, day) for _rid, d, h, mp, sc, _wid, day in rows],
             fences=None,
         )
         points = [(d, float(entry["max_power"])) for d, entry in agg.items()]
-    elif per_kg:
-        _power_rows_for_aggregation(session, athlete_id, rows, None, True)
 
     est = compute_ftp(points)
 
