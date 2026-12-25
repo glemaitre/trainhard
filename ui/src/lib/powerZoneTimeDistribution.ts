@@ -1,4 +1,5 @@
 import type { TrackPoint, ZoneRow } from "./api";
+import { hasPositiveWeight, scalePower } from "./format";
 import { sortedZoneRows } from "./zones";
 
 /** Matches zone boundaries in MetricDistribution.vue */
@@ -8,8 +9,8 @@ function upperInclusive(z: ZoneRow, index: number, sorted: ZoneRow[]): number {
   return sorted[index + 1].minimum;
 }
 
-function fmtEdge(x: number): string {
-  return String(Math.round(x));
+function fmtEdge(x: number, digits = 0): string {
+  return digits > 0 ? x.toFixed(digits) : String(Math.round(x));
 }
 
 /** Same assignment rules as zone histogram in MetricDistribution (per-sample). */
@@ -74,7 +75,10 @@ function computeZoneTimes(
   points: TrackPoint[],
   zoneRows: ZoneRow[],
   accessor: (p: TrackPoint) => number | null | undefined,
-  unitLabel: string
+  unitLabel: string,
+  perKg = false,
+  weightKg: number | null = null,
+  digits = 0
 ): { rows: ZoneTimeRow[]; totalSeconds: number } {
   const sorted = sortedZoneRows(zoneRows);
   const n = sorted.length;
@@ -83,6 +87,7 @@ function computeZoneTimes(
   }
 
   const u = unitLabel;
+  const edge = (value: number) => fmtEdge(scalePower(value, perKg, weightKg), digits);
   const secByBucket = new Map<string, number>();
   const zoneIndexKey = (i: number) => `z:${i}`;
 
@@ -121,7 +126,7 @@ function computeZoneTimes(
       rowKey: "below",
       zoneShortLabel: "Below",
       name: "—",
-      rangeLabel: `Below ${fmtEdge(sorted[0].minimum)}${u}`,
+      rangeLabel: `Below ${edge(sorted[0].minimum)}${u}`,
       seconds: belowS,
     });
   }
@@ -130,8 +135,8 @@ function computeZoneTimes(
     const z = sorted[i];
     const sec = secByBucket.get(zoneIndexKey(i)) ?? 0;
     const ub = upperInclusive(z, i, sorted);
-    const lo = fmtEdge(z.minimum);
-    const hi = Number.isFinite(ub) ? fmtEdge(ub) : "∞";
+    const lo = edge(z.minimum);
+    const hi = Number.isFinite(ub) ? edge(ub) : "∞";
     const rangeLabel = `${lo}–${hi}${u}`;
     const name = z.label?.trim() || "—";
     pushRow({
@@ -150,7 +155,7 @@ function computeZoneTimes(
       rowKey: "above",
       zoneShortLabel: "Above",
       name: "—",
-      rangeLabel: `Above ${fmtEdge(lm)}${u}`,
+      rangeLabel: `Above ${edge(lm)}${u}`,
       seconds: aboveS,
     });
   }
@@ -159,8 +164,22 @@ function computeZoneTimes(
 }
 
 /** Per-zone time in seconds + share, for power. */
-export function computePowerZoneTimes(points: TrackPoint[], zoneRows: ZoneRow[]) {
-  return computeZoneTimes(points, zoneRows, (p) => p.power, " W");
+export function computePowerZoneTimes(
+  points: TrackPoint[],
+  zoneRows: ZoneRow[],
+  perKg = false,
+  weightKg: number | null = null
+) {
+  const scaled = perKg && hasPositiveWeight(weightKg);
+  return computeZoneTimes(
+    points,
+    zoneRows,
+    (p) => p.power,
+    scaled ? " W/kg" : " W",
+    perKg,
+    weightKg,
+    scaled ? 2 : 0
+  );
 }
 
 /** Per-zone time in seconds + share, for heart rate. */

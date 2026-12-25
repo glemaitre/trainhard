@@ -15,6 +15,7 @@ import {
   type TooltipItem,
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
+import { fmtPower, hasPositiveWeight, scalePower } from "../lib/format";
 import { fmtChartDistance, fmtChartTime } from "../lib/metrics";
 import { readThemeToken, type ThemeToken } from "../lib/theme";
 import { forwardFill, interpolateAt } from "../lib/track";
@@ -35,6 +36,8 @@ const props = withDefaults(
     colorToken: ThemeToken;
     fillColorToken: ThemeToken;
     unit?: string;
+    perKg?: boolean;
+    weightKg?: number | null;
     xs: number[];
     /** Cumulative metres, aligned with `xs`. Overlay and range stay in seconds. */
     distanceXs?: (number | null)[];
@@ -56,6 +59,8 @@ const props = withDefaults(
     height: 160,
     selectable: true,
     unit: "",
+    perKg: false,
+    weightKg: null,
     overlayLabel: "Block layout",
     overlayColorToken: "--content-primary",
   }
@@ -81,6 +86,17 @@ const chartBottomInsetPx = ref(0);
 const overlay = ref<HTMLDivElement | null>(null);
 const dragging = ref<"start" | "end" | null>(null);
 const visibleSeries = ref(["measured", "planned"]);
+
+const displayPerKg = computed(() => props.perKg && hasPositiveWeight(props.weightKg));
+const displayUnit = computed(() => (displayPerKg.value ? "W/kg" : props.unit));
+const chartYs = computed(() =>
+  props.ys.map((value) => (value == null ? value : scalePower(value, props.perKg, props.weightKg)))
+);
+const chartOverlayYs = computed(() =>
+  props.overlayYs?.map((value) =>
+    value == null ? value : scalePower(value, props.perKg, props.weightKg)
+  )
+);
 
 const effectiveRange = computed(() => props.range ?? { start: 0, end: props.totalDuration });
 const filledDistance = computed(() =>
@@ -152,8 +168,8 @@ function formatAxis(value: number | string): string {
 function valueAt(t: number): number | null {
   for (let i = 0; i < props.xs.length - 1; i++) {
     if (t < props.xs[i] || t > props.xs[i + 1]) continue;
-    const from = props.ys[i];
-    const to = props.ys[i + 1];
+    const from = chartYs.value[i];
+    const to = chartYs.value[i + 1];
     if (from == null || to == null) return from ?? to ?? null;
     const span = props.xs[i + 1] - props.xs[i];
     if (span <= 0) return from;
@@ -166,7 +182,7 @@ const selectedArea = computed(() => {
   if (!props.range) return [];
   const { start, end } = props.range;
   const inside = props.xs
-    .map((t, i) => ({ x: samplePlotX(i), y: props.ys[i], t }))
+    .map((t, i) => ({ x: samplePlotX(i), y: chartYs.value[i], t }))
     .filter((point) => point.t > start && point.t < end)
     .map(({ x, y }) => ({ x, y }));
   return [
@@ -191,7 +207,7 @@ const chartData = computed(() => ({
     },
     {
       label: props.title,
-      data: props.xs.map((_, i) => ({ x: samplePlotX(i), y: props.ys[i] })),
+      data: props.xs.map((_, i) => ({ x: samplePlotX(i), y: chartYs.value[i] })),
       borderColor: chartTheme.value.color,
       backgroundColor: props.fill ? chartTheme.value.fill : "transparent",
       fill: props.fill,
@@ -201,13 +217,13 @@ const chartData = computed(() => ({
       spanGaps: true,
       hidden: !visibleSeries.value.includes("measured"),
     },
-    ...(props.overlayXs?.length && props.overlayYs?.length
+    ...(props.overlayXs?.length && chartOverlayYs.value?.length
       ? [
           {
             label: props.overlayLabel,
             data: props.overlayXs.map((t, i) => ({
               x: plotXAtTime(t),
-              y: props.overlayYs![i],
+              y: chartOverlayYs.value![i],
             })),
             borderColor: chartTheme.value.overlay,
             backgroundColor: "transparent",
@@ -248,9 +264,11 @@ const options = computed(() => ({
         title: (items: TooltipItem<"line">[]) => formatAxis(items[0].parsed.x ?? 0),
         label: (ctx: TooltipItem<"line">) => {
           const label = ctx.datasetIndex === 2 ? props.overlayLabel : props.title;
-          return ctx.parsed.y == null
-            ? `${label}: —`
-            : `${label}: ${ctx.parsed.y.toFixed(1)} ${props.unit}`.trim();
+          if (ctx.parsed.y == null) return `${label}: —`;
+          const value = displayPerKg.value
+            ? fmtPower(ctx.parsed.y, true)
+            : `${ctx.parsed.y.toFixed(1)} ${props.unit}`.trim();
+          return `${label}: ${value}`;
         },
       },
       filter: (item: TooltipItem<"line">) => item.datasetIndex === 1 || item.datasetIndex === 2,
@@ -268,7 +286,7 @@ const options = computed(() => ({
       },
     },
     y: {
-      title: { display: !!props.unit, text: props.unit },
+      title: { display: !!displayUnit.value, text: displayUnit.value },
       grid: { color: chartTheme.value.grid },
     },
   },
