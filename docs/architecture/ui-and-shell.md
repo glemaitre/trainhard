@@ -87,6 +87,10 @@ presentation, chart series, and route guards — no domain logic beyond that.
     ride* with the ride-day weight; comparison curves are refetched with
     `per_kg=true` on a unit change. Zone-time assignment stays in watts while
     its labels are scaled, preserving range selection and zone membership.
+14. **Planning formats targets without editing them.** Planning views pass the
+    current weight and shared unit through block-layout display props. Stored
+    targets and notes stay unchanged on a unit toggle. Embedded planned
+    workouts receive weight from their host rather than refetching key stats.
 
 ## Invariants & protected boundaries
 

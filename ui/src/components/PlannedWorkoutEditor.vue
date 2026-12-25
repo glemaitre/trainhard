@@ -39,6 +39,8 @@ const props = withDefaults(
     groupEditable?: boolean;
     ftpWatts?: number | null;
     mapWatts?: number | null;
+    perKg?: boolean;
+    weightKg?: number | null;
     tss?: number | null;
     intensityFactor?: number | null;
     revealBlockLayout?: boolean;
@@ -60,6 +62,8 @@ const props = withDefaults(
   }>(),
   {
     groupEditable: true,
+    perKg: false,
+    weightKg: null,
     revealBlockLayout: false,
     startEditing: false,
     readOnly: false,
@@ -154,7 +158,9 @@ const defaultPowerLabel = computed(() =>
   formatPowerTarget(
     blockLayout.value.default_power ?? { basis: "map", value: 0.575 },
     props.ftpWatts,
-    props.mapWatts
+    props.mapWatts,
+    props.perKg,
+    props.weightKg
   )
 );
 
@@ -248,6 +254,10 @@ defineExpose({
               v-if="editingRideType"
               :templates="templates"
               :selected-id="templateId"
+              :ftp-watts="ftpWatts"
+              :map-watts="mapWatts"
+              :per-kg="perKg"
+              :weight-kg="weightKg"
               option-detail="profile"
               @update:selected-id="emit('update:templateId', $event)"
             />
@@ -431,6 +441,8 @@ defineExpose({
               :group="group"
               :ftp-watts="ftpWatts"
               :map-watts="mapWatts"
+              :per-kg="perKg"
+              :weight-kg="weightKg"
               :editable="canEditLayout"
               :editing-metrics="editingLayout"
               :measurement-points="completedTrack?.points ?? []"

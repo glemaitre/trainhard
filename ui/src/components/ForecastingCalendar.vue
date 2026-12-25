@@ -35,6 +35,8 @@ const props = defineProps<{
   routeElevation?: RouteElevation;
   ftpWatts?: number | null;
   mapWatts?: number | null;
+  perKg?: boolean;
+  weightKg?: number | null;
 }>();
 
 const emit = defineEmits<{
@@ -676,6 +678,8 @@ defineExpose({ reload: reloadSpan });
       :route-elevation="routeElevation"
       :ftp-watts="ftpWatts"
       :map-watts="mapWatts"
+      :per-kg="perKg"
+      :weight-kg="weightKg"
       @cancel="closePicker"
       @created="onCreated"
     />

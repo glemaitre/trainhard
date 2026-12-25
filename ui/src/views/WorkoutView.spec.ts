@@ -61,6 +61,7 @@ import LapTable from "../components/LapTable.vue";
 import LapAnalysisBar from "../components/LapAnalysisBar.vue";
 import PowerUnitToggle from "../components/PowerUnitToggle.vue";
 import PowerCurveCompare from "../components/PowerCurveCompare.vue";
+import BlockLayoutEditor from "../components/BlockLayoutEditor.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
 import WorkoutView from "./WorkoutView.vue";
 
@@ -462,6 +463,32 @@ describe("WorkoutView", () => {
     expect(usePowerUnit().perKg.value).toBe(false);
     expect(overview.props("perKg")).toBe(false);
     expect(overview.text()).toContain("200 W");
+  });
+
+  it("uses ride-day weight for block-layout displays without saving the layout", async () => {
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      block_layout: enduranceLayout,
+    });
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: { value: 200, source: "manual", effective_on: "2026-03-01" },
+      map: null,
+      hr_max: null,
+      weight_kg: null,
+    });
+    const { wrapper } = await mountWorkout();
+    vi.mocked(api.patchWorkout).mockClear();
+
+    usePowerUnit().perKg.value = true;
+    await flushPromises();
+    const overview = card(wrapper, "Overview");
+    await overview.get(".more").trigger("click");
+    const editor = overview.getComponent(BlockLayoutEditor);
+
+    expect(editor.props("perKg")).toBe(true);
+    expect(editor.props("weightKg")).toBe(50);
+    expect(editor.text()).toContain("90% FTP · 3.60 W/kg");
+    expect(api.patchWorkout).not.toHaveBeenCalled();
   });
 
   it("keeps a ride without weight in watts and disables W/kg", async () => {
