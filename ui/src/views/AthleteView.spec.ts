@@ -1,7 +1,10 @@
 import { flushPromises, shallowMount } from "@vue/test-utils";
-import { defineComponent } from "vue";
+import { defineComponent, nextTick } from "vue";
+import { useRoute } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AthleteView from "./AthleteView.vue";
+import { usePowerUnit } from "../composables/usePowerUnit";
+import ProfilePowerCard from "../components/ProfilePowerCard.vue";
 import type { SyncProgressEvent } from "../lib/api";
 
 const apiMock = vi.hoisted(() => ({
@@ -36,10 +39,25 @@ vi.mock("../composables/useBreadcrumb", () => ({
   setCrumb: vi.fn(),
   workspaceCrumbSelects: () => ({}),
 }));
-vi.mock("vue-router", () => ({
-  useRoute: () => ({ query: {}, hash: "" }),
-  useRouter: () => ({ replace: vi.fn() }),
-}));
+vi.mock("../composables/usePowerUnit", async () => {
+  const { ref } = await import("vue");
+  const perKg = ref(false);
+  return { usePowerUnit: () => ({ perKg }) };
+});
+vi.mock("vue-router", async () => {
+  const { reactive } = await import("vue");
+  const route = reactive({ query: {} as Record<string, string>, hash: "" });
+  return {
+    useRoute: () => route,
+    useRouter: () => ({
+      replace: vi.fn((to: { query?: Record<string, string>; hash?: string }) => {
+        route.query = to.query ?? {};
+        route.hash = to.hash ?? "";
+        return Promise.resolve();
+      }),
+    }),
+  };
+});
 
 const WorkspaceLayoutStub = defineComponent({
   props: { action: { type: Object, default: null } },
@@ -55,9 +73,20 @@ const WorkspaceLayoutStub = defineComponent({
 
 const athleteId = "13ce7507-448e-5483-8843-7ac4fc555398";
 
-describe("AthleteView sync streaming", () => {
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
+describe("AthleteView", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useRoute().query = {};
+    useRoute().hash = "";
+    usePowerUnit().perKg.value = false;
     apiMock.athlete.mockResolvedValue({
       athlete_id: athleteId,
       tp_athlete_id: 4242,
@@ -68,6 +97,8 @@ describe("AthleteView sync streaming", () => {
       workout_count: 0,
       settings: null,
       hr_source: null,
+      weight_kg: 72.4,
+      weight_source: "manual",
     });
     apiMock.thresholdHistory.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 10 });
     apiMock.athletePmc.mockResolvedValue({ points: [], ride_count: 0 });
@@ -112,6 +143,113 @@ describe("AthleteView sync streaming", () => {
       );
     });
     expect(apiMock.athlete).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
+
+  it("refetches per-kg charts and watt editor estimates when the unit changes", async () => {
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.athleteFtp).toHaveBeenCalled());
+    await flushPromises();
+    apiMock.athletePowerCurve.mockClear();
+    apiMock.athleteMap.mockClear();
+    apiMock.athleteFtp.mockClear();
+
+    usePowerUnit().perKg.value = true;
+
+    await vi.waitFor(() => {
+      expect(apiMock.athletePowerCurve).toHaveBeenCalled();
+      expect(apiMock.athleteMap).toHaveBeenCalledTimes(2);
+      expect(apiMock.athleteFtp).toHaveBeenCalledTimes(2);
+    });
+    expect(apiMock.athletePowerCurve.mock.calls[0][1]).toMatchObject({ perKg: true });
+    expect(apiMock.athleteMap.mock.calls.some((call) => call[1]?.perKg === true)).toBe(true);
+    expect(apiMock.athleteFtp.mock.calls.some((call) => call[1]?.perKg === true)).toBe(true);
+    expect(apiMock.athleteMap.mock.calls.some((call) => call[1]?.perKg == null)).toBe(true);
+    expect(apiMock.athleteFtp.mock.calls.some((call) => call[1]?.perKg == null)).toBe(true);
+    wrapper.unmount();
+  });
+
+  it("does not fetch profile data in Planning and reloads it on return", async () => {
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.athleteFtp).toHaveBeenCalled());
+    await flushPromises();
+
+    useRoute().query.section = "planning";
+    await nextTick();
+    await flushPromises();
+    apiMock.athletePowerCurve.mockClear();
+    apiMock.athleteMap.mockClear();
+    apiMock.athleteFtp.mockClear();
+
+    usePowerUnit().perKg.value = true;
+    await nextTick();
+    await flushPromises();
+    expect(apiMock.athletePowerCurve).not.toHaveBeenCalled();
+    expect(apiMock.athleteMap).not.toHaveBeenCalled();
+    expect(apiMock.athleteFtp).not.toHaveBeenCalled();
+
+    useRoute().query.section = "profile";
+    await nextTick();
+    await vi.waitFor(() => {
+      expect(apiMock.athletePowerCurve).toHaveBeenCalled();
+      expect(apiMock.athleteMap).toHaveBeenCalledTimes(2);
+      expect(apiMock.athleteFtp).toHaveBeenCalledTimes(2);
+    });
+    expect(apiMock.athletePowerCurve.mock.calls[0][1]).toMatchObject({ perKg: true });
+    wrapper.unmount();
+  });
+
+  it("ignores replies from the previous power unit", async () => {
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.athleteFtp).toHaveBeenCalled());
+    await flushPromises();
+
+    const staleCurve = deferred<unknown>();
+    const currentCurve = deferred<unknown>();
+    const staleMap = deferred<unknown>();
+    const currentMap = deferred<unknown>();
+    const staleFtp = deferred<unknown>();
+    const currentFtp = deferred<unknown>();
+    apiMock.athletePowerCurve.mockImplementation((_id, opts) =>
+      opts?.perKg ? staleCurve.promise : currentCurve.promise
+    );
+    apiMock.athleteMap.mockImplementation((_id, opts) =>
+      opts?.perKg ? staleMap.promise : currentMap.promise
+    );
+    apiMock.athleteFtp.mockImplementation((_id, opts) =>
+      opts?.perKg ? staleFtp.promise : currentFtp.promise
+    );
+
+    usePowerUnit().perKg.value = true;
+    await nextTick();
+    usePowerUnit().perKg.value = false;
+    await nextTick();
+
+    currentCurve.resolve({ points: [{ duration_s: 60, max_power: 400 }], ride_count: 1 });
+    currentMap.resolve({ map_power: 320, fit_points: [], candidates: [] });
+    currentFtp.resolve({ ftp_20min: 250, fit_points: [] });
+    await flushPromises();
+
+    staleCurve.resolve({ points: [{ duration_s: 60, max_power: 999 }], ride_count: 1 });
+    staleMap.resolve({ map_power: 999, fit_points: [], candidates: [] });
+    staleFtp.resolve({ ftp_20min: 999, fit_points: [] });
+    await flushPromises();
+
+    const card = wrapper.getComponent(ProfilePowerCard);
+    expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(400);
+    expect(card.props("ftpChartData")!.ftp_20min).toBe(250);
+    expect(card.props("mapChartData")!.map_power).toBe(320);
+    expect(card.props("ftpData")!.ftp_20min).toBe(250);
+    expect(card.props("mapData")!.map_power).toBe(320);
     wrapper.unmount();
   });
 });

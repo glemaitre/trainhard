@@ -17,6 +17,7 @@ import {
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
 import type { AthleteFtp } from "../lib/api";
+import { fmtPower } from "../lib/format";
 import { readThemeToken } from "../lib/theme";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import MetricHint from "./MetricHint.vue";
@@ -37,7 +38,9 @@ ChartJS.register(
   Filler
 );
 
-const props = defineProps<{ data: AthleteFtp }>();
+const props = withDefaults(defineProps<{ data: AthleteFtp; perKg?: boolean }>(), {
+  perKg: false,
+});
 
 const { resolved } = useTheme();
 
@@ -88,8 +91,13 @@ function fmtDurationShort(secs: number): string {
   return h >= 10 ? `${h.toFixed(0)}h` : `${h.toFixed(1)}h`;
 }
 
+function fmtWPrime(value: number): string {
+  return props.perKg ? `${Math.round(value)} J/kg` : `${(value / 1000).toFixed(1)} kJ`;
+}
+
 const xMin = computed(() => Math.max(60, props.data.fit_min_s * 0.6));
 const xMax = computed(() => Math.max(3600, props.data.fit_max_s * 3));
+const yAxisTitle = computed(() => `Power (${props.perKg ? "W/kg" : "W"})`);
 
 // 100 log-spaced x's for smooth model curves across the visible range.
 const curveXs = computed<number[]>(() => {
@@ -108,7 +116,7 @@ const chartData = computed<ChartData<"line">>(() => {
   if (d.cp2) {
     const { cp, w_prime_j } = d.cp2;
     datasets.push({
-      label: `2-param CP fit (CP = ${Math.round(cp)} W)`,
+      label: `2-param CP fit (CP = ${fmtPower(cp, props.perKg)})`,
       data: xs.map((x) => ({ x, y: w_prime_j / x + cp })),
       borderColor: chartTheme.value.cp2,
       borderWidth: 2,
@@ -118,7 +126,7 @@ const chartData = computed<ChartData<"line">>(() => {
       showLine: true,
     });
     datasets.push({
-      label: `CP (2-param) = ${Math.round(cp)} W`,
+      label: `CP (2-param) = ${fmtPower(cp, props.perKg)}`,
       data: [
         { x: xMin.value, y: cp },
         { x: xMax.value, y: cp },
@@ -135,7 +143,7 @@ const chartData = computed<ChartData<"line">>(() => {
   if (d.cp3) {
     const { cp, w_prime_j, k_s } = d.cp3;
     datasets.push({
-      label: `3-param Morton (CP = ${Math.round(cp)} W, k = ${k_s.toFixed(0)} s)`,
+      label: `3-param Morton (CP = ${fmtPower(cp, props.perKg)}, k = ${k_s.toFixed(0)} s)`,
       data: xs.filter((x) => x - k_s > 1).map((x) => ({ x, y: w_prime_j / (x - k_s) + cp })),
       borderColor: chartTheme.value.cp3,
       borderWidth: 2,
@@ -145,7 +153,7 @@ const chartData = computed<ChartData<"line">>(() => {
       showLine: true,
     });
     datasets.push({
-      label: `CP (3-param) = ${Math.round(cp)} W`,
+      label: `CP (3-param) = ${fmtPower(cp, props.perKg)}`,
       data: [
         { x: xMin.value, y: cp },
         { x: xMax.value, y: cp },
@@ -198,7 +206,7 @@ const options = computed<ChartOptions<"line">>(() => ({
       },
     },
     y: {
-      title: { display: true, text: "Power (W)" },
+      title: { display: true, text: yAxisTitle.value },
       grid: { color: chartTheme.value.grid },
     },
   },
@@ -208,7 +216,7 @@ const options = computed<ChartOptions<"line">>(() => ({
       callbacks: {
         title: (items: TooltipItem<"line">[]) => fmtDurationShort(items[0].parsed.x ?? 0),
         label: (ctx: TooltipItem<"line">) =>
-          `${ctx.dataset.label}: ${Math.round(ctx.parsed.y ?? 0)} W`,
+          `${ctx.dataset.label}: ${fmtPower(ctx.parsed.y, props.perKg)}`,
       },
     },
   },
@@ -247,7 +255,7 @@ const conversionPct = computed(() => Math.round(props.data.cp_to_ftp_ratio * 100
           <tr>
             <td>20-min × 0.95</td>
             <td class="num">
-              <span v-if="data.ftp_20min != null">{{ Math.round(data.ftp_20min) }} W</span>
+              <span v-if="data.ftp_20min != null">{{ fmtPower(data.ftp_20min, perKg) }}</span>
               <span v-else class="muted">—</span>
             </td>
             <td colspan="4" class="muted">classic field-test proxy</td>
@@ -255,7 +263,7 @@ const conversionPct = computed(() => Math.round(props.data.cp_to_ftp_ratio * 100
           <tr>
             <td>60-min direct</td>
             <td class="num">
-              <span v-if="data.ftp_60min != null">{{ Math.round(data.ftp_60min) }} W</span>
+              <span v-if="data.ftp_60min != null">{{ fmtPower(data.ftp_60min, perKg) }}</span>
               <span v-else class="muted">—</span>
             </td>
             <td colspan="4" class="muted">best 60-min mean-maximal</td>
@@ -263,14 +271,14 @@ const conversionPct = computed(() => Math.round(props.data.cp_to_ftp_ratio * 100
           <tr>
             <td><span class="swatch cp2" /> CP (2-param)</td>
             <td class="num">
-              <span v-if="data.ftp_cp2 != null">{{ Math.round(data.ftp_cp2) }} W</span>
+              <span v-if="data.ftp_cp2 != null">{{ fmtPower(data.ftp_cp2, perKg) }}</span>
               <span v-else class="muted">—</span>
             </td>
             <td class="num">
-              <span v-if="data.cp2">{{ Math.round(data.cp2.cp) }} W</span>
+              <span v-if="data.cp2">{{ fmtPower(data.cp2.cp, perKg) }}</span>
             </td>
             <td class="num">
-              <span v-if="data.cp2">{{ (data.cp2.w_prime_j / 1000).toFixed(1) }} kJ</span>
+              <span v-if="data.cp2">{{ fmtWPrime(data.cp2.w_prime_j) }}</span>
             </td>
             <td class="num muted">—</td>
             <td class="num">
@@ -280,14 +288,14 @@ const conversionPct = computed(() => Math.round(props.data.cp_to_ftp_ratio * 100
           <tr>
             <td><span class="swatch cp3" /> CP (3-param Morton)</td>
             <td class="num">
-              <span v-if="data.ftp_cp3 != null">{{ Math.round(data.ftp_cp3) }} W</span>
+              <span v-if="data.ftp_cp3 != null">{{ fmtPower(data.ftp_cp3, perKg) }}</span>
               <span v-else class="muted">—</span>
             </td>
             <td class="num">
-              <span v-if="data.cp3">{{ Math.round(data.cp3.cp) }} W</span>
+              <span v-if="data.cp3">{{ fmtPower(data.cp3.cp, perKg) }}</span>
             </td>
             <td class="num">
-              <span v-if="data.cp3">{{ (data.cp3.w_prime_j / 1000).toFixed(1) }} kJ</span>
+              <span v-if="data.cp3">{{ fmtWPrime(data.cp3.w_prime_j) }}</span>
             </td>
             <td class="num">
               <span v-if="data.cp3">{{ data.cp3.k_s.toFixed(0) }} s</span>

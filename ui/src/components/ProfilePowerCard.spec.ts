@@ -1,6 +1,7 @@
 import { mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, it } from "vitest";
+import { Line } from "vue-chartjs";
+import { describe, expect, it, vi } from "vitest";
 import type { AthleteFtp, AthleteMap } from "../lib/api";
 import type { PowerCurveWindow } from "../lib/powerCurveWindows";
 import FtpChart from "./FtpChart.vue";
@@ -8,6 +9,17 @@ import MapChart from "./MapChart.vue";
 import PowerCurveCompare from "./PowerCurveCompare.vue";
 import PowerUnitToggle from "./PowerUnitToggle.vue";
 import ProfilePowerCard from "./ProfilePowerCard.vue";
+
+vi.mock("vue-chartjs", async () => {
+  const { defineComponent } = await import("vue");
+  return {
+    Line: defineComponent({
+      name: "LineChartStub",
+      props: ["data", "options", "plugins"],
+      template: "<div />",
+    }),
+  };
+});
 
 const ftpData: AthleteFtp = {
   athlete_id: "a",
@@ -70,6 +82,8 @@ function mountCard(overrides: Partial<InstanceType<typeof ProfilePowerCard>["$pr
       thresholdsUpdatedAt: "2026-08-01T10:00:00Z",
       ftpData: null,
       mapData: null,
+      ftpChartData: null,
+      mapChartData: null,
       ftpLoading: false,
       mapLoading: false,
       ftpError: null,
@@ -136,6 +150,87 @@ describe("ProfilePowerCard", () => {
 
     await wrapper.getComponent(PowerUnitToggle).findAll("button")[0].trigger("click");
     expect(wrapper.emitted("update:perKg")?.[0]).toEqual([false]);
+  });
+
+  it("uses per-kg chart aggregates but keeps editor estimates and saves in watts", async () => {
+    const wrapper = mountCard({
+      perKg: true,
+      weightKg: 50,
+      ftpData,
+      mapData,
+      ftpChartData: {
+        ...ftpData,
+        ftp_20min: 5.4,
+        ftp_60min: 5.1,
+        cp2: { cp: 5.2, w_prime_j: 400, r_squared: 0.98 },
+        ftp_cp2: 5,
+        fit_points: ftpData.fit_points.map((point) => ({
+          ...point,
+          max_power: point.max_power / 50,
+        })),
+      },
+      mapChartData: {
+        ...mapData,
+        map_power: 8,
+        slope: -0.0094,
+        intercept: 2.646,
+        residual_sd: 0.0016,
+        fit_points: mapData.fit_points.map((point) => ({
+          ...point,
+          max_power: point.max_power / 50,
+        })),
+        candidates: mapData.candidates.map((point) => ({
+          ...point,
+          max_power: point.max_power / 50,
+        })),
+      },
+    });
+
+    expect(wrapper.getComponent(PowerCurveCompare).props("unit")).toBe("W/kg");
+    wrapper.vm.expand();
+    await nextTick();
+
+    const ftpChart = wrapper.getComponent(FtpChart);
+    expect(ftpChart.props("perKg")).toBe(true);
+    expect(ftpChart.text()).toContain("5.40 W/kg");
+    expect(ftpChart.text()).toContain("400 J/kg");
+    const ftpLine = ftpChart.findComponent(Line);
+    const ftpOptions = ftpLine.props("options") as {
+      scales: { y: { title: { text: string } } };
+    };
+    const ftpLineData = ftpLine.props("data") as {
+      datasets: { data: { y: number }[] }[];
+    };
+    expect(ftpOptions.scales.y.title.text).toBe("Power (W/kg)");
+    expect(ftpLineData.datasets.at(-1)!.data[0]!.y).toBe(7);
+    expect(wrapper.get(".threshold-alternate").text()).toBe("5.00 W/kg");
+
+    await wrapper.get("#estimate-view-map").trigger("click");
+    const mapChart = wrapper.getComponent(MapChart);
+    expect(mapChart.props("perKg")).toBe(true);
+    expect(mapChart.text()).toContain("8.00 W/kg");
+    expect(mapChart.text()).toContain("PO = -0.01 · ln(t) + 2.65");
+    const mapLine = mapChart.findComponent(Line);
+    const mapOptions = mapLine.props("options") as {
+      scales: { y: { title: { text: string } } };
+    };
+    const mapLineData = mapLine.props("data") as {
+      datasets: { data: { y: number }[] }[];
+    };
+    expect(mapOptions.scales.y.title.text).toBe("Power (W/kg)");
+    expect(mapLineData.datasets[3]!.data[0]!.y).toBe(7.2);
+
+    await wrapper.get('[aria-label^="using the following method"]').trigger("click");
+    await wrapper
+      .findAll('[role="menuitem"]')
+      .find((item) => item.text().includes("20-min"))!
+      .trigger("click");
+    await wrapper.get(".sources .save").trigger("click");
+
+    expect(wrapper.emitted("save")?.[0]?.[0]).toMatchObject({
+      ftp_watts: 270,
+      ftp_source: "ftp_20min",
+    });
   });
 
   it("keeps watts when per-kg is requested without a weight", () => {
@@ -269,7 +364,12 @@ describe("ProfilePowerCard", () => {
   });
 
   it("shares the time window and switches between one FTP or MAP analysis", async () => {
-    const wrapper = mountCard({ ftpData, mapData });
+    const wrapper = mountCard({
+      ftpData,
+      mapData,
+      ftpChartData: ftpData,
+      mapChartData: mapData,
+    });
 
     await wrapper.get(".more").trigger("click");
 

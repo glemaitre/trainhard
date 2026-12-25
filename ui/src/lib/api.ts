@@ -1015,6 +1015,7 @@ export const api = {
       start?: string;
       end?: string;
       excludeOutliers?: boolean;
+      perKg?: boolean;
     } = {}
   ) => {
     const params = new URLSearchParams();
@@ -1022,6 +1023,7 @@ export const api = {
     if (opts.start) params.set("start", opts.start);
     if (opts.end) params.set("end", opts.end);
     if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
+    if (opts.perKg) params.set("per_kg", "true");
     const qs = params.toString();
     return get<AthleteMap>(`/api/athletes/${athleteId}/map${qs ? `?${qs}` : ""}`);
   },
@@ -1032,6 +1034,7 @@ export const api = {
       start?: string;
       end?: string;
       excludeOutliers?: boolean;
+      perKg?: boolean;
     } = {}
   ) => {
     const params = new URLSearchParams();
@@ -1039,6 +1042,7 @@ export const api = {
     if (opts.start) params.set("start", opts.start);
     if (opts.end) params.set("end", opts.end);
     if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
+    if (opts.perKg) params.set("per_kg", "true");
     const qs = params.toString();
     return get<AthleteFtp>(`/api/athletes/${athleteId}/ftp${qs ? `?${qs}` : ""}`);
   },
@@ -1049,6 +1053,7 @@ export const api = {
       start?: string;
       end?: string;
       excludeOutliers?: boolean;
+      perKg?: boolean;
     } = {}
   ) => {
     const params = new URLSearchParams();
@@ -1056,6 +1061,7 @@ export const api = {
     if (opts.start) params.set("start", opts.start);
     if (opts.end) params.set("end", opts.end);
     if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
+    if (opts.perKg) params.set("per_kg", "true");
     const qs = params.toString();
     return get<AthletePowerCurve>(`/api/athletes/${athleteId}/power-curve${qs ? `?${qs}` : ""}`);
   },
