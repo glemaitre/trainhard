@@ -7,11 +7,13 @@ const props = defineProps<{
   integration: string;
   current: number;
   total: number;
+  message?: string;
 }>();
 
 const progressLabel = computed(() => {
   if (props.total > 0) return `${props.current} / ${props.total} workouts`;
-  return props.running ? "Listing workouts…" : "No workouts";
+  if (props.running) return "Listing workouts…";
+  return props.message ? "" : "No workouts";
 });
 
 const barWidth = computed(() => {
@@ -24,11 +26,12 @@ const barWidth = computed(() => {
   <div v-if="open" class="sync-log" role="status" aria-live="polite">
     <div class="head">
       <strong>{{ integration }}</strong>
-      <span>{{ progressLabel }}</span>
+      <span v-if="progressLabel">{{ progressLabel }}</span>
     </div>
     <div v-if="total > 0" class="track" aria-hidden="true">
       <div class="fill" :style="{ width: barWidth }" />
     </div>
+    <span v-if="message && !running" class="message">{{ message }}</span>
   </div>
 </template>
 
@@ -61,6 +64,10 @@ const barWidth = computed(() => {
 .head strong {
   color: var(--content-primary);
   font-weight: var(--font-weight-semibold);
+}
+
+.message {
+  color: var(--content-primary);
 }
 
 .track {

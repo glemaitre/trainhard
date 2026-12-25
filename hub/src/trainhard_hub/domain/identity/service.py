@@ -200,3 +200,13 @@ def mark_tp_cookie_used(session: Session, user: User) -> None:
     session.execute(
         update(User).where(User.id == user.id).values(tp_cookie_last_used_at=datetime.now(UTC))
     )
+
+
+def mark_tp_cookie_used_by_id(user_id: uuid.UUID) -> None:
+    """Record cookie use from a process-owned sync, outside the request transaction."""
+    from trainhard_hub.infrastructure.database.session import session_scope
+
+    with session_scope() as session:
+        user = session.get(User, user_id)
+        if user is not None:
+            mark_tp_cookie_used(session, user)

@@ -49,12 +49,13 @@ belong in [`../README.md`](../README.md), not here.
 1. `pixi run trainhard sync …` or the UI's sync action, which streams the same
    progress events over SSE.
 2. The encrypted `Production_tpAuth` cookie is exchanged for a short-lived Bearer token.
-3. The window's workout list and details are fetched, and each workout stub is
-   upserted by `workout_id`.
-4. Each FIT/GPX file becomes a `workout_files` row whose bytes are a Postgres
-   `content` value or an S3 object, and is parsed by the library into a ride with
-   laps, curve histograms, and aligned detected laps.
-5. Same-day 1:1 plan links happen automatically; ambiguous days are reported.
+3. Four workers fetch the window's workout list, details, and missing files under
+   one concurrency limit and a concurrency-safe request throttle.
+4. Each workout atomically commits its stub and `workout_files` rows (Postgres
+   `content` or S3), plus rides with laps, curve histograms, and aligned detected
+   laps. Parsing and storage run in worker threads; committed work is skipped on resume.
+5. Same-day 1:1 plan links happen once at the end using workout ids selected from
+   the database, including earlier interrupted commits; ambiguous days are reported.
 6. Polar-linked workspaces ingest sleep, Nightly recharge, and daily activity.
 7. The UI reads summary rows for lists and re-parses the stored workout file on
    demand for `/api/workouts/{id}/track`. Per-second samples are never rows.

@@ -11,6 +11,7 @@ import asyncio
 import logging
 import time
 from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
 from typing import Any
 
 import httpx
@@ -23,6 +24,7 @@ USER_ENDPOINT = "/users/v3/user"
 DEFAULT_TIMEOUT = 30.0
 MIN_REQUEST_INTERVAL = 0.15
 TOKEN_REFRESH_BUFFER_S = 60
+DOWNLOAD_MAX_ATTEMPTS = 4
 
 
 class TPAuthError(RuntimeError):
@@ -64,6 +66,7 @@ class TPClient:
         self._http: httpx.AsyncClient | None = None
         self._tokens = _TokenCache()
         self._last_request = 0.0
+        self._throttle_lock = asyncio.Lock()
 
     async def __aenter__(self) -> TPClient:
         self._http = httpx.AsyncClient(timeout=self._timeout)
@@ -75,10 +78,11 @@ class TPClient:
             self._http = None
 
     async def _throttle(self) -> None:
-        elapsed = time.monotonic() - self._last_request
-        if elapsed < MIN_REQUEST_INTERVAL:
-            await asyncio.sleep(MIN_REQUEST_INTERVAL - elapsed)
-        self._last_request = time.monotonic()
+        async with self._throttle_lock:
+            elapsed = time.monotonic() - self._last_request
+            if elapsed < MIN_REQUEST_INTERVAL:
+                await asyncio.sleep(MIN_REQUEST_INTERVAL - elapsed)
+            self._last_request = time.monotonic()
 
     async def _ensure_token(self) -> None:
         if self._tokens.is_valid():
@@ -129,22 +133,28 @@ class TPClient:
         endpoint: str,
         *,
         params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
         _retry: bool = True,
     ) -> httpx.Response:
         await self._ensure_token()
         assert self._http is not None
         await self._throttle()
+        request_headers = self._auth_headers()
+        if headers is not None:
+            request_headers.update(headers)
         resp = await self._http.request(
             method,
             f"{TP_API_BASE}{endpoint}",
-            headers=self._auth_headers(),
+            headers=request_headers,
             params=params,
         )
         log.debug("%s %s params=%s -> HTTP %s", method, endpoint, params, resp.status_code)
         if resp.status_code == 401 and _retry:
             log.debug("Token rejected on %s; refreshing and retrying once", endpoint)
             self._tokens.clear()
-            return await self._request(method, endpoint, params=params, _retry=False)
+            return await self._request(
+                method, endpoint, params=params, headers=headers, _retry=False
+            )
         return resp
 
     async def get_json(self, endpoint: str, params: dict[str, Any] | None = None) -> Any:
@@ -157,29 +167,63 @@ class TPClient:
         return _decode_json(resp)
 
     async def get_bytes(self, endpoint: str) -> tuple[bytes, str | None, str | None]:
-        """Return (content, content_type, content_disposition)."""
-        await self._ensure_token()
-        assert self._http is not None
-        await self._throttle()
-        headers = {**self._auth_headers(), "Accept": "*/*"}
-        resp = await self._http.request("GET", f"{TP_API_BASE}{endpoint}", headers=headers)
-        if resp.status_code == 401:
-            self._tokens.clear()
-            await self._ensure_token()
-            await self._throttle()
-            headers = {**self._auth_headers(), "Accept": "*/*"}
-            resp = await self._http.request("GET", f"{TP_API_BASE}{endpoint}", headers=headers)
-        if resp.status_code != 200:
-            log.debug("GET %s -> HTTP %s: %s", endpoint, resp.status_code, resp.text[:200])
-        if resp.status_code == 404:
-            raise TPAPIError(f"File not found: {endpoint}")
-        if resp.status_code != 200:
-            raise TPAPIError(f"GET {endpoint} -> HTTP {resp.status_code}")
-        return (
-            resp.content,
-            resp.headers.get("Content-Type"),
-            resp.headers.get("Content-Disposition"),
-        )
+        """Return (content, content_type, content_disposition), retrying transient failures."""
+        for attempt in range(DOWNLOAD_MAX_ATTEMPTS):
+            try:
+                resp = await self._request("GET", endpoint, headers={"Accept": "*/*"})
+            except httpx.TransportError as exc:
+                if attempt == DOWNLOAD_MAX_ATTEMPTS - 1:
+                    raise
+                delay = min(0.5 * 2**attempt, 5.0)
+                log.warning(
+                    "GET %s transport failed; retry %d/%d in %.1fs: %s",
+                    endpoint,
+                    attempt + 1,
+                    DOWNLOAD_MAX_ATTEMPTS - 1,
+                    delay,
+                    type(exc).__name__,
+                )
+                await asyncio.sleep(delay)
+                continue
+
+            retryable = resp.status_code == 429 or 500 <= resp.status_code <= 599
+            if retryable and attempt < DOWNLOAD_MAX_ATTEMPTS - 1:
+                delay = self._retry_delay(resp, attempt)
+                log.warning(
+                    "GET %s -> HTTP %d; retry %d/%d in %.1fs",
+                    endpoint,
+                    resp.status_code,
+                    attempt + 1,
+                    DOWNLOAD_MAX_ATTEMPTS - 1,
+                    delay,
+                )
+                await asyncio.sleep(delay)
+                continue
+            if resp.status_code != 200:
+                log.debug("GET %s -> HTTP %s: %s", endpoint, resp.status_code, resp.text[:200])
+            if resp.status_code == 404:
+                raise TPAPIError(f"File not found: {endpoint}")
+            if resp.status_code != 200:
+                raise TPAPIError(f"GET {endpoint} -> HTTP {resp.status_code}")
+            return (
+                resp.content,
+                resp.headers.get("Content-Type"),
+                resp.headers.get("Content-Disposition"),
+            )
+        raise AssertionError("download retry loop exited unexpectedly")
+
+    @staticmethod
+    def _retry_delay(resp: httpx.Response, attempt: int) -> float:
+        value = resp.headers.get("Retry-After")
+        if value:
+            try:
+                return max(0.0, float(value))
+            except ValueError:
+                try:
+                    return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
+                except (TypeError, ValueError):
+                    pass
+        return min(0.5 * 2**attempt, 5.0)
 
     # ----- High-level helpers --------------------------------------------------
 

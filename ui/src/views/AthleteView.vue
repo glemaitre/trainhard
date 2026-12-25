@@ -805,6 +805,7 @@ const syncLogRunning = ref(false);
 const syncLogIntegration = ref("TrainingPeaks");
 const syncLogCurrent = ref(0);
 const syncLogTotal = ref(0);
+const syncLogMessage = ref("");
 let syncLogCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
 const syncAction = computed(() => {
@@ -821,13 +822,14 @@ const syncAction = computed(() => {
   if (syncError.value) {
     return {
       icon: "fa-solid fa-triangle-exclamation",
-      label: `Sync failed: ${syncError.value}`,
+      label: `Sync incomplete: ${syncError.value}`,
     };
   }
   return { icon: "fa-solid fa-rotate", label: "Sync all integrations" };
 });
 
 function applySyncProgress(event: SyncProgressEvent) {
+  syncLogMessage.value = event.message;
   if (event.integrations?.length) {
     syncLogIntegration.value = event.integrations[0];
   } else if (event.integration) {
@@ -853,6 +855,7 @@ async function syncActivities() {
   syncLogRunning.value = true;
   syncLogCurrent.value = 0;
   syncLogTotal.value = 0;
+  syncLogMessage.value = "";
   try {
     await api.syncAthleteStream(props.athleteId, (event) => {
       applySyncProgress(event);
@@ -875,6 +878,30 @@ async function syncActivities() {
     if (syncError.value) syncLogOpen.value = false;
   }
 }
+async function restoreSync() {
+  try {
+    const status = await api.syncStatus(props.athleteId);
+    if (status.integration) syncLogIntegration.value = status.integration;
+    if (status.current != null) syncLogCurrent.value = status.current;
+    if (status.total != null) syncLogTotal.value = status.total;
+    if (status.status === "running") {
+      void syncActivities();
+    } else if (status.status === "interrupted" || status.status === "error") {
+      syncError.value = status.message;
+      syncLogMessage.value = status.message;
+      syncLogOpen.value = true;
+      syncLogRunning.value = false;
+    }
+  } catch {
+    // The workspace still loads when no sync status is available.
+  }
+}
+
+async function initialize() {
+  await load();
+  await restoreSync();
+}
+
 async function saveRoles(body: { is_coach: boolean; is_athlete: boolean }) {
   await patchRoles(body);
 }
@@ -1004,13 +1031,13 @@ function refreshScrollspy() {
   els.forEach((el) => scrollspyObserver!.observe(el));
 }
 
-onMounted(load);
+onMounted(initialize);
 onBeforeUnmount(() => {
   clearCrumb();
   scrollspyObserver?.disconnect();
   if (syncLogCloseTimer != null) clearTimeout(syncLogCloseTimer);
 });
-watch(() => props.athleteId, load);
+watch(() => props.athleteId, initialize);
 watch([athlete, viewMode, activeSection, activeBlock], updateCrumb);
 
 watch(
@@ -1244,6 +1271,7 @@ async function onSelect(key: string) {
       :integration="syncLogIntegration"
       :current="syncLogCurrent"
       :total="syncLogTotal"
+      :message="syncLogMessage"
     />
     <div class="athlete-content">
       <template v-if="activeSection === 'profile'">

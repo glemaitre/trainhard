@@ -61,6 +61,10 @@ presentation, chart series, and route guards — no domain logic beyond that.
    `useTheme().resolved`, as the current charts do.
 6. **The playground** at `/components` renders the dumb components from fixtures so
    they can be developed without a backend; it exists only in DEV builds.
+7. **Sync progress survives a reload.** `AthleteView` reads `GET .../sync/status` on
+   mount, rejoins a running SSE stream and its replayed progress, and keeps an
+   `interrupted` or failed status visible as incomplete. The progress component stays
+   dumb; the view owns all sync state and API calls.
 
 ## Invariants & protected boundaries
 

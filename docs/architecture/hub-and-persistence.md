@@ -95,19 +95,22 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    against the `trainhard` database, starts the container in production mode with
    valid non-development placeholder settings, and polls `GET /openapi.json` until
    it returns 200.
-3. **Schema:** 19 tables in `models.py`, grouped as identity (`users`,
+3. **Schema:** 20 tables in `models.py`, grouped as identity (`users`,
    `user_api_keys`, `auth_oauth_states`), workspace (`athletes`, `coach_athletes`,
-   `invitations`, `polar_oauth_states`), activity (`workouts`, `workout_files`,
+   `invitations`, `polar_oauth_states`, `sync_runs`), activity (`workouts`, `workout_files`,
    `rides`, `ride_laps`, `ride_detected_laps`), curves (`ride_power_curve`,
    `ride_hr_curve`), planning (`workout_session_templates`, `planned_workouts`,
    `saved_routes`), thresholds (`athlete_threshold_events`), recovery
    (`athlete_recovery_days`). JSON/JSONB columns hold upstream payloads
    (`workouts.raw`, `rides.raw_session`, `ride_laps.raw_lap`, recovery `raw` and
    `hypnogram`, `saved_routes.geometry`); anything queried is a real column.
-4. **One engine, one scope per request.** `session_scope()` commits on success,
+4. **One engine, short SQLAlchemy scopes.** `session_scope()` commits on success,
    rolls back on exception, and always closes. The engine is a lazily built
    singleton with `expire_on_commit=False`. Route handlers take the session from
-   `Depends(get_session)`.
+   `Depends(get_session)` and commit before starting a long sync or stream. Sync
+   workers open their own sessions in worker threads; a database lock keeps writes
+   serial and each workout commits independently. `sync_runs` stores API sync status
+   so startup can mark abandoned rows `interrupted`.
 5. **Workout-file bytes go through one storage seam.** `get_fit_storage()`
    returns `ConfiguredFitFileStorage`: `get`/`exists`/`delete` pick the backend
    from the row's `storage_backend` (`s3` → `S3FitFileStorage`, `db`/`file` →

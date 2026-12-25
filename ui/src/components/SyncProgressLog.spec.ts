@@ -34,6 +34,23 @@ describe("SyncProgressLog", () => {
     expect(wrapper.find(".track").exists()).toBe(false);
   });
 
+  it("shows an interrupted sync as incomplete", () => {
+    const wrapper = mount(SyncProgressLog, {
+      props: {
+        open: true,
+        running: false,
+        integration: "TrainingPeaks",
+        current: 0,
+        total: 0,
+        message: "Sync stopped when the API restarted; start it again to resume.",
+      },
+    });
+
+    expect(wrapper.text()).toContain("Sync stopped when the API restarted");
+    expect(wrapper.text()).toContain("start it again to resume");
+    expect(wrapper.text()).not.toContain("No workouts");
+  });
+
   it("is hidden when open is false", () => {
     const wrapper = mount(SyncProgressLog, {
       props: {

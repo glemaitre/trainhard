@@ -1,13 +1,21 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
+from trainhard_hub.domain.ingest import sync as ingest_sync
 from trainhard_hub.infrastructure.database.models import Workout
 from trainhard_hub.infrastructure.database.session import session_scope
+from trainhard_hub.interfaces.http.app import create_app
 
 TP_ATHLETE_ID = 4242
 TP_WORKOUT_TITLE = "Easy spin"
@@ -241,3 +249,245 @@ def test_import_unknown_tp_athlete_is_404(
         headers=_headers(registered_user),
     )
     assert missing.status_code == 404
+
+
+def _import_workspace(client: TestClient, user: dict[str, str]) -> uuid.UUID:
+    _save_cookie(client, user)
+    imported = client.post(
+        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
+        headers=_headers(user),
+    )
+    assert imported.status_code == 200, imported.text
+    return uuid.UUID(imported.json()["athlete_id"])
+
+
+def _gpx() -> bytes:
+    start = datetime(2026, 8, 1, 7, 0, tzinfo=UTC)
+    points = []
+    for index in range(12):
+        stamp = (start + timedelta(seconds=index)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        points.append(
+            "<trkpt lat='45.0' lon='5.0'>"
+            f"<ele>100</ele><time>{stamp}</time><power>{100 + index}</power><hr>150</hr>"
+            "</trkpt>"
+        )
+    return (
+        "<?xml version='1.0'?><gpx version='1.1'><trk><trkseg>"
+        + "".join(points)
+        + "</trkseg></trk></gpx>"
+    ).encode()
+
+
+def _workout_count(workspace_id: uuid.UUID) -> int:
+    with session_scope() as session:
+        return (
+            session.scalar(
+                select(func.count()).select_from(Workout).where(Workout.athlete_id == workspace_id)
+            )
+            or 0
+        )
+
+
+def test_sse_client_disconnect_does_not_stop_sync(
+    client: TestClient,
+    registered_user: dict[str, str],
+    fake_tp: type,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace_id = _import_workspace(client, registered_user)
+    fake_tp.workouts = [
+        {
+            "workoutId": TP_WORKOUT_ID + index,
+            "title": f"Ride {index}",
+            "workoutDay": TP_WORKOUT_DAY,
+        }
+        for index in range(3)
+    ]
+    started = threading.Event()
+    release = threading.Event()
+
+    async def slow_details(self: object, athlete_id: int, workout_id: int) -> None:
+        _ = self, athlete_id, workout_id
+        started.set()
+        await asyncio.to_thread(release.wait)
+        return None
+
+    monkeypatch.setattr(fake_tp, "get_workout_details", slow_details)
+    finished = threading.Event()
+    try:
+        with client.stream(
+            "POST",
+            f"/api/athletes/{workspace_id}/sync/stream",
+            headers=_headers(registered_user),
+        ) as response:
+            assert response.status_code == 200
+            for line in response.iter_lines():
+                if line.startswith("data:"):
+                    event = json.loads(line[5:].strip())
+                    if event["kind"] == "listed":
+                        break
+            assert started.wait(5)
+            running = client.app.state.sync_registry.current(workspace_id)
+            assert running is not None and running.task is not None
+            running.task.add_done_callback(lambda _: finished.set())
+    finally:
+        release.set()
+
+    assert finished.wait(10)
+    assert _workout_count(workspace_id) == 3
+    status = client.get(
+        f"/api/athletes/{workspace_id}/sync/status", headers=_headers(registered_user)
+    )
+    assert status.status_code == 200
+    assert status.json()["status"] == "done"
+
+
+def test_concurrent_sync_returns_409_without_duplicate_workouts(
+    client: TestClient,
+    registered_user: dict[str, str],
+    fake_tp: type,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace_id = _import_workspace(client, registered_user)
+    started = threading.Event()
+    release = threading.Event()
+
+    async def slow_details(self: object, athlete_id: int, workout_id: int) -> None:
+        _ = self, athlete_id, workout_id
+        started.set()
+        await asyncio.to_thread(release.wait)
+        return None
+
+    monkeypatch.setattr(fake_tp, "get_workout_details", slow_details)
+
+    async def run() -> None:
+        from trainhard_hub.interfaces.http.routers.sync import SyncRegistry
+
+        app = create_app()
+        app.state.sync_registry = SyncRegistry()
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as async_client:
+            first = asyncio.create_task(
+                async_client.post(
+                    f"/api/athletes/{workspace_id}/sync", headers=_headers(registered_user)
+                )
+            )
+            await asyncio.to_thread(started.wait)
+            second_response = await async_client.post(
+                f"/api/athletes/{workspace_id}/sync", headers=_headers(registered_user)
+            )
+            assert second_response.status_code == 409, second_response.text
+            release.set()
+            first_response = await first
+            assert first_response.status_code == 200, first_response.text
+
+    asyncio.run(run())
+    assert _workout_count(workspace_id) == 1
+
+
+def test_running_sync_status_can_be_rejoined_and_restart_marks_interrupted(
+    client: TestClient,
+    registered_user: dict[str, str],
+    fake_tp: type,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace_id = _import_workspace(client, registered_user)
+    started = threading.Event()
+    release = threading.Event()
+
+    async def slow_details(self: object, athlete_id: int, workout_id: int) -> None:
+        _ = self, athlete_id, workout_id
+        started.set()
+        await asyncio.to_thread(release.wait)
+        return None
+
+    monkeypatch.setattr(fake_tp, "get_workout_details", slow_details)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        syncing = pool.submit(
+            client.post,
+            f"/api/athletes/{workspace_id}/sync",
+            headers=_headers(registered_user),
+        )
+        assert started.wait(5)
+        status = client.get(
+            f"/api/athletes/{workspace_id}/sync/status", headers=_headers(registered_user)
+        )
+        assert status.json()["status"] == "running"
+        with client.stream(
+            "POST",
+            f"/api/athletes/{workspace_id}/sync/stream",
+            headers=_headers(registered_user),
+        ) as response:
+            replayed = []
+            for line in response.iter_lines():
+                if line.startswith("data:"):
+                    event = json.loads(line[5:].strip())
+                    replayed.append(event["kind"])
+                    if event["kind"] == "listed":
+                        break
+            assert replayed == ["start", "listed"]
+        release.set()
+        assert syncing.result(timeout=10).status_code == 200
+
+    from trainhard_hub.domain.ingest.sync_state import start_sync
+
+    run_id = start_sync(workspace_id)
+    client.close()
+    with TestClient(create_app()) as restarted:
+        status = restarted.get(
+            f"/api/athletes/{workspace_id}/sync/status", headers=_headers(registered_user)
+        )
+        assert status.status_code == 200
+        assert status.json()["run_id"] == str(run_id)
+        assert status.json()["status"] == "interrupted"
+        assert "stopped" in status.json()["message"]
+
+
+def test_api_answers_while_fit_parse_is_blocked(
+    client: TestClient,
+    registered_user: dict[str, str],
+    fake_tp: type,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    workspace_id = _import_workspace(client, registered_user)
+    fake_tp.details = {TP_WORKOUT_ID: {"workoutDeviceFileInfos": [{"fileId": "file-1"}]}}
+    fake_tp.files = {"file-1": _gpx()}
+    started = threading.Event()
+    release = threading.Event()
+    real_parse = ingest_sync.parse_activity_from_bytes
+
+    def slow_parse(content: bytes) -> object:
+        started.set()
+        release.wait()
+        return real_parse(content)
+
+    monkeypatch.setattr(ingest_sync, "parse_activity_from_bytes", slow_parse)
+
+    async def run() -> None:
+        from trainhard_hub.interfaces.http.routers.sync import SyncRegistry
+
+        app = create_app()
+        app.state.sync_registry = SyncRegistry()
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as async_client:
+            syncing = asyncio.create_task(
+                async_client.post(
+                    f"/api/athletes/{workspace_id}/sync", headers=_headers(registered_user)
+                )
+            )
+            await asyncio.to_thread(started.wait)
+            try:
+                response = await async_client.get(
+                    "/api/athletes", headers=_headers(registered_user)
+                )
+                assert response.status_code == 200, response.text
+                assert not release.is_set()
+            finally:
+                release.set()
+            synced = await syncing
+            assert synced.status_code == 200, synced.text
+
+    asyncio.run(run())
+    assert _workout_count(workspace_id) == 1
