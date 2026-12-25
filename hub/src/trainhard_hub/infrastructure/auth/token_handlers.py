@@ -6,18 +6,19 @@ import base64
 import binascii
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import jwt
 from fastapi import Request
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWTError
 from pwdlib import PasswordHash
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.exceptions import UnauthorizedError
+from trainhard_hub.domain.identity.api_keys import hash_api_key_secret
 from trainhard_hub.infrastructure.database.models import UserApiKey
 from trainhard_hub.infrastructure.oidc.configuration import fetch_oidc_config
 from trainhard_hub.infrastructure.oidc.idp_service import token_is_active
@@ -100,28 +101,52 @@ def decode_api_key_user_id(token: str) -> uuid.UUID:
         raise UnauthorizedError("Could not validate credentials") from exc
 
 
+def _stamp_last_used(session: Session, key_id: int, now: datetime) -> None:
+    session.execute(
+        update(UserApiKey)
+        .where(
+            UserApiKey.id == key_id,
+            or_(
+                UserApiKey.last_used_at.is_(None),
+                UserApiKey.last_used_at < now - timedelta(minutes=1),
+            ),
+        )
+        .values(last_used_at=now)
+    )
+
+
 def verify_api_key(session: Session, token: str) -> uuid.UUID:
     user_id = decode_api_key_user_id(token)
     _user_part, secret = token.split(":", 1)
     now = datetime.now(UTC)
+    key_hash = hash_api_key_secret(secret)
+    row = session.scalar(
+        select(UserApiKey).where(
+            UserApiKey.user_id == user_id,
+            UserApiKey.key_hash == key_hash,
+            UserApiKey.revoked_at.is_(None),
+            or_(UserApiKey.expires_at.is_(None), UserApiKey.expires_at > now),
+        )
+    )
+    if row is not None:
+        _stamp_last_used(session, row.id, now)
+        return user_id
+
     rows = session.scalars(
         select(UserApiKey).where(
             UserApiKey.user_id == user_id,
+            UserApiKey.key_hash.startswith("$argon2"),
             UserApiKey.revoked_at.is_(None),
+            or_(UserApiKey.expires_at.is_(None), UserApiKey.expires_at > now),
         )
     ).all()
     for row in rows:
-        if row.expires_at is not None:
-            expires = row.expires_at
-            if expires.tzinfo is None:
-                expires = expires.replace(tzinfo=UTC)
-            if expires <= now:
-                continue
         try:
             if _password_hash.verify(secret, row.key_hash):
                 session.execute(
-                    update(UserApiKey).where(UserApiKey.id == row.id).values(last_used_at=now)
+                    update(UserApiKey).where(UserApiKey.id == row.id).values(key_hash=key_hash)
                 )
+                _stamp_last_used(session, row.id, now)
                 return user_id
         except Exception:
             continue
