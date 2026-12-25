@@ -17,6 +17,12 @@ vi.mock("../../lib/api", () => ({
   },
 }));
 
+vi.mock("../../composables/usePowerUnit", async () => {
+  const { ref } = await import("vue");
+  const perKg = ref(false);
+  return { usePowerUnit: () => ({ perKg }) };
+});
+
 import {
   api,
   type AthleteDetail,
@@ -26,10 +32,13 @@ import {
   type WorkoutTemplate,
 } from "../../lib/api";
 import MetricHint from "../../components/MetricHint.vue";
+import PlannedWorkoutEditor from "../../components/PlannedWorkoutEditor.vue";
+import PowerUnitToggle from "../../components/PowerUnitToggle.vue";
 import WorkspaceStatsPane from "../../components/WorkspaceStatsPane.vue";
 import PlannedRouteCard from "../../components/PlannedRouteCard.vue";
 import type { PlannedRoute } from "../../lib/plannedRoute";
 import { todayIso } from "../../lib/timeWindow";
+import { usePowerUnit } from "../../composables/usePowerUnit";
 import PlannedSessionDetail from "./PlannedSessionDetail.vue";
 
 function completedRide(overrides: Partial<WorkoutDetail> = {}): WorkoutDetail {
@@ -266,6 +275,7 @@ function panelItem(wrapper: VueWrapper, label: string) {
 }
 
 beforeEach(() => {
+  usePowerUnit().perKg.value = false;
   Element.prototype.scrollIntoView = vi.fn();
   vi.mocked(api.plannedWorkout).mockResolvedValue(planned);
   vi.mocked(api.patchPlannedWorkout).mockResolvedValue(planned);
@@ -296,6 +306,22 @@ afterEach(() => {
 });
 
 describe("PlannedSessionDetail", () => {
+  it("toggles planning units without dirtying or saving the planned workout", async () => {
+    const { wrapper } = await mountDetail();
+    const editor = wrapper.getComponent(PlannedWorkoutEditor);
+    const dirtyEvents = wrapper.emitted("update:dirty")?.length ?? 0;
+
+    await wrapper.getComponent(PowerUnitToggle).findAll("button")[1].trigger("click");
+    await flushPromises();
+
+    expect(usePowerUnit().perKg.value).toBe(true);
+    expect(editor.props("perKg")).toBe(true);
+    expect(editor.props("weightKg")).toBe(72.4);
+    expect(wrapper.emitted("update:dirty")?.length).toBe(dirtyEvents);
+    expect(wrapper.emitted("update:dirty")?.at(-1)).toEqual([false]);
+    expect(api.patchPlannedWorkout).not.toHaveBeenCalled();
+  });
+
   it("shows the plan estimates and notes", async () => {
     const { wrapper } = await mountDetail();
 
