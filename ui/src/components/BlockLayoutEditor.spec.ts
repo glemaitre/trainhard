@@ -74,6 +74,24 @@ describe("BlockLayoutEditor", () => {
     expect(wrapper.emitted("update:modelValue")).toBeUndefined();
   });
 
+  it("converts edited absolute targets to watts and re-displays the typed W/kg", async () => {
+    const wrapper = factory({
+      modelValue: { ...layout(), nodes: [timeStep(600, "watts", 200)] },
+      perKg: true,
+      weightKg: 72.4,
+      editable: true,
+      editingMetrics: true,
+    });
+    const input = wrapper.get('[aria-label="Power value"]');
+
+    await input.setValue("3.50");
+    const next = emittedLayout(wrapper);
+    expect(next.nodes[0]).toMatchObject({ power: { basis: "watts", value: 253.4 } });
+
+    await wrapper.setProps({ modelValue: next });
+    expect((input.element as HTMLInputElement).value).toBe("3.50");
+  });
+
   it("drops its heading when the host owns one", () => {
     expect(factory().get(".section-heading h3").text()).toBe("Block layout");
     expect(factory({ title: null }).find(".section-heading").exists()).toBe(false);

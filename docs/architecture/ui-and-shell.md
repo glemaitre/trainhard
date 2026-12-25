@@ -91,6 +91,11 @@ presentation, chart series, and route guards — no domain logic beyond that.
     current weight and shared unit through block-layout display props. Stored
     targets and notes stay unchanged on a unit toggle. Embedded planned
     workouts receive weight from their host rather than refetching key stats.
+15. **Power-target editors preserve fractional watts.** Absolute inputs multiply
+    typed W/kg by the relevant weight without whole-watt rounding; W displays
+    round only for presentation. Two-digit formatting preserves the typed
+    display, unit switches emit no model update, and percent-of-threshold
+    inputs are unchanged.
 
 ## Invariants & protected boundaries
 

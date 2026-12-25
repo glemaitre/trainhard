@@ -128,7 +128,9 @@ fixes that: pick the word these tables give you, and never use a bare
   `per_kg=true`. FTP and MAP fits use the selected unit; CP W′ is J or J/kg
   respectively. The UI stores one shared W/W/kg choice in localStorage; views
   read it and pass `perKg` with the current body weight to threshold and
-  planning displays. Profile charts consume the API's per-kg aggregates directly, while the
+  planning displays. Absolute-watt editors store the unrounded W/kg × weight
+  product; only the W presentation rounds. Profile charts consume the API's
+  per-kg aggregates directly, while the
   threshold editor keeps separate watt responses for saving. Ride summaries,
   laps, and *This ride* charts instead divide by the `weight_kg` on the workout
   detail; ride comparison curves use the API's per-kg aggregates.

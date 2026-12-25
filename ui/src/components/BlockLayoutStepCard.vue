@@ -259,6 +259,8 @@ function onGripKey(event: KeyboardEvent) {
           </span>
           <PowerTargetFields
             :model-value="step.power"
+            :per-kg="perKg"
+            :weight-kg="weightKg"
             @update:model-value="(power) => emit('patch', { power })"
           />
         </div>
