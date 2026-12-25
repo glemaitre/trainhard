@@ -8,6 +8,7 @@ function workout(overrides: Partial<WorkoutDetail> = {}): WorkoutDetail {
     athlete_id: "a1",
     athlete_name: null,
     workout_day: "2026-03-12",
+    weight_kg: null,
     title: null,
     description: null,
     sport: "cycling",

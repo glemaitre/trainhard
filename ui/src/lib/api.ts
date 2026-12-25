@@ -619,6 +619,7 @@ export interface WorkoutDetail {
   athlete_id: string;
   athlete_name: string | null;
   workout_day: string | null;
+  weight_kg: number | null;
   title: string | null;
   description: string | null;
   sport: string | null;

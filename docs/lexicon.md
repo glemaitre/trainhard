@@ -129,7 +129,8 @@ fixes that: pick the word these tables give you, and never use a bare
   respectively. The UI stores one shared W/W/kg choice in localStorage; views
   read it and pass `perKg` with the current body weight to threshold displays.
   Profile charts consume the API's per-kg aggregates directly, while the
-  threshold editor keeps separate watt responses for saving.
+  threshold editor keeps separate watt responses for saving. Ride summaries
+  and laps instead divide by the `weight_kg` on the workout detail.
 - **outlier fence**: a Tukey fence per duration over the athlete's ride history.
   When `exclude_outliers=true` (the default), `outlier_rides` flags a ride whose
   peak is strictly above the fence for its duration and the hub drops that ride

@@ -38,6 +38,7 @@ function completedRide(overrides: Partial<WorkoutDetail> = {}): WorkoutDetail {
     athlete_id: "a1",
     athlete_name: "Ada",
     workout_day: "2026-08-23",
+    weight_kg: 50,
     title: "Sweet spot",
     description: "What happened on the bike.",
     sport: "cycling",

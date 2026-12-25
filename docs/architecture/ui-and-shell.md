@@ -79,6 +79,10 @@ presentation, chart series, and route guards — no domain logic beyond that.
     curves and FTP/MAP charts with `per_kg` when selected. It keeps separate
     watt FTP/MAP responses for the threshold editor, so display conversion
     never turns an aggregate back into watts for saving.
+12. **Ride power uses ride-day weight.** `WorkoutView` reads `weight_kg` from
+    the workout detail and passes it with the shared unit to overview and lap
+    components. A missing ride weight keeps those displays in watts and
+    disables the ride's W/kg toggle.
 
 ## Invariants & protected boundaries
 
