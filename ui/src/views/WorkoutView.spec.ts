@@ -1381,6 +1381,8 @@ describe("WorkoutView", () => {
     expect(api.ridePowerCurve).not.toHaveBeenCalled();
     expect(api.athletePowerCurve).not.toHaveBeenCalled();
     expect(api.athleteHrCurve).not.toHaveBeenCalled();
+    await clickPowerView(wrapper, "Mean max");
+    expect(card(wrapper, "Power").text()).toContain("Loading power curves…");
 
     arrive(track);
     await flushPromises();
