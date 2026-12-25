@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import UTC, date, datetime
 from typing import Literal, TypedDict, cast
 
@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from trainhard_hub.infrastructure.database.models import Athlete, AthleteThresholdEvent
 
-ThresholdMetric = Literal["ftp", "map", "hr_max"]
+ThresholdMetric = Literal["ftp", "map", "hr_max", "weight_kg"]
 
 
 class ThresholdUpdate(TypedDict, total=False):
@@ -24,6 +24,7 @@ _CACHE_FIELDS: dict[ThresholdMetric, tuple[str, str]] = {
     "ftp": ("ftp_watts", "ftp_source"),
     "map": ("map_watts", "map_source"),
     "hr_max": ("hr_max_bpm", "hr_source"),
+    "weight_kg": ("weight_kg", "weight_source"),
 }
 
 
@@ -62,6 +63,39 @@ def threshold_event_effective_on(
         )
         .limit(1)
     )
+
+
+def weights_on(
+    session: Session,
+    athlete_id: uuid.UUID,
+    days: Iterable[date],
+) -> dict[date, float | None]:
+    """Resolve body weight for each day with one threshold-event query."""
+    requested_days = set(days)
+    if not requested_days:
+        return {}
+    events = list(
+        session.scalars(
+            select(AthleteThresholdEvent)
+            .where(
+                AthleteThresholdEvent.athlete_id == athlete_id,
+                AthleteThresholdEvent.metric == "weight_kg",
+            )
+            .order_by(AthleteThresholdEvent.effective_on, AthleteThresholdEvent.id)
+        ).all()
+    )
+    if not events:
+        return {day: None for day in requested_days}
+
+    resolved: dict[date, float | None] = {}
+    event_index = 0
+    current = events[0]
+    for day in sorted(requested_days):
+        while event_index < len(events) and events[event_index].effective_on <= day:
+            current = events[event_index]
+            event_index += 1
+        resolved[day] = current.value
+    return resolved
 
 
 def recompute_threshold_cache(

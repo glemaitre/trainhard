@@ -38,6 +38,11 @@ date-effective resolution still duplicated everywhere); versioned athlete rows
 
 ## Consequences
 
+- Body weight joins the same history as metric `weight_kg`, cached in
+  `Athlete.weight_kg` / `weight_source`. `weights_on` resolves many ride days
+  with one query so per-kg analytics never look up weight once per ride.
+- Per-kg power analytics keep outlier fences in watts, then divide each retained
+  ride by its own day's weight before aggregation and FTP/MAP fitting.
 - Every writer must go through `upsert_threshold_events`; writing the cached
   column directly desynchronises it from the history.
 - Threshold lookups need a date, so callers hold the ride's or plan's date, not
@@ -46,4 +51,4 @@ date-effective resolution still duplicated everywhere); versioned athlete rows
 - This is a dated record, not an audit log: a value can be corrected or removed,
   so an edit rewrites that date rather than appending a superseding entry. The
   rejected alternative — an immutable log with a separate current pointer — was
-  more machinery than a three-number history needs.
+  more machinery than a four-number history needs.

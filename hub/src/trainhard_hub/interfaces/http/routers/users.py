@@ -122,6 +122,8 @@ def _athlete_detail_out(session: Session, row: Athlete) -> AthleteDetailOut:
         map_source=row.map_source,
         hr_max_bpm=row.hr_max_bpm,
         hr_source=row.hr_source,
+        weight_kg=row.weight_kg,
+        weight_source=row.weight_source,
         thresholds_updated_at=row.thresholds_updated_at,
     )
 
