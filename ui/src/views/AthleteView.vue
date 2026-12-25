@@ -1365,6 +1365,8 @@ async function onSelect(key: string) {
       <WorkspaceStatsPane
         :map-watts="athlete.map_watts"
         :ftp-watts="athlete.ftp_watts"
+        :per-kg="powerPerKg"
+        :weight-kg="athlete.weight_kg"
         :hr-max-bpm="athlete.hr_max_bpm"
         :ctl="glancePmc?.ctl ?? null"
         :atl="glancePmc?.atl ?? null"

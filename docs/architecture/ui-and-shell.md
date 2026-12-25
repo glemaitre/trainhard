@@ -72,30 +72,23 @@ presentation, chart series, and route guards — no domain logic beyond that.
    weight threshold events; `ProfileWeightCard` only filters the selected time
    window, draws the step chart, and emits save, paging, and delete events.
 10. **Power units stay in the views.** `usePowerUnit` persists one W/W/kg choice
-    in localStorage. Views resolve it against the relevant weight and pass
-    `perKg` and weight props to dumb components; profile threshold pills and
-    zones use the athlete's current weight.
+    in localStorage. Views enable `perKg` only with a positive weight. `fmtPower`
+    formats values already in the selected unit, while `fmtPowerWithWeight`
+    converts raw watts. Unit changes clear profile data; returning to Profile
+    reloads it instead of fetching while Planning is visible.
 11. **Profile aggregates keep their API units.** `AthleteView` requests power
-    curves and FTP/MAP charts with `per_kg` when selected. It keeps separate
-    watt FTP/MAP responses for the threshold editor, so display conversion
-    never turns an aggregate back into watts for saving.
-12. **Ride power uses ride-day weight.** `WorkoutView` reads `weight_kg` from
-    the workout detail and passes it with the shared unit to overview, lap, and
-    raw-chart components. A missing ride weight keeps those displays in watts
-    and disables the ride's W/kg toggle.
-13. **Ride comparisons keep their API units.** Mean-max formats only *This
-    ride* with the ride-day weight; comparison curves are refetched with
-    `per_kg=true` on a unit change. Zone-time assignment stays in watts while
-    its labels are scaled, preserving range selection and zone membership.
-14. **Planning formats targets without editing them.** Planning views pass the
-    current weight and shared unit through block-layout display props. Stored
-    targets and notes stay unchanged on a unit toggle. Embedded planned
-    workouts receive weight from their host rather than refetching key stats.
-15. **Power-target editors preserve fractional watts.** Absolute inputs multiply
-    typed W/kg by the relevant weight without whole-watt rounding; W displays
-    round only for presentation. Two-digit formatting preserves the typed
-    display, unit switches emit no model update, and percent-of-threshold
-    inputs are unchanged.
+    curves and FTP/MAP charts with `per_kg` when selected and drops stale replies.
+    Separate watt responses feed the threshold editor. Pills, zones, and history
+    use current weight.
+12. **Ride power uses ride-day weight.** Overview, laps, raw charts, and *This
+    ride* use the workout detail's `weight_kg`; missing weight keeps W. Only power
+    comparisons refetch on a unit change, with stale-reply protection. Zone-time
+    assignment stays in watts while labels are scaled.
+13. **Planning and summaries preserve stored values.** Planning targets use
+    current weight, and editors preserve fractional watts without emitting on a
+    unit-only toggle. Embedded details receive weight from their host. Workspace
+    summaries use current weight; completed-ride statistics use the completed
+    workout's weight. `fmtWatts` remains only as the W branch of the formatter.
 
 ## Invariants & protected boundaries
 

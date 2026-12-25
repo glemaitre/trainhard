@@ -769,6 +769,19 @@ describe("WorkoutView", () => {
     ]);
   });
 
+  it("uses current weight for workspace stats instead of ride-day weight", async () => {
+    vi.mocked(api.athlete).mockResolvedValue({ ...athleteWithZones(), map_watts: 320 });
+    usePowerUnit().perKg.value = true;
+    const { wrapper } = await mountWorkout();
+
+    const stats = wrapper.getComponent(WorkspaceStatsPane);
+    expect(stats.props("perKg")).toBe(true);
+    expect(stats.props("weightKg")).toBe(72.4);
+    expect(stats.text()).toContain("4.42 W/kg");
+    expect(stats.text()).toContain("3.45 W/kg");
+    expect(stats.text()).not.toContain("6.40 W/kg");
+  });
+
   it("dates the key stats from the thresholds in force today", async () => {
     vi.mocked(api.athlete).mockResolvedValue(athleteWithZones());
     vi.mocked(api.effectiveThresholds).mockResolvedValue({
