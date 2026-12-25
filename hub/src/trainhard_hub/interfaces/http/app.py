@@ -81,7 +81,6 @@ async def _lifespan(api: FastAPI) -> AsyncIterator[None]:
     else:
         check_schema_revision()
     get_engine()
-    api.state.sync_registry = sync_router.SyncRegistry()
     await asyncio.to_thread(interrupt_running_syncs)
     try:
         yield

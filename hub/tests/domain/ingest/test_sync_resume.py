@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
@@ -8,6 +9,7 @@ from typing import Any
 import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
+from tests.infrastructure.fakes import TP_ATHLETE
 from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.ingest import sync as ingest_sync
 from trainhard_hub.domain.ingest.sync import SyncProgress, sync_athlete_window
@@ -25,7 +27,7 @@ END = date(2026, 8, 5)
 def _reset_tp_workspace(engine: Engine) -> None:
     _ = engine
     with session_scope() as session:
-        session.execute(text("DELETE FROM athletes WHERE tp_athlete_id = 4242"))
+        session.execute(text("DELETE FROM athletes WHERE tp_athlete_id IN (4242, 4243)"))
 
 
 def _link_workspace(user: dict[str, str]) -> uuid.UUID:
@@ -71,9 +73,7 @@ def _configure_workouts(fake_tp: type, count: int) -> None:
     ]
     fake_tp.details = {
         workout_id: {
-            "workoutDeviceFileInfos": [
-                {"fileId": f"file-{index}", "fileName": f"ride-{index}.gpx"}
-            ]
+            "workoutDeviceFileInfos": [{"fileId": f"file-{index}", "fileName": f"ride-{index}.gpx"}]
         }
         for index, workout_id in enumerate(WORKOUT_IDS[:count])
     }
@@ -108,23 +108,24 @@ def _stored_workout_ids() -> list[int]:
 
 def _ride_count() -> int:
     with session_scope() as session:
-        return session.scalar(
-            select(func.count())
-            .select_from(Ride)
-            .join(Workout, Workout.workout_id == Ride.workout_id)
-            .where(Workout.workout_id.in_(WORKOUT_IDS))
-        ) or 0
+        return (
+            session.scalar(
+                select(func.count())
+                .select_from(Ride)
+                .join(Workout, Workout.workout_id == Ride.workout_id)
+                .where(Workout.workout_id.in_(WORKOUT_IDS))
+            )
+            or 0
+        )
 
 
 def test_interrupted_sync_commits_workouts_and_resume_downloads_only_remaining(
     registered_user: dict[str, str],
     fake_tp: type,
     test_config: Settings,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     workspace_id = _link_workspace(registered_user)
     _configure_workouts(fake_tp, 5)
-    monkeypatch.setattr(ingest_sync, "SYNC_CONCURRENCY", 1)
     two_committed = asyncio.Event()
 
     async def on_progress(event: SyncProgress) -> None:
@@ -169,11 +170,9 @@ def test_resume_matches_workouts_committed_by_interrupted_sync(
     registered_user: dict[str, str],
     fake_tp: type,
     test_config: Settings,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     workspace_id = _link_workspace(registered_user)
     _configure_workouts(fake_tp, 2)
-    monkeypatch.setattr(ingest_sync, "SYNC_CONCURRENCY", 1)
     with session_scope() as session:
         plan = PlannedWorkout(
             athlete_id=workspace_id,
@@ -239,8 +238,7 @@ def test_permanently_failing_file_is_counted_and_retried_by_next_sync(
     assert events[-1].kind == "done"
     assert events[-1].failed == 1
     assert any(
-        event.kind == "item" and "permanent download failure" in event.message
-        for event in events
+        event.kind == "item" and "permanent download failure" in event.message for event in events
     )
     assert _stored_workout_ids() == [WORKOUT_IDS[0], WORKOUT_IDS[2]]
     assert _ride_count() == 2
@@ -258,11 +256,9 @@ def test_auth_error_stops_sync_and_preserves_earlier_commits(
     registered_user: dict[str, str],
     fake_tp: type,
     test_config: Settings,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     workspace_id = _link_workspace(registered_user)
     _configure_workouts(fake_tp, 2)
-    monkeypatch.setattr(ingest_sync, "SYNC_CONCURRENCY", 1)
     message = "Cookie rejected. Paste a fresh Production_tpAuth value."
     fake_tp.files["file-1"] = TPAuthError(message)
 
@@ -271,79 +267,6 @@ def test_auth_error_stops_sync_and_preserves_earlier_commits(
 
     assert _stored_workout_ids() == WORKOUT_IDS[:1]
     assert _ride_count() == 1
-
-
-def test_downloads_run_in_parallel_up_to_fixed_limit(
-    registered_user: dict[str, str],
-    fake_tp: type,
-    test_config: Settings,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    workspace_id = _link_workspace(registered_user)
-    _configure_workouts(fake_tp, 5)
-
-    async def run() -> int:
-        active = 0
-        maximum = 0
-        details_started = 0
-        four_downloads = asyncio.Event()
-        serial_detail_batch = asyncio.Event()
-        release = asyncio.Event()
-        original_details = fake_tp.get_workout_details
-
-        async def details(
-            self: Any, athlete_id: int, workout_id: int
-        ) -> dict[str, Any] | None:
-            nonlocal details_started
-            details_started += 1
-            if details_started > ingest_sync.SYNC_CONCURRENCY:
-                serial_detail_batch.set()
-            return await original_details(self, athlete_id, workout_id)
-
-        async def download(
-            self: Any, athlete_id: int, workout_id: int, file_id: str | int
-        ) -> tuple[bytes, str | None, str | None]:
-            nonlocal active, maximum
-            _ = athlete_id, workout_id
-            self.downloads.append(str(file_id))
-            active += 1
-            maximum = max(maximum, active)
-            if active == ingest_sync.SYNC_CONCURRENCY:
-                four_downloads.set()
-            try:
-                await release.wait()
-                return fake_tp.files[str(file_id)], "application/gpx+xml", None
-            finally:
-                active -= 1
-
-        monkeypatch.setattr(fake_tp, "get_workout_details", details)
-        monkeypatch.setattr(fake_tp, "download_workout_file", download)
-        task = asyncio.create_task(
-            sync_athlete_window(
-                cookie="fake-cookie",
-                athlete_id=None,
-                athlete_name=None,
-                start=START,
-                end=END,
-                settings=test_config,
-                workspace_id=workspace_id,
-            )
-        )
-        waiters = [
-            asyncio.create_task(four_downloads.wait()),
-            asyncio.create_task(serial_detail_batch.wait()),
-        ]
-        await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
-        release.set()
-        await task
-        for waiter in waiters:
-            waiter.cancel()
-        await asyncio.gather(*waiters, return_exceptions=True)
-        return maximum
-
-    maximum = asyncio.run(run())
-    assert maximum == ingest_sync.SYNC_CONCURRENCY
-    assert maximum <= 4
 
 
 def test_domain_guard_rejects_concurrent_cli_sync(
@@ -403,3 +326,70 @@ def test_domain_guard_rejects_concurrent_cli_sync(
 
     asyncio.run(run())
     assert _stored_workout_ids() == WORKOUT_IDS[:1]
+
+
+def test_all_skips_locked_workspace_and_continues(
+    registered_user: dict[str, str],
+    fake_tp: type,
+    test_config: Settings,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    first_workspace_id = _link_workspace(registered_user)
+    second_workspace_id = uuid.uuid4()
+    with session_scope() as session:
+        session.execute(text("DELETE FROM athletes WHERE tp_athlete_id = 4243"))
+        session.add(
+            Athlete(
+                id=second_workspace_id,
+                tp_athlete_id=4243,
+                first_name="Second",
+                last_name="Athlete",
+            )
+        )
+
+    async def list_athletes(self: Any) -> list[dict[str, Any]]:
+        _ = self
+        return [
+            dict(TP_ATHLETE),
+            {**TP_ATHLETE, "athleteId": 4243, "firstName": "Second"},
+        ]
+
+    async def get_workouts(
+        self: Any, athlete_id: int, start: str, end: str
+    ) -> list[dict[str, Any]]:
+        _ = self, start, end
+        assert athlete_id == 4243
+        return [
+            {
+                "workoutId": WORKOUT_IDS[0],
+                "title": "Second workout",
+                "workoutDay": START.isoformat(),
+            }
+        ]
+
+    monkeypatch.setattr(fake_tp, "list_athletes", list_athletes)
+    monkeypatch.setattr(fake_tp, "get_workouts", get_workouts)
+    fake_tp.details = {}
+
+    async def run() -> dict[str, int]:
+        async with ingest_sync._workspace_sync_guard(first_workspace_id):
+            return await sync_athlete_window(
+                cookie="fake-cookie",
+                athlete_id=None,
+                athlete_name=None,
+                start=START,
+                end=END,
+                settings=test_config,
+            )
+
+    with caplog.at_level(logging.WARNING, logger="trainhard_hub.domain.ingest.sync"):
+        stats = asyncio.run(asyncio.wait_for(run(), 10))
+
+    assert stats["skipped"] == 1
+    assert stats["athletes"] == 1
+    assert "already running" in caplog.text
+    with session_scope() as session:
+        workout = session.get(Workout, WORKOUT_IDS[0])
+        assert workout is not None
+        assert workout.athlete_id == second_workspace_id

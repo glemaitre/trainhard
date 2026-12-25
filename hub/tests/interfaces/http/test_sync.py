@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from trainhard_hub.domain.ingest import sync as ingest_sync
-from trainhard_hub.infrastructure.database.models import Workout
+from trainhard_hub.infrastructure.database.models import Athlete, Sync, Workout
 from trainhard_hub.infrastructure.database.session import session_scope
 from trainhard_hub.interfaces.http.app import create_app
 
@@ -238,6 +238,51 @@ def test_sync_reports_plan_match_ambiguities(
     assert len(day["workouts"]) == 1
     assert day["workouts"][0]["id"] == TP_WORKOUT_ID
 
+    streamed_again = client.post(
+        f"/api/athletes/{athlete_id}/sync/stream",
+        headers=_headers(registered_user),
+    )
+    done_again = next(
+        event for event in _sse_events(streamed_again.text) if event["kind"] == "done"
+    )
+    assert not done_again["ambiguities"]
+
+
+def test_resync_does_not_relink_an_unlinked_plan(
+    client: TestClient, registered_user: dict[str, str], fake_tp: type
+) -> None:
+    _ = fake_tp
+    athlete_id = _import_workspace(client, registered_user)
+    templates = client.get("/api/workout-templates", headers=_headers(registered_user))
+    created = client.post(
+        f"/api/athletes/{athlete_id}/planned-workouts",
+        headers=_headers(registered_user),
+        json={"template_id": templates.json()[0]["template_id"], "planned_day": TP_WORKOUT_DAY},
+    )
+    assert created.status_code == 200, created.text
+    plan_id = created.json()["id"]
+
+    first = client.post(f"/api/athletes/{athlete_id}/sync", headers=_headers(registered_user))
+    assert first.status_code == 200, first.text
+    linked = client.get(
+        f"/api/athletes/{athlete_id}/planned-workouts/{plan_id}",
+        headers=_headers(registered_user),
+    )
+    assert linked.json()["completed_workout_id"] == TP_WORKOUT_ID
+
+    unlinked = client.delete(
+        f"/api/athletes/{athlete_id}/planned-workouts/{plan_id}/link",
+        headers=_headers(registered_user),
+    )
+    assert unlinked.status_code == 200, unlinked.text
+    second = client.post(f"/api/athletes/{athlete_id}/sync", headers=_headers(registered_user))
+    assert second.status_code == 200, second.text
+    after = client.get(
+        f"/api/athletes/{athlete_id}/planned-workouts/{plan_id}",
+        headers=_headers(registered_user),
+    )
+    assert after.json()["completed_workout_id"] is None
+
 
 def test_import_unknown_tp_athlete_is_404(
     client: TestClient, registered_user: dict[str, str], fake_tp: type
@@ -361,10 +406,7 @@ def test_concurrent_sync_returns_409_without_duplicate_workouts(
     monkeypatch.setattr(fake_tp, "get_workout_details", slow_details)
 
     async def run() -> None:
-        from trainhard_hub.interfaces.http.routers.sync import SyncRegistry
-
         app = create_app()
-        app.state.sync_registry = SyncRegistry()
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver"
         ) as async_client:
@@ -430,17 +472,20 @@ def test_running_sync_status_can_be_rejoined_and_restart_marks_interrupted(
         release.set()
         assert syncing.result(timeout=10).status_code == 200
 
-    from trainhard_hub.domain.ingest.sync_state import start_sync
+    from trainhard_hub.domain.ingest.sync_state import start_sync, update_sync_progress
 
-    run_id = start_sync(workspace_id)
+    sync_id = start_sync(workspace_id)
+    update_sync_progress(sync_id, message="2 / 5 workouts", current=2, total=5)
     client.close()
     with TestClient(create_app()) as restarted:
         status = restarted.get(
             f"/api/athletes/{workspace_id}/sync/status", headers=_headers(registered_user)
         )
         assert status.status_code == 200
-        assert status.json()["run_id"] == str(run_id)
+        assert status.json()["sync_id"] == str(sync_id)
         assert status.json()["status"] == "interrupted"
+        assert status.json()["current"] == 2
+        assert status.json()["total"] == 5
         assert "stopped" in status.json()["message"]
 
 
@@ -465,10 +510,7 @@ def test_api_answers_while_fit_parse_is_blocked(
     monkeypatch.setattr(ingest_sync, "parse_activity_from_bytes", slow_parse)
 
     async def run() -> None:
-        from trainhard_hub.interfaces.http.routers.sync import SyncRegistry
-
         app = create_app()
-        app.state.sync_registry = SyncRegistry()
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver"
         ) as async_client:
@@ -489,5 +531,44 @@ def test_api_answers_while_fit_parse_is_blocked(
             synced = await syncing
             assert synced.status_code == 200, synced.text
 
-    asyncio.run(run())
+    asyncio.run(asyncio.wait_for(run(), 10))
     assert _workout_count(workspace_id) == 1
+
+
+def test_sync_validation_400_does_not_write_status(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    workspace_id = uuid.UUID(registered_user["owned_athlete_id"])
+    response = client.post(f"/api/athletes/{workspace_id}/sync", headers=_headers(registered_user))
+    assert response.status_code == 400, response.text
+    with session_scope() as session:
+        count = session.scalar(
+            select(func.count()).select_from(Sync).where(Sync.athlete_id == workspace_id)
+        )
+        assert count == 0
+    status = client.get(
+        f"/api/athletes/{workspace_id}/sync/status", headers=_headers(registered_user)
+    )
+    assert status.json()["status"] == "idle"
+
+
+def test_sync_validation_503_does_not_write_status(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    workspace_id = uuid.UUID(registered_user["owned_athlete_id"])
+    with session_scope() as session:
+        athlete = session.get(Athlete, workspace_id)
+        assert athlete is not None
+        athlete.tp_athlete_id = TP_ATHLETE_ID
+
+    response = client.post(f"/api/athletes/{workspace_id}/sync", headers=_headers(registered_user))
+    assert response.status_code == 503, response.text
+    with session_scope() as session:
+        count = session.scalar(
+            select(func.count()).select_from(Sync).where(Sync.athlete_id == workspace_id)
+        )
+        assert count == 0
+    status = client.get(
+        f"/api/athletes/{workspace_id}/sync/status", headers=_headers(registered_user)
+    )
+    assert status.json()["status"] == "idle"

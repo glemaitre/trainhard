@@ -58,16 +58,16 @@ are folded into the affected map and then deleted once implemented. See
    or the UI's sync action, which streams the same progress events over SSE.
 2. The coach's encrypted `Production_tpAuth` cookie is exchanged at
    `GET /users/v3/token` for a short-lived Bearer token.
-3. Workouts in the window are listed and processed by four workers. Details and
-   downloads share the concurrency limit and the concurrency-safe request throttle.
-4. Every missing FIT/GPX file is downloaded with bounded buffering, parsed in a
-   worker thread, and written through `get_fit_storage()` (S3 in local development,
-   otherwise the `db` code default). Each workout commits its stub, files, rides,
-   laps, curves, and intervals in one transaction, so a later sync resumes from
-   committed work.
-5. Same-day 1:1 plan links happen once at the end using workout ids read from the
-   database, including commits from an interrupted sync; ambiguous days are reported
-   instead of guessed.
+3. Workouts, details, and missing files are processed serially under the request
+   throttle and per-workout advisory lock.
+4. Every missing FIT/GPX file is downloaded, then parsing, storage, and SQL run off
+   the event loop through `get_fit_storage()` (S3 in local development, otherwise
+   the `db` code default). Each workout commits in one short transaction, so a later
+   sync resumes from committed work. A downloaded file that does not parse is kept
+   without a ride; only a failed download makes the workout absent.
+5. Same-day 1:1 plan links happen once at the end using pending workout ids read from
+   the database, including commits from an interrupted sync. Flags clear in the same
+   transaction, so later syncs do not relink user-unlinked plans or repeat ambiguities.
 6. Workspaces linked to Polar then ingest sleep, Nightly Recharge, and daily
    activity into `athlete_recovery_days`.
 7. The UI reads summary rows for lists and re-parses the stored blob on demand for
@@ -266,8 +266,8 @@ weekly and, when updates exist, opens one grouped pull request, which the user m
 - **API sync coordination is single-process.** The in-memory registry rejoins SSE
   clients and owns browser-independent sync tasks in one API process. Postgres
   advisory locks also exclude the CLI, but running several API replicas is unsupported.
-  Durable `sync_runs` rows mark syncs interrupted at startup so the UI does not show
-  them as finished.
+  Durable `syncs` rows store status and progress and mark syncs interrupted at
+  startup so the UI does not show them as finished.
 - **Network integrations are only proven against fakes.** No test touches the real
   TP or Polar API, so an upstream payload change is first noticed by a user.
   `pytest.mark.keycloak` covers the local OIDC stack only.

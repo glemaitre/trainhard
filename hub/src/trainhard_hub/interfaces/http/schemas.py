@@ -662,7 +662,7 @@ class SyncProgressEvent(BaseModel):
 
 
 class SyncStatusOut(BaseModel):
-    run_id: uuid.UUID | None = None
+    sync_id: uuid.UUID | None = None
     status: Literal["idle", "running", "done", "error", "interrupted"]
     message: str
     integration: str | None = None

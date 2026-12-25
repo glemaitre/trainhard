@@ -775,7 +775,7 @@ export interface SyncProgressEvent {
 }
 
 export interface SyncStatus {
-  run_id?: string | null;
+  sync_id?: string | null;
   status: "idle" | "running" | "done" | "error" | "interrupted";
   message: string;
   integration?: string | null;

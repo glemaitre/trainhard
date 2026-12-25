@@ -97,7 +97,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    it returns 200.
 3. **Schema:** 20 tables in `models.py`, grouped as identity (`users`,
    `user_api_keys`, `auth_oauth_states`), workspace (`athletes`, `coach_athletes`,
-   `invitations`, `polar_oauth_states`, `sync_runs`), activity (`workouts`, `workout_files`,
+   `invitations`, `polar_oauth_states`, `syncs`), activity (`workouts`, `workout_files`,
    `rides`, `ride_laps`, `ride_detected_laps`), curves (`ride_power_curve`,
    `ride_hr_curve`), planning (`workout_session_templates`, `planned_workouts`,
    `saved_routes`), thresholds (`athlete_threshold_events`), recovery
@@ -108,9 +108,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    rolls back on exception, and always closes. The engine is a lazily built
    singleton with `expire_on_commit=False`. Route handlers take the session from
    `Depends(get_session)` and commit before starting a long sync or stream. Sync
-   workers open their own sessions in worker threads; a database lock keeps writes
-   serial and each workout commits independently. `sync_runs` stores API sync status
-   so startup can mark abandoned rows `interrupted`.
+   work opens its own sessions in worker threads and commits each workout independently.
+   `syncs` stores API sync status and progress so startup can mark abandoned rows
+   `interrupted` without losing the last reported counters.
 5. **Workout-file bytes go through one storage seam.** `get_fit_storage()`
    returns `ConfiguredFitFileStorage`: `get`/`exists`/`delete` pick the backend
    from the row's `storage_backend` (`s3` → `S3FitFileStorage`, `db`/`file` →

@@ -69,6 +69,7 @@ import { clearCrumb, setCrumb, workspaceCrumbSelects } from "../composables/useB
 import { getViewMode, resolveViewMode, currentUser, viewMode, patchRoles } from "../lib/auth";
 import type { ActivityDescriptor } from "../lib/activity";
 import ActivityDetailDrawer from "./activities/ActivityDetailDrawer.vue";
+import { syncStreamFailure } from "./syncStream";
 
 const props = defineProps<{ athleteId: string }>();
 
@@ -856,13 +857,22 @@ async function syncActivities() {
   syncLogCurrent.value = 0;
   syncLogTotal.value = 0;
   syncLogMessage.value = "";
+  let sawDone = false;
+  let sawError = false;
   try {
     await api.syncAthleteStream(props.athleteId, (event) => {
       applySyncProgress(event);
+      if (event.kind === "done") sawDone = true;
       if (event.kind === "error") {
+        sawError = true;
         syncError.value = event.message;
       }
     });
+    const streamFailure = syncStreamFailure(sawDone, sawError);
+    if (streamFailure) {
+      syncError.value = streamFailure;
+      return;
+    }
     if (syncError.value) return;
     await load();
     syncLogCloseTimer = setTimeout(() => {

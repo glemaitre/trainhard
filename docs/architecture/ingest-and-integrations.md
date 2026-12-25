@@ -7,24 +7,24 @@ break without warning, and are kept behind one client class each.
 ## Owns
 
 - **`infrastructure/trainingpeaks/client.py`:** `TPClient` (async, `TPAPIError` /
-  `TPAuthError`), the token cache, concurrency-safe request throttle, bounded
-  download retries, and the high-level helpers `get_user`, `list_athletes`,
-  `get_workouts`, `get_workout_details`, `get_athlete_settings`,
-  `download_workout_file`. `TP_API_BASE`, `MIN_REQUEST_INTERVAL`,
-  `TOKEN_REFRESH_BUFFER_S`, and `DOWNLOAD_MAX_ATTEMPTS` live here.
+  `TPAuthError`), the token cache, serial request throttle, bounded download
+  retries, and the high-level helpers `get_user`, `list_athletes`, `get_workouts`,
+  `get_workout_details`, `get_athlete_settings`, `download_workout_file`.
+  `TP_API_BASE`, `MIN_REQUEST_INTERVAL`, `TOKEN_REFRESH_BUFFER_S`,
+  `DOWNLOAD_MAX_ATTEMPTS`, and `RETRY_AFTER_CAP_S` live here.
 - **`infrastructure/polar/client.py`:** `PolarClient` (AccessLink v3),
   `PolarToken`, `authorization_url`, `exchange_authorization_code`,
   `register_user` / `deregister_user`, `list_sleep`, `list_nightly_recharge`,
   `list_activities`.
 - **`domain/ingest/sync.py`:** `sync_athlete_window`, the `SyncProgress` event
-  shape and `OnProgress` callback, the workspace advisory lock, four-worker
-  download pipeline, `upsert_athlete`, `_ensure_workout_stub`,
-  `sync_workout_files`, `store_activity_file` (one file → `WorkoutFile` row,
-  stored bytes, parsed ride with laps/curves/intervals, workout metrics),
-  `store_parsed_ride`, `backfill_power_curves`, `backfill_hr_curves`, and
-  `SYNC_CONCURRENCY`.
-- **`domain/ingest/sync_state.py`:** durable `SyncRun` status creation, completion,
-  latest-status lookup, and marking running rows interrupted at API startup.
+  shape and `OnProgress` callback, the workspace advisory lock, serial workout
+  pipeline, `upsert_athlete`, `_ensure_workout_stub`, `store_activity_file` (one
+  file → `WorkoutFile` row, stored bytes, optional parsed ride with laps/curves/
+  intervals and workout metrics), `store_parsed_ride`, `backfill_power_curves`,
+  and `backfill_hr_curves`.
+- **`domain/ingest/sync_state.py`:** durable `Sync` status and progress creation,
+  updates, completion, latest-status lookup, and marking active rows interrupted
+  at API startup.
 - **`domain/ingest/polar_sync.py`:** `sync_polar_athlete`, `apply_sleep` /
   `apply_recharge` / `apply_activity`, `iso_duration_seconds`, `_activity_windows`.
 - **`interfaces/http/routers/{sync,polar}.py`:** `POST /api/athletes/{id}/sync`,
@@ -42,43 +42,44 @@ break without warning, and are kept behind one client class each.
    ([ADR 0004](../adr/2026-12-21-trainingpeaks-cookie-to-bearer-auth.md)). A `401`
    clears the cache and retries exactly once; a `401` on the exchange itself raises
    `TPAuthError` asking for a fresh cookie.
-2. **Throttle and download retries.** A lock around `_throttle` spaces every request
-   start at least `MIN_REQUEST_INTERVAL` (150 ms) apart, including concurrent calls.
-   Details and downloads share a four-slot semaphore in the sync pipeline. A download
-   gets at most four attempts; `429`, `5xx`, and transport failures are retried with
-   exponential backoff, `Retry-After` takes precedence, and every retry is logged.
-   JSON/detail calls retain only the single `401` retry.
-3. **Resumable sync pipeline.** `sync_athlete_window` resolves targets and holds a
-   Postgres advisory lock per workspace, covering both API and CLI syncs. Four
-   workers fetch details and missing files. Each worker holds at most one downloaded
-   byte buffer; multi-file workouts spool to a temporary directory. FIT parsing and
-   storage calls run in worker threads. A database lock serializes writes, and each
-   workout commits in one short transaction containing its stub, files, rides, laps,
-   curves, and intervals. Parsing finishes before storage starts, keeping the S3
-   upload-to-commit gap short. Cancellation waits for an active worker-thread commit
-   before releasing its lock or temporary files.
+2. **Throttle and download retries.** Serial requests stay at least
+   `MIN_REQUEST_INTERVAL` (150 ms) apart. A download gets at most four attempts;
+   `429`, `5xx`, and transport failures are retried with exponential backoff.
+   `Retry-After` takes precedence and is capped at 60 seconds, and every retry and
+   its actual delay are logged. JSON/detail calls retain only the single `401` retry.
+3. **Resumable serial pipeline.** `sync_athlete_window` resolves targets and holds a
+   Postgres advisory lock per workspace, covering API and CLI syncs. Workouts,
+   details, and files are processed serially. Downloaded bytes for the current
+   workout stay in memory until one short transaction commits its stub, files,
+   rides, laps, curves, and intervals. Parsing, storage, and SQL run through
+   `asyncio.to_thread`; cancellation waits for an active thread before releasing
+   the advisory lock. Each active workspace sync pins one pooled connection for
+   its `AUTOCOMMIT` advisory lock, acquired and released off the event loop;
+   workout and progress transactions use additional short-lived connections.
 4. **Idempotency and failure handling.** Files are matched on `(workout_id, file_id)`
    plus `storage.exists`, so committed work is skipped and content-addressed S3
-   retries do not duplicate objects. A workout that still cannot download, parse, or
-   derive a file is rolled back, reported in its `item` event and in `done.failed`;
-   other workouts continue and the next sync retries it. `TPAuthError` and database
-   errors still abort the sync and preserve earlier commits. Direct callers of
-   `store_activity_file` retain its existing parse/derivation savepoint behavior.
+   retries do not duplicate objects. A download that still fails rolls back its
+   workout, is reported in `item` and `done.failed`, and is retried by the next sync.
+   A file that downloads but fails to parse or derive is logged and stored without
+   a ride; the workout and its other files commit. `TPAuthError`, storage errors,
+   and database errors abort the sync and preserve earlier commits.
    `_copy_ride_metrics_to_workout` only fills `tss_actual` (if null), `avg_hr` (if
    null), and `max_hr` (if higher).
 5. **Browser-independent progress.** `SyncProgress` events (`start`, `listed`, `item`,
-   `done`, `error`) still drive CLI and SSE output; `done` carries failure count and
-   plan-matching ambiguities. The API starts each sync in its process-owned
-   `SyncRegistry`, not in the response. SSE clients subscribe to replayable event
-   history; disconnecting removes only that subscriber. A second stream joins the
-   active sync, while a second non-stream request gets `409`. `sync_runs` persists
-   status: the UI reads it on mount, rejoins running progress, and shows a row marked
-   `interrupted` at API startup as incomplete. The registry is deliberately
-   single-process; multiple API replicas are unsupported. The advisory lock also
-   prevents a CLI sync from overlapping an API sync.
-6. **Plan matching and backfills.** Once all workers finish, plan matching selects
-   workout ids from the database window, including workouts committed by an earlier
-   interrupted sync, and runs once. Backfills recompute stored curves without
+   `done`, `error`) drive CLI and SSE output. The API starts each sync in its
+   process-owned `SyncRegistry`, not in the response. SSE clients subscribe to
+   replayable event history; disconnecting removes only that subscriber. A second
+   stream joins the active sync, while a second non-stream request gets `409`.
+   The `syncs` table stores status, message, `current`, and `total`; every progress
+   event updates it off the event loop. The UI reads it on mount, rejoins active
+   progress, and shows a row marked `interrupted` at API startup as incomplete.
+   Validation failures happen before registry creation and write no status row.
+   The registry is deliberately single-process; multiple API replicas are unsupported.
+6. **Pending plan matching and backfills.** New workout stubs set
+   `plan_match_pending`. Once the serial loop finishes, matching selects only pending
+   ids for the workspace, including commits from an interrupted sync, and clears the
+   flags in the same transaction. Later syncs therefore do not relink user-unlinked
+   plans or repeat old ambiguities. Backfills recompute stored curves without
    re-downloading (`power-curve backfill`, `hr-curve backfill`, each skipping unless
    `--force`).
 7. **Polar** is Authorization Code with scope `accesslink.read_all`. The callback
@@ -98,10 +99,10 @@ break without warning, and are kept behind one client class each.
   `TPAPIError` / `PolarAuthError` / `PolarAPIError` reach the caller with an
   actionable message. The only retries are the single `401` retry and the logged,
   bounded download retries described above; an expired cookie still stops the sync.
-- **Database writes stay serial and workout-atomic.** A SQLAlchemy session is never
-  shared by concurrent tasks. Interruption can lose only in-flight workouts, never
-  earlier commits. Request transactions commit before a long sync or stream starts
-  so authentication writes do not hold row locks.
+- **SQLAlchemy sessions stay separate and writes serial.** Sync and request handlers
+  never share a session. Download failures are workout-atomic; interruption can lose
+  only the current workout, never earlier commits. Request transactions commit before
+  a long sync or stream starts so authentication writes do not hold row locks.
 - **Only workspaces already linked to TrainingPeaks sync.** A roster entry never
   creates a workspace implicitly, and an unlinked `workspace_id` raises.
 - **Demo workout ids start at `9_000_000_000`.** `trainhard db seed` gives each
@@ -124,12 +125,13 @@ break without warning, and are kept behind one client class each.
 - **In-memory fakes for the whole suite instead of recorded fixtures or live
   calls:** recorded payloads go stale silently, and hitting a private API from CI
   is neither allowed nor reproducible.
-- **Four workout workers with temporary-file spooling instead of unbounded gathers:**
-  downloads run in parallel while downloaded byte buffers stay bounded and each
-  workout still commits atomically.
-- **A process-local registry plus Postgres advisory locks instead of Redis or Celery:**
-  the API is one process today; this covers browser reconnects and CLI exclusion
-  without another service. Multiple replicas would need a different registry.
+- **Serial downloads for this fix instead of parallel workers:** resume and browser
+  independence are independent of throughput. Parallel downloads and the
+  download/S3/parse/SQL time split are follow-up #115.
+- **A process-local registry plus Postgres advisory locks and progress instead of
+  Redis or Celery:** the API is one process today; this covers browser reconnects,
+  restart reporting, and CLI exclusion without another service. Multiple replicas
+  would need a different registry.
 - **One `SyncProgress` stream for CLI and SSE instead of two output paths:** the
   UI and the terminal then report the same thing by construction.
 - **Recovery data merged per day instead of one table per Polar payload:** the UI

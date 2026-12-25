@@ -157,12 +157,12 @@ class Athlete(Base):
     )
 
 
-class SyncRun(Base):
-    __tablename__ = "sync_runs"
+class Sync(Base):
+    __tablename__ = "syncs"
     __table_args__ = (
         CheckConstraint(
             "status IN ('running', 'done', 'error', 'interrupted')",
-            name="sync_run_status",
+            name="sync_status",
         ),
     )
 
@@ -172,10 +172,9 @@ class SyncRun(Base):
     )
     status: Mapped[str] = mapped_column(String(16), index=True)
     message: Mapped[str] = mapped_column(Text)
+    current: Mapped[int | None] = mapped_column(Integer)
+    total: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-    )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
@@ -334,6 +333,7 @@ class Workout(Base):
     )
 
     workout_day: Mapped[date | None] = mapped_column(index=True)
+    plan_match_pending: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
     title: Mapped[str | None] = mapped_column(String(255))
     description: Mapped[str | None] = mapped_column(Text)
     template_id: Mapped[str | None] = mapped_column(String(80))

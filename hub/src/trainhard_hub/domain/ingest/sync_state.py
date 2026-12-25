@@ -9,7 +9,7 @@ from typing import Literal, cast
 
 from sqlalchemy import select
 
-from trainhard_hub.infrastructure.database.models import SyncRun
+from trainhard_hub.infrastructure.database.models import Sync
 from trainhard_hub.infrastructure.database.session import session_scope
 
 SyncStatusKind = Literal["running", "done", "error", "interrupted"]
@@ -17,24 +17,44 @@ SyncStatusKind = Literal["running", "done", "error", "interrupted"]
 
 @dataclass(frozen=True)
 class SyncStatus:
-    run_id: uuid.UUID
+    sync_id: uuid.UUID
     status: SyncStatusKind
     message: str
+    current: int | None
+    total: int | None
 
 
 def start_sync(athlete_id: uuid.UUID) -> uuid.UUID:
     with session_scope() as session:
-        row = SyncRun(athlete_id=athlete_id, status="running", message="Sync queued")
+        row = Sync(athlete_id=athlete_id, status="running", message="Sync queued")
         session.add(row)
         session.flush()
         return row.id
 
 
-def finish_sync(
-    run_id: uuid.UUID, status: Literal["done", "error", "interrupted"], message: str
+def update_sync_progress(
+    sync_id: uuid.UUID,
+    *,
+    message: str,
+    current: int | None,
+    total: int | None,
 ) -> None:
     with session_scope() as session:
-        row = session.get(SyncRun, run_id)
+        row = session.get(Sync, sync_id)
+        if row is None or row.status != "running":
+            return
+        row.message = message
+        if current is not None:
+            row.current = current
+        if total is not None:
+            row.total = total
+
+
+def finish_sync(
+    sync_id: uuid.UUID, status: Literal["done", "error", "interrupted"], message: str
+) -> None:
+    with session_scope() as session:
+        row = session.get(Sync, sync_id)
         if row is None:
             return
         row.status = status
@@ -45,23 +65,25 @@ def finish_sync(
 def latest_sync(athlete_id: uuid.UUID) -> SyncStatus | None:
     with session_scope() as session:
         row = session.scalar(
-            select(SyncRun)
-            .where(SyncRun.athlete_id == athlete_id)
-            .order_by(SyncRun.created_at.desc())
+            select(Sync)
+            .where(Sync.athlete_id == athlete_id)
+            .order_by(Sync.created_at.desc())
             .limit(1)
         )
         if row is None:
             return None
         return SyncStatus(
-            run_id=row.id,
+            sync_id=row.id,
             status=cast(SyncStatusKind, row.status),
             message=row.message,
+            current=row.current,
+            total=row.total,
         )
 
 
 def interrupt_running_syncs() -> int:
     with session_scope() as session:
-        rows = list(session.scalars(select(SyncRun).where(SyncRun.status == "running")))
+        rows = list(session.scalars(select(Sync).where(Sync.status == "running")))
         for row in rows:
             row.status = "interrupted"
             row.message = "Sync stopped when the API restarted; start it again to resume."

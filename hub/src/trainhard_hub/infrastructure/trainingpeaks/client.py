@@ -25,6 +25,7 @@ DEFAULT_TIMEOUT = 30.0
 MIN_REQUEST_INTERVAL = 0.15
 TOKEN_REFRESH_BUFFER_S = 60
 DOWNLOAD_MAX_ATTEMPTS = 4
+RETRY_AFTER_CAP_S = 60.0
 
 
 class TPAuthError(RuntimeError):
@@ -66,7 +67,6 @@ class TPClient:
         self._http: httpx.AsyncClient | None = None
         self._tokens = _TokenCache()
         self._last_request = 0.0
-        self._throttle_lock = asyncio.Lock()
 
     async def __aenter__(self) -> TPClient:
         self._http = httpx.AsyncClient(timeout=self._timeout)
@@ -78,11 +78,10 @@ class TPClient:
             self._http = None
 
     async def _throttle(self) -> None:
-        async with self._throttle_lock:
-            elapsed = time.monotonic() - self._last_request
-            if elapsed < MIN_REQUEST_INTERVAL:
-                await asyncio.sleep(MIN_REQUEST_INTERVAL - elapsed)
-            self._last_request = time.monotonic()
+        elapsed = time.monotonic() - self._last_request
+        if elapsed < MIN_REQUEST_INTERVAL:
+            await asyncio.sleep(MIN_REQUEST_INTERVAL - elapsed)
+        self._last_request = time.monotonic()
 
     async def _ensure_token(self) -> None:
         if self._tokens.is_valid():
@@ -217,10 +216,11 @@ class TPClient:
         value = resp.headers.get("Retry-After")
         if value:
             try:
-                return max(0.0, float(value))
+                return min(max(0.0, float(value)), RETRY_AFTER_CAP_S)
             except ValueError:
                 try:
-                    return max(0.0, parsedate_to_datetime(value).timestamp() - time.time())
+                    delay = parsedate_to_datetime(value).timestamp() - time.time()
+                    return min(max(0.0, delay), RETRY_AFTER_CAP_S)
                 except (TypeError, ValueError):
                     pass
         return min(0.5 * 2**attempt, 5.0)
