@@ -5,7 +5,11 @@ import {
   fmtDuration,
   fmtKm,
   fmtMeters,
+  fmtPower,
+  fmtPowerWithWeight,
   fmtWatts,
+  hasPositiveWeight,
+  scalePower,
   sportIcon,
 } from "./format";
 
@@ -31,12 +35,28 @@ describe("fmtDecimal", () => {
   });
 });
 
-describe("fmtKm / fmtWatts / fmtMeters", () => {
+describe("fmtKm / fmtWatts / fmtPower / fmtMeters", () => {
   it("formats metric units", () => {
     expect(fmtKm(12500)).toBe("12.5 km");
     expect(fmtWatts(251.4)).toBe("251 W");
     expect(fmtMeters(300.4)).toBe("300 m");
     expect(fmtMeters(null)).toBe("—");
+  });
+
+  it("formats power in watts or watts per kilogram", () => {
+    expect(fmtPower(251.4)).toBe("251 W");
+    expect(fmtPower(3.456, true)).toBe("3.46 W/kg");
+    expect(fmtPower(null, true)).toBe("—");
+  });
+
+  it("requires a positive weight only for raw-watt conversion", () => {
+    expect(hasPositiveWeight(null)).toBe(false);
+    expect(hasPositiveWeight(0)).toBe(false);
+    expect(hasPositiveWeight(72.4)).toBe(true);
+    expect(scalePower(253.4, true, 72.4)).toBeCloseTo(3.5);
+    expect(scalePower(253.4, true, null)).toBe(253.4);
+    expect(fmtPowerWithWeight(253.4, 72.4, true)).toBe("3.50 W/kg");
+    expect(fmtPowerWithWeight(253.4, null, true)).toBe("253 W");
   });
 });
 

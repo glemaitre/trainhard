@@ -6,6 +6,7 @@ import type { PowerCurveWindow } from "../lib/powerCurveWindows";
 import FtpChart from "./FtpChart.vue";
 import MapChart from "./MapChart.vue";
 import PowerCurveCompare from "./PowerCurveCompare.vue";
+import PowerUnitToggle from "./PowerUnitToggle.vue";
 import ProfilePowerCard from "./ProfilePowerCard.vue";
 
 const ftpData: AthleteFtp = {
@@ -62,6 +63,8 @@ function mountCard(overrides: Partial<InstanceType<typeof ProfilePowerCard>["$pr
     props: {
       storedFtp: 250,
       storedMap: 320,
+      perKg: false,
+      weightKg: 72.4,
       storedFtpSource: "manual",
       storedMapSource: "manual",
       thresholdsUpdatedAt: "2026-08-01T10:00:00Z",
@@ -120,6 +123,27 @@ describe("ProfilePowerCard", () => {
     expect(wrapper.get(".pills").text()).toContain("FTP 250 W");
     expect(wrapper.get(".pills").text()).toContain("MAP 320 W");
     expect(wrapper.find(".resize-handle").exists()).toBe(true);
+  });
+
+  it("updates threshold pills and zones with the shared power unit", async () => {
+    const wrapper = mountCard({ perKg: true, weightKg: 50 });
+
+    expect(wrapper.get(".pills").text()).toContain("FTP 5.00 W/kg");
+    expect(wrapper.get(".pills").text()).toContain("MAP 6.40 W/kg");
+
+    await wrapper.get("#power-view-zones").trigger("click");
+    expect(wrapper.get("#power-panel-zones").text()).toContain("3.80–4.50 W/kg");
+
+    await wrapper.getComponent(PowerUnitToggle).findAll("button")[0].trigger("click");
+    expect(wrapper.emitted("update:perKg")?.[0]).toEqual([false]);
+  });
+
+  it("keeps watts when per-kg is requested without a weight", () => {
+    const wrapper = mountCard({ perKg: true, weightKg: null });
+
+    expect(wrapper.get(".pills").text()).toContain("FTP 250 W");
+    expect(wrapper.get(".pills").text()).toContain("MAP 320 W");
+    expect(wrapper.getComponent(PowerUnitToggle).props("perKg")).toBe(false);
   });
 
   it("switches to the zones table without duplicate threshold summaries or resizing", async () => {

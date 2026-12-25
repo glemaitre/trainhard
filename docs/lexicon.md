@@ -126,7 +126,8 @@ fixes that: pick the word these tables give you, and never use a bare
   before aggregation; their watt-binned percentiles are null.
 - **power unit**: watts (`W`) by default or watts per kilogram (`W/kg`) when
   `per_kg=true`. FTP and MAP fits use the selected unit; CP W′ is J or J/kg
-  respectively.
+  respectively. The UI stores one shared W/W/kg choice in localStorage; views
+  read it and pass `perKg` with the current body weight to threshold displays.
 - **outlier fence**: a Tukey fence per duration over the athlete's ride history.
   When `exclude_outliers=true` (the default), `outlier_rides` flags a ride whose
   peak is strictly above the fence for its duration and the hub drops that ride

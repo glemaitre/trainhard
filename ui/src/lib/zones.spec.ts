@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   defaultGroup,
-  fmtZoneWatts,
+  fmtZonePower,
   heartRateZoneRowsFromMax,
   POWER_ZONE_ROWS,
   powerZoneRowsFromMap,
@@ -73,11 +73,12 @@ describe("Coggan and Grappe specs", () => {
     ]);
   });
 
-  it("converts percent bounds to watts", () => {
+  it("converts percent bounds to watts or watts per kilogram", () => {
     const tempo = POWER_ZONE_ROWS[2].coggan;
     expect(zoneWattBounds(tempo, 250).min).toBeCloseTo(0.76 * 250);
     expect(zoneWattBounds(tempo, 250).max).toBeCloseTo(0.9 * 250);
-    expect(fmtZoneWatts(tempo, 250)).toBe("190–225 W");
-    expect(fmtZoneWatts(POWER_ZONE_ROWS[0].coggan, 250)).toBe("<138 W");
+    expect(fmtZonePower(tempo, 250)).toBe("190–225 W");
+    expect(fmtZonePower(POWER_ZONE_ROWS[0].coggan, 250)).toBe("<138 W");
+    expect(fmtZonePower(tempo, 250, true, 50)).toBe("3.80–4.50 W/kg");
   });
 });

@@ -67,6 +67,7 @@ import { defaultGroup } from "../lib/zones";
 import type { PlannedRoute } from "../lib/plannedRoute";
 import { fetchRouteElevations, fetchRouteLeg } from "../lib/routeServices";
 import { clearCrumb, setCrumb, workspaceCrumbSelects } from "../composables/useBreadcrumb";
+import { usePowerUnit } from "../composables/usePowerUnit";
 import { getViewMode, resolveViewMode, currentUser, viewMode, patchRoles } from "../lib/auth";
 import type { ActivityDescriptor } from "../lib/activity";
 import ActivityDetailDrawer from "./activities/ActivityDetailDrawer.vue";
@@ -75,6 +76,7 @@ const props = defineProps<{ athleteId: string }>();
 
 const route = useRoute();
 const router = useRouter();
+const { perKg: storedPowerPerKg } = usePowerUnit();
 
 const athlete = ref<AthleteDetail | null>(null);
 const loading = ref(true);
@@ -183,6 +185,7 @@ const glancePmc = computed(() => currentPmcPoint(profilePmcData.value?.points));
 const showGlanceStats = computed(
   () => activeSection.value === "profile" || activeSection.value === "planning"
 );
+const powerPerKg = computed(() => storedPowerPerKg.value && athlete.value?.weight_kg != null);
 
 /** Dates the stored thresholds took effect, shown in the glance tooltips. */
 const currentThresholds = ref<EffectiveThresholds | null>(null);
@@ -1417,6 +1420,9 @@ async function onSelect(key: string) {
           <ProfilePowerCard
             ref="powerCard"
             @expanded="onCardExpanded"
+            :per-kg="powerPerKg"
+            :weight-kg="athlete.weight_kg"
+            @update:per-kg="storedPowerPerKg = $event"
             :stored-ftp="athlete.ftp_watts"
             :stored-map="athlete.map_watts"
             :stored-ftp-source="athlete.ftp_source"

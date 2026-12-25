@@ -17,8 +17,8 @@ presentation, chart series, and route guards — no domain logic beyond that.
 - **`lib/*.ts`:** pure presentation helpers (`metrics`, `pmc`, `zones`,
   `blockLayout`, `meanMax`, `powerCurveWindows`, `recovery*`, `routeServices`,
   `savedRouteMap`, `timeWindow`, `format`, `markdown`, `track`, `useTrack`).
-- **`composables/`:** shared composables (`useBreadcrumb`, `useStoredPlotHeight`,
-  `useTheme`). **`views/`:** the smart views and their view-private composables
+- **`composables/`:** shared composables (`useBreadcrumb`, `usePowerUnit`,
+  `useStoredPlotHeight`, `useTheme`). **`views/`:** the smart views and their view-private composables
   (`useAppShell.ts`, `views/activities/`, `views/planning/`, `views/components/`).
 - **`components/`:** the dumb components, each with a colocated `*.spec.ts`.
 - **`styles/_theme.css`:** the design tokens (colors, type, the `--numbers-N`
@@ -71,6 +71,10 @@ presentation, chart series, and route guards — no domain logic beyond that.
 9. **The profile Weight card is view-fed.** `AthleteView` loads and mutates
    weight threshold events; `ProfileWeightCard` only filters the selected time
    window, draws the step chart, and emits save, paging, and delete events.
+10. **Power units stay in the views.** `usePowerUnit` persists one W/W/kg choice
+    in localStorage. Views resolve it against the relevant weight and pass
+    `perKg` and weight props to dumb components; profile threshold pills and
+    zones use the athlete's current weight.
 
 ## Invariants & protected boundaries
 
