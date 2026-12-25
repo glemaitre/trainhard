@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { fmtNumber, fmtSecondsAsHMS, fmtWatts } from "../lib/format";
+import { fmtNumber, fmtPowerWithWeight, fmtSecondsAsHMS } from "../lib/format";
 import { fmtChartDistance, fmtChartTime } from "../lib/metrics";
 import { metricWindowStats } from "../lib/metricWindowStats";
 import { forwardFill, interpolateAt } from "../lib/track";
@@ -37,6 +37,8 @@ const props = withDefaults(
     digits?: number;
     showNormalizedPower?: boolean;
     fullNormalizedPower?: number | null;
+    perKg?: boolean;
+    weightKg?: number | null;
     /** Plot-area insets of the chart above, so the track lines up with its x-axis. */
     axisInset?: { left: number; right: number } | null;
   }>(),
@@ -45,6 +47,8 @@ const props = withDefaults(
     range: null,
     showNormalizedPower: false,
     fullNormalizedPower: null,
+    perKg: false,
+    weightKg: null,
     axisInset: null,
     xDomain: "distance",
   }
@@ -88,8 +92,13 @@ const normalizedPower = computed(() => {
   return selectedRange.value ? null : (props.fullNormalizedPower ?? null);
 });
 const statColumns = computed(() => {
-  const withUnit = (value: number | null, digits = props.digits) =>
-    value == null ? "—" : `${fmtNumber(value, digits)} ${props.unit}`.trim();
+  const withUnit = (value: number | null, digits = props.digits) => {
+    if (value == null) return "—";
+    if (props.metric === "Power" && props.perKg) {
+      return fmtPowerWithWeight(value, props.weightKg, true);
+    }
+    return `${fmtNumber(value, digits)} ${props.unit}`.trim();
+  };
   const columns = [
     { label: "Min", value: withUnit(stats.value.min) },
     { label: "Max", value: withUnit(stats.value.max) },
@@ -99,7 +108,10 @@ const statColumns = computed(() => {
     { label: "Duration", value: fmtSecondsAsHMS(stats.value.durationS) },
   ];
   if (props.showNormalizedPower) {
-    columns.push({ label: "NP", value: fmtWatts(normalizedPower.value) });
+    columns.push({
+      label: "NP",
+      value: fmtPowerWithWeight(normalizedPower.value, props.weightKg, props.perKg),
+    });
   }
   return columns;
 });

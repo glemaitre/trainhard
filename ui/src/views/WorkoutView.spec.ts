@@ -17,6 +17,12 @@ vi.mock("../lib/api", () => ({
   },
 }));
 
+vi.mock("../composables/usePowerUnit", async () => {
+  const { ref } = await import("vue");
+  const perKg = ref(false);
+  return { usePowerUnit: () => ({ perKg }) };
+});
+
 vi.mock("vue-chartjs", () => ({
   Line: {
     name: "Line",
@@ -43,12 +49,17 @@ import {
   type WorkoutTemplate,
 } from "../lib/api";
 import { clearCrumb, setCrumb, useBreadcrumb } from "../composables/useBreadcrumb";
+import { usePowerUnit } from "../composables/usePowerUnit";
 import { todayIso } from "../lib/timeWindow";
 import MetricChart from "../components/MetricChart.vue";
 import MetricHint from "../components/MetricHint.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import MetricDistribution from "../components/MetricDistribution.vue";
 import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable.vue";
+import RideOverviewStats from "../components/RideOverviewStats.vue";
+import LapTable from "../components/LapTable.vue";
+import LapAnalysisBar from "../components/LapAnalysisBar.vue";
+import PowerUnitToggle from "../components/PowerUnitToggle.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
 import WorkoutView from "./WorkoutView.vue";
 
@@ -106,6 +117,7 @@ function workoutDetail(workoutId: number): WorkoutDetail {
     athlete_id: "a1",
     athlete_name: "Ada Lovelace",
     workout_day: "2026-03-12",
+    weight_kg: 50,
     title: `Sweet spot ${workoutId}`,
     description: "Three by twelve at threshold.",
     sport: "cycling",
@@ -341,6 +353,7 @@ function panelItem(wrapper: VueWrapper, label: string) {
 let scrollIntoView: Mock;
 
 beforeEach(() => {
+  usePowerUnit().perKg.value = false;
   scrollIntoView = vi.fn();
   Element.prototype.scrollIntoView = scrollIntoView;
   vi.mocked(api.workout).mockImplementation((workoutId: number) =>
@@ -405,6 +418,55 @@ describe("WorkoutView", () => {
     expect(cardTitles(wrapper)).toEqual(["Overview", "Power", "Heart rate", "Cadence", "Laps"]);
     expect(wrapper.get(".bar-heading .bar-title").text()).toBe("Sweet spot 7");
     expect(card(wrapper, "Laps").find(".lap-embedded").exists()).toBe(true);
+  });
+
+  it("uses the ride-day weight for the overview and lap power", async () => {
+    vi.mocked(api.athlete).mockResolvedValue(athleteWithZones());
+    const { wrapper } = await mountWorkout();
+
+    usePowerUnit().perKg.value = true;
+    await flushPromises();
+
+    const overview = wrapper.getComponent(RideOverviewStats);
+    expect(overview.props("perKg")).toBe(true);
+    expect(overview.props("weightKg")).toBe(50);
+    expect(overview.text()).toContain("4.00 W/kg");
+    expect(overview.text()).toContain("4.20 W/kg");
+    expect(overview.text()).toContain("8.00 W/kg");
+
+    const laps = wrapper.getComponent(LapTable);
+    expect(laps.props("weightKg")).toBe(50);
+    expect(laps.text()).toContain("4.00 W/kg");
+    expect(laps.text()).toContain("7.60 W/kg");
+
+    const power = card(wrapper, "Power");
+    const toggle = power.getComponent(PowerUnitToggle);
+    expect(toggle.props("perKg")).toBe(true);
+    expect(toggle.props("weightKg")).toBe(50);
+    await power.get(".more").trigger("click");
+    const analysis = power.getComponent(LapAnalysisBar);
+    expect(analysis.props("weightKg")).toBe(50);
+    expect(analysis.text()).toContain("4.20 W/kg");
+
+    await toggle.findAll("button")[0].trigger("click");
+    await flushPromises();
+    expect(usePowerUnit().perKg.value).toBe(false);
+    expect(overview.props("perKg")).toBe(false);
+    expect(overview.text()).toContain("200 W");
+  });
+
+  it("keeps a ride without weight in watts and disables W/kg", async () => {
+    vi.mocked(api.workout).mockResolvedValue({ ...workoutDetail(7), weight_kg: null });
+    usePowerUnit().perKg.value = true;
+    const { wrapper } = await mountWorkout();
+
+    const toggle = card(wrapper, "Power").getComponent(PowerUnitToggle);
+    expect(toggle.props("perKg")).toBe(false);
+    expect(toggle.props("weightKg")).toBeNull();
+    expect(toggle.findAll("button")[1].attributes("disabled")).toBeDefined();
+    expect(toggle.text()).toContain("Set your weight in the profile to use W/kg");
+    expect(wrapper.getComponent(RideOverviewStats).props("perKg")).toBe(false);
+    expect(wrapper.getComponent(RideOverviewStats).text()).toContain("200 W");
   });
 
   it("shows a lone device lap and disables the empty detected view", async () => {

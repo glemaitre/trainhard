@@ -1,9 +1,23 @@
 <script setup lang="ts">
-import { fmtBpm, fmtKm, fmtMeters, fmtNumber, fmtSecondsAsHMS, fmtWatts } from "../lib/format";
+import {
+  fmtBpm,
+  fmtKm,
+  fmtMeters,
+  fmtNumber,
+  fmtPowerWithWeight,
+  fmtSecondsAsHMS,
+} from "../lib/format";
 import type { WorkoutOverviewStats } from "../lib/workoutOverviewStats";
 import MetricHint from "./MetricHint.vue";
 
-defineProps<{ stats: WorkoutOverviewStats }>();
+withDefaults(
+  defineProps<{
+    stats: WorkoutOverviewStats;
+    perKg?: boolean;
+    weightKg?: number | null;
+  }>(),
+  { perKg: false, weightKg: null }
+);
 </script>
 
 <template>
@@ -30,11 +44,11 @@ defineProps<{ stats: WorkoutOverviewStats }>();
 
       <div class="stats-sub">
         <div class="stat-sub">
-          <div class="value">{{ fmtWatts(stats.avg_power) }}</div>
+          <div class="value">{{ fmtPowerWithWeight(stats.avg_power, weightKg, perKg) }}</div>
           <div class="label">Avg Power</div>
         </div>
         <div class="stat-sub">
-          <div class="value">{{ fmtWatts(stats.np) }}</div>
+          <div class="value">{{ fmtPowerWithWeight(stats.np, weightKg, perKg) }}</div>
           <div class="label">NP</div>
         </div>
         <div class="stat-sub">
@@ -71,8 +85,8 @@ defineProps<{ stats: WorkoutOverviewStats }>();
         </tr>
         <tr>
           <th class="col-key">Power</th>
-          <td>{{ fmtWatts(stats.avg_power) }}</td>
-          <td>{{ fmtWatts(stats.max_power) }}</td>
+          <td>{{ fmtPowerWithWeight(stats.avg_power, weightKg, perKg) }}</td>
+          <td>{{ fmtPowerWithWeight(stats.max_power, weightKg, perKg) }}</td>
         </tr>
         <tr>
           <th class="col-key">Calories</th>

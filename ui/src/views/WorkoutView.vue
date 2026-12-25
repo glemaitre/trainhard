@@ -51,6 +51,7 @@ import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable
 import ExpandableCard from "../components/ExpandableCard.vue";
 import RangeSelectionBadge from "../components/RangeSelectionBadge.vue";
 import RideOverviewStats from "../components/RideOverviewStats.vue";
+import PowerUnitToggle from "../components/PowerUnitToggle.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
 import BlockLayoutEditor from "../components/BlockLayoutEditor.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
@@ -58,6 +59,7 @@ import WorkoutOverviewNotes from "../components/WorkoutOverviewNotes.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import { clearCrumb, setCrumb } from "../composables/useBreadcrumb";
+import { usePowerUnit } from "../composables/usePowerUnit";
 import { currentUser, resolveViewMode, viewMode } from "../lib/auth";
 
 const props = defineProps<{
@@ -84,6 +86,7 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
+const { perKg: storedPowerPerKg } = usePowerUnit();
 const tt = useTrack(() => Number(props.workoutId));
 
 const workout = ref<WorkoutDetail | null>(null);
@@ -193,6 +196,7 @@ const activityWhenLabel = computed(() =>
 );
 
 const m = computed(() => (workout.value ? workoutOverviewStats(workout.value) : null));
+const ridePowerPerKg = computed(() => storedPowerPerKg.value && workout.value?.weight_kg != null);
 
 const deviceLaps = computed(() => workout.value?.ride?.laps ?? []);
 const detectedLaps = computed(() => {
@@ -1089,7 +1093,12 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               <p v-if="notesError" class="notes-error" role="alert">{{ notesError }}</p>
             </div>
 
-            <RideOverviewStats v-if="m" :stats="m" />
+            <RideOverviewStats
+              v-if="m"
+              :stats="m"
+              :per-kg="ridePowerPerKg"
+              :weight-kg="workout.weight_kg"
+            />
           </div>
 
           <template #expandableContent>
@@ -1155,43 +1164,50 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             />
           </template>
           <template #actions>
-            <div class="segmented" role="tablist" aria-label="Power view">
-              <button
-                id="power-view-ride"
-                type="button"
-                class="segmented-btn"
-                :class="{ active: powerView === 'ride' }"
-                role="tab"
-                :aria-selected="powerView === 'ride'"
-                aria-controls="power-panel-ride"
-                @click="powerView = 'ride'"
-              >
-                Ride curve
-              </button>
-              <button
-                id="power-view-distribution"
-                type="button"
-                class="segmented-btn"
-                :class="{ active: powerView === 'distribution' }"
-                role="tab"
-                :aria-selected="powerView === 'distribution'"
-                aria-controls="power-panel-distribution"
-                @click="powerView = 'distribution'"
-              >
-                Distribution
-              </button>
-              <button
-                id="power-view-meanmax"
-                type="button"
-                class="segmented-btn"
-                :class="{ active: powerView === 'meanmax' }"
-                role="tab"
-                :aria-selected="powerView === 'meanmax'"
-                aria-controls="power-panel-meanmax"
-                @click="powerView = 'meanmax'"
-              >
-                Mean max
-              </button>
+            <div class="power-actions">
+              <PowerUnitToggle
+                :per-kg="ridePowerPerKg"
+                :weight-kg="workout.weight_kg"
+                @update:per-kg="storedPowerPerKg = $event"
+              />
+              <div class="segmented" role="tablist" aria-label="Power view">
+                <button
+                  id="power-view-ride"
+                  type="button"
+                  class="segmented-btn"
+                  :class="{ active: powerView === 'ride' }"
+                  role="tab"
+                  :aria-selected="powerView === 'ride'"
+                  aria-controls="power-panel-ride"
+                  @click="powerView = 'ride'"
+                >
+                  Ride curve
+                </button>
+                <button
+                  id="power-view-distribution"
+                  type="button"
+                  class="segmented-btn"
+                  :class="{ active: powerView === 'distribution' }"
+                  role="tab"
+                  :aria-selected="powerView === 'distribution'"
+                  aria-controls="power-panel-distribution"
+                  @click="powerView = 'distribution'"
+                >
+                  Distribution
+                </button>
+                <button
+                  id="power-view-meanmax"
+                  type="button"
+                  class="segmented-btn"
+                  :class="{ active: powerView === 'meanmax' }"
+                  role="tab"
+                  :aria-selected="powerView === 'meanmax'"
+                  aria-controls="power-panel-meanmax"
+                  @click="powerView = 'meanmax'"
+                >
+                  Mean max
+                </button>
+              </div>
             </div>
           </template>
 
@@ -1295,6 +1311,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 :x-domain="powerXDomain"
                 :ys="powerYs"
                 :unit="powerSpec.unit"
+                :per-kg="ridePowerPerKg"
+                :weight-kg="workout.weight_kg"
                 metric="Power"
                 show-normalized-power
                 :full-normalized-power="m?.np ?? null"
@@ -1580,7 +1598,12 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               </button>
             </div>
           </template>
-          <LapTable :laps="visibleLaps" embedded />
+          <LapTable
+            :laps="visibleLaps"
+            :per-kg="ridePowerPerKg"
+            :weight-kg="workout.weight_kg"
+            embedded
+          />
         </ExpandableCard>
       </div>
     </div>
@@ -1718,6 +1741,14 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
   justify-content: center;
   margin: 0;
   background: var(--background-tertiary);
+}
+
+.power-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--numbers-8);
 }
 
 .segmented {
