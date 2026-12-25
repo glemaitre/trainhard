@@ -422,6 +422,8 @@ class Ride(Base):
     intensity_factor: Mapped[float | None] = mapped_column(Float)
 
     raw_session: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    # Rebuildable chart cache; the workout file remains the source of truth.
+    track: Mapped[dict[str, Any] | None] = mapped_column(JSON, deferred=True)
 
     layout_offset_s: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     layout_match_score: Mapped[float | None] = mapped_column(Float)

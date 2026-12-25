@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
@@ -10,9 +10,15 @@ from sqlalchemy.orm import Session
 
 from trainhard_hub.domain.planning.resolve import resolved_template_id
 from trainhard_hub.domain.workouts.align import (
+    layout_fingerprint_is_current,
     persist_detected_intervals,
     persist_detected_intervals_from_file,
     source_layout_for_workout,
+)
+from trainhard_hub.domain.workouts.track import (
+    DEFAULT_TRACK_MAX_POINTS,
+    build_track_data,
+    parse_activity_in_process,
 )
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
@@ -225,13 +231,8 @@ def workout_track(
     workout_id: int,
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
-    max_points: Annotated[int, Query(ge=1, le=10_000)] = 2000,
+    max_points: Annotated[int, Query(ge=1, le=10_000)] = DEFAULT_TRACK_MAX_POINTS,
 ) -> TrackOut:
-    from trainhard.io import parse_activity_from_bytes, track_from_parsed
-
-    from trainhard_hub.infrastructure.storage import get_fit_storage
-
-    storage = get_fit_storage()
     workout = _require_workout_access(session, workout_id, current_user)
     wf = session.scalar(
         select(WorkoutFile).where(WorkoutFile.workout_id == workout_id).order_by(WorkoutFile.id)
@@ -241,40 +242,61 @@ def workout_track(
             status_code=404,
             detail="No FIT file recorded for this workout.",
         )
-    try:
-        data = storage.get(wf)
-    except FileNotFoundError as exc:
-        raise HTTPException(
-            status_code=410,
-            detail="FIT file content is missing for this workout.",
-        ) from exc
-
-    parsed = parse_activity_from_bytes(data)
-    downsampled = track_from_parsed(parsed, max_points=max_points)
     ride = session.scalar(select(Ride).where(Ride.workout_file_id == wf.id)) or session.scalar(
         select(Ride).where(Ride.workout_id == workout_id).order_by(Ride.id)
     )
-    if ride is None:
-        from trainhard_hub.domain.ingest.sync import store_parsed_ride
 
-        ride = store_parsed_ride(session, workout_id, wf.id, parsed)
-    else:
-        persist_detected_intervals(session, workout, parsed.records, parsed.start_time, ride=ride)
+    track_data: dict[str, Any] | None = None
+    if (
+        max_points == DEFAULT_TRACK_MAX_POINTS
+        and ride is not None
+        and ride.track is not None
+        and layout_fingerprint_is_current(session, workout, ride)
+    ):
+        track_data = ride.track
+
+    if track_data is None:
+        from trainhard_hub.infrastructure.storage import get_fit_storage
+
+        try:
+            data = get_fit_storage().get(wf)
+        except FileNotFoundError as exc:
+            raise HTTPException(
+                status_code=410,
+                detail="FIT file content is missing for this workout.",
+            ) from exc
+
+        parsed = parse_activity_in_process(data)
+        if ride is None:
+            from trainhard_hub.domain.ingest.sync import store_parsed_ride
+
+            ride = store_parsed_ride(session, workout_id, wf.id, parsed)
+        else:
+            persist_detected_intervals(
+                session, workout, parsed.records, parsed.start_time, ride=ride
+            )
+            if ride.track is None:
+                ride.track = build_track_data(parsed)
+        track_data = (
+            ride.track
+            if max_points == DEFAULT_TRACK_MAX_POINTS
+            else build_track_data(parsed, max_points=max_points)
+        )
+
     assert ride is not None
+    assert track_data is not None
     detected = session.scalars(
         select(RideDetectedLap)
         .where(RideDetectedLap.ride_id == ride.id)
         .order_by(RideDetectedLap.lap_index)
     ).all()
 
-    candidates = ("alt", "speed", "power", "hr", "cadence", "temp")
-    available = [m for m in candidates if any(p.get(m) is not None for p in downsampled.points)]
     return TrackOut(
-        points=[TrackPoint(**p) for p in downsampled.points],
-        laps=[TrackLap(**lp) for lp in downsampled.laps],
-        has_gps=downsampled.has_gps,
-        bounds=TrackBounds(**downsampled.bounds) if downsampled.bounds else None,
-        available_metrics=available,
+        points=[TrackPoint(**p) for p in track_data["points"]],
+        laps=[TrackLap(**lp) for lp in track_data["laps"]],
+        has_gps=track_data["has_gps"],
+        bounds=TrackBounds(**track_data["bounds"]) if track_data["bounds"] else None,
+        available_metrics=track_data["available_metrics"],
         layout_offset_s=ride.layout_offset_s,
         layout_match_score=ride.layout_match_score,
         layout_matched=bool(ride.layout_matched),

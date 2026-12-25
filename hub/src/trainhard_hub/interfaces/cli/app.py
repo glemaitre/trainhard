@@ -29,6 +29,7 @@ from trainhard_hub.domain.ingest.polar_sync import sync_polar_athlete
 from trainhard_hub.domain.ingest.sync import (
     backfill_hr_curves,
     backfill_power_curves,
+    backfill_tracks,
     sync_athlete_window,
 )
 from trainhard_hub.domain.invitations.service import create_invitation
@@ -81,6 +82,7 @@ db_app = typer.Typer(no_args_is_help=True, help="Database lifecycle helpers")
 athletes_app = typer.Typer(no_args_is_help=True, help="Coached athletes")
 pc_app = typer.Typer(no_args_is_help=True, help="Power-curve maintenance")
 hr_app = typer.Typer(no_args_is_help=True, help="Heart-rate curve maintenance")
+track_app = typer.Typer(no_args_is_help=True, help="Track cache maintenance")
 users_app = typer.Typer(no_args_is_help=True, help="User accounts")
 files_app = typer.Typer(no_args_is_help=True, help="FIT file storage maintenance")
 
@@ -164,6 +166,7 @@ app.add_typer(db_app, name="db")
 app.add_typer(athletes_app, name="athletes")
 app.add_typer(pc_app, name="power-curve")
 app.add_typer(hr_app, name="hr-curve")
+app.add_typer(track_app, name="track")
 app.add_typer(users_app, name="users")
 app.add_typer(files_app, name="files")
 
@@ -514,6 +517,21 @@ def hr_curve_backfill(
     """Compute HR curves for already-synced rides and copy max HR onto workouts."""
     init_schema()
     stats = backfill_hr_curves(force=force)
+    typer.echo(
+        f"considered={stats['considered']} computed={stats['computed']} "
+        f"skipped={stats['skipped']} missing={stats['missing']}"
+    )
+
+
+@track_app.command("backfill")
+def track_backfill(
+    force: bool = typer.Option(
+        False, "--force", help="Recompute even for rides that already have a track"
+    ),
+) -> None:
+    """Compute default tracks for already-synced rides."""
+    init_schema()
+    stats = backfill_tracks(force=force)
     typer.echo(
         f"considered={stats['considered']} computed={stats['computed']} "
         f"skipped={stats['skipped']} missing={stats['missing']}"

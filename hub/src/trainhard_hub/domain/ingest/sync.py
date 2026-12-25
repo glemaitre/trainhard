@@ -29,6 +29,7 @@ from trainhard.io import ParsedFit, parse_activity_from_bytes
 from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.planning.match import MatchAmbiguity, match_workouts_to_plans
 from trainhard_hub.domain.workouts.align import persist_detected_intervals
+from trainhard_hub.domain.workouts.track import build_track_data
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
     Ride,
@@ -294,6 +295,7 @@ def store_parsed_ride(
     ride = _ride_from_session(parsed.session)
     ride.workout_id = workout_id
     ride.workout_file_id = workout_file_id
+    ride.track = build_track_data(parsed)
     for i, lap in enumerate(parsed.laps):
         ride.laps.append(_lap_from_dict(i, lap))
     for pc in _power_curve_rows(ride, workout_id, parsed):
@@ -364,6 +366,43 @@ def store_activity_file(
             session.flush()
         return None
     return ride
+
+
+def backfill_tracks(
+    workout_ids: list[int] | None = None,
+    *,
+    force: bool = False,
+) -> dict[str, int]:
+    """Rebuild missing default tracks from their stored workout files."""
+    stats = {"considered": 0, "computed": 0, "skipped": 0, "missing": 0}
+    storage = get_fit_storage()
+
+    with session_scope() as session:
+        stmt = (
+            select(Ride, WorkoutFile)
+            .join(WorkoutFile, WorkoutFile.id == Ride.workout_file_id)
+            .options(defer(WorkoutFile.content))
+        )
+        if workout_ids:
+            stmt = stmt.where(Ride.workout_id.in_(workout_ids))
+        for ride, wf in session.execute(stmt).all():
+            stats["considered"] += 1
+            if not force and ride.track is not None:
+                stats["skipped"] += 1
+                continue
+            try:
+                raw = storage.get(wf)
+            except FileNotFoundError:
+                stats["missing"] += 1
+                continue
+            try:
+                parsed = parse_activity_from_bytes(raw)
+            except Exception:
+                log.exception("parse failed for workout_file %s", wf.id)
+                continue
+            ride.track = build_track_data(parsed)
+            stats["computed"] += 1
+    return stats
 
 
 async def sync_workout_files(

@@ -61,6 +61,9 @@ presentation, chart series, and route guards — no domain logic beyond that.
    `useTheme().resolved`, as the current charts do.
 6. **The playground** at `/components` renders the dumb components from fixtures so
    they can be developed without a backend; it exists only in DEV builds.
+7. **The ride page loads curves after its track.** `WorkoutView` waits for
+   `useTrack` before requesting the ride power curve and the athlete power/HR
+   comparison curves, so slow comparison requests do not hold up the chart.
 
 ## Invariants & protected boundaries
 

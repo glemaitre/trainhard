@@ -13,6 +13,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
 - **`domain/`:** `exceptions.py` (the `DomainError` family, which carries its own
   `status_code`) and one package per use case — `identity`, `invitations`,
   `athletes`, `workouts`, `planning`, `ingest`. No HTTP, no CLI, no route models.
+- **`domain/workouts/track.py`:** `build_track_data`,
+  `DEFAULT_TRACK_MAX_POINTS`, and `parse_activity_in_process`, the shared
+  downsampling and non-blocking fallback parser used by ingest and HTTP readers.
 - **`infrastructure/database/`:** `models.py` (every table, the single source of
   truth), `session.py` (`get_engine`, `reset_engine`, `session_scope`,
   `init_schema`, `check_schema_revision`, `SchemaRevisionError`), `migrations/`
@@ -27,9 +30,10 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   → HTTP), `schemas.py` (response models
   and shared authorization helpers), `routers/` (11 routers).
 - **`interfaces/cli/app.py`:** the Typer app — sub-apps `db` (`init`, `seed`),
-  `athletes`, `power-curve`, `hr-curve`, `users`, `files` (`migrate-to-db`,
-  `migrate-to-s3`, `gc`), plus `serve` and `sync`. Its top-level `TyperGroup` subclass
-  maps a database `OperationalError` that escapes a command to the error contract;
+  `athletes`, `power-curve`, `hr-curve`, `track` (`backfill`), `users`, `files`
+  (`migrate-to-db`, `migrate-to-s3`, `gc`), plus `serve` and `sync`. Its top-level
+  `TyperGroup` subclass maps a database `OperationalError` that escapes a command
+  to the error contract;
   `files migrate-to-s3` and `files gc` keep their own top-level handlers, and the
   group's database-error mapping does not cover `serve`.
 - **`devtools/`:** test-data and demo tooling only. Nothing imports this package
@@ -104,6 +108,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    (`athlete_recovery_days`). JSON/JSONB columns hold upstream payloads
    (`workouts.raw`, `rides.raw_session`, `ride_laps.raw_lap`, recovery `raw` and
    `hypnogram`, `saved_routes.geometry`); anything queried is a real column.
+   `rides.track` is a deferred JSON stored track containing the default
+   2,000-point chart representation, so workout-detail queries do not load it.
 4. **One engine, one scope per request.** `session_scope()` commits on success,
    rolls back on exception, and always closes. The engine is a lazily built
    singleton with `expire_on_commit=False`. Route handlers take the session from
@@ -118,8 +124,12 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    `files migrate-to-db` copies those into the database with that class directly
    ([ADR 0002](../adr/2026-12-21-fit-blobs-in-postgres.md)). `S3FitFileStorage`
    uploads to `activity-files/<sha256>`, then sets `storage_key`, `content=None`
-   and `file_path=None`; a missing object raises `FileNotFoundError`, so `/track`
-   keeps returning 410.
+   and `file_path=None`; a missing object raises `FileNotFoundError` when `/track`
+   needs the fallback, which keeps returning 410. Default `/track` reads
+   `rides.track` without calling storage when the alignment fingerprint is current.
+   Cache misses, changed fingerprints, and non-default `max_points` fall back to
+   the workout file; request-path parsing runs in a separate process so it does
+   not hold the API process's GIL.
    `files migrate-to-s3` reads `db` and `file` rows through `get_fit_storage()`,
    but always writes through `S3FitFileStorage` directly. It processes keyset-
    paginated batches, verifies each object's size and SHA-256 before flipping its
@@ -151,7 +161,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    `settings.cors`, one `DomainError` handler, 11 routers); the Typer app maps
    domain exceptions to a one-line `error: …` and exposes `files migrate-to-db`,
    `files migrate-to-s3` (exit 1 on any failed row, 2 on a fatal error), and
-   `files gc` (dry run by default, `--delete` opt-in, exit 2 on failure);
+   `files gc` (dry run by default, `--delete` opt-in, exit 2 on failure), and
+   `track backfill` (skips current tracks unless `--force`);
    `db seed` is a thin wrapper too — env guard, `init_schema()`, `seed_demo_dataset`, summary —
    and refuses to run unless `Settings.env` is `local`, before any database
    access. `pixi run seed` is an opt-in alias that passes arguments such as
@@ -174,8 +185,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   it keeps any key a row references and any object inside the grace period. Do not
   run `files gc --delete` while `sync` or `files migrate-to-s3` is running: gc
   decides from a listing, so a concurrent re-upload of the same key can be
-  removed. A missing object raises `FileNotFoundError`, so `/track` keeps
-  returning 410. `exists()` trusts `storage_key` and makes no network call.
+  removed. A missing object raises `FileNotFoundError`; `/track` returns 410 when
+  its fallback needs that file. `exists()` trusts `storage_key` and makes no
+  network call.
   `files migrate-to-db` is the exception: it always writes into Postgres with
   `DatabaseFitFileStorage`.
   Conversely, `files migrate-to-s3` always writes into S3, even when the
@@ -184,6 +196,13 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   Postgres table: reclaiming that space requires a manual
   `VACUUM FULL workout_files`, which takes an exclusive table lock. Dropping
   `content` remains a later decision.
+- **The stored track is a rebuildable cache, not a second source of truth.**
+  Ingest and `track backfill` build it from the same parsed workout file as the
+  ride. Default `/track` returns its points, laps, bounds, and metrics without a
+  storage read only when the layout fingerprint is current; replaced files
+  re-derive it, and non-default `max_points` keep the parse path. Postgres TOAST
+  compresses the repetitive JSON, and the column is deferred so other ride reads
+  do not load it.
 - **`models.py` is the only schema definition.** Migrations describe how to reach
   it; nothing else declares columns.
 - **Use `Depends(get_session)` in handlers.** Opening `session_scope()` inside a
@@ -236,6 +255,10 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")
 
+- **A deferred JSON stored track instead of a compressed object next to the
+  workout file:** local fixture measurement showed Postgres TOAST compressing the
+  repetitive points heavily, while one column avoids another object key, storage
+  backend, garbage-collection rule, and backup boundary.
 - **Activity files in S3-compatible object storage instead of Postgres BYTEA
   ([ADR 0009](../adr/2026-12-22-activity-files-in-s3.md), superseding
   [ADR 0002](../adr/2026-12-21-fit-blobs-in-postgres.md)):** the bytes dominate the

@@ -62,14 +62,15 @@ are folded into the affected map and then deleted once implemented. See
    and each workout stub is upserted by `workout_id`.
 4. Every FIT/GPX file is downloaded and written through `get_fit_storage()`
    (S3 in local development, otherwise the `db` code default) and parsed by the
-   library into a `rides` row with laps, power/HR curve histograms, and aligned
-   detected laps.
+   library into a `rides` row with laps, power/HR curve histograms, a stored
+   track, and aligned detected laps.
 5. Same-day 1:1 plan links happen automatically; ambiguous days are reported
    instead of guessed.
 6. Workspaces linked to Polar then ingest sleep, Nightly Recharge, and daily
    activity into `athlete_recovery_days`.
-7. The UI reads summary rows for lists and re-parses the stored blob on demand for
-   `/api/workouts/{id}/track`. Per-second samples are never stored as rows.
+7. The UI reads summary rows for lists and the stored track for the default
+   `/api/workouts/{id}/track`. Cache misses and non-default point counts parse the
+   workout file. Per-second samples are never stored as rows.
 
 ## Repo layout
 
@@ -97,7 +98,7 @@ is the source of truth. Do not add a `justfile` or a second task runner.
 | `pixi run seed`                                   | Opt-in local demo dataset; pass `--reset` to delete and rebuild its demo-owned rows            |
 | `pixi run api`                                    | FastAPI on `127.0.0.1:8000`                                                                     |
 | `pixi run ui` / `ui-build` / `ui-test` / `ui-install` | Vite dev server / production build / vitest / `npm install`                                 |
-| `pixi run trainhard <cmd>`                        | The product CLI: `sync`, `athletes`, `power-curve`, `hr-curve`, `files`, `users`                |
+| `pixi run trainhard <cmd>`                        | The product CLI: `sync`, `athletes`, `power-curve`, `hr-curve`, `track`, `files`, `users`       |
 | `pixi run alembic …`                              | Alembic itself, for `revision`                                                                  |
 | `pixi run test-lib` / `test` / `ui-test`          | The three test suites                                                                           |
 | `pixi run docs`                                   | Sphinx site for the library into `trainhard/doc/_build/html`                                    |
@@ -215,10 +216,11 @@ weekly and, when updates exist, opens one grouped pull request, which the user m
   never assume one.
 - `/track` and alignment only ever look at the **first** `workout_files` row
   (lowest `id`) of a workout, so extra rides of a brick day are neither shown nor
-  aligned. `/track` also persists a missing ride and refreshes alignment: it is a
-  GET that writes.
-- Per-second FIT samples are not rows. `/track` re-parses the stored blob on
-  demand, capped at `max_points` (default 2000, max 10 000).
+  aligned. A track-cache miss or changed alignment fingerprint can persist a
+  missing ride, track, or refreshed alignment: those GET paths write.
+- Per-second FIT samples are not rows. Default `/track` reads the deferred JSON
+  stored track on `rides`; cache misses and non-default `max_points` parse the
+  workout file (default 2000 points, max 10 000).
 - The athlete's *current* FTP/MAP/HRmax is a cache of the newest threshold event,
   and a planned workout keeps the `ftp_used` it was estimated with. Never
   recompute an old plan against today's thresholds.

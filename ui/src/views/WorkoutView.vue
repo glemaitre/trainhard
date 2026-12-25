@@ -946,7 +946,6 @@ async function load() {
     if (nextWorkout) {
       seedLayoutDraft();
       void loadTemplates();
-      if (nextWorkout.ride) void loadPowerCurves();
       try {
         // The last two only feed the workspace panel, which embedded hosts drop.
         const [athleteResult, thresholdResult, pmcResult, currentThresholdResult] =
@@ -1000,6 +999,12 @@ onBeforeUnmount(() => {
   if (!props.embedded) clearCrumb();
 });
 
+watch(
+  [() => tt.track.value, () => workout.value?.workout_id, () => workout.value?.ride != null],
+  ([track, workoutId, hasRide]) => {
+    if (track && workoutId && hasRide) void loadPowerCurves();
+  }
+);
 watch(() => props.workoutId, load);
 watch([workout, athleteDetail, headline, viewMode], updateCrumb);
 watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });

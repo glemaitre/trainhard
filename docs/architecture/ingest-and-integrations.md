@@ -18,9 +18,9 @@ break without warning, and are kept behind one client class each.
 - **`domain/ingest/sync.py`:** `sync_athlete_window`, the `SyncProgress` event
   shape and `OnProgress` callback, `upsert_athlete`, `_ensure_workout_stub`,
   `sync_workout_files`, `store_activity_file` (one file → `WorkoutFile` row,
-  stored bytes, parsed ride with laps/curves/intervals, workout metrics),
-  `store_parsed_ride`, `backfill_power_curves`, `backfill_hr_curves`,
-  `DETAIL_BATCH_SIZE`.
+  stored bytes, parsed ride with laps/curves/track/intervals, workout metrics),
+  `store_parsed_ride`, `backfill_tracks`, `backfill_power_curves`,
+  `backfill_hr_curves`, `DETAIL_BATCH_SIZE`.
 - **`domain/ingest/polar_sync.py`:** `sync_polar_athlete`, `apply_sleep` /
   `apply_recharge` / `apply_activity`, `iso_duration_seconds`, `_activity_windows`.
 - **`interfaces/http/routers/{sync,polar}.py`:** `POST /api/athletes/{id}/sync`,
@@ -46,8 +46,8 @@ break without warning, and are kept behind one client class each.
    then details eight at a time, and for each workout: upserts the `workouts` stub,
    downloads each FIT/GPX file, then calls `store_activity_file`, which writes
    the bytes through `get_fit_storage()` (the Postgres `content` column or the S3
-   object store), parses them, and writes the ride with its laps, curves, and
-   detected laps. Database work stays serial on
+   object store), parses them, and writes the ride with its laps, curves, stored
+   track, and detected laps. Database work stays serial on
    one session, because most workouts in a window are already synced and the run is
    dominated by the read-only detail round trip.
 4. **Idempotency and failure handling.** Files are matched on `(workout_id, file_id)`
@@ -62,8 +62,9 @@ break without warning, and are kept behind one client class each.
 5. **Progress is one stream.** `SyncProgress` events (`start`, `listed`, `item`,
    `done`, `error`) drive both the CLI output and the SSE endpoint; `done` carries
    the plan-matching ambiguities.
-6. **Backfills** recompute stored curves without re-downloading
-   (`power-curve backfill`, `hr-curve backfill`, each skipping unless `--force`).
+6. **Backfills** recompute stored tracks and curves from the stored workout file
+   (`track backfill`, `power-curve backfill`, `hr-curve backfill`, each skipping
+   current derived data unless `--force`).
 7. **Polar** is Authorization Code with scope `accesslink.read_all`. The callback
    exchanges the code, registers the user (`409` means already registered, not an
    error), refuses a Polar account already linked elsewhere, and stores the
@@ -87,6 +88,10 @@ break without warning, and are kept behind one client class each.
   workout ids and real TrainingPeaks ids never overlap, and `--reset` can name
   exactly what it owns. Demo athletes have no `tp_athlete_id`, so sync never
   touches them.
+- **The stored track is derived with the ride.** `store_parsed_ride` builds the
+  default track from the same parsed records as the laps and curves, so replacing
+  a workout file replaces the cache. `track backfill` rebuilds missing tracks and
+  skips current ones on a second run. The workout file remains the source of truth.
 - **Tests never touch the network.** `fake_tp` / `fake_polar` monkeypatch both the
   router and the ingest module. A new integration call must be added to the fake in
   the same change, or every sync test breaks.
