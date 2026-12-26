@@ -46,6 +46,35 @@ export function fmtWatts(value: number | null | undefined): string {
   return `${Math.round(value)} W`;
 }
 
+export function hasPositiveWeight(weightKg: number | null | undefined): weightKg is number {
+  return weightKg != null && weightKg > 0;
+}
+
+export function scalePower(
+  value: number,
+  perKg: boolean,
+  weightKg: number | null | undefined
+): number {
+  return perKg && hasPositiveWeight(weightKg) ? value / weightKg : value;
+}
+
+/** Format a value already expressed in the selected unit, such as an API aggregate. */
+export function fmtPower(value: number | null | undefined, perKg = false): string {
+  if (value == null) return "—";
+  return perKg ? `${value.toFixed(2)} W/kg` : fmtWatts(value);
+}
+
+/** Format raw watts, converting to W/kg only when a positive weight exists. */
+export function fmtPowerWithWeight(
+  value: number | null | undefined,
+  weightKg: number | null | undefined,
+  perKg = false
+): string {
+  if (value == null) return "—";
+  if (!perKg || !hasPositiveWeight(weightKg)) return fmtWatts(value);
+  return `${scalePower(value, true, weightKg).toFixed(2)} W/kg`;
+}
+
 export function fmtMeters(metres: number | null | undefined): string {
   if (metres == null) return "—";
   return `${Math.round(metres)} m`;

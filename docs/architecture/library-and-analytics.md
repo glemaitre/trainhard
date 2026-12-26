@@ -44,7 +44,9 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
    by adding bin counts.
 4. **Threshold estimation returns fits, not prescriptions:** `compute_ftp`
    (20-min × 0.95, 60-min direct, 2-parameter CP, 3-parameter CP) and
-   `compute_map` (Pinot & Grappe 2014), each reporting the window it fitted.
+   `compute_map` (Pinot & Grappe 2014), each reporting the window it fitted. For
+   hub `per_kg=true` responses, each ride is divided by its day's body weight
+   before aggregation and fitting, so power is W/kg and CP W′ is J/kg.
 5. **PMC** turns a `{day: tss}` mapping into `ctl` (42-day EWMA), `atl` (7-day),
    and `tsb`; the hub passes the athlete's whole history so the curve warms up.
 6. **Alignment** rasterizes prescribed steps into expected 1 Hz power and cadence
@@ -72,7 +74,9 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
   date range, and Tukey fences over history are the hub's decision, never the library's.
 - **Outlier exclusion keeps one ride set across durations.** The hub removes a
   ride flagged by `outlier_rides` at every duration before aggregation, so
-  exclusion alone cannot make MMP(k*t) exceed MMP(t).
+  exclusion alone cannot make MMP(k*t) exceed MMP(t). Fences always use the full
+  history in watts, including for per-kg responses; normalization happens only
+  after filtering. Watt-binned p50–p99 values are null when `per_kg=true`.
 - **Power MMP is not capped:** `max_power` is the true maximum rolling mean. Per
   ride, only integer-multiple durations are guaranteed to be non-increasing
   (`MMP(k*t) <= MMP(t)`); efforts separated by rest can raise MMP at other

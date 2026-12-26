@@ -32,6 +32,7 @@ import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "../components/PmcChart.vue
 import ExpandableCard from "../components/ExpandableCard.vue";
 import ProfileHrCard from "../components/ProfileHrCard.vue";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
+import ProfileWeightCard from "../components/ProfileWeightCard.vue";
 import ProfileRecoveryCard from "../components/ProfileRecoveryCard.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
@@ -55,6 +56,7 @@ import {
   type TimeWindow,
 } from "../lib/timeWindow";
 import { currentPmcPoint } from "../lib/pmc";
+import { hasPositiveWeight } from "../lib/format";
 import { recoveryBaselines } from "../lib/recoveryBaseline";
 import {
   cssVar,
@@ -66,6 +68,7 @@ import { defaultGroup } from "../lib/zones";
 import type { PlannedRoute } from "../lib/plannedRoute";
 import { fetchRouteElevations, fetchRouteLeg } from "../lib/routeServices";
 import { clearCrumb, setCrumb, workspaceCrumbSelects } from "../composables/useBreadcrumb";
+import { usePowerUnit } from "../composables/usePowerUnit";
 import { getViewMode, resolveViewMode, currentUser, viewMode, patchRoles } from "../lib/auth";
 import type { ActivityDescriptor } from "../lib/activity";
 import ActivityDetailDrawer from "./activities/ActivityDetailDrawer.vue";
@@ -74,6 +77,7 @@ const props = defineProps<{ athleteId: string }>();
 
 const route = useRoute();
 const router = useRouter();
+const { perKg: storedPowerPerKg } = usePowerUnit();
 
 const athlete = ref<AthleteDetail | null>(null);
 const loading = ref(true);
@@ -83,6 +87,7 @@ const activeBlock = ref<string | null>(null);
 const workspace = ref<InstanceType<typeof WorkspaceLayout> | null>(null);
 const fitnessCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
 const powerCard = ref<InstanceType<typeof ProfilePowerCard> | null>(null);
+const weightCard = ref<InstanceType<typeof ProfileWeightCard> | null>(null);
 const hrCard = ref<InstanceType<typeof ProfileHrCard> | null>(null);
 const forecastingCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
 const forecastSummary = ref<InstanceType<typeof ForecastingWeeklySummary> | null>(null);
@@ -148,6 +153,7 @@ function syncRouteState(scrollToBlock = false) {
 function cardForBlock(key: string): { expand: () => void } | null {
   if (key === "fitness-status") return fitnessCard.value;
   if (key === "power") return powerCard.value;
+  if (key === "weight") return weightCard.value;
   if (key === "heart-rate") return hrCard.value;
   if (key === "forecasting") return forecastingCard.value;
   if (key === "route-records") return routeRecordsCard.value;
@@ -180,6 +186,9 @@ const glancePmc = computed(() => currentPmcPoint(profilePmcData.value?.points));
 const showGlanceStats = computed(
   () => activeSection.value === "profile" || activeSection.value === "planning"
 );
+const powerPerKg = computed(
+  () => storedPowerPerKg.value && hasPositiveWeight(athlete.value?.weight_kg)
+);
 
 /** Dates the stored thresholds took effect, shown in the glance tooltips. */
 const currentThresholds = ref<EffectiveThresholds | null>(null);
@@ -195,6 +204,8 @@ async function loadCurrentThresholds() {
     currentThresholds.value = null;
   }
 }
+
+const profileWeightWindow = ref<TimeWindow>({ preset: "1y" });
 
 // The Recovery card averages whatever window the reader picks in its header.
 const profileRecoveryWindow = ref<TimeWindow>({ preset: "1m" });
@@ -332,7 +343,7 @@ async function loadProfilePowerCurveSeries(id: string) {
   const index = profilePcSeries.value.findIndex((item) => item.id === id);
   if (index < 0) return;
   const series = profilePcSeries.value[index];
-  const params = timeWindowParams(series.window);
+  const params = { ...timeWindowParams(series.window), perKg: powerPerKg.value };
   if (series.window.preset === "custom" && params.start == null) {
     profilePcSeries.value[index] = { ...series, data: null, loading: false, error: null };
     return;
@@ -340,6 +351,7 @@ async function loadProfilePowerCurveSeries(id: string) {
   profilePcSeries.value[index] = { ...series, loading: true, error: null };
   try {
     const data = await api.athletePowerCurve(athlete.value.athlete_id, params);
+    if (params.perKg !== powerPerKg.value) return;
     const current = profilePcSeries.value.findIndex((item) => item.id === id);
     if (current < 0) return;
     profilePcSeries.value[current] = {
@@ -349,6 +361,7 @@ async function loadProfilePowerCurveSeries(id: string) {
       error: null,
     };
   } catch (e) {
+    if (params.perKg !== powerPerKg.value) return;
     const current = profilePcSeries.value.findIndex((item) => item.id === id);
     if (current < 0) return;
     profilePcSeries.value[current] = {
@@ -485,9 +498,11 @@ async function loadProfileHrCurve() {
 
 const profileEstimateWindow = ref<TimeWindow>({ preset: "3m" });
 const profileMapData = ref<AthleteMap | null>(null);
+const profileMapChartData = ref<AthleteMap | null>(null);
 const profileMapLoading = ref(false);
 const profileMapError = ref<string | null>(null);
 const profileFtpData = ref<AthleteFtp | null>(null);
+const profileFtpChartData = ref<AthleteFtp | null>(null);
 const profileFtpLoading = ref(false);
 const profileFtpError = ref<string | null>(null);
 const thresholdsSaving = ref(false);
@@ -526,30 +541,88 @@ function thresholdHistoryState(metric: ThresholdMetric) {
 const ftpHistory = thresholdHistoryState("ftp");
 const mapHistory = thresholdHistoryState("map");
 const hrHistory = thresholdHistoryState("hr_max");
+const weightHistory = thresholdHistoryState("weight_kg");
+const weightChartEvents = ref<ThresholdEvent[]>([]);
+const weightChartLoading = ref(false);
+const weightChartError = ref<string | null>(null);
 const deletingHistoryId = ref<number | null>(null);
+
+async function loadWeightChartHistory() {
+  weightChartLoading.value = true;
+  weightChartError.value = null;
+  try {
+    const first = await api.thresholdHistory(props.athleteId, "weight_kg", 1, 100);
+    const rest = await Promise.all(
+      Array.from({ length: Math.max(0, Math.ceil(first.total / 100) - 1) }, (_, index) =>
+        api.thresholdHistory(props.athleteId, "weight_kg", index + 2, 100)
+      )
+    );
+    weightChartEvents.value = [...first.items, ...rest.flatMap((page) => page.items)];
+  } catch (e) {
+    weightChartEvents.value = [];
+    weightChartError.value = (e as Error).message;
+  } finally {
+    weightChartLoading.value = false;
+  }
+}
 
 async function loadProfileEstimates() {
   if (!athlete.value) return;
   const opts = timeWindowParams(profileEstimateWindow.value);
+  const perKg = powerPerKg.value;
   profileMapLoading.value = true;
   profileFtpLoading.value = true;
   profileMapError.value = null;
   profileFtpError.value = null;
   try {
-    const [map, ftp] = await Promise.all([
-      api.athleteMap(athlete.value.athlete_id, opts),
-      api.athleteFtp(athlete.value.athlete_id, opts),
+    const mapWatts = api.athleteMap(athlete.value.athlete_id, opts);
+    const ftpWatts = api.athleteFtp(athlete.value.athlete_id, opts);
+    const [map, ftp, mapChart, ftpChart] = await Promise.all([
+      mapWatts,
+      ftpWatts,
+      perKg ? api.athleteMap(athlete.value.athlete_id, { ...opts, perKg: true }) : mapWatts,
+      perKg ? api.athleteFtp(athlete.value.athlete_id, { ...opts, perKg: true }) : ftpWatts,
     ]);
+    if (perKg !== powerPerKg.value) return;
     profileMapData.value = map;
     profileFtpData.value = ftp;
+    profileMapChartData.value = mapChart;
+    profileFtpChartData.value = ftpChart;
   } catch (e) {
+    if (perKg !== powerPerKg.value) return;
     profileMapError.value = (e as Error).message;
     profileFtpError.value = (e as Error).message;
   } finally {
-    profileMapLoading.value = false;
-    profileFtpLoading.value = false;
+    if (perKg === powerPerKg.value) {
+      profileMapLoading.value = false;
+      profileFtpLoading.value = false;
+    }
   }
 }
+
+function clearProfilePowerData() {
+  profilePcSeries.value = profilePcSeries.value.map((item) => ({
+    ...item,
+    data: null,
+    loading: false,
+    error: null,
+  }));
+  profileMapData.value = null;
+  profileMapChartData.value = null;
+  profileFtpData.value = null;
+  profileFtpChartData.value = null;
+  profileMapLoading.value = false;
+  profileFtpLoading.value = false;
+  profileMapError.value = null;
+  profileFtpError.value = null;
+}
+
+watch(powerPerKg, () => {
+  clearProfilePowerData();
+  if (activeSection.value !== "profile" || !athlete.value) return;
+  void loadProfilePowerCurve();
+  void loadProfileEstimates();
+});
 
 watch(profileEstimateWindow, () => {
   if (activeSection.value === "profile") loadProfileEstimates();
@@ -659,11 +732,34 @@ async function saveHrMax(body: {
   }
 }
 
+async function saveWeight(body: {
+  weight_kg: number;
+  weight_source: "manual";
+  threshold_effective_on: string;
+}) {
+  thresholdsSaving.value = true;
+  try {
+    athlete.value = await api.editAthlete(props.athleteId, body);
+    await Promise.all([weightHistory.load(1), loadWeightChartHistory(), loadCurrentThresholds()]);
+  } finally {
+    thresholdsSaving.value = false;
+  }
+}
+
 async function deleteThresholdHistory(event: ThresholdEvent) {
-  const label = event.metric === "hr_max" ? "HRmax" : event.metric.toUpperCase();
+  const label =
+    event.metric === "hr_max"
+      ? "HRmax"
+      : event.metric === "weight_kg"
+        ? "Weight"
+        : event.metric.toUpperCase();
   if (!confirm(`Delete the ${label} entry effective on ${event.effective_on}?`)) return;
-  const history =
-    event.metric === "ftp" ? ftpHistory : event.metric === "map" ? mapHistory : hrHistory;
+  const history = {
+    ftp: ftpHistory,
+    map: mapHistory,
+    hr_max: hrHistory,
+    weight_kg: weightHistory,
+  }[event.metric];
   deletingHistoryId.value = event.id;
   try {
     await api.deleteThresholdEvent(props.athleteId, event.id);
@@ -674,6 +770,7 @@ async function deleteThresholdHistory(event: ThresholdEvent) {
         current.items.length === 1 && current.page > 1 ? current.page - 1 : current.page
       ),
       loadCurrentThresholds(),
+      event.metric === "weight_kg" ? loadWeightChartHistory() : Promise.resolve(),
     ]);
   } finally {
     deletingHistoryId.value = null;
@@ -735,6 +832,8 @@ async function load() {
       ftpHistory.load(1),
       mapHistory.load(1),
       hrHistory.load(1),
+      weightHistory.load(1),
+      loadWeightChartHistory(),
       loadProfilePmc(),
       loadCurrentThresholds(),
       loadGlanceRecovery(),
@@ -1116,6 +1215,22 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       parentKey: "power",
     },
     {
+      key: "weight",
+      label: "Weight",
+      parentKey: "profile",
+      icon: "fa-solid fa-weight-scale",
+    },
+    {
+      key: "weight-edit",
+      label: "Set weight",
+      parentKey: "weight",
+    },
+    {
+      key: "weight-history",
+      label: "History",
+      parentKey: "weight",
+    },
+    {
       key: "heart-rate",
       label: "Heart rate",
       parentKey: "profile",
@@ -1250,6 +1365,8 @@ async function onSelect(key: string) {
       <WorkspaceStatsPane
         :map-watts="athlete.map_watts"
         :ftp-watts="athlete.ftp_watts"
+        :per-kg="powerPerKg"
+        :weight-kg="athlete.weight_kg"
         :hr-max-bpm="athlete.hr_max_bpm"
         :ctl="glancePmc?.ctl ?? null"
         :atl="glancePmc?.atl ?? null"
@@ -1347,6 +1464,9 @@ async function onSelect(key: string) {
           <ProfilePowerCard
             ref="powerCard"
             @expanded="onCardExpanded"
+            :per-kg="powerPerKg"
+            :weight-kg="athlete.weight_kg"
+            @update:per-kg="storedPowerPerKg = $event"
             :stored-ftp="athlete.ftp_watts"
             :stored-map="athlete.map_watts"
             :stored-ftp-source="athlete.ftp_source"
@@ -1354,6 +1474,8 @@ async function onSelect(key: string) {
             :thresholds-updated-at="athlete.thresholds_updated_at"
             :ftp-data="profileFtpData"
             :map-data="profileMapData"
+            :ftp-chart-data="profileFtpChartData"
+            :map-chart-data="profileMapChartData"
             :ftp-loading="profileFtpLoading"
             :map-loading="profileMapLoading"
             :ftp-error="profileFtpError"
@@ -1382,6 +1504,26 @@ async function onSelect(key: string) {
             "
             @delete-history="deleteThresholdHistory"
             @save="saveThresholds"
+          />
+        </div>
+        <div id="block-weight" data-block-key="weight" class="block">
+          <ProfileWeightCard
+            ref="weightCard"
+            :stored-weight="athlete.weight_kg"
+            :window="profileWeightWindow"
+            :events="weightChartEvents"
+            :history="weightHistory.page"
+            :loading="weightChartLoading"
+            :error="weightChartError"
+            :history-loading="weightHistory.loading"
+            :history-error="weightHistory.error"
+            :saving="thresholdsSaving"
+            :deleting-history-id="deletingHistoryId"
+            @expanded="onCardExpanded"
+            @update:window="profileWeightWindow = $event"
+            @history-page="weightHistory.load($event)"
+            @delete-history="deleteThresholdHistory"
+            @save="saveWeight"
           />
         </div>
         <div id="block-heart-rate" data-block-key="heart-rate" class="block">
@@ -1471,6 +1613,8 @@ async function onSelect(key: string) {
             :route-elevation="fetchRouteElevations"
             :ftp-watts="athlete.ftp_watts"
             :map-watts="athlete.map_watts"
+            :per-kg="powerPerKg"
+            :weight-kg="athlete.weight_kg"
             @open-activity="openActivityDrawer"
             @changed="forecastSummary?.reload()"
           />
@@ -1494,6 +1638,9 @@ async function onSelect(key: string) {
             :archive-template="archiveWorkoutTemplate"
             :ftp-watts="athlete.ftp_watts"
             :map-watts="athlete.map_watts"
+            :per-kg="powerPerKg"
+            :weight-kg="athlete.weight_kg"
+            @update:per-kg="storedPowerPerKg = $event"
           />
         </div>
         <div id="block-route-records" data-block-key="route-records" class="block">
@@ -1534,6 +1681,7 @@ async function onSelect(key: string) {
     :open="selectedActivity != null"
     :activity="selectedActivity"
     :activities="drawerActivities"
+    :weight-kg="athlete?.weight_kg ?? null"
     @close="closeActivityDrawer"
     @select="selectedActivity = $event"
     @changed="onPlannedChanged"

@@ -44,7 +44,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   block layout passed as data, smoothed elevation, and optional athlete-capped
   heart rate, and never opens a database.
   `seed.py` (`seed_demo_dataset`) is the database-writing half. Each active
-  workspace gets four dated FTP/MAP/HR-max events, about a year of rides through
+  workspace with rides gets four dated FTP/MAP/HR-max events and three dated
+  body-weight events; the empty demo athlete gets no threshold history. Active
+  workspaces get about a year of rides through
   `store_activity_file`, linked and unmatched past planned workouts, nine future
   planned workouts over 28 days, three saved routes, and 90 Polar-shaped recovery
   days through the domain mappers. Ride NP/IF/TSS uses the non-null FTP effective
@@ -61,7 +63,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   own event for a metric, the seeded history for that metric is not written, so
   counts differ from a clean seed.
 - **`sdk.py`:** the HTTP-only notebook client (`Client`, `Ride`,
-  `NoFitFileError`). `api.py` and `cli.py` are compatibility shims.
+  `NoFitFileError`), including the power-curve `per_kg` option. `api.py` and
+  `cli.py` are compatibility shims.
 
 ## How it works today
 
@@ -270,6 +273,13 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   their own handlers, and `serve` is not covered. Messages collapse whitespace
   and exclude upstream response bodies. `-v` logs the traceback at DEBUG before
   printing the one-line error.
+- **Body weight is date-effective threshold data.** The metric is `weight_kg`;
+  `weights_on` resolves any number of ride days with one query. Per-kg power
+  curve, FTP, and MAP requests filter outliers in watts, divide each retained
+  ride by its own day's weight, then aggregate and fit. Percentiles are null,
+  missing ride-day weight returns 422. `per_kg` is always echoed; false keeps
+  every legacy field and value, with only the additive echo changed. Workout
+  detail exposes the same day's `weight_kg`.
 - **The SDK stays HTTP-only.** It must not import `domain` or `infrastructure`.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")

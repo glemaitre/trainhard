@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from trainhard_hub.domain.athletes.service import weights_on
 from trainhard_hub.domain.planning.resolve import resolved_template_id
 from trainhard_hub.domain.workouts.align import (
     layout_fingerprint_is_current,
@@ -125,11 +126,17 @@ def _workout_detail_out(session: Session, workout: Workout) -> WorkoutDetailOut:
     template_id = _resolved_template_id(workout)
     catalog = session.get(WorkoutSessionTemplate, template_id) if template_id else None
     block_layout, _, _ = source_layout_for_workout(session, workout)
+    weight_kg = (
+        weights_on(session, workout.athlete_id, [workout.workout_day]).get(workout.workout_day)
+        if workout.workout_day is not None
+        else None
+    )
     return WorkoutDetailOut(
         workout_id=workout.workout_id,
         athlete_id=workout.athlete_id,
         athlete_name=_athlete_display_name(ath),
         workout_day=workout.workout_day,
+        weight_kg=weight_kg,
         title=workout.title,
         description=workout.description,
         sport=workout.sport,

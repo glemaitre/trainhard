@@ -16,6 +16,8 @@ function mountPane(
   props: Partial<{
     mapWatts: number | null;
     ftpWatts: number | null;
+    perKg: boolean;
+    weightKg: number | null;
     hrMaxBpm: number | null;
     ctl: number | null;
     atl: number | null;
@@ -62,6 +64,20 @@ describe("WorkspaceStatsPane", () => {
     expect(text).toContain("54.3");
     expect(text).toContain("Form");
     expect(text).toContain("-4.1");
+  });
+
+  it("formats MAP and FTP with current weight without changing heart rate", () => {
+    const wrapper = mountPane({ perKg: true, weightKg: 50 });
+
+    expect(wrapper.text()).toContain("6.40 W/kg");
+    expect(wrapper.text()).toContain("5.00 W/kg");
+    expect(wrapper.text()).toContain("188 bpm");
+
+    const collapsed = mountPane({ perKg: true, weightKg: 50, collapsed: true });
+    expect(collapsed.findAll(".badge")[0].attributes("aria-label")).toBe("MAP 6.40 W/kg");
+    expect(collapsed.findAllComponents(FloatingTooltip)[0].props("text")).toContain(
+      "MAP — 6.40 W/kg"
+    );
   });
 
   it("leads every row with an icon", () => {

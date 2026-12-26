@@ -2,6 +2,7 @@ import { mount } from "@vue/test-utils";
 import { describe, expect, it, vi } from "vitest";
 import type { RidePowerCurve } from "../lib/api";
 import WorkoutMeanMaxChart from "./WorkoutMeanMaxChart.vue";
+import PowerCurveCompare from "./PowerCurveCompare.vue";
 
 vi.mock("vue-chartjs", () => ({
   Line: {
@@ -39,5 +40,44 @@ describe("WorkoutMeanMaxChart", () => {
     expect(wrapper.findAll(".curve")[0].text()).toContain("This ride");
     await wrapper.get('[aria-label^="Remove curve"]').trigger("click");
     expect(wrapper.emitted("update:windows")?.[0]).toEqual([[]]);
+  });
+
+  it("divides only this ride by the ride-day weight", () => {
+    const wrapper = mount(WorkoutMeanMaxChart, {
+      props: {
+        title: "Mean Max Power",
+        unit: "W/kg",
+        perKg: true,
+        weightKg: 50,
+        ride,
+        rideRange: { start: "Aug 19, 2026", end: "Aug 19, 2026" },
+        windows: [{ id: "pcw-1", window: { preset: "3m" }, color: "--data-sky" }],
+        series: [
+          {
+            id: "pcw-1",
+            color: "--data-sky",
+            points: [
+              {
+                duration_s: 60,
+                max_power: 5.5,
+                p50: null,
+                p90: null,
+                p95: null,
+                p99: null,
+                best_day: "2026-08-19",
+                samples_count: 1,
+                ride_count: 1,
+              },
+            ],
+            rideCount: 4,
+          },
+        ],
+      },
+    });
+
+    const chart = wrapper.getComponent(PowerCurveCompare);
+    expect(chart.props("unit")).toBe("W/kg");
+    expect(chart.props("ride")!.points[0]!.max_power).toBe(8);
+    expect(chart.props("windows")![0]!.points[0]!.max_power).toBe(5.5);
   });
 });

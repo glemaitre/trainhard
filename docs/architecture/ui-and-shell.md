@@ -17,8 +17,8 @@ presentation, chart series, and route guards — no domain logic beyond that.
 - **`lib/*.ts`:** pure presentation helpers (`metrics`, `pmc`, `zones`,
   `blockLayout`, `meanMax`, `powerCurveWindows`, `recovery*`, `routeServices`,
   `savedRouteMap`, `timeWindow`, `format`, `markdown`, `track`, `useTrack`).
-- **`composables/`:** shared composables (`useBreadcrumb`, `useStoredPlotHeight`,
-  `useTheme`). **`views/`:** the smart views and their view-private composables
+- **`composables/`:** shared composables (`useBreadcrumb`, `usePowerUnit`,
+  `useStoredPlotHeight`, `useTheme`). **`views/`:** the smart views and their view-private composables
   (`useAppShell.ts`, `views/activities/`, `views/planning/`, `views/components/`).
 - **`components/`:** the dumb components, each with a colocated `*.spec.ts`.
 - **`styles/_theme.css`:** the design tokens (colors, type, the `--numbers-N`
@@ -68,6 +68,27 @@ presentation, chart series, and route guards — no domain logic beyond that.
 8. **The ride page loads curves after its track.** `WorkoutView` waits for
    `useTrack` before requesting the ride power curve and the athlete power/HR
    comparison curves, so slow comparison requests do not hold up the chart.
+9. **The profile Weight card is view-fed.** `AthleteView` loads and mutates
+   weight threshold events; `ProfileWeightCard` only filters the selected time
+   window, draws the step chart, and emits save, paging, and delete events.
+10. **Power units stay in the views.** `usePowerUnit` persists one W/W/kg choice
+    in localStorage. Views enable `perKg` only with a positive weight. `fmtPower`
+    formats values already in the selected unit, while `fmtPowerWithWeight`
+    converts raw watts. Unit changes clear profile data; returning to Profile
+    reloads it instead of fetching while Planning is visible.
+11. **Profile aggregates keep their API units.** `AthleteView` requests power
+    curves and FTP/MAP charts with `per_kg` when selected and drops stale replies.
+    Separate watt responses feed the threshold editor. Pills, zones, and history
+    use current weight.
+12. **Ride power uses ride-day weight.** Overview, laps, raw charts, and *This
+    ride* use the workout detail's `weight_kg`; missing weight keeps W. Only power
+    comparisons refetch on a unit change, with stale-reply protection. Zone-time
+    assignment stays in watts while labels are scaled.
+13. **Planning and summaries preserve stored values.** Planning targets use
+    current weight, and editors preserve fractional watts without emitting on a
+    unit-only toggle. Embedded details receive weight from their host. Workspace
+    summaries use current weight; completed-ride statistics use the completed
+    workout's weight. `fmtWatts` remains only as the W branch of the formatter.
 
 ## Invariants & protected boundaries
 

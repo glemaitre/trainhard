@@ -84,9 +84,15 @@ fixes that: pick the word these tables give you, and never use a bare
 - **saved route**: a reusable route geometry owned by a workspace
   (`saved_routes`). Duplicates are allowed; only `upsert_from_planned` reuses an
   existing row with the same `geometry_hash`.
-- **threshold event**: a date-effective FTP, MAP, or HRmax value
-  (`athlete_threshold_events`). The `ftp_watts` / `map_watts` / `hr_max_bpm`
-  columns on `athletes` are a cache of the latest event, not the source of truth.
+- **threshold event**: a date-effective FTP, MAP, HRmax, or body-weight value
+  (`athlete_threshold_events`). The `ftp_watts` / `map_watts` / `hr_max_bpm` /
+  `weight_kg` columns on `athletes` are a cache of the latest event, not the
+  source of truth.
+- **body weight**: the athlete's mass in kilograms, stored as `weight_kg`
+  threshold events with `weight_source`. A ride uses the latest event on or
+  before its day, or the oldest event when the ride predates the first one.
+  The profile Weight card edits this history and plots it as a step line over
+  the selected time of interest.
 - **recovery day**: one workspace+date of Polar sleep, Nightly Recharge, and
   daily activity (`athlete_recovery_days`).
 - **integration**: an external source named in sync progress — `TrainingPeaks`
@@ -116,7 +122,11 @@ fixes that: pick the word these tables give you, and never use a bare
 - **histogram aggregation**: summing bin counts across rides aggregates curves,
   which is why percentiles (`p50`, `p90`, `p95`, `p99`) are possible for a date
   range. Changing the bin edges or durations is a breaking change for stored
-  histograms.
+  histograms. Per-kg curves divide each ride's peaks by its day's **body weight**
+  before aggregation; their watt-binned percentiles are null.
+- **power unit**: watts (`W`) by default or watts per kilogram (`W/kg`) when
+  `per_kg=true`. FTP and MAP fits use the selected unit; CP W′ is J or J/kg
+  respectively. The UI has one shared W/W/kg setting.
 - **outlier fence**: a Tukey fence per duration over the athlete's ride history.
   When `exclude_outliers=true` (the default), `outlier_rides` flags a ride whose
   peak is strictly above the fence for its duration and the hub drops that ride

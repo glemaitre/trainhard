@@ -47,6 +47,42 @@ describe("ThresholdHistoryTable", () => {
     expect(wrapper.emitted("page")?.[0]).toEqual([2]);
   });
 
+  it("labels weight entries in kilograms", () => {
+    const wrapper = mount(ThresholdHistoryTable, {
+      props: {
+        items: [{ ...events[0], metric: "weight_kg", value: 72.4 }],
+        total: 1,
+        page: 1,
+        pageSize: 10,
+        loading: false,
+        error: null,
+        deletingId: null,
+      },
+    });
+
+    expect(wrapper.text()).toContain("72.4 kg");
+    expect(wrapper.find('button[aria-label^="Delete Weight entry"]').exists()).toBe(true);
+  });
+
+  it("formats FTP and MAP history with the current weight", () => {
+    const wrapper = mount(ThresholdHistoryTable, {
+      props: {
+        items: events,
+        total: 2,
+        page: 1,
+        pageSize: 10,
+        loading: false,
+        error: null,
+        deletingId: null,
+        perKg: true,
+        weightKg: 50,
+      },
+    });
+
+    expect(wrapper.text()).toContain("8.00 W/kg");
+    expect(wrapper.text()).toContain("6.20 W/kg");
+  });
+
   it("emits the selected entry for deletion", async () => {
     const wrapper = mount(ThresholdHistoryTable, {
       props: {

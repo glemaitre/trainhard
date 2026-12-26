@@ -32,6 +32,15 @@ describe("computePowerZoneTimes", () => {
     expect(byLabel.Tempo).toBe(15);
   });
 
+  it("scales only the range labels when showing W/kg", () => {
+    const points: TrackPoint[] = [pt(0, 100), pt(10, 200), pt(25, 200)];
+    const { rows, totalSeconds } = computePowerZoneTimes(points, zones, true, 50);
+
+    expect(totalSeconds).toBe(25);
+    expect(rows.map((row) => row.rangeLabel)).toEqual(["0.00–3.00 W/kg", "3.00–5.00 W/kg"]);
+    expect(rows.map((row) => row.seconds)).toEqual([10, 15]);
+  });
+
   it("returns no rows without zones", () => {
     expect(computePowerZoneTimes([pt(0, 100)], []).rows).toEqual([]);
   });

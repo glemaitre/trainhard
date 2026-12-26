@@ -47,6 +47,8 @@ describe("ComponentsView", () => {
       "Lap analysis",
       "Route records",
       "Recovery",
+      "Weight",
+      "Power unit",
       "Typography",
     ]);
     expect(wrapper.text()).toContain("Short menu (left align)");
@@ -81,6 +83,20 @@ describe("ComponentsView", () => {
     const { wrapper } = await mountCatalog("#recovery");
     expect(wrapper.text()).toContain("Nightly Recharge");
     expect(wrapper.findAll(".battery")).toHaveLength(8);
+  });
+
+  it("shows the weight playground", async () => {
+    const { wrapper } = await mountCatalog("#weight");
+
+    expect(wrapper.text()).toContain("72.4 kg");
+    expect(wrapper.find('[aria-label="Time of interest"]').exists()).toBe(true);
+  });
+
+  it("shows the power-unit playground", async () => {
+    const { wrapper } = await mountCatalog("#power-unit");
+
+    expect(wrapper.text()).toContain("Current weight: 72.4 kg");
+    expect(wrapper.text()).toContain("Set your weight in the profile to use W/kg");
   });
 
   it("shows the inputs playground", async () => {

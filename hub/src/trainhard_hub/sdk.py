@@ -216,6 +216,7 @@ class Client:
         end: str | date | datetime | None = None,
         period: str | None = None,
         exclude_outliers: bool = True,
+        per_kg: bool = False,
     ) -> pd.DataFrame:
         """Return the aggregated power-duration curve as a DataFrame.
 
@@ -229,7 +230,8 @@ class Client:
 
         ``exclude_outliers`` (default True) drops every ride whose peak at any
         duration is above that duration's Tukey fence (sensor spikes). Set to
-        False to see raw maxes.
+        False to see raw maxes. ``per_kg`` divides each ride by its day's body
+        weight before aggregation and returns null percentile columns.
         """
         params: dict[str, str] = {}
         if start is not None:
@@ -240,6 +242,8 @@ class Client:
             params["period"] = period
         if not exclude_outliers:
             params["exclude_outliers"] = "false"
+        if per_kg:
+            params["per_kg"] = "true"
         payload = self._get(f"/api/athletes/{athlete_id}/power-curve", params=params)
         df = pd.DataFrame(payload.get("points") or [])
         df.attrs["athlete_id"] = payload.get("athlete_id")
@@ -249,6 +253,7 @@ class Client:
         df.attrs["ride_count"] = payload.get("ride_count")
         df.attrs["excluded_outliers"] = payload.get("excluded_outliers")
         df.attrs["exclude_outliers"] = payload.get("exclude_outliers")
+        df.attrs["per_kg"] = payload["per_kg"]
         return df
 
     def pmc(

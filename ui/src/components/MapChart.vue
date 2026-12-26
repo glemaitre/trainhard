@@ -17,6 +17,7 @@ import {
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
 import type { AthleteMap } from "../lib/api";
+import { fmtPower } from "../lib/format";
 import { readThemeToken } from "../lib/theme";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import MetricHint from "./MetricHint.vue";
@@ -37,7 +38,9 @@ ChartJS.register(
   Filler
 );
 
-const props = defineProps<{ data: AthleteMap }>();
+const props = withDefaults(defineProps<{ data: AthleteMap; perKg?: boolean }>(), {
+  perKg: false,
+});
 
 const { resolved } = useTheme();
 
@@ -72,8 +75,14 @@ function fmtDurationShort(secs: number): string {
   return h >= 10 ? `${h.toFixed(0)}h` : `${h.toFixed(1)}h`;
 }
 
+function fmtResidual(value: number): string {
+  return props.perKg ? fmtPower(value, true) : `${value.toFixed(1)} W`;
+}
+
 // 80 evenly log-spaced x's between candidate_min_s and fit_max_s — enough to
 // look smooth on a log x-axis without bloating the dataset.
+const yAxisTitle = computed(() => `Power (${props.perKg ? "W/kg" : "W"})`);
+
 const bandXs = computed<number[]>(() => {
   const d = props.data;
   const xLo = Math.log(d.candidate_min_s);
@@ -223,7 +232,7 @@ const options = computed<ChartOptions<"line">>(() => ({
       },
     },
     y: {
-      title: { display: true, text: "Power (W)" },
+      title: { display: true, text: yAxisTitle.value },
       grid: { color: chartTheme.value.grid },
     },
   },
@@ -233,7 +242,7 @@ const options = computed<ChartOptions<"line">>(() => ({
       callbacks: {
         title: (items: TooltipItem<"line">[]) => fmtDurationShort(items[0].parsed.x ?? 0),
         label: (ctx: TooltipItem<"line">) =>
-          `${ctx.dataset.label}: ${Math.round(ctx.parsed.y ?? 0)} W`,
+          `${ctx.dataset.label}: ${fmtPower(ctx.parsed.y, props.perKg)}`,
       },
     },
   },
@@ -254,8 +263,8 @@ const legendItems = computed<ChartSeriesLegendItem[]>(() => [
 const equation = computed(() => {
   const d = props.data;
   if (d.slope == null || d.intercept == null) return "";
-  const a = d.slope.toFixed(1);
-  const b = d.intercept.toFixed(0);
+  const a = d.slope.toFixed(props.perKg ? 2 : 1);
+  const b = d.intercept.toFixed(props.perKg ? 2 : 0);
   const sign = d.intercept >= 0 ? "+" : "−";
   return `PO = ${a} · ln(t) ${sign} ${Math.abs(Number(b))}`;
 });
@@ -282,7 +291,7 @@ const equation = computed(() => {
           <tr>
             <td>Pinot &amp; Grappe (2014)</td>
             <td class="num">
-              <span v-if="data.map_power != null">{{ Math.round(data.map_power) }} W</span>
+              <span v-if="data.map_power != null">{{ fmtPower(data.map_power, perKg) }}</span>
               <span v-else class="muted">—</span>
             </td>
             <td class="num">
@@ -296,7 +305,7 @@ const equation = computed(() => {
               <span v-else class="muted">—</span>
             </td>
             <td class="num">
-              <span v-if="data.residual_sd != null">{{ data.residual_sd.toFixed(1) }} W</span>
+              <span v-if="data.residual_sd != null">{{ fmtResidual(data.residual_sd) }}</span>
               <span v-else class="muted">—</span>
             </td>
             <td class="num">
