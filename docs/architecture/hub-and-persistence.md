@@ -292,7 +292,8 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   work units; percentiles are null on after-work responses. `after_kj` must be a
   non-negative multiple of `WORK_STEP_KJ`, `after_kj_per_kg` uses the ride day's
   body weight, and setting both is a 422. Omitting both, or passing 0, keeps the
-  legacy code path and response byte-identical (new work fields are unset).
+  legacy code path and answers exactly as before, plus the additive work fields
+  (`max_work`, `history_max_work`, `total_work`) that size the UI effort scale.
   `/api/athletes/{id}/durability` reuses the same aggregation, stepping levels
   by 500 kJ or 5 kJ/kg up to the window's `max_work` and fitting FTP and MAP on
   each level's points. `max_work`, `history_max_work`, and `total_work` are the

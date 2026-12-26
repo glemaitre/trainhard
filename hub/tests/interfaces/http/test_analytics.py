@@ -318,6 +318,8 @@ def test_per_kg_normalizes_each_ride_before_curve_ftp_and_map(
             "excluded_outliers",
             "exclude_outliers",
             "points",
+            "max_work",
+            "history_max_work",
         },
         "ftp": {
             "athlete_id",
@@ -847,8 +849,8 @@ def test_power_curve_after_work_drops_power_and_rides(
     )
     assert legacy.status_code == 200, legacy.text
     assert zero.content == legacy.content
-    assert "max_work" not in legacy.json()
-    assert "history_max_work" not in legacy.json()
+    assert legacy.json()["max_work"] == 200.0
+    assert legacy.json()["history_max_work"] == 200.0
 
     first = client.get(
         url,
@@ -1056,7 +1058,7 @@ def test_workout_power_curve_after_work_and_total_work(
 
     legacy = client.get(url, headers=headers)
     assert legacy.status_code == 200, legacy.text
-    assert "total_work" not in legacy.json()
+    assert legacy.json()["total_work"] == 200.0
 
     response = client.get(url, headers=headers, params={"after_kj": 100})
     assert response.status_code == 200, response.text

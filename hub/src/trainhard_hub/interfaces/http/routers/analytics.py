@@ -603,6 +603,20 @@ def athlete_power_curve(
         stmt = stmt.where(Workout.workout_day <= resolved_end)
     rows = session.execute(stmt).all()
     weights = _require_weights(session, athlete_id, {row[6] for row in rows}) if per_kg else None
+    work_unit = "kj_per_kg" if after_kj_per_kg is not None else "kj"
+    _aw_rows, aw_kept, _aw_ride_ids, _aw_excluded, flagged = _prepared_after_work(
+        session, athlete_id, resolved_start, resolved_end, exclude_outliers
+    )
+    history_lengths = _load_after_work_lengths(session, athlete_id, flagged)
+    work_weights = weights
+    if (work_unit == "kj_per_kg" or per_kg) and work_weights is None:
+        work_weights = _require_weights(
+            session,
+            athlete_id,
+            {row[6] for row in rows} | {row[0] for row in history_lengths},
+        )
+    max_work = _window_max_work(aw_kept, work_unit, work_weights)
+    history_max_work = _max_work_from_lengths(history_lengths, work_unit, work_weights)
 
     if not rows:
         return PowerCurveOut(
@@ -615,6 +629,8 @@ def athlete_power_curve(
             exclude_outliers=exclude_outliers,
             per_kg=per_kg,
             points=[],
+            max_work=max_work,
+            history_max_work=history_max_work,
         )
 
     ride_ids = {wid for _rid, _d, _h, _mp, _sc, wid, _day in rows}
@@ -678,6 +694,8 @@ def athlete_power_curve(
         exclude_outliers=exclude_outliers,
         per_kg=per_kg,
         points=points,
+        max_work=max_work,
+        history_max_work=history_max_work,
     )
 
 
@@ -1315,6 +1333,18 @@ def workout_power_curve(
         .where(RidePowerCurve.workout_id == workout_id)
         .order_by(RidePowerCurve.duration_s)
     ).all()
+    work_unit = "kj_per_kg" if after_kj_per_kg is not None else "kj"
+    lengths = session.execute(
+        select(func.json_array_length(RidePowerCurveAfterWork.max_power_by_step)).where(
+            RidePowerCurveAfterWork.workout_id == workout_id
+        )
+    ).all()
+    max_kj = max((max(int(n) - 1, 0) * WORK_STEP_KJ for (n,) in lengths), default=0)
+    if work_unit == "kj_per_kg":
+        weight = _require_weights(session, w.athlete_id, {w.workout_day}).get(w.workout_day)
+        total_work = float(max_kj) / float(weight)
+    else:
+        total_work = float(max_kj)
 
     return RidePowerCurveOut(
         workout_id=workout_id,
@@ -1327,4 +1357,5 @@ def workout_power_curve(
             )
             for d, mp, sc in rows
         ],
+        total_work=total_work,
     )
