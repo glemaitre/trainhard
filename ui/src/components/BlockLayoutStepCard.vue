@@ -17,6 +17,8 @@ const props = withDefaults(
     step: BlockLayoutStep;
     ftpWatts?: number | null;
     mapWatts?: number | null;
+    perKg?: boolean;
+    weightKg?: number | null;
     removable?: boolean;
     editing?: boolean | null;
     hideActions?: boolean;
@@ -31,6 +33,8 @@ const props = withDefaults(
   {
     ftpWatts: null,
     mapWatts: null,
+    perKg: false,
+    weightKg: null,
     removable: true,
     editing: null,
     hideActions: false,
@@ -55,14 +59,16 @@ const emit = defineEmits<{
 const localEditing = ref(false);
 const confirmingRemove = ref(false);
 
-const label = computed(() => powerTargetLabel(props.step.power, props.ftpWatts, props.mapWatts));
+const label = computed(() =>
+  powerTargetLabel(props.step.power, props.ftpWatts, props.mapWatts, props.perKg, props.weightKg)
+);
 const isEditing = computed(() => props.editing ?? localEditing.value);
 const removeMessage = computed(() => `Are you sure you want to remove "${label.value}"?`);
 
 const durationLabel = computed(() => fmtSecondsAsHMS(stepDurationS(props.step)));
 
 const powerLabel = computed(() =>
-  formatPowerTarget(props.step.power, props.ftpWatts, props.mapWatts)
+  formatPowerTarget(props.step.power, props.ftpWatts, props.mapWatts, props.perKg, props.weightKg)
 );
 
 const cadenceValue = computed(
@@ -253,6 +259,8 @@ function onGripKey(event: KeyboardEvent) {
           </span>
           <PowerTargetFields
             :model-value="step.power"
+            :per-kg="perKg"
+            :weight-kg="weightKg"
             @update:model-value="(power) => emit('patch', { power })"
           />
         </div>

@@ -126,13 +126,14 @@ function catalogTemplates(): WorkoutTemplate[] {
   ];
 }
 
-function factory(value = draft()) {
+function factory(value = draft(), overrides: Record<string, unknown> = {}) {
   const wrapper = mount(PlannedWorkoutEditor, {
     props: {
       modelValue: value,
       group: "endurance",
       ftpWatts: 300,
       mapWatts: 400,
+      ...overrides,
       "onUpdate:modelValue": async (next: PlannedWorkoutPatch) => {
         await wrapper.setProps({ modelValue: next });
       },
@@ -398,6 +399,30 @@ describe("PlannedWorkoutEditor", () => {
       basis: "ftp",
       value: 0.575,
     });
+  });
+
+  it("round-trips default power through W/kg without changing it on a unit switch", async () => {
+    const value = draft();
+    value.block_layout!.default_power = { basis: "watts", value: 200 };
+    const wrapper = factory(value, { perKg: true, weightKg: 72.4 });
+    await wrapper.get('[aria-label="Edit"]').trigger("click");
+    const input = wrapper.get('[aria-label="Default power value"]');
+
+    await input.setValue("3.50");
+    expect(wrapper.props("modelValue").block_layout!.default_power).toEqual({
+      basis: "watts",
+      value: 253.4,
+    });
+    expect((input.element as HTMLInputElement).value).toBe("3.50");
+
+    const emissions = wrapper.emitted("update:modelValue")?.length ?? 0;
+    await wrapper.setProps({ perKg: false });
+    expect((input.element as HTMLInputElement).value).toBe("253");
+    expect(wrapper.props("modelValue").block_layout!.default_power).toEqual({
+      basis: "watts",
+      value: 253.4,
+    });
+    expect(wrapper.emitted("update:modelValue")?.length).toBe(emissions);
   });
 
   it("edits a MAP power target inline and retitles the block from its zone", async () => {

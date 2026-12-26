@@ -6,6 +6,7 @@ import {
   estimateBlockLayout,
   expandBlockLayout,
   extendBlockLayoutPowerOverlay,
+  formatPowerTarget,
   blockLayoutCompliance,
   blockLayoutOverlay,
   blockLayoutOverlayFromLaps,
@@ -265,6 +266,35 @@ describe("describeBlockLayout", () => {
       summary: "No structured blocks",
       markdown: "- **Default power** — 57.5% MAP",
     });
+  });
+});
+
+describe("power target units", () => {
+  it("formats absolute and resolved power with the current weight", () => {
+    expect(formatPowerTarget({ basis: "watts", value: 253.4 }, null, null, true, 72.4)).toBe(
+      "3.50 W/kg"
+    );
+    expect(formatPowerTarget({ basis: "ftp", value: 0.95 }, 300, 400, true, 72.4)).toBe(
+      "95% FTP · 3.94 W/kg"
+    );
+    expect(powerTargetLabel({ basis: "watts", value: 253.4 }, null, null, true, 72.4)).toBe(
+      "3.50 W/kg"
+    );
+  });
+
+  it("uses the same units in layout summaries and Markdown", () => {
+    const description = describeBlockLayout(
+      {
+        nodes: [timeStep(600, "ftp", 0.95)],
+        duration_behavior: "fill",
+        default_power: { basis: "map", value: 0.575 },
+      },
+      { ftpWatts: 300, mapWatts: 400, perKg: true, weightKg: 72.4 }
+    );
+
+    expect(description.summary).toContain("95% FTP · 3.94 W/kg");
+    expect(description.markdown).toContain("power 95% FTP · 3.94 W/kg");
+    expect(description.markdown).toContain("Default power** — 57.5% MAP · 3.18 W/kg");
   });
 });
 

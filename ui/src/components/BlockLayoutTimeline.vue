@@ -15,6 +15,8 @@ const props = defineProps<{
   group?: TemplateGroup | null;
   ftpWatts?: number | null;
   mapWatts?: number | null;
+  perKg?: boolean;
+  weightKg?: number | null;
   showTrailer?: boolean;
 }>();
 
@@ -34,7 +36,13 @@ function powerSegments(node: BlockLayoutNode) {
   return flattenBlockLayout([node]).map((step) => {
     const pct = stepPctFtp(step, props.ftpWatts, props.mapWatts);
     const grow = Math.max(1, stepDurationS(step));
-    const title = powerTargetLabel(step.power, props.ftpWatts, props.mapWatts);
+    const title = powerTargetLabel(
+      step.power,
+      props.ftpWatts,
+      props.mapWatts,
+      props.perKg,
+      props.weightKg
+    );
     if (pct == null) return { title, class: { free: true }, style: { flexGrow: grow } };
     return {
       title,

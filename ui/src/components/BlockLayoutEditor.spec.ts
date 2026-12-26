@@ -44,6 +44,54 @@ describe("BlockLayoutEditor", () => {
     expect(wrapper.find('[aria-label^="Remove "]').exists()).toBe(false);
   });
 
+  it("shows absolute targets per kilogram in the timeline and step card", async () => {
+    const wrapper = factory({
+      modelValue: { ...layout(), nodes: [timeStep(600, "watts", 253.4)] },
+      ftpWatts: null,
+      mapWatts: null,
+      perKg: true,
+      weightKg: 72.4,
+    });
+
+    expect(wrapper.get(".power-bar").attributes("title")).toBe("3.50 W/kg");
+    expect(wrapper.get(".step-card .title-text").text()).toContain("3.50 W/kg");
+    expect(wrapper.get(".step-card .recap").text()).toContain("3.50 W/kg");
+
+    await wrapper.setProps({ perKg: false });
+    expect(wrapper.get(".step-card .recap").text()).toContain("253 W");
+    expect(wrapper.emitted("update:modelValue")).toBeUndefined();
+  });
+
+  it("changes resolved targets without marking the layout edited", async () => {
+    const wrapper = factory({ perKg: true, weightKg: 70 });
+    const model = wrapper.props("modelValue");
+
+    expect(wrapper.get(".step-card .recap").text()).toContain("2.60 W/kg");
+    await wrapper.setProps({ perKg: false });
+
+    expect(wrapper.get(".step-card .recap").text()).toContain("182 W");
+    expect(wrapper.props("modelValue")).toBe(model);
+    expect(wrapper.emitted("update:modelValue")).toBeUndefined();
+  });
+
+  it("converts edited absolute targets to watts and re-displays the typed W/kg", async () => {
+    const wrapper = factory({
+      modelValue: { ...layout(), nodes: [timeStep(600, "watts", 200)] },
+      perKg: true,
+      weightKg: 72.4,
+      editable: true,
+      editingMetrics: true,
+    });
+    const input = wrapper.get('[aria-label="Power value"]');
+
+    await input.setValue("3.50");
+    const next = emittedLayout(wrapper);
+    expect(next.nodes[0]).toMatchObject({ power: { basis: "watts", value: 253.4 } });
+
+    await wrapper.setProps({ modelValue: next });
+    expect((input.element as HTMLInputElement).value).toBe("3.50");
+  });
+
   it("drops its heading when the host owns one", () => {
     expect(factory().get(".section-heading h3").text()).toBe("Block layout");
     expect(factory({ title: null }).find(".section-heading").exists()).toBe(false);

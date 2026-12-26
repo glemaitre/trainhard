@@ -1,17 +1,23 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { ThresholdEvent } from "../lib/api";
+import { fmtPowerWithWeight } from "../lib/format";
 import { formatIsoDay } from "../lib/timeWindow";
 
-const props = defineProps<{
-  items: ThresholdEvent[];
-  total: number;
-  page: number;
-  pageSize: number;
-  loading: boolean;
-  error: string | null;
-  deletingId: number | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    items: ThresholdEvent[];
+    total: number;
+    page: number;
+    pageSize: number;
+    loading: boolean;
+    error: string | null;
+    deletingId: number | null;
+    perKg?: boolean;
+    weightKg?: number | null;
+  }>(),
+  { perKg: false, weightKg: null }
+);
 
 const emit = defineEmits<{
   page: [number];
@@ -35,7 +41,8 @@ function metricLabel(metric: ThresholdEvent["metric"]): string {
 function valueLabel(event: ThresholdEvent): string {
   if (event.value == null) return "Not set";
   if (event.metric === "weight_kg") return `${event.value.toFixed(1)} kg`;
-  return `${Math.round(event.value)} ${event.metric === "hr_max" ? "bpm" : "W"}`;
+  if (event.metric === "hr_max") return `${Math.round(event.value)} bpm`;
+  return fmtPowerWithWeight(event.value, props.weightKg, props.perKg);
 }
 
 function sourceLabel(source: string | null): string {
