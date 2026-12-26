@@ -295,7 +295,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   legacy code path and response byte-identical (new work fields are unset).
   `/api/athletes/{id}/durability` reuses the same aggregation, stepping levels
   by 500 kJ or 5 kJ/kg up to the window's `max_work` and fitting FTP and MAP on
-  each level's points.
+  each level's points. `max_work`, `history_max_work`, and `total_work` are the
+  highest effort level with data, floored to `WORK_STEP_KJ`; they are not the
+  ride's energy, and any displayed total kJ should come from the ride itself.
 - **The SDK stays HTTP-only.** It must not import `domain` or `infrastructure`.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")

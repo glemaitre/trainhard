@@ -341,6 +341,7 @@ class RidePowerCurveOut(BaseModel):
     athlete_id: uuid.UUID
     points: list[RidePowerCurvePoint]
     # Present only when an effort level (after_kj / after_kj_per_kg) is requested.
+    # Highest effort level reached, floored to WORK_STEP_KJ; not the ride's energy.
     total_work: float | None = None
 
 
@@ -368,6 +369,7 @@ class PowerCurveOut(BaseModel):
     per_kg: bool = False
     points: list[PowerCurvePoint]
     # Present only when an effort level is requested; in that work unit.
+    # Highest effort level with data, floored to WORK_STEP_KJ; not the ride's energy.
     max_work: float | None = None
     history_max_work: float | None = None
 
@@ -424,6 +426,7 @@ class DurabilityOut(BaseModel):
     exclude_outliers: bool = True
     excluded_outliers: int
     ride_count: int
+    # Highest effort level with data, floored to WORK_STEP_KJ; not the ride's energy.
     max_work: float
     levels: list[DurabilityLevel]
 

@@ -122,7 +122,7 @@ fixes that: pick the word these tables give you, and never use a bare
 - **work done**: cumulative energy since the start of a ride,
   `cumsum(power_1hz) / 1000` kJ. An effort counts per ride; each ride in a
   multi-file workout starts at 0 kJ.
-- **effort level**: the work done at which an window must **start** for an
+- **effort level**: the work done at which a window must **start** for an
   after-work curve: a number of kJ, or kJ per kilogram multiplied by the ride
   day's **body weight**. Increasing the level can only lower power and reduce
   the ride count. Storage keeps a 100 kJ step (`WORK_STEP_KJ`); UI levels are
@@ -131,6 +131,8 @@ fixes that: pick the word these tables give you, and never use a bare
   ride has reached an **effort level**. Stored per ride in
   `ride_power_curve_after_work` as one JSON list of peaks per 100 kJ step for
   each duration; the fresh `ride_power_curve` is unchanged.
+- **durability**: how power holds up as work done grows; `/durability` returns
+  the after-work power curve plus FTP and MAP fits at each **effort level**.
 - **histogram aggregation**: summing bin counts across rides aggregates curves,
   which is why percentiles (`p50`, `p90`, `p95`, `p99`) are possible for a date
   range. Changing the bin edges or durations is a breaking change for stored

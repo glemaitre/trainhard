@@ -82,15 +82,6 @@ fig.tight_layout()
 plt.show()
 
 # %%
-# Conclusion
-# ----------
-#
-# :func:`trainhard.compute_power_curve` returns MMP and a histogram for each
-# duration, providing the rolling-window results used for curve aggregation and
-# threshold estimation. See :doc:`/user_guide/curves` for the duration ladder,
-# histogram storage, and when MMP can rise with duration.
-
-# %%
 # Compare power after work done
 # -----------------------------
 #
@@ -112,9 +103,10 @@ after_work_table = pd.DataFrame(
 after_work_table
 
 # %%
-# The table shows mean maximal power in watts at each effort level in kJ. Only
-# the five-minute effort in the first hour raises short-duration power after
-# the early steps; every duration falls or stays flat as work grows.
+# The table shows mean maximal power in watts at each effort level in kJ for
+# the 5-minute duration. The synthetic ride has an early 2-minute 420 W effort
+# and a later 10-minute 260 W block; every duration falls or stays flat as work
+# grows.
 
 fig, ax = plt.subplots()
 for point in after_work:
@@ -132,7 +124,10 @@ plt.show()
 # Conclusion
 # ----------
 #
-# :func:`trainhard.compute_power_curve_after_work` extends the curve with a
-# work-step dimension while keeping index 0 equal to the fresh curve. See
-# :doc:`/user_guide/curves` for the start-after rule and why power only drops as
-# work grows.
+# :func:`trainhard.compute_power_curve` returns MMP and a histogram for each
+# duration, while :func:`trainhard.compute_power_curve_after_work` extends the
+# curve with a work-step dimension while keeping index 0 equal to the fresh
+# curve. Together they support curve aggregation, threshold estimation, and
+# durability views. See :doc:`/user_guide/curves` for the duration ladder,
+# histogram storage, the start-after rule, and why power only drops as work
+# grows.

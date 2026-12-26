@@ -883,6 +883,59 @@ def test_power_curve_after_work_drops_power_and_rides(
     assert later_points[300]["ride_count"] == 1
 
 
+def test_power_curve_after_work_drops_history_outliers_at_every_level(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    normal_peaks = ((300.0, 200.0), (310.0, 210.0), (305.0, 205.0), (315.0, 215.0))
+    spike_day = date.today() - timedelta(days=1)
+    days = [date.today() - timedelta(days=index + 2) for index in range(4)]
+    days.append(spike_day)
+    for day, peaks in zip(days[:-1], normal_peaks, strict=True):
+        _seed_after_work_ride(
+            athlete_id,
+            uuid.uuid4().int % 2_000_000_000 + 8_700_000,
+            day,
+            {60: [peaks[0], peaks[1]], 120: [peaks[0] - 10.0, peaks[1] - 10.0]},
+        )
+    _seed_after_work_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 8_700_000,
+        spike_day,
+        {60: [1000.0, 900.0], 120: [990.0, 890.0]},
+    )
+    _add_weight_events(athlete_id, tuple((day, 70.0) for day in days))
+    url = f"/api/athletes/{athlete_id}/power-curve"
+
+    fresh = client.get(
+        url,
+        headers=headers,
+        params={"period": "all", "exclude_outliers": "true"},
+    )
+    fresh_points = {point["duration_s"]: point for point in fresh.json()["points"]}
+    assert fresh_points[60]["ride_count"] == 4
+
+    for params in (
+        {"after_kj": 100},
+        {"after_kj_per_kg": 1.0},
+    ):
+        response = client.get(
+            url,
+            headers=headers,
+            params={"period": "all", "exclude_outliers": "true", **params},
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["excluded_outliers"] > 0
+        points = {point["duration_s"]: point for point in body["points"]}
+        assert points[60]["ride_count"] == fresh_points[60]["ride_count"]
+        assert points[120]["ride_count"] == fresh_points[120]["ride_count"]
+        assert points[60]["max_power"] == 215.0
+        assert points[60]["best_day"] != spike_day.isoformat()
+        assert points[120]["max_power"] == 205.0
+
+
 def test_power_curve_after_kj_per_kg_uses_each_rides_weight(
     client: TestClient, registered_user: dict[str, str]
 ) -> None:
@@ -977,6 +1030,9 @@ def test_power_curve_after_work_rejects_invalid_parameters(
         {"after_kj": 150},
         {"after_kj": -100},
         {"after_kj_per_kg": -1.0},
+        {"after_kj_per_kg": float("nan")},
+        {"after_kj_per_kg": float("inf")},
+        {"after_kj_per_kg": 1e308},
         {"after_kj": 100, "after_kj_per_kg": 1.0},
     )
     for params in cases:

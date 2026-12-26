@@ -7,7 +7,7 @@ from datetime import date, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from trainhard.analytics import (
     ATL_TAU_DEFAULT,
@@ -115,17 +115,17 @@ def _drop_outlier_rides(
 def _require_weights(
     session: Session,
     athlete_id: uuid.UUID,
-    rows: list[tuple[Any, ...]],
+    days: set[date | None],
 ) -> dict[date, float | None]:
-    days = {row[6] for row in rows if row[6] is not None}
+    day_set = {day for day in days if day is not None}
     lookup_day = date.today()
-    weights = weights_on(session, athlete_id, days or {lookup_day})
-    if not rows and weights.get(lookup_day) is None:
+    weights = weights_on(session, athlete_id, day_set or {lookup_day})
+    if not day_set and weights.get(lookup_day) is None:
         raise DomainError(
             "per_kg=true requires at least one usable weight_kg event",
             status_code=422,
         )
-    if any(row[6] is None or weights.get(row[6]) is None for row in rows):
+    if any(day is None or weights.get(day) is None for day in days):
         raise DomainError(
             "per_kg=true requires a workout day and weight_kg value for every ride",
             status_code=422,
@@ -161,37 +161,68 @@ def _validate_effort(
 ) -> None:
     if after_kj is not None and after_kj_per_kg is not None:
         raise DomainError("after_kj and after_kj_per_kg cannot both be set", status_code=422)
-    if after_kj is not None and (after_kj < 0 or after_kj % WORK_STEP_KJ != 0):
-        raise DomainError(
-            f"after_kj must be a non-negative multiple of {WORK_STEP_KJ}", status_code=422
-        )
-    if after_kj_per_kg is not None and after_kj_per_kg < 0:
-        raise DomainError("after_kj_per_kg must be non-negative", status_code=422)
+
+
+def _ftp_fields(est: Any) -> dict[str, Any]:
+    """Serialize an FTP estimate into the shared response fields."""
+    return {
+        "fit_points": [FtpFitPoint(duration_s=d, max_power=p) for d, p in est.fit_points],
+        "ftp_20min": est.ftp_20min,
+        "ftp_60min": est.ftp_60min,
+        "cp2": (
+            CpTwoParamOut(
+                cp=est.cp2.cp,
+                w_prime_j=est.cp2.w_prime_j,
+                r_squared=est.cp2.r_squared,
+            )
+            if est.cp2
+            else None
+        ),
+        "ftp_cp2": est.ftp_cp2,
+        "cp3": (
+            CpThreeParamOut(
+                cp=est.cp3.cp,
+                w_prime_j=est.cp3.w_prime_j,
+                k_s=est.cp3.k_s,
+                r_squared=est.cp3.r_squared,
+            )
+            if est.cp3
+            else None
+        ),
+        "ftp_cp3": est.ftp_cp3,
+        "fit_min_s": est.fit_min_s,
+        "fit_max_s": est.fit_max_s,
+        "cp_to_ftp_ratio": CP_TO_FTP_RATIO,
+    }
+
+
+def _map_fields(est: Any) -> dict[str, Any]:
+    """Serialize a MAP estimate into the shared response fields."""
+    return {
+        "slope": est.slope,
+        "intercept": est.intercept,
+        "r_squared": est.r_squared,
+        "residual_sd": est.residual_sd,
+        "fit_points": [MapFitPoint(duration_s=d, max_power=p) for d, p in est.fit_points],
+        "candidates": [
+            MapCandidatePoint(
+                duration_s=c.duration_s,
+                max_power=c.max_power,
+                status=c.status,  # type: ignore[arg-type]
+            )
+            for c in est.candidates
+        ],
+        "map_power": est.map_power,
+        "map_duration_s": est.map_duration_s,
+        "fit_min_s": est.fit_min_s,
+        "fit_max_s": est.fit_max_s,
+        "candidate_min_s": est.candidate_min_s,
+        "candidate_max_s": est.candidate_max_s,
+    }
 
 
 def _effort_active(after_kj: int | None, after_kj_per_kg: float | None) -> bool:
     return bool(after_kj) or bool(after_kj_per_kg)
-
-
-def _require_weights_for_days(
-    session: Session,
-    athlete_id: uuid.UUID,
-    days: set[date | None],
-) -> dict[date, float | None]:
-    day_set = {day for day in days if day is not None}
-    lookup_day = date.today()
-    weights = weights_on(session, athlete_id, day_set or {lookup_day})
-    if not day_set and weights.get(lookup_day) is None:
-        raise DomainError(
-            "per_kg=true requires at least one usable weight_kg event",
-            status_code=422,
-        )
-    if any(day is None or weights.get(day) is None for day in days):
-        raise DomainError(
-            "per_kg=true requires a workout day and weight_kg value for every ride",
-            status_code=422,
-        )
-    return weights
 
 
 def _load_after_work_rows(
@@ -218,14 +249,8 @@ def _load_after_work_rows(
     return list(session.execute(stmt).all())
 
 
-def _outlier_ride_ids(
-    session: Session,
-    athlete_id: uuid.UUID,
-    fences: dict[int, float] | None,
-) -> set[Any]:
+def _history_outlier_ride_ids(session: Session, athlete_id: uuid.UUID) -> set[Any]:
     """Rides flagged by fresh-curve watt fences over the whole history."""
-    if fences is None:
-        return set()
     stmt = (
         select(
             RidePowerCurve.ride_id,
@@ -235,9 +260,9 @@ def _outlier_ride_ids(
         .join(Workout, RidePowerCurve.workout_id == Workout.workout_id)
         .where(Workout.athlete_id == athlete_id)
     )
-    fresh = [(rid, d, None, mp) for rid, d, mp in session.execute(stmt).all()]
-    kept, _ = _drop_outlier_rides(fresh, fences)
-    return {row[0] for row in fresh} - {row[0] for row in kept}
+    rows = list(session.execute(stmt).all())
+    fences = outlier_fences([(d, mp) for _rid, d, mp in rows])
+    return outlier_rides([(rid, d, mp) for rid, d, mp in rows], fences)
 
 
 def _level_step_index(level: float, work_unit: str, weight: float | None) -> int:
@@ -295,6 +320,37 @@ def _window_max_work(
     )
 
 
+def _load_after_work_lengths(
+    session: Session,
+    athlete_id: uuid.UUID,
+    excluded_ride_ids: set[Any],
+) -> list[tuple[Any, ...]]:
+    stmt = (
+        select(
+            Workout.workout_day,
+            func.json_array_length(RidePowerCurveAfterWork.max_power_by_step),
+        )
+        .join(Workout, RidePowerCurveAfterWork.workout_id == Workout.workout_id)
+        .where(Workout.athlete_id == athlete_id)
+    )
+    if excluded_ride_ids:
+        stmt = stmt.where(RidePowerCurveAfterWork.ride_id.notin_(excluded_ride_ids))
+    return list(session.execute(stmt).all())
+
+
+def _max_work_from_lengths(
+    rows: list[tuple[Any, ...]],
+    work_unit: str,
+    weights: dict[date, float | None] | None,
+) -> float:
+    if not rows:
+        return 0.0
+    if work_unit == "kj":
+        return float(max(max(length - 1, 0) * WORK_STEP_KJ for _day, length in rows))
+    assert weights is not None
+    return max(max(length - 1, 0) * WORK_STEP_KJ / float(weights[day]) for day, length in rows)
+
+
 def _prepared_after_work(
     session: Session,
     athlete_id: uuid.UUID,
@@ -303,9 +359,8 @@ def _prepared_after_work(
     exclude_outliers: bool,
 ) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]], set[int], int, set[Any]]:
     rows = _load_after_work_rows(session, athlete_id, start, end)
-    ride_ids = {row[0] for row in rows}
-    fences = _history_fences(session, athlete_id) if exclude_outliers else None
-    flagged = _outlier_ride_ids(session, athlete_id, fences)
+    ride_ids = {row[3] for row in rows}
+    flagged = _history_outlier_ride_ids(session, athlete_id) if exclude_outliers else set()
     kept = [row for row in rows if row[0] not in flagged]
     return rows, kept, ride_ids, len(rows) - len(kept), flagged
 
@@ -327,14 +382,12 @@ def _athlete_power_curve_after_work(
     rows, kept, ride_ids, excluded_count, flagged = _prepared_after_work(
         session, athlete_id, resolved_start, resolved_end, exclude_outliers
     )
-    history_rows = _load_after_work_rows(session, athlete_id, None, None)
-    if exclude_outliers:
-        history_rows = [row for row in history_rows if row[0] not in flagged]
+    history_lengths = _load_after_work_lengths(session, athlete_id, flagged)
     weights = None
     if per_kg or work_unit == "kj_per_kg":
         window_days = {row[4] for row in rows}
-        history_days = {row[4] for row in history_rows} if work_unit == "kj_per_kg" else set()
-        weights = _require_weights_for_days(session, athlete_id, window_days | history_days)
+        history_days = {row[0] for row in history_lengths} if work_unit == "kj_per_kg" else set()
+        weights = _require_weights(session, athlete_id, window_days | history_days)
     agg, _ = _aggregate_after_work_level(
         kept, work_unit=work_unit, level=level, weights=weights, per_kg=per_kg
     )
@@ -363,7 +416,7 @@ def _athlete_power_curve_after_work(
         per_kg=per_kg,
         points=points,
         max_work=_window_max_work(kept, work_unit, weights),
-        history_max_work=_window_max_work(history_rows, work_unit, weights),
+        history_max_work=_max_work_from_lengths(history_lengths, work_unit, weights),
     )
 
 
@@ -501,12 +554,17 @@ def athlete_power_curve(
     ),
     after_kj: int | None = Query(
         default=None,
+        ge=0,
+        multiple_of=WORK_STEP_KJ,
         description=(
             f"Keep only windows that start after this many kJ (multiple of {WORK_STEP_KJ})."
         ),
     ),
     after_kj_per_kg: float | None = Query(
         default=None,
+        ge=0,
+        le=1000,
+        allow_inf_nan=False,
         description="Keep only windows that start after this many kJ/kg of ride-day weight.",
     ),
 ) -> PowerCurveOut:
@@ -544,7 +602,7 @@ def athlete_power_curve(
     if resolved_end is not None:
         stmt = stmt.where(Workout.workout_day <= resolved_end)
     rows = session.execute(stmt).all()
-    weights = _require_weights(session, athlete_id, rows) if per_kg else None
+    weights = _require_weights(session, athlete_id, {row[6] for row in rows}) if per_kg else None
 
     if not rows:
         return PowerCurveOut(
@@ -657,7 +715,7 @@ def athlete_durability(
     )
     weights = None
     if per_kg or work_unit == "kj_per_kg":
-        weights = _require_weights_for_days(session, athlete_id, {row[4] for row in rows})
+        weights = _require_weights(session, athlete_id, {row[4] for row in rows})
     max_work = _window_max_work(kept, work_unit, weights)
     step = 500.0 if work_unit == "kj" else 5.0
     levels = [index * step for index in range(int(max_work // step) + 1)]
@@ -685,64 +743,8 @@ def athlete_durability(
                 after=float(level),
                 ride_count=len(contributing_rides),
                 points=curve_points,
-                ftp=DurabilityFtp(
-                    fit_points=[
-                        FtpFitPoint(duration_s=d, max_power=p) for d, p in ftp_est.fit_points
-                    ],
-                    ftp_20min=ftp_est.ftp_20min,
-                    ftp_60min=ftp_est.ftp_60min,
-                    cp2=(
-                        CpTwoParamOut(
-                            cp=ftp_est.cp2.cp,
-                            w_prime_j=ftp_est.cp2.w_prime_j,
-                            r_squared=ftp_est.cp2.r_squared,
-                        )
-                        if ftp_est.cp2
-                        else None
-                    ),
-                    ftp_cp2=ftp_est.ftp_cp2,
-                    cp3=(
-                        CpThreeParamOut(
-                            cp=ftp_est.cp3.cp,
-                            w_prime_j=ftp_est.cp3.w_prime_j,
-                            k_s=ftp_est.cp3.k_s,
-                            r_squared=ftp_est.cp3.r_squared,
-                        )
-                        if ftp_est.cp3
-                        else None
-                    ),
-                    ftp_cp3=ftp_est.ftp_cp3,
-                    fit_min_s=ftp_est.fit_min_s,
-                    fit_max_s=ftp_est.fit_max_s,
-                    cp_to_ftp_ratio=CP_TO_FTP_RATIO,
-                ),
-                map=(
-                    DurabilityMap(
-                        slope=map_est.slope,
-                        intercept=map_est.intercept,
-                        r_squared=map_est.r_squared,
-                        residual_sd=map_est.residual_sd,
-                        fit_points=[
-                            MapFitPoint(duration_s=d, max_power=p) for d, p in map_est.fit_points
-                        ],
-                        candidates=[
-                            MapCandidatePoint(
-                                duration_s=c.duration_s,
-                                max_power=c.max_power,
-                                status=c.status,  # type: ignore[arg-type]
-                            )
-                            for c in map_est.candidates
-                        ],
-                        map_power=map_est.map_power,
-                        map_duration_s=map_est.map_duration_s,
-                        fit_min_s=map_est.fit_min_s,
-                        fit_max_s=map_est.fit_max_s,
-                        candidate_min_s=map_est.candidate_min_s,
-                        candidate_max_s=map_est.candidate_max_s,
-                    )
-                    if map_est is not None
-                    else None
-                ),
+                ftp=DurabilityFtp(**_ftp_fields(ftp_est)),
+                map=DurabilityMap(**_map_fields(map_est)) if map_est is not None else None,
             )
         )
     return DurabilityOut(
@@ -971,7 +973,7 @@ def athlete_map(
     if resolved_end is not None:
         stmt = stmt.where(Workout.workout_day <= resolved_end)
     rows = session.execute(stmt).all()
-    weights = _require_weights(session, athlete_id, rows) if per_kg else None
+    weights = _require_weights(session, athlete_id, {row[6] for row in rows}) if per_kg else None
 
     empty = MapOut(
         athlete_id=athlete_id,
@@ -1023,25 +1025,7 @@ def athlete_map(
         period=period,
         per_kg=per_kg,
         ride_count=len(ride_ids),
-        slope=est.slope,
-        intercept=est.intercept,
-        r_squared=est.r_squared,
-        residual_sd=est.residual_sd,
-        fit_points=[MapFitPoint(duration_s=d, max_power=p) for d, p in est.fit_points],
-        candidates=[
-            MapCandidatePoint(
-                duration_s=c.duration_s,
-                max_power=c.max_power,
-                status=c.status,  # type: ignore[arg-type]
-            )
-            for c in est.candidates
-        ],
-        map_power=est.map_power,
-        map_duration_s=est.map_duration_s,
-        fit_min_s=est.fit_min_s,
-        fit_max_s=est.fit_max_s,
-        candidate_min_s=est.candidate_min_s,
-        candidate_max_s=est.candidate_max_s,
+        **_map_fields(est),
     )
 
 
@@ -1088,7 +1072,7 @@ def athlete_ftp(
     if resolved_end is not None:
         stmt = stmt.where(Workout.workout_day <= resolved_end)
     rows = session.execute(stmt).all()
-    weights = _require_weights(session, athlete_id, rows) if per_kg else None
+    weights = _require_weights(session, athlete_id, {row[6] for row in rows}) if per_kg else None
 
     ride_ids: set[int] = set()
     points: list[tuple[int, float]] = []
@@ -1114,33 +1098,7 @@ def athlete_ftp(
         period=period,
         per_kg=per_kg,
         ride_count=len(ride_ids),
-        fit_points=[FtpFitPoint(duration_s=d, max_power=p) for d, p in est.fit_points],
-        ftp_20min=est.ftp_20min,
-        ftp_60min=est.ftp_60min,
-        cp2=(
-            CpTwoParamOut(
-                cp=est.cp2.cp,
-                w_prime_j=est.cp2.w_prime_j,
-                r_squared=est.cp2.r_squared,
-            )
-            if est.cp2
-            else None
-        ),
-        ftp_cp2=est.ftp_cp2,
-        cp3=(
-            CpThreeParamOut(
-                cp=est.cp3.cp,
-                w_prime_j=est.cp3.w_prime_j,
-                k_s=est.cp3.k_s,
-                r_squared=est.cp3.r_squared,
-            )
-            if est.cp3
-            else None
-        ),
-        ftp_cp3=est.ftp_cp3,
-        fit_min_s=est.fit_min_s,
-        fit_max_s=est.fit_max_s,
-        cp_to_ftp_ratio=CP_TO_FTP_RATIO,
+        **_ftp_fields(est),
     )
 
 
@@ -1299,12 +1257,17 @@ def workout_power_curve(
     session: Annotated[Session, Depends(get_session)],
     after_kj: int | None = Query(
         default=None,
+        ge=0,
+        multiple_of=WORK_STEP_KJ,
         description=(
             f"Keep only windows that start after this many kJ (multiple of {WORK_STEP_KJ})."
         ),
     ),
     after_kj_per_kg: float | None = Query(
         default=None,
+        ge=0,
+        le=1000,
+        allow_inf_nan=False,
         description="Keep only windows that start after this many kJ/kg of ride-day weight.",
     ),
 ) -> RidePowerCurveOut:
@@ -1315,7 +1278,7 @@ def workout_power_curve(
         level = float(after_kj_per_kg if after_kj_per_kg is not None else after_kj)
         weights = None
         if work_unit == "kj_per_kg":
-            weights = _require_weights_for_days(session, w.athlete_id, {w.workout_day})
+            weights = _require_weights(session, w.athlete_id, {w.workout_day})
         rows = session.execute(
             select(
                 RidePowerCurveAfterWork.duration_s,
