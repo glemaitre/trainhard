@@ -311,10 +311,6 @@ a:hover {
     box-shadow 0.12s ease;
 }
 
-.pf-v5-c-form-control:focus-within {
-  border-color: var(--border-brand);
-}
-
 .pf-v5-c-form-control.pf-m-error,
 .pf-v5-c-form-control:has([aria-invalid="true"]),
 .pf-v5-c-form-control[aria-invalid="true"] {
@@ -421,6 +417,10 @@ input.pf-v5-c-form-control {
 }
 
 /* Buttons */
+.pf-v5-c-button::after {
+  content: none;
+}
+
 .pf-v5-c-button {
   display: inline-flex;
   align-items: center;
