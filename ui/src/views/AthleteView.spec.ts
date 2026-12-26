@@ -20,6 +20,7 @@ const apiMock = vi.hoisted(() => ({
   athleteHrCurve: vi.fn(),
   athleteMap: vi.fn(),
   athleteFtp: vi.fn(),
+  athleteDurability: vi.fn(),
   athleteHrMax: vi.fn(),
   athleteHrDistribution: vi.fn(),
 }));
@@ -115,6 +116,7 @@ describe("AthleteView", () => {
     apiMock.athleteHrCurve.mockResolvedValue({ points: [], ride_count: 0 });
     apiMock.athleteMap.mockResolvedValue({ points: [], candidates: [] });
     apiMock.athleteFtp.mockResolvedValue({ points: [], fit_points: [] });
+    apiMock.athleteDurability.mockResolvedValue({ levels: [], ride_count: 0 });
     apiMock.athleteHrMax.mockResolvedValue({ observed: null, periods: {} });
     apiMock.athleteHrDistribution.mockResolvedValue({ seconds_per_bpm: [], periods: [] });
   });
@@ -157,6 +159,7 @@ describe("AthleteView", () => {
     apiMock.athletePowerCurve.mockClear();
     apiMock.athleteMap.mockClear();
     apiMock.athleteFtp.mockClear();
+    apiMock.athleteDurability.mockClear();
 
     usePowerUnit().perKg.value = true;
 
@@ -164,6 +167,10 @@ describe("AthleteView", () => {
       expect(apiMock.athletePowerCurve).toHaveBeenCalled();
       expect(apiMock.athleteMap).toHaveBeenCalledTimes(2);
       expect(apiMock.athleteFtp).toHaveBeenCalledTimes(2);
+      expect(apiMock.athleteDurability).toHaveBeenCalledWith(
+        athleteId,
+        expect.objectContaining({ perKg: true, workUnit: "kj_per_kg" })
+      );
     });
     expect(wrapper.getComponent(WorkspaceStatsPane).props("perKg")).toBe(true);
     expect(wrapper.getComponent(WorkspaceStatsPane).props("weightKg")).toBe(72.4);
@@ -189,6 +196,7 @@ describe("AthleteView", () => {
     apiMock.athletePowerCurve.mockClear();
     apiMock.athleteMap.mockClear();
     apiMock.athleteFtp.mockClear();
+    apiMock.athleteDurability.mockClear();
 
     usePowerUnit().perKg.value = true;
     await nextTick();
@@ -196,6 +204,7 @@ describe("AthleteView", () => {
     expect(apiMock.athletePowerCurve).not.toHaveBeenCalled();
     expect(apiMock.athleteMap).not.toHaveBeenCalled();
     expect(apiMock.athleteFtp).not.toHaveBeenCalled();
+    expect(apiMock.athleteDurability).not.toHaveBeenCalled();
 
     useRoute().query.section = "profile";
     await nextTick();
@@ -203,6 +212,7 @@ describe("AthleteView", () => {
       expect(apiMock.athletePowerCurve).toHaveBeenCalled();
       expect(apiMock.athleteMap).toHaveBeenCalledTimes(2);
       expect(apiMock.athleteFtp).toHaveBeenCalledTimes(2);
+      expect(apiMock.athleteDurability).toHaveBeenCalled();
     });
     expect(apiMock.athletePowerCurve.mock.calls[0][1]).toMatchObject({ perKg: true });
     wrapper.unmount();
@@ -222,6 +232,8 @@ describe("AthleteView", () => {
     const currentMap = deferred<unknown>();
     const staleFtp = deferred<unknown>();
     const currentFtp = deferred<unknown>();
+    const staleDurability = deferred<unknown>();
+    const currentDurability = deferred<unknown>();
     apiMock.athletePowerCurve.mockImplementation((_id, opts) =>
       opts?.perKg ? staleCurve.promise : currentCurve.promise
     );
@@ -230,6 +242,9 @@ describe("AthleteView", () => {
     );
     apiMock.athleteFtp.mockImplementation((_id, opts) =>
       opts?.perKg ? staleFtp.promise : currentFtp.promise
+    );
+    apiMock.athleteDurability.mockImplementation((_id, opts) =>
+      opts?.perKg ? staleDurability.promise : currentDurability.promise
     );
 
     usePowerUnit().perKg.value = true;
@@ -240,11 +255,13 @@ describe("AthleteView", () => {
     currentCurve.resolve({ points: [{ duration_s: 60, max_power: 400 }], ride_count: 1 });
     currentMap.resolve({ map_power: 320, fit_points: [], candidates: [] });
     currentFtp.resolve({ ftp_20min: 250, fit_points: [] });
+    currentDurability.resolve({ ride_count: 3, levels: [] });
     await flushPromises();
 
     staleCurve.resolve({ points: [{ duration_s: 60, max_power: 999 }], ride_count: 1 });
     staleMap.resolve({ map_power: 999, fit_points: [], candidates: [] });
     staleFtp.resolve({ ftp_20min: 999, fit_points: [] });
+    staleDurability.resolve({ ride_count: 99, levels: [] });
     await flushPromises();
 
     const card = wrapper.getComponent(ProfilePowerCard);
@@ -253,6 +270,7 @@ describe("AthleteView", () => {
     expect(card.props("mapChartData")!.map_power).toBe(320);
     expect(card.props("ftpData")!.ftp_20min).toBe(250);
     expect(card.props("mapData")!.map_power).toBe(320);
+    expect(card.props("durabilityData")!.ride_count).toBe(3);
     wrapper.unmount();
   });
 
@@ -328,6 +346,35 @@ describe("AthleteView", () => {
       afterWork: number;
     }[];
     expect(windows[0]!.afterWork).toBe(20 * 72.4);
+    wrapper.unmount();
+  });
+
+  it("refetches durability once when its time of interest changes", async () => {
+    apiMock.athleteDurability.mockResolvedValue({ ride_count: 2, levels: [] });
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.athleteDurability).toHaveBeenCalled());
+    await flushPromises();
+    expect(apiMock.athleteDurability).toHaveBeenLastCalledWith(
+      athleteId,
+      expect.objectContaining({ period: "3m", workUnit: "kj", perKg: false })
+    );
+    apiMock.athleteDurability.mockClear();
+
+    wrapper.getComponent(ProfilePowerCard).vm.$emit("update:durabilityWindow", { preset: "6m" });
+
+    await vi.waitFor(() =>
+      expect(apiMock.athleteDurability).toHaveBeenCalledWith(
+        athleteId,
+        expect.objectContaining({ period: "6m" })
+      )
+    );
+    expect(apiMock.athleteDurability).toHaveBeenCalledTimes(1);
+    expect(wrapper.getComponent(ProfilePowerCard).props("durabilityWindow")).toEqual({
+      preset: "6m",
+    });
     wrapper.unmount();
   });
 });

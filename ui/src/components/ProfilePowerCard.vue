@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type {
+  AthleteDurability,
   AthleteFtp,
   AthleteMap,
   AthletePowerCurvePoint,
@@ -12,6 +13,7 @@ import type {
 } from "../lib/api";
 import type { PowerCurveWindow } from "../lib/powerCurveWindows";
 import type { ThemeToken } from "../lib/theme";
+import { FTP_METHOD_LABELS } from "../lib/durability";
 import { fmtPowerWithWeight, hasPositiveWeight } from "../lib/format";
 import { timeWindowRangeLabels, type TimeWindow } from "../lib/timeWindow";
 import { MAP_FROM_FTP_RATIO } from "../lib/zones";
@@ -24,20 +26,14 @@ import MenuSelect, { type MenuSelectOption } from "./MenuSelect.vue";
 import NumericInput from "./NumericInput.vue";
 import PowerCurveCompare from "./PowerCurveCompare.vue";
 import PowerCurveWindows from "./PowerCurveWindows.vue";
+import PowerDurability from "./PowerDurability.vue";
 import PowerUnitToggle from "./PowerUnitToggle.vue";
 import ResizablePlot from "./ResizablePlot.vue";
 import TimeWindowSelect from "./TimeWindowSelect.vue";
 import ThresholdHistoryTable from "./ThresholdHistoryTable.vue";
 import ZonesTable from "./ZonesTable.vue";
 
-const FTP_METHOD_LABELS: Record<FtpMethod, string> = {
-  ftp_20min: "20-min × 0.95",
-  ftp_60min: "60-min direct",
-  ftp_cp2: "CP (2-param)",
-  ftp_cp3: "CP (3-param Morton)",
-};
-
-type PowerView = "curve" | "zones";
+type PowerView = "curve" | "durability" | "zones";
 type EstimateView = "ftp" | "map";
 
 const UNSAVED_HINT =
@@ -87,6 +83,10 @@ const props = defineProps<{
   powerCurveHasChart: boolean;
   powerCurveLoading: boolean;
   powerCurveError: string | null;
+  durabilityData: AthleteDurability | null;
+  durabilityWindow: TimeWindow;
+  durabilityLoading: boolean;
+  durabilityError: string | null;
   saving?: boolean;
   ftpHistory?: ThresholdHistoryPage;
   mapHistory?: ThresholdHistoryPage;
@@ -103,6 +103,7 @@ const emit = defineEmits<{
   expanded: [boolean];
   "update:perKg": [boolean];
   "update:estimateWindow": [TimeWindow];
+  "update:durabilityWindow": [TimeWindow];
   "update:powerCurveWindows": [PowerCurveWindow[]];
   save: [
     {
@@ -339,6 +340,18 @@ function save() {
             Curve
           </button>
           <button
+            id="power-view-durability"
+            type="button"
+            class="segmented-btn"
+            :class="{ active: view === 'durability' }"
+            role="tab"
+            :aria-selected="view === 'durability'"
+            aria-controls="power-panel-durability"
+            @click="view = 'durability'"
+          >
+            Durability
+          </button>
+          <button
             id="power-view-zones"
             type="button"
             class="segmented-btn"
@@ -406,6 +419,23 @@ function save() {
         </PowerCurveCompare>
       </ResizablePlot>
       <p v-else class="state-line">No rides with power data in this window.</p>
+    </div>
+
+    <div
+      v-else-if="view === 'durability'"
+      id="power-panel-durability"
+      class="durability-view"
+      role="tabpanel"
+      aria-labelledby="power-view-durability"
+    >
+      <PowerDurability
+        :data="durabilityData"
+        :window="durabilityWindow"
+        :per-kg="displayPerKg"
+        :loading="durabilityLoading"
+        :error="durabilityError"
+        @update:window="emit('update:durabilityWindow', $event)"
+      />
     </div>
 
     <div v-else id="power-panel-zones" role="tabpanel" aria-labelledby="power-view-zones">
@@ -764,7 +794,8 @@ function save() {
   font-weight: var(--font-weight-medium);
 }
 
-.curve-view {
+.curve-view,
+.durability-view {
   min-height: 0;
 }
 
