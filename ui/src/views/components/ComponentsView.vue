@@ -19,6 +19,7 @@ import ComponentsViewRecovery from "./ComponentsViewRecovery.vue";
 import ComponentsViewWeight from "./ComponentsViewWeight.vue";
 import ComponentsViewPowerUnit from "./ComponentsViewPowerUnit.vue";
 import ComponentsViewEffortSlider from "./ComponentsViewEffortSlider.vue";
+import ComponentsViewDurability from "./ComponentsViewDurability.vue";
 
 const catalogItems: WorkspaceNavItem[] = [
   { key: "dropdown", label: "Dropdown", icon: "fa-solid fa-caret-down" },
@@ -37,6 +38,7 @@ const catalogItems: WorkspaceNavItem[] = [
   { key: "weight", label: "Weight", icon: "fa-solid fa-weight-scale" },
   { key: "power-unit", label: "Power unit", icon: "fa-solid fa-bolt" },
   { key: "effort-slider", label: "Effort slider", icon: "fa-solid fa-sliders" },
+  { key: "durability", label: "Durability", icon: "fa-solid fa-layer-group" },
   { key: "typography", label: "Typography", icon: "fa-solid fa-font" },
 ];
 
@@ -81,6 +83,7 @@ function onSelect(key: string) {
       <ComponentsViewWeight v-else-if="activeTab === 'weight'" />
       <ComponentsViewPowerUnit v-else-if="activeTab === 'power-unit'" />
       <ComponentsViewEffortSlider v-else-if="activeTab === 'effort-slider'" />
+      <ComponentsViewDurability v-else-if="activeTab === 'durability'" />
       <ComponentsViewTypography v-else-if="activeTab === 'typography'" />
     </div>
   </WorkspaceLayout>

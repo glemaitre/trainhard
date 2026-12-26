@@ -618,6 +618,58 @@ export interface AthleteMap {
   candidate_max_s: number;
 }
 
+export interface DurabilityPoint {
+  duration_s: number;
+  max_power: number;
+  best_day: string | null;
+}
+export interface DurabilityFtp {
+  fit_points: FtpFitPoint[];
+  ftp_20min: number | null;
+  ftp_60min: number | null;
+  cp2: CpTwoParam | null;
+  ftp_cp2: number | null;
+  cp3: CpThreeParam | null;
+  ftp_cp3: number | null;
+  fit_min_s: number;
+  fit_max_s: number;
+  cp_to_ftp_ratio: number;
+}
+export interface DurabilityMap {
+  slope: number;
+  intercept: number;
+  r_squared: number;
+  residual_sd: number;
+  fit_points: MapFitPoint[];
+  candidates: MapCandidatePoint[];
+  map_power: number | null;
+  map_duration_s: number | null;
+  fit_min_s: number;
+  fit_max_s: number;
+  candidate_min_s: number;
+  candidate_max_s: number;
+}
+export interface DurabilityLevel {
+  after: number;
+  ride_count: number;
+  points: DurabilityPoint[];
+  ftp: DurabilityFtp;
+  map: DurabilityMap | null;
+}
+export interface AthleteDurability {
+  athlete_id: string;
+  start: string | null;
+  end: string | null;
+  period: string | null;
+  work_unit: "kj" | "kj_per_kg";
+  per_kg: boolean;
+  exclude_outliers: boolean;
+  excluded_outliers: number;
+  ride_count: number;
+  max_work: number;
+  levels: DurabilityLevel[];
+}
+
 export interface WorkoutDetail {
   workout_id: number;
   athlete_id: string;
@@ -1078,6 +1130,27 @@ export const api = {
     if (opts.afterKjPerKg != null) params.set("after_kj_per_kg", String(opts.afterKjPerKg));
     const qs = params.toString();
     return get<AthletePowerCurve>(`/api/athletes/${athleteId}/power-curve${qs ? `?${qs}` : ""}`);
+  },
+  athleteDurability: (
+    athleteId: string,
+    opts: {
+      period?: "3m" | "6m" | "1y" | "all";
+      start?: string;
+      end?: string;
+      workUnit?: "kj" | "kj_per_kg";
+      perKg?: boolean;
+      excludeOutliers?: boolean;
+    } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.period) params.set("period", opts.period);
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    if (opts.workUnit) params.set("work_unit", opts.workUnit);
+    if (opts.perKg) params.set("per_kg", "true");
+    if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
+    const qs = params.toString();
+    return get<AthleteDurability>(`/api/athletes/${athleteId}/durability${qs ? `?${qs}` : ""}`);
   },
   patchRoles: (body: { is_coach?: boolean; is_athlete?: boolean }) =>
     patchJsonBody<import("./auth").UserSummary>("/api/users/me/roles", body),

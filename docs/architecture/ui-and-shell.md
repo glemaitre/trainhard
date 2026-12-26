@@ -117,6 +117,15 @@ presentation, chart series, and route guards — no domain logic beyond that.
     legacy path). The ride page's fixed curve requests the workout power curve
     at its effort level and disables its slider while a track range is selected
     because that curve is computed in the browser.
+15. **The profile Durability view is view-fed.** `AthleteView` loads
+    `GET .../durability` with `work_unit` and `per_kg` following the shared power
+    unit (500 kJ or 5 kJ/kg levels, W or W/kg) and drops stale replies.
+    `PowerDurability` renders the fan chart, the level table (percent of fresh at
+    1, 5, 20, and 60 min, FTP and MAP method menus, ride counts), and the
+    FTP/MAP-vs-work chart from that one response. Method choices, chart chips,
+    and the row-hover highlight are local display state; durability estimates are
+    never saved as thresholds. Changing the time of interest in the chart legend
+    refetches once and redraws the charts and table.
 
 ## Invariants & protected boundaries
 
@@ -169,6 +178,8 @@ presentation, chart series, and route guards — no domain logic beyond that.
   no curve has points. While a curve loads, its old ride count and max work are
   hidden and its row shows a loading cue; the sidebar PMC values follow the last
   successful load and reset when the athlete changes.
+  The Durability view derives percentages of fresh power and MAP-from-FTP in the
+  client from the loaded response, following the same ratio.
 - **Markdown is sanitized with `dompurify`,** and a relative image resolves against
   the SPA route rather than the file's folder, so previews need absolute URLs.
 
