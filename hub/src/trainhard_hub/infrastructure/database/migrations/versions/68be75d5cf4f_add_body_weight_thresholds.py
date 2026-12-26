@@ -1,7 +1,7 @@
 """add body weight thresholds
 
 Revision ID: 68be75d5cf4f
-Revises: 09252b634f89
+Revises: acac2791fe2b
 Create Date: 2026-12-25 21:31:45.525058
 """
 
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "68be75d5cf4f"
-down_revision: str | Sequence[str] | None = "09252b634f89"
+down_revision: str | Sequence[str] | None = "acac2791fe2b"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
