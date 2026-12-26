@@ -182,12 +182,13 @@ describe("ProfileHrCard", () => {
       hrCurveError: null,
     });
     expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
-    expect(wrapper.get(".curve-placeholder").text()).toBe(
+    expect(wrapper.get(".chart-placeholder").text()).toBe(
       "No rides with heart-rate data in this window."
     );
 
     await wrapper.setProps({ hrCurveError: "Heart-rate curve failed" });
-    expect(wrapper.get(".curve-placeholder").text()).toBe("Heart-rate curve failed");
+    expect(wrapper.get(".chart-placeholder").text()).toBe("Heart-rate curve failed");
+    expect(wrapper.get(".chart-placeholder").classes()).toContain("error");
     expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
   });
 

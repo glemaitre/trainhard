@@ -4,9 +4,12 @@ import { useRoute } from "vue-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AthleteView from "./AthleteView.vue";
 import { usePowerUnit } from "../composables/usePowerUnit";
+import ProfileHrCard from "../components/ProfileHrCard.vue";
+import TimeWindowSelect from "../components/TimeWindowSelect.vue";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import type { SyncProgressEvent } from "../lib/api";
+import { timeWindowRangeLabels } from "../lib/timeWindow";
 
 const apiMock = vi.hoisted(() => ({
   athlete: vi.fn(),
@@ -76,10 +79,12 @@ const athleteId = "13ce7507-448e-5483-8843-7ac4fc555398";
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 describe("AthleteView", () => {
@@ -316,6 +321,10 @@ describe("AthleteView", () => {
     expect(card.props("powerCurveLoading")).toBe(false);
     expect(card.props("powerCurveHasChart")).toBe(true);
     expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(400);
+    // While the curve loads, its old count, max work and chip data are not shown.
+    expect(card.props("powerCurveRideCounts")).toEqual({});
+    expect(card.props("powerCurveMaxWorks")).toEqual({});
+    expect(card.props("powerCurveLoadingIds")).toEqual(["pcw-1"]);
 
     card.vm.$emit("update:powerCurveWindows", [
       { id: "pcw-1", window: { preset: "1y" }, color: "--data-brand", afterWork: 0 },
@@ -339,10 +348,13 @@ describe("AthleteView", () => {
     });
     await flushPromises();
     expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(222);
+    expect(card.props("powerCurveRideCounts")).toEqual({ "pcw-1": 1 });
+    expect(card.props("powerCurveMaxWorks")).toEqual({ "pcw-1": 1500 });
+    expect(card.props("powerCurveLoadingIds")).toEqual([]);
     wrapper.unmount();
   });
 
-  it("keeps the previous curve and reports the error when a refresh fails", async () => {
+  it("clears a failed power curve and shows the error in the plot", async () => {
     apiMock.athletePowerCurve.mockResolvedValue({
       points: [{ duration_s: 60, max_power: 400, ride_count: 1 }],
       ride_count: 1,
@@ -363,8 +375,195 @@ describe("AthleteView", () => {
     ]);
 
     await vi.waitFor(() => expect(card.props("powerCurveError")).toBe("power curve failed"));
-    expect(card.props("powerCurveHasChart")).toBe(true);
-    expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(400);
+    expect(card.props("powerCurveHasChart")).toBe(false);
+    expect(card.props("powerCurveChartWindows")[0].points).toEqual([]);
+    expect(card.props("powerCurveRideCounts")).toEqual({});
+    expect(card.props("powerCurveLoadingIds")).toEqual([]);
+    wrapper.unmount();
+  });
+
+  it("clears only the failed curve and names it when one of several curves fails", async () => {
+    apiMock.athletePowerCurve.mockImplementation((_id, opts) =>
+      Promise.resolve({
+        points: [
+          {
+            duration_s: 60,
+            max_power: opts?.period === "1y" ? 999 : 400,
+            ride_count: 1,
+          },
+        ],
+        ride_count: opts?.period === "1y" ? 12 : 4,
+        max_work: 1500,
+        history_max_work: 2300,
+      })
+    );
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.athletePowerCurve).toHaveBeenCalled());
+    await flushPromises();
+    const card = wrapper.getComponent(ProfilePowerCard);
+
+    card.vm.$emit("update:powerCurveWindows", [
+      { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand", afterWork: 0 },
+      { id: "pcw-2", window: { preset: "6m" }, color: "--data-sky", afterWork: 0 },
+    ]);
+    await flushPromises();
+    expect(card.props("powerCurveChartWindows")).toHaveLength(2);
+
+    apiMock.athletePowerCurve.mockRejectedValueOnce(new Error("power curve failed"));
+    card.vm.$emit("update:powerCurveWindows", [
+      { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand", afterWork: 0 },
+      { id: "pcw-2", window: { preset: "1y" }, color: "--data-sky", afterWork: 0 },
+    ]);
+
+    const range = timeWindowRangeLabels({ preset: "1y" });
+    await vi.waitFor(() =>
+      expect(card.props("powerCurveError")).toBe(
+        `from ${range.start} to ${range.end}: power curve failed`
+      )
+    );
+    const chartWindows = card.props("powerCurveChartWindows") as { points: unknown[] }[];
+    expect(chartWindows[0]!.points).toHaveLength(1);
+    expect(chartWindows[1]!.points).toEqual([]);
+    expect(card.props("powerCurveRideCounts")).toEqual({ "pcw-1": 4 });
+    wrapper.unmount();
+  });
+
+  it("clears the fitness chart and shows the error when its refresh fails", async () => {
+    apiMock.athletePmc.mockResolvedValue({
+      points: [{ day: "2026-03-08", tss: 40, ctl: 50.2, atl: 54.3, tsb: -4.1 }],
+      ride_count: 3,
+      tau_ctl: 42,
+      tau_atl: 7,
+    });
+    const ExpandableCardStub = defineComponent({
+      template: '<div><slot name="actions"/><slot/><slot name="expandableContent"/></div>',
+    });
+    const PmcChartStub = defineComponent({
+      props: { points: { type: Array, default: () => [] } },
+      template:
+        '<div class="pmc-stub"><slot name="selectors"/><slot v-if="points.length === 0" name="placeholder"/></div>',
+    });
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: {
+        stubs: {
+          WorkspaceLayout: WorkspaceLayoutStub,
+          ExpandableCard: ExpandableCardStub,
+          PmcChart: PmcChartStub,
+        },
+        renderStubDefaultSlot: true,
+      },
+    });
+    await vi.waitFor(() => expect(apiMock.athletePmc).toHaveBeenCalled());
+    await flushPromises();
+    const chart = wrapper.getComponent(PmcChartStub);
+    expect(chart.props("points")).toHaveLength(1);
+
+    apiMock.athletePmc.mockRejectedValueOnce(new Error("pmc failed"));
+    wrapper.getComponent(TimeWindowSelect).vm.$emit("update:modelValue", { preset: "6m" });
+    await flushPromises();
+
+    expect(apiMock.athletePmc).toHaveBeenLastCalledWith(
+      athleteId,
+      expect.objectContaining({ period: "6m" })
+    );
+    expect(wrapper.getComponent(PmcChartStub).props("points")).toEqual([]);
+    expect(wrapper.get(".chart-placeholder").text()).toContain("pmc failed");
+    expect(wrapper.get(".chart-placeholder").classes()).toContain("error");
+    wrapper.unmount();
+  });
+
+  it("clears a failed heart-rate curve and shows the error", async () => {
+    apiMock.athleteHrCurve.mockResolvedValue({
+      points: [{ duration_s: 60, max_hr: 180, ride_count: 1 }],
+      ride_count: 1,
+    });
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.athleteHrCurve).toHaveBeenCalled());
+    await flushPromises();
+    const hrCard = wrapper.getComponent(ProfileHrCard);
+
+    apiMock.athleteHrCurve.mockRejectedValueOnce(new Error("hr curve failed"));
+    hrCard.vm.$emit("update:hrCurveWindows", [
+      { id: "pcw-1", window: { preset: "6m" }, color: "--data-brand", afterWork: 0 },
+    ]);
+
+    await vi.waitFor(() => expect(hrCard.props("hrCurveError")).toBe("hr curve failed"));
+    expect(hrCard.props("hrCurveHasChart")).toBe(false);
+    expect(hrCard.props("hrCurveChartWindows")[0].points).toEqual([]);
+    wrapper.unmount();
+  });
+
+  it("drops a stale heart-rate reply in the success and failure paths", async () => {
+    apiMock.athleteHrCurve.mockResolvedValue({
+      points: [{ duration_s: 60, max_hr: 180, ride_count: 1 }],
+      ride_count: 34,
+    });
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.athleteHrCurve).toHaveBeenCalled());
+    await flushPromises();
+    const hrCard = wrapper.getComponent(ProfileHrCard);
+
+    const sixMonths = deferred<unknown>();
+    const oneYear = deferred<unknown>();
+    apiMock.athleteHrCurve
+      .mockImplementationOnce(() => sixMonths.promise)
+      .mockImplementationOnce(() => oneYear.promise);
+    hrCard.vm.$emit("update:hrCurveWindows", [
+      { id: "pcw-1", window: { preset: "6m" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    hrCard.vm.$emit("update:hrCurveWindows", [
+      { id: "pcw-1", window: { preset: "1y" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    await flushPromises();
+
+    oneYear.resolve({
+      points: [{ duration_s: 60, max_hr: 181, ride_count: 67 }],
+      ride_count: 67,
+    });
+    await flushPromises();
+    sixMonths.resolve({
+      points: [{ duration_s: 60, max_hr: 150, ride_count: 34 }],
+      ride_count: 34,
+    });
+    await flushPromises();
+    expect(hrCard.props("hrCurveRideCounts")).toEqual({ "pcw-1": 67 });
+    const windows = hrCard.props("hrCurveChartWindows") as {
+      points: { max_hr: number }[];
+    }[];
+    expect(windows[0]!.points[0]!.max_hr).toBe(181);
+
+    // A late failure for an older choice must not overwrite the newer curve.
+    const staleFailure = deferred<unknown>();
+    const latest = deferred<unknown>();
+    apiMock.athleteHrCurve
+      .mockImplementationOnce(() => staleFailure.promise)
+      .mockImplementationOnce(() => latest.promise);
+    hrCard.vm.$emit("update:hrCurveWindows", [
+      { id: "pcw-1", window: { preset: "6m" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    hrCard.vm.$emit("update:hrCurveWindows", [
+      { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    await flushPromises();
+    latest.resolve({
+      points: [{ duration_s: 60, max_hr: 182, ride_count: 18 }],
+      ride_count: 18,
+    });
+    await flushPromises();
+    staleFailure.reject(new Error("stale hr failure"));
+    await flushPromises();
+    expect(hrCard.props("hrCurveError")).toBeNull();
+    expect(hrCard.props("hrCurveRideCounts")).toEqual({ "pcw-1": 18 });
     wrapper.unmount();
   });
 

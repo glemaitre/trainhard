@@ -22,28 +22,27 @@ const { title, range, suffix, series } = defineProps<{
   series?: ChartLegendSeries[];
 }>();
 
-const header = ref<HTMLButtonElement | null>(null);
+const root = ref<HTMLElement | null>(null);
 
 const stacked = computed(() => (series?.length ?? 0) > 0);
 
 function focusHeader() {
-  void nextTick(() => header.value?.focus());
+  void nextTick(() => root.value?.querySelector<HTMLElement>(".header")?.focus());
 }
 </script>
 
 <template>
-  <div class="chart-legend-select">
+  <div ref="root" class="chart-legend-select">
     <div v-if="$slots.info" class="info">
       <slot name="info" />
     </div>
     <DropdownMenu align="right" in-place :menu="false" @open="focusHeader">
-      <template #trigger="{ open, toggle, triggerAttrs }">
+      <template #trigger="{ open, toggle, triggerAttrs, inPanel }">
         <button
           v-bind="triggerAttrs"
           type="button"
-          class="trigger"
-          :class="{ open, stacked }"
-          :aria-label="title"
+          :class="inPanel ? 'header' : ['trigger', { open, stacked }]"
+          :aria-label="inPanel ? undefined : title"
           @click="toggle"
         >
           <span class="head">
@@ -77,28 +76,6 @@ function focusHeader() {
               <span v-if="item.chip" class="chip">{{ item.chip }}</span>
             </span>
           </template>
-        </button>
-      </template>
-      <template #header="{ close, panelId }">
-        <button
-          ref="header"
-          type="button"
-          class="header"
-          :aria-expanded="true"
-          :aria-controls="panelId"
-          @click="close({ restoreFocus: true })"
-        >
-          <span class="head">
-            <span>{{ title }}</span>
-            <template v-if="range && !stacked">
-              <span>from</span>
-              <span class="date">{{ range.start }}</span>
-              <span>to</span>
-              <span class="date">{{ range.end }}</span>
-            </template>
-            <span v-if="suffix">· {{ suffix }}</span>
-            <i class="fa-solid fa-chevron-up" aria-hidden="true" />
-          </span>
         </button>
       </template>
       <slot />
@@ -156,6 +133,7 @@ function focusHeader() {
   display: flex;
   width: 100%;
   min-height: 0;
+  flex-shrink: 0;
   align-items: center;
   padding: var(--numbers-8) var(--numbers-12);
   border: 0;

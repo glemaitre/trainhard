@@ -90,20 +90,22 @@ presentation, chart series, and route guards — no domain logic beyond that.
     summaries use current weight; completed-ride statistics use the completed
     workout's weight. `fmtWatts` remains only as the W branch of the formatter.
 14. **The legend is the editor.** `ChartLegendSelect` opens a disclosure panel
-    in place over the plot through `DropdownMenu`'s `inPlace` mode: it starts at
-    the legend's position, is about 25rem wide (never wider than the viewport),
-    scrolls inside the available height, and has no `role="menu"`. It closes only
-    through its title, Escape (returning focus to the legend), or an outside
+    in place over the plot through `DropdownMenu`'s `inPlace` mode: the trigger
+    slot also renders the panel title, the panel starts at the legend's position,
+    is about 25rem wide (never wider than the viewport), lifts to fit when the
+    legend sits near the bottom, follows content growth, scrolls inside the
+    available height, and is a `role="group"` panel rather than a menu. It closes
+    only through its title, Escape (returning focus to the legend), or an outside
     click. Every chart legend follows the same frame: single time-window legends
     expand into a Date section (`TimeWindowSelect`: 1/3/6/12-month segmented
-    presets plus From/to fields that apply directly and ignore incomplete,
-    reversed, or half-typed dates); colour keys and toggles keep their contents;
-    curve legends list one row per curve titled by its dates (or *This ride*)
-    with its effort chip, and open one curve's settings at a time. Each open
-    curve has a Date section with the ride count and, for power curves, an
-    Effort section holding `EffortSlider`; the ride page's fixed curve has Effort
-    only, and heart-rate curves have Date only. `PowerCurveWindow.afterWork` is
-    stored in kJ and part of `windowIdentity`, so changing date or effort
+    presets plus From/to fields that commit on Enter or blur, on a calendar pick,
+    and ignore incomplete, reversed, or half-typed dates); color keys and toggles
+    keep their contents; curve legends list one row per curve titled by its dates
+    (or *This ride*) with its effort chip, and open one curve's settings at a
+    time. Each open curve has a Date section with the ride count and, for power
+    curves, an Effort section holding `EffortSlider`; the ride page's fixed curve
+    has Effort only, and heart-rate curves have Date only. `PowerCurveWindow.afterWork`
+    is stored in kJ and part of `windowIdentity`, so changing date or effort
     refetches only that curve; views convert levels (`0, 500, …` kJ or
     `0, 5, …` kJ/kg) and snap `afterWork` to the new unit's nearest level on a
     W/W/kg switch. Every curve shares the athlete's `history_max_work` scale
@@ -152,13 +154,17 @@ presentation, chart series, and route guards — no domain logic beyond that.
   `WorkspaceNavItem`).
 - **The client formats, it does not recompute.** TSS, NP, IF, PMC, and curves come
   from the API; duplicated constants (the 0.79 FTP/MAP ratio) must move together.
-- **Legends expand in place and stay mounted.** Profile power/heart-rate cards
-  and the ride mean-max charts render one `ChartLegendSelect` inside the plot's
-  selector bar and pass a `#placeholder` slot to `PowerCurveCompare` for loading,
-  empty, and error states; the legend is never swapped between a toolbar and the
-  plot. Views keep the previous curve on screen while a changed window loads,
-  discard late replies from an older choice, and leave the last curve visible
-  beside an error, so an open legend panel stays usable.
+- **Legends expand in place and stay mounted.** Profile power/heart-rate cards,
+  the ride mean-max charts, and the Fitness–Fatigue card render one
+  `ChartLegendSelect` inside the plot's selector bar and pass `#placeholder`
+  (loading, empty, dropped curve) and `#notice` (error beside drawn curves) slots
+  to `PowerCurveCompare` or `PmcChart`; the legend is never swapped between a
+  toolbar and the plot. Views keep the previous curve on screen only while a
+  changed window loads, discard late replies from an older choice in both the
+  success and failure paths, and clear a failed curve while showing its error
+  inside the chart frame (named by its dates when several curves exist), so an
+  open legend panel stays usable. While a curve loads, its old ride count, chip
+  data, and max work are hidden and its row shows a loading cue.
 - **Markdown is sanitized with `dompurify`,** and a relative image resolves against
   the SPA route rather than the file's folder, so previews need absolute URLs.
 

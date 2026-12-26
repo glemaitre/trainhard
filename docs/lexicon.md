@@ -215,6 +215,6 @@ fixes that: pick the word these tables give you, and never use a bare
 - **numbers primitive**: the `--numbers-N` tokens used for spacing and absolute
   sizes, where `N` tracks the pixel-equivalent size at a 16px root.
 - **legend panel**: the in-place panel a chart legend expands into over the plot,
-  titled by the legend and holding its Date and Effort sections or its colour
+  titled by the legend and holding its Date and Effort sections or its color
   keys and toggles. It closes only through its title, Escape, or an outside
   click.

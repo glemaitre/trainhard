@@ -34,7 +34,7 @@ describe("EffortSlider", () => {
     const wrapper = mountSlider({ levels: [0, 500, 1000, 1500, 2000, 2500, 3000] });
     expect(wrapper.findAll(".tick")).toHaveLength(7);
     const labels = wrapper.findAll(".tick-label").map((label) => label.text());
-    expect(labels[0]).toBe("0");
+    expect(labels[0]).toBe("Fresh");
     expect(labels).toContain("1,000");
     expect(labels[labels.length - 1]).toBe("3,000");
     expect(labels.length).toBeLessThanOrEqual(5);

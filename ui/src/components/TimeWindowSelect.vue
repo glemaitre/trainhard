@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import {
   isIsoDay,
   TIME_WINDOW_ROLLING_PRESETS,
@@ -31,13 +31,7 @@ const mode = ref<TimeWindowPreset>(timeWindow.value.preset);
 const bounds = timeWindowBounds(timeWindow.value);
 const draftStart = ref(bounds.start);
 const draftEnd = ref(bounds.end);
-
-watch(timeWindow, (value) => {
-  mode.value = value.preset;
-  const next = timeWindowBounds(value);
-  draftStart.value = next.start;
-  draftEnd.value = next.end;
-});
+const typing = ref(false);
 
 const rangeValid = computed(
   () => isIsoDay(draftStart.value) && isIsoDay(draftEnd.value) && draftStart.value <= draftEnd.value
@@ -48,26 +42,62 @@ const rideCountLabel = computed(() => {
   return `${rideCount} ${rideCount === 1 ? "ride" : "rides"}`;
 });
 
-function onSelect(preset: Exclude<TimeWindowPreset, "custom">) {
-  mode.value = preset;
-  timeWindow.value = { preset };
-  const next = timeWindowBounds({ preset });
+watch(timeWindow, syncFromModel);
+
+function syncFromModel() {
+  mode.value = timeWindow.value.preset;
+  const next = timeWindowBounds(timeWindow.value);
   draftStart.value = next.start;
   draftEnd.value = next.end;
 }
 
+function commit(next: TimeWindow) {
+  timeWindow.value = next;
+  // A parent can reject a duplicate window: re-read the model once it settles.
+  void nextTick(syncFromModel);
+}
+
+function onSelect(preset: Exclude<TimeWindowPreset, "custom">) {
+  mode.value = preset;
+  const next = timeWindowBounds({ preset });
+  draftStart.value = next.start;
+  draftEnd.value = next.end;
+  commit({ preset });
+}
+
 function applyRange() {
   if (!rangeValid.value) return;
-  const next: TimeWindow = { preset: "custom", start: draftStart.value, end: draftEnd.value };
   mode.value = "custom";
   if (
     timeWindow.value.preset === "custom" &&
-    timeWindow.value.start === next.start &&
-    timeWindow.value.end === next.end
+    timeWindow.value.start === draftStart.value &&
+    timeWindow.value.end === draftEnd.value
   ) {
     return;
   }
-  timeWindow.value = next;
+  commit({ preset: "custom", start: draftStart.value, end: draftEnd.value });
+}
+
+function onDateKeydown(event: KeyboardEvent) {
+  if (event.key === "Enter") {
+    applyRange();
+    return;
+  }
+  typing.value = true;
+}
+
+function onDatePointerDown() {
+  // A pick from the calendar popup sends no key press.
+  typing.value = false;
+}
+
+function onDateChange() {
+  if (!typing.value) applyRange();
+}
+
+function onDateBlur() {
+  typing.value = false;
+  applyRange();
 }
 </script>
 
@@ -97,7 +127,10 @@ function applyRange() {
         type="date"
         :max="draftEnd || undefined"
         aria-label="From"
-        @change="applyRange"
+        @keydown="onDateKeydown"
+        @pointerdown="onDatePointerDown"
+        @change="onDateChange"
+        @blur="onDateBlur"
       />
       <span>to</span>
       <input
@@ -105,7 +138,10 @@ function applyRange() {
         type="date"
         :min="draftStart || undefined"
         aria-label="To"
-        @change="applyRange"
+        @keydown="onDateKeydown"
+        @pointerdown="onDatePointerDown"
+        @change="onDateChange"
+        @blur="onDateBlur"
       />
     </div>
   </section>

@@ -51,7 +51,7 @@ const kgLevels = effortLevels(35, true);
 
 .example {
   display: flex;
-  width: var(--numbers-128);
+  width: min(25rem, 100%);
   flex-direction: column;
   gap: var(--numbers-8);
 }

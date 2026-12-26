@@ -87,6 +87,7 @@ const props = defineProps<{
   powerCurveHasChart: boolean;
   powerCurveLoading: boolean;
   powerCurveError: string | null;
+  powerCurveLoadingIds?: string[];
   saving?: boolean;
   ftpHistory?: ThresholdHistoryPage;
   mapHistory?: ThresholdHistoryPage;
@@ -385,19 +386,20 @@ function save() {
                 :effort-max-work="powerCurveEffortMax ?? null"
                 :per-kg="displayPerKg"
                 :weight-kg="weightKg"
+                :loading-ids="powerCurveLoadingIds ?? []"
               />
             </ChartLegendSelect>
           </template>
           <template v-if="powerCurvePlaceholder" #placeholder>
-            <p class="state-line curve-placeholder" :class="{ error: powerCurveError }">
+            <p class="state-line chart-placeholder" :class="{ error: powerCurveError }">
               {{ powerCurvePlaceholder }}
             </p>
           </template>
+          <template v-else-if="powerCurveError" #notice>
+            <p class="state-line chart-notice error">{{ powerCurveError }}</p>
+          </template>
         </PowerCurveCompare>
       </ResizablePlot>
-      <p v-if="powerCurveError && !powerCurvePlaceholder" class="state-line error">
-        {{ powerCurveError }}
-      </p>
     </div>
 
     <div v-else id="power-panel-zones" role="tabpanel" aria-labelledby="power-view-zones">
@@ -756,15 +758,6 @@ function save() {
 
 .curve-view {
   min-height: 0;
-}
-
-.curve-placeholder {
-  position: absolute;
-  right: var(--numbers-16);
-  bottom: var(--numbers-24);
-  left: var(--numbers-16);
-  margin: 0;
-  text-align: center;
 }
 
 .define {

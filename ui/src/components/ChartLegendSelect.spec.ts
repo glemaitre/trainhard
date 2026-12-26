@@ -87,7 +87,7 @@ describe("ChartLegendSelect", () => {
 
     const panel = wrapper.get(".dropdown-panel");
     expect(panel.classes()).toContain("in-place");
-    expect(panel.attributes("role")).toBeUndefined();
+    expect(panel.attributes("role")).toBe("group");
     expect(wrapper.get("[data-dropdown-trigger]").attributes("aria-haspopup")).toBeUndefined();
     expect(wrapper.get("[data-dropdown-trigger]").classes()).toContain("open");
     expect(panel.findAll(".head")).toHaveLength(1);

@@ -1,9 +1,11 @@
 import { mount } from "@vue/test-utils";
+import { nextTick } from "vue";
 import { describe, expect, it } from "vitest";
 import EffortSlider from "./EffortSlider.vue";
 import PowerCurveWindows from "./PowerCurveWindows.vue";
 import TimeWindowSelect from "./TimeWindowSelect.vue";
 import { defaultPowerCurveWindows, type PowerCurveWindow } from "../lib/powerCurveWindows";
+import { timeWindowBounds } from "../lib/timeWindow";
 
 function mountWindows(windows: PowerCurveWindow[] = defaultPowerCurveWindows(), props = {}) {
   return mount(PowerCurveWindows, { props: { modelValue: windows, ...props } });
@@ -123,6 +125,7 @@ describe("PowerCurveWindows", () => {
     const slider = fixed.getComponent(EffortSlider);
     expect(slider.props("maxValue")).toBe(1200);
     expect(slider.props("showHeader")).toBe(false);
+    expect(slider.find('[role="slider"]').attributes("aria-label")).toBe("Effort, this ride");
     slider.vm.$emit("update:modelValue", 500);
     expect(wrapper.emitted("update:fixedAfterWork")?.[0]).toEqual([500]);
   });
@@ -155,16 +158,14 @@ describe("PowerCurveWindows", () => {
       reservedColors: ["--data-brand"],
     });
 
-    expect(wrapper.get('[aria-label^="Remove curve"]').attributes("disabled")).toBeUndefined();
     await wrapper.get('[aria-label^="Remove curve"]').trigger("click");
     expect(wrapper.emitted("update:modelValue")?.[0]).toEqual([[]]);
   });
 
-  it("always shows the remove cross, disabled while a single curve is left", async () => {
+  it("hides the remove button while a single curve is left", async () => {
     const wrapper = mountWindows();
 
-    const only = wrapper.get('[aria-label^="Remove curve"]');
-    expect(only.attributes("disabled")).toBeDefined();
+    expect(wrapper.find('[aria-label^="Remove curve"]').exists()).toBe(false);
 
     await wrapper.get(".add").trigger("click");
     const added = wrapper.emitted("update:modelValue")?.[0]?.[0] as PowerCurveWindow[];
@@ -173,11 +174,91 @@ describe("PowerCurveWindows", () => {
     await wrapper.setProps({ modelValue: added });
     const crosses = wrapper.findAll('[aria-label^="Remove curve"]');
     expect(crosses).toHaveLength(2);
-    expect(crosses[0].attributes("disabled")).toBeUndefined();
 
     await crosses[1].trigger("click");
     const removed = wrapper.emitted("update:modelValue")?.[1]?.[0] as PowerCurveWindow[];
     expect(removed.map((item) => item.window.preset)).toEqual(["3m"]);
+    await wrapper.setProps({ modelValue: removed });
+    expect(wrapper.find('[aria-label^="Remove curve"]').exists()).toBe(false);
+  });
+
+  it("shows a loading cue on a curve and hides its stale chip and count", () => {
+    const wrapper = mountWindows(
+      [{ id: "pcw-1", window: { preset: "3m" }, color: "--data-brand", afterWork: 500 }],
+      {
+        effortMaxWork: 2300,
+        rideCounts: {},
+        loadingIds: ["pcw-1"],
+        fixedCurve: {
+          label: "This ride",
+          color: "--data-brand",
+          range: { start: "Aug 19, 2026", end: "Aug 19, 2026" },
+        },
+        fixedLoading: true,
+      }
+    );
+
+    expect(wrapper.findAll(".curve-title .loading").map((item) => item.text())).toEqual([
+      "Loading…",
+      "Loading…",
+    ]);
+    expect(wrapper.get(".curve:not(.fixed) .curve-title").text()).toContain("Loading…");
+    expect(wrapper.find(".detail").exists()).toBe(false);
+  });
+
+  it("points each curve title at the settings it expands", () => {
+    const wrapper = mountWindows();
+    const title = wrapper.get(".curve-title");
+    const controls = title.attributes("aria-controls");
+    expect(controls).toBeTruthy();
+    expect(wrapper.find(`#${controls}`).exists()).toBe(true);
+  });
+
+  it("does not keep a duplicate date choice selected", async () => {
+    const start = timeWindowBounds({ preset: "3m" }).start;
+    const wrapper = mount({
+      components: { PowerCurveWindows },
+      data: () => ({
+        windows: [
+          { id: "a", window: { preset: "3m" }, color: "--data-brand", afterWork: 0 },
+          { id: "b", window: { preset: "6m" }, color: "--data-sky", afterWork: 0 },
+        ] as PowerCurveWindow[],
+      }),
+      template: "<PowerCurveWindows v-model='windows' />",
+    });
+
+    await wrapper.get(".curve:nth-of-type(2) .curve-title").trigger("click");
+    await wrapper.findAll(".segment")[1].trigger("click");
+    await nextTick();
+
+    const panel = wrapper.get(".date-section");
+    expect(panel.get(".segment.selected").text()).toBe("6 mo");
+    expect((panel.get('input[aria-label="From"]').element as HTMLInputElement).value).not.toBe(
+      start
+    );
+  });
+
+  it("moves focus to the next control after removing a curve", async () => {
+    const wrapper = mount(
+      {
+        components: { PowerCurveWindows },
+        data: () => ({
+          windows: [
+            { id: "a", window: { preset: "3m" }, color: "--data-brand", afterWork: 0 },
+            { id: "b", window: { preset: "6m" }, color: "--data-sky", afterWork: 0 },
+          ] as PowerCurveWindow[],
+        }),
+        template: "<PowerCurveWindows v-model='windows' />",
+      },
+      { attachTo: document.body }
+    );
+
+    await wrapper.findAll(".remove")[0]!.trigger("click");
+    await nextTick();
+
+    expect(wrapper.findAll(".curve-title")).toHaveLength(1);
+    expect(document.activeElement).toBe(wrapper.get(".curve-title").element);
+    wrapper.unmount();
   });
 
   it("opens a newly added curve", async () => {

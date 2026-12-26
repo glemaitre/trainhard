@@ -30,7 +30,7 @@ import {
   windowIdentity,
   type PowerCurveWindow,
 } from "../lib/powerCurveWindows";
-import { formatIsoDay, timeWindowParams, todayIso } from "../lib/timeWindow";
+import { formatIsoDay, timeWindowParams, timeWindowRangeLabels, todayIso } from "../lib/timeWindow";
 import {
   afterWorkToLevel,
   clampAfterWorkToMax,
@@ -136,6 +136,7 @@ const rideTotalWorkKj = ref<number | null>(null);
 const rideAfterWork = ref(0);
 const pcLoading = ref(false);
 const pcError = ref<string | null>(null);
+const rideLoading = ref(false);
 let loadToken = 0;
 let pcToken = 0;
 let rideToken = 0;
@@ -375,18 +376,21 @@ function rideCurveRange(range: TrackRange): { start: string; end: string } {
 const powerRideCurveRange = computed(() => rideCurveRange(powerRange.value));
 const heartRateRideCurveRange = computed(() => rideCurveRange(heartRateRange.value));
 
-const powerCurvePlaceholder = computed<string | null>(() => {
-  if (!powerRange.value && (pcLoading.value || tt.loading.value)) {
-    return powerRideCurve.value ? null : "Loading power curves…";
-  }
-  if (powerRideCurve.value) return null;
-  if (!powerRange.value && pcError.value) return pcError.value;
-  return "No power samples for a mean-max curve.";
+const powerCurveError = computed<string | null>(() => {
+  const parts: string[] = [];
+  if (!powerRange.value && pcError.value) parts.push(pcError.value);
+  if (powerComparisonError.value) parts.push(powerComparisonError.value);
+  return parts.length > 0 ? parts.join(" · ") : null;
 });
 
-const powerCurvePlaceholderError = computed(
-  () => !powerRange.value && Boolean(pcError.value) && !powerRideCurve.value
-);
+const powerCurvePlaceholder = computed<string | null>(() => {
+  if (!powerRange.value && (pcLoading.value || tt.loading.value) && !powerRideCurve.value) {
+    return "Loading power curves…";
+  }
+  if (powerRideCurve.value) return null;
+  if (powerCurveError.value) return powerCurveError.value;
+  return "No power samples for a mean-max curve.";
+});
 
 const rideTotalWorkCurrent = computed(() => {
   const kj = rideTotalWorkKj.value;
@@ -469,10 +473,26 @@ function chartComparisonSeries(series: Ref<ComparisonSeries[]>) {
       id: item.id,
       color: item.color,
       points: item.data?.points ?? [],
-      rideCount: item.data?.ride_count ?? null,
-      maxWork: item.data?.max_work ?? null,
+      rideCount: item.loading ? null : (item.data?.ride_count ?? null),
+      maxWork: item.loading ? null : (item.data?.max_work ?? null),
     }))
   );
+}
+
+function comparisonLoadingIds(series: ComparisonSeries[]): string[] {
+  return series.filter((item) => item.loading).map((item) => item.id);
+}
+
+/** Failed comparison curves are named by their dates, like the profile curves. */
+function comparisonError(series: ComparisonSeries[]): string | null {
+  const failed = series.filter((item) => item.error != null);
+  if (failed.length === 0) return null;
+  return failed
+    .map((item) => {
+      const { start, end } = timeWindowRangeLabels(item.window);
+      return `from ${start} to ${end}: ${item.error}`;
+    })
+    .join(" · ");
 }
 
 const powerComparisonWindows = comparisonWindowsModel(powerComparisonSeries, (id) => {
@@ -483,6 +503,10 @@ const hrComparisonWindows = comparisonWindowsModel(hrComparisonSeries, (id) => {
 });
 const powerChartComparisonSeries = chartComparisonSeries(powerComparisonSeries);
 const hrChartComparisonSeries = chartComparisonSeries(hrComparisonSeries);
+const powerLoadingIds = computed(() => comparisonLoadingIds(powerComparisonSeries.value));
+const hrLoadingIds = computed(() => comparisonLoadingIds(hrComparisonSeries.value));
+const powerComparisonError = computed(() => comparisonError(powerComparisonSeries.value));
+const hrComparisonError = computed(() => comparisonError(hrComparisonSeries.value));
 
 const rideTypeEditable = computed(() => workout.value?.planned_workout_id == null);
 /** The layout the ride was aligned against: its own override, else the plan's
@@ -753,6 +777,7 @@ async function loadComparisonSeries(
     if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
     target.value[current] = {
       ...currentItem,
+      data: null,
       loading: false,
       error: (e as Error).message,
     };
@@ -808,6 +833,7 @@ async function loadRidePowerCurve() {
   if (!w) return;
   const token = ++rideToken;
   const params = rideEffortParams();
+  rideLoading.value = true;
   try {
     const ride = await api.ridePowerCurve(w.workout_id, params);
     if (token !== rideToken) return;
@@ -827,7 +853,10 @@ async function loadRidePowerCurve() {
     pcError.value = null;
   } catch (e) {
     if (token !== rideToken) return;
+    ridePc.value = null;
     pcError.value = (e as Error).message;
+  } finally {
+    if (token === rideToken) rideLoading.value = false;
   }
 }
 
@@ -1055,6 +1084,7 @@ async function load() {
   currentThresholds.value = null;
   effectiveThresholds.value = null;
   ridePc.value = null;
+  rideLoading.value = false;
   rideTotalWorkKj.value = null;
   rideAfterWork.value = 0;
   editing.value = false;
@@ -1152,6 +1182,7 @@ watch(ridePowerPerKg, (next) => {
   powerComparisonSeries.value = powerComparisonSeries.value.map((item) => ({
     ...item,
     afterWork: snapAfterWork(item.afterWork, next, weightKg),
+    data: null,
     loading: false,
     error: null,
   }));
@@ -1442,15 +1473,15 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 :windows="powerComparisonWindows"
                 :series="powerChartComparisonSeries"
                 :placeholder="powerCurvePlaceholder"
-                :placeholder-error="powerCurvePlaceholderError"
+                :placeholder-error="Boolean(powerCurveError)"
+                :error="powerCurveError"
+                :loading-ids="powerLoadingIds"
+                :fixed-loading="rideLoading"
                 allow-comparisons
                 @update:windows="powerComparisonWindows = $event"
                 @update:ride-after-work="onRideAfterWork"
               />
             </ResizablePlot>
-            <p v-if="!powerCurvePlaceholder && !powerRange && pcError" class="empty error">
-              {{ pcError }}
-            </p>
           </div>
 
           <template #expandableContent>
@@ -1574,23 +1605,31 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               empty-message="No heart-rate samples with timing in this track window."
             />
           </template>
-          <ResizablePlot
-            v-else
-            storage-key="workout-heart-rate-mean-max"
-            label="Resize mean max heart-rate height"
-          >
-            <WorkoutMeanMaxChart
-              title="Mean Max Heart Rate"
-              unit="bpm"
-              :ride="rideHrCurve"
-              :ride-range="heartRateRideCurveRange"
-              :windows="hrComparisonWindows"
-              :series="hrChartComparisonSeries"
-              :placeholder="rideHrCurve ? null : 'No heart-rate samples for a mean-max curve.'"
-              allow-comparisons
-              @update:windows="hrComparisonWindows = $event"
-            />
-          </ResizablePlot>
+          <template v-else>
+            <ResizablePlot
+              storage-key="workout-heart-rate-mean-max"
+              label="Resize mean max heart-rate height"
+            >
+              <WorkoutMeanMaxChart
+                title="Mean Max Heart Rate"
+                unit="bpm"
+                :ride="rideHrCurve"
+                :ride-range="heartRateRideCurveRange"
+                :windows="hrComparisonWindows"
+                :series="hrChartComparisonSeries"
+                :placeholder="
+                  rideHrCurve
+                    ? null
+                    : (hrComparisonError ?? 'No heart-rate samples for a mean-max curve.')
+                "
+                :placeholder-error="Boolean(hrComparisonError)"
+                :error="hrComparisonError"
+                :loading-ids="hrLoadingIds"
+                allow-comparisons
+                @update:windows="hrComparisonWindows = $event"
+              />
+            </ResizablePlot>
+          </template>
 
           <template #expandableContent>
             <section id="block-heart-rate-analysis" class="overview-section">

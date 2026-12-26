@@ -51,6 +51,7 @@ const range = ref<DateRange | null>(null);
 const customRange = ref(false);
 const draftStart = ref("");
 const draftEnd = ref("");
+const typing = ref(false);
 const loading = ref(false);
 const error = ref<string | null>(null);
 const workouts = ref<WorkoutSummary[]>([]);
@@ -251,6 +252,28 @@ function applyDraft() {
   void load();
 }
 
+function onDateKeydown(event: KeyboardEvent) {
+  if (event.key === "Enter") {
+    applyDraft();
+    return;
+  }
+  typing.value = true;
+}
+
+function onDatePointerDown() {
+  // A pick from the calendar popup sends no key press.
+  typing.value = false;
+}
+
+function onDateChange() {
+  if (!typing.value) applyDraft();
+}
+
+function onDateBlur() {
+  typing.value = false;
+  applyDraft();
+}
+
 async function load() {
   const current = ++loadId;
   loading.value = true;
@@ -278,8 +301,11 @@ async function load() {
     ]);
     if (current !== loadId) return;
     range.value = active;
-    draftStart.value = active.start;
-    draftEnd.value = active.end;
+    // Typed fields own the drafts until the athlete clears or stores a range.
+    if (!customRange.value) {
+      draftStart.value = active.start;
+      draftEnd.value = active.end;
+    }
     planned.value = plannedRows;
     workouts.value = nextWorkouts;
     pmc.value = nextPmc;
@@ -296,6 +322,8 @@ onMounted(() => {
   const stored = readStoredRange();
   if (stored) {
     range.value = stored;
+    draftStart.value = stored.start;
+    draftEnd.value = stored.end;
     customRange.value = true;
   }
   void load();
@@ -344,7 +372,10 @@ defineExpose({ reload: load });
                   type="date"
                   :max="draftEnd || undefined"
                   aria-label="From"
-                  @change="applyDraft"
+                  @keydown="onDateKeydown"
+                  @pointerdown="onDatePointerDown"
+                  @change="onDateChange"
+                  @blur="onDateBlur"
                 />
                 <span>to</span>
                 <input
@@ -352,7 +383,10 @@ defineExpose({ reload: load });
                   type="date"
                   :min="draftStart || undefined"
                   aria-label="To"
-                  @change="applyDraft"
+                  @keydown="onDateKeydown"
+                  @pointerdown="onDatePointerDown"
+                  @change="onDateChange"
+                  @blur="onDateBlur"
                 />
               </div>
             </section>

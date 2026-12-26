@@ -35,6 +35,10 @@ const props = withDefaults(
     /** Shown inside the chart frame while there is no curve to draw. */
     placeholder?: string | null;
     placeholderError?: boolean;
+    loadingIds?: string[];
+    fixedLoading?: boolean;
+    /** Error for the drawn curves, shown inside the chart frame. */
+    error?: string | null;
   }>(),
   {
     unit: "W",
@@ -45,6 +49,9 @@ const props = withDefaults(
     rideTotalWork: null,
     rideEffortDisabled: false,
     rideEffortHint: "",
+    loadingIds: () => [],
+    fixedLoading: false,
+    error: null,
   }
 );
 
@@ -155,30 +162,20 @@ const rideCounts = computed(() =>
             :fixed-max-work="fixedMaxWork"
             :fixed-effort-disabled="rideEffortDisabled"
             :fixed-effort-hint="rideEffortHint"
+            :loading-ids="loadingIds"
+            :fixed-loading="fixedLoading"
             @update:fixed-after-work="emit('update:rideAfterWork', $event)"
           />
         </template>
       </ChartLegendSelect>
     </template>
     <template v-if="placeholder" #placeholder>
-      <p class="placeholder" :class="{ error: placeholderError }">{{ placeholder }}</p>
+      <p class="state-line chart-placeholder" :class="{ error: placeholderError }">
+        {{ placeholder }}
+      </p>
+    </template>
+    <template v-else-if="error" #notice>
+      <p class="state-line chart-notice error">{{ error }}</p>
     </template>
   </PowerCurveCompare>
 </template>
-
-<style scoped>
-.placeholder {
-  position: absolute;
-  right: var(--numbers-16);
-  bottom: var(--numbers-24);
-  left: var(--numbers-16);
-  margin: 0;
-  color: var(--content-tertiary);
-  font-size: var(--text-size-supporting);
-  text-align: center;
-}
-
-.placeholder.error {
-  color: var(--content-negative);
-}
-</style>

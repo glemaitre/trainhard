@@ -50,7 +50,7 @@ import {
 } from "../lib/api";
 import { clearCrumb, setCrumb, useBreadcrumb } from "../composables/useBreadcrumb";
 import { usePowerUnit } from "../composables/usePowerUnit";
-import { todayIso } from "../lib/timeWindow";
+import { timeWindowRangeLabels, todayIso } from "../lib/timeWindow";
 import MetricChart from "../components/MetricChart.vue";
 import MetricHint from "../components/MetricHint.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
@@ -1713,10 +1713,94 @@ describe("WorkoutView", () => {
     await flushPromises();
 
     expect(power.find(".dropdown-panel").exists()).toBe(true);
-    expect(power.text()).toContain("Ride curve failed");
-    expect(power.getComponent(WorkoutMeanMaxChart).props("ride")?.points).toHaveLength(
-      ridePowerCurve.points.length
+    const chart = power.getComponent(WorkoutMeanMaxChart);
+    expect(chart.props("ride")).toBeNull();
+    expect(chart.props("placeholder")).toContain("Ride curve failed");
+    expect(power.get(".chart-placeholder").text()).toContain("Ride curve failed");
+    expect(power.get(".chart-placeholder").classes()).toContain("error");
+    wrapper.unmount();
+  });
+
+  it("clears only the failed comparison curve and names it", async () => {
+    const { wrapper } = await mountWorkout();
+    await clickPowerView(wrapper, "Mean max");
+    const power = card(wrapper, "Power");
+    await power.get("[data-dropdown-trigger]").trigger("click");
+    await power.get(".curve:not(.fixed) .curve-title").trigger("click");
+
+    vi.mocked(api.athletePowerCurve).mockRejectedValueOnce(new Error("comparison failed"));
+    await power.findAll(".segment")[2]!.trigger("click");
+    await flushPromises();
+
+    const range = timeWindowRangeLabels({ preset: "6m" });
+    const chart = power.getComponent(WorkoutMeanMaxChart);
+    const series = chart.props("series") as {
+      id: string;
+      points: unknown[];
+      rideCount: number | null;
+    }[];
+    expect(series[0]!.points).toEqual([]);
+    expect(series[0]!.rideCount).toBeNull();
+    expect(chart.props("ride")?.points).toHaveLength(ridePowerCurve.points.length);
+    expect(power.find(".dropdown-panel").exists()).toBe(true);
+    expect(power.get(".chart-notice").text()).toBe(
+      `from ${range.start} to ${range.end}: comparison failed`
     );
+    wrapper.unmount();
+  });
+
+  it("clears comparison curves and keeps ride Effort levels across a unit switch", async () => {
+    vi.mocked(api.ridePowerCurve).mockResolvedValue({ ...ridePowerCurve, total_work: 1200 });
+    vi.mocked(api.athletePowerCurve).mockImplementation((_athleteId, opts) =>
+      Promise.resolve({
+        ...athletePowerCurve,
+        ride_count: 18,
+        max_work: opts?.perKg ? 38 : 1900,
+        history_max_work: opts?.perKg ? 38 : 1900,
+      })
+    );
+    const { wrapper } = await mountWorkout();
+    await clickPowerView(wrapper, "Mean max");
+    const power = card(wrapper, "Power");
+    await power.get("[data-dropdown-trigger]").trigger("click");
+
+    const pending = deferred<AthletePowerCurve>();
+    vi.mocked(api.athletePowerCurve).mockImplementation((_athleteId, opts) =>
+      opts?.perKg ? pending.promise : Promise.resolve(athletePowerCurve)
+    );
+    usePowerUnit().perKg.value = true;
+    await wrapper.vm.$nextTick();
+    await flushPromises();
+
+    const chart = power.getComponent(WorkoutMeanMaxChart);
+    const series = chart.props("series") as {
+      points: unknown[];
+      rideCount: number | null;
+      maxWork: number | null;
+    }[];
+    expect(series[0]!.points).toEqual([]);
+    expect(series[0]!.rideCount).toBeNull();
+    expect(series[0]!.maxWork).toBeNull();
+    expect(chart.props("loadingIds")).toEqual(["pcw-1"]);
+    // Ride total work 1200 kJ over 50 kg = 24 kJ/kg is the fallback scale.
+    expect(chart.props("effortMaxWork")).toBe(24);
+    expect(power.find(".dropdown-panel").exists()).toBe(true);
+    expect(power.get(".curve:not(.fixed) .loading").text()).toBe("Loading…");
+    const slider = power.getComponent(WorkoutMeanMaxChart).getComponent(EffortSlider);
+    expect(slider.props("levels")).toEqual([0, 5, 10, 15, 20]);
+
+    pending.resolve({
+      ...athletePowerCurve,
+      ride_count: 18,
+      max_work: 38,
+      history_max_work: 38,
+    });
+    await flushPromises();
+    expect(power.getComponent(WorkoutMeanMaxChart).props("effortMaxWork")).toBe(38);
+    expect(power.find(".curve:not(.fixed) .loading").exists()).toBe(false);
+    usePowerUnit().perKg.value = false;
+    await flushPromises();
+    wrapper.unmount();
   });
 
   it("loads comparison curves and gives the power and heart-rate plots a profile legend", async () => {

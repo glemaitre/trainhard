@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref, useId } from "vue";
 import {
   addPowerCurveWindow,
   MAX_POWER_CURVE_WINDOWS,
@@ -35,6 +35,8 @@ const {
   fixedMaxWork = null,
   fixedEffortDisabled = false,
   fixedEffortHint = "",
+  loadingIds = [],
+  fixedLoading = false,
 } = defineProps<{
   rideCounts?: Record<string, number>;
   fixedCurve?: {
@@ -54,11 +56,18 @@ const {
   fixedMaxWork?: number | null;
   fixedEffortDisabled?: boolean;
   fixedEffortHint?: string;
+  /** Curves whose request is in flight; their old count and max work are hidden. */
+  loadingIds?: string[];
+  /** Whether the fixed ride curve is loading. */
+  fixedLoading?: boolean;
 }>();
 
 const emit = defineEmits<{
   "update:fixedAfterWork": [number];
 }>();
+
+const root = ref<HTMLElement | null>(null);
+const baseId = useId();
 
 const showEffort = computed(() => effortMaxWork !== undefined);
 
@@ -82,9 +91,14 @@ const rows = computed(() =>
       level,
       chip: level > 0 ? effortChip(level, perKg) : "",
       maxWork: maxWorks?.[item.id] ?? effortMaxWork ?? null,
+      loading: loadingIds.includes(item.id),
     };
   })
 );
+
+function editorId(id: string): string {
+  return `curve-settings-${baseId}-${id}`;
+}
 
 const fixedLevel = computed(() => afterWorkToLevel(fixedAfterWork, perKg, weightKg));
 
@@ -110,6 +124,17 @@ function remove(id: string) {
   if (!fixedCurve && windows.value.length <= 1) return;
   windows.value = windows.value.filter((item) => item.id !== id);
   if (expandedId.value === id) expandedId.value = null;
+  focusAfterRemove();
+}
+
+function focusAfterRemove() {
+  void nextTick(() => {
+    const target =
+      root.value?.querySelector<HTMLElement>(".curve-title:not(.static)") ??
+      root.value?.querySelector<HTMLElement>(".add") ??
+      root.value?.closest<HTMLElement>(".dropdown-panel")?.querySelector<HTMLElement>(".header");
+    target?.focus();
+  });
 }
 
 function setWindow(id: string, next: TimeWindow) {
@@ -147,7 +172,7 @@ function toggle(id: string) {
 </script>
 
 <template>
-  <section class="curves">
+  <section ref="root" class="curves">
     <div v-if="fixedCurve" class="curve fixed">
       <div class="curve-row" :class="{ open: expandedId === FIXED_ID }">
         <button
@@ -155,6 +180,7 @@ function toggle(id: string) {
           type="button"
           class="curve-title"
           :aria-expanded="expandedId === FIXED_ID"
+          :aria-controls="expandedId === FIXED_ID ? editorId(FIXED_ID) : undefined"
           @click="toggle(FIXED_ID)"
         >
           <span
@@ -165,6 +191,7 @@ function toggle(id: string) {
           <span class="name">{{ fixedCurve.label }}</span>
           <span class="date">{{ fixedDate }}</span>
           <span v-if="fixedChip" class="chip">{{ fixedChip }}</span>
+          <span v-if="fixedLoading" class="loading">Loading…</span>
           <i
             class="fa-solid"
             :class="expandedId === FIXED_ID ? 'fa-chevron-up' : 'fa-chevron-down'"
@@ -181,7 +208,7 @@ function toggle(id: string) {
           <span class="date">{{ fixedDate }}</span>
         </span>
       </div>
-      <div v-if="showEffort && expandedId === FIXED_ID" class="editor">
+      <div v-if="showEffort && expandedId === FIXED_ID" :id="editorId(FIXED_ID)" class="editor">
         <section class="section">
           <div class="section-heading">
             <h3 class="section-title">Effort</h3>
@@ -196,6 +223,7 @@ function toggle(id: string) {
             :disabled="fixedEffortDisabled"
             :hint="fixedEffortHint"
             :show-header="false"
+            label="Effort, this ride"
             @update:model-value="setFixedAfterWork"
           />
         </section>
@@ -207,6 +235,7 @@ function toggle(id: string) {
           type="button"
           class="curve-title"
           :aria-expanded="expandedId === item.id"
+          :aria-controls="expandedId === item.id ? editorId(item.id) : undefined"
           @click="toggle(item.id)"
         >
           <span class="swatch" :style="{ background: `var(${item.color})` }" aria-hidden="true" />
@@ -221,6 +250,7 @@ function toggle(id: string) {
             </span>
           </span>
           <span v-if="item.chip" class="chip">{{ item.chip }}</span>
+          <span v-if="item.loading" class="loading">Loading…</span>
           <i
             class="fa-solid"
             :class="expandedId === item.id ? 'fa-chevron-up' : 'fa-chevron-down'"
@@ -228,16 +258,16 @@ function toggle(id: string) {
           />
         </button>
         <button
+          v-if="fixedCurve || windows.length > 1"
           type="button"
           class="remove"
-          :disabled="!fixedCurve && windows.length <= 1"
           :aria-label="`Remove curve from ${item.labels.start} to ${item.labels.end}`"
           @click="remove(item.id)"
         >
           <i class="fa-solid fa-xmark" aria-hidden="true" />
         </button>
       </div>
-      <div v-if="expandedId === item.id" class="editor">
+      <div v-if="expandedId === item.id" :id="editorId(item.id)" class="editor">
         <TimeWindowSelect
           :model-value="item.window"
           :ride-count="rideCounts?.[item.id] ?? null"
@@ -355,6 +385,12 @@ function toggle(id: string) {
   color: var(--color-brand);
 }
 
+.loading {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+  white-space: nowrap;
+}
+
 .chip {
   padding: 0 var(--numbers-4);
   border: var(--stroke-width-md) solid var(--border-primary);
@@ -378,11 +414,6 @@ function toggle(id: string) {
   background: transparent;
   color: var(--content-muted);
   cursor: pointer;
-}
-
-.remove:disabled {
-  color: var(--border-primary);
-  cursor: not-allowed;
 }
 
 .remove:focus-visible {

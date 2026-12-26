@@ -44,6 +44,7 @@ const props = defineProps<{
   hrCurveHasChart: boolean;
   hrCurveLoading: boolean;
   hrCurveError: string | null;
+  hrCurveLoadingIds?: string[];
   hrDistributionSeconds: number[];
   hrDistributionLoading: boolean;
   hrDistributionError: string | null;
@@ -215,19 +216,23 @@ function save() {
         >
           <template #selectors>
             <ChartLegendSelect title="Mean Max Heart Rate" :series="hrCurveLegendSeries">
-              <PowerCurveWindows v-model="hrCurveWindowsModel" :ride-counts="hrCurveRideCounts" />
+              <PowerCurveWindows
+                v-model="hrCurveWindowsModel"
+                :ride-counts="hrCurveRideCounts"
+                :loading-ids="hrCurveLoadingIds ?? []"
+              />
             </ChartLegendSelect>
           </template>
           <template v-if="hrCurvePlaceholder" #placeholder>
-            <p class="state-line curve-placeholder" :class="{ error: hrCurveError }">
+            <p class="state-line chart-placeholder" :class="{ error: hrCurveError }">
               {{ hrCurvePlaceholder }}
             </p>
           </template>
+          <template v-else-if="hrCurveError" #notice>
+            <p class="state-line chart-notice error">{{ hrCurveError }}</p>
+          </template>
         </PowerCurveCompare>
       </ResizablePlot>
-      <p v-if="hrCurveError && !hrCurvePlaceholder" class="state-line error">
-        {{ hrCurveError }}
-      </p>
     </div>
 
     <div v-else id="hr-panel-zones" role="tabpanel" aria-labelledby="hr-view-zones">
@@ -420,15 +425,6 @@ function save() {
 
 .curve-view {
   min-height: 0;
-}
-
-.curve-placeholder {
-  position: absolute;
-  right: var(--numbers-16);
-  bottom: var(--numbers-24);
-  left: var(--numbers-16);
-  margin: 0;
-  text-align: center;
 }
 
 .thresholds {

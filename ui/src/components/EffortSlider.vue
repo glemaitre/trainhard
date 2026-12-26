@@ -19,6 +19,8 @@ const props = withDefaults(
     hint?: string;
     /** Render the Effort label and caption row; hosts may show them in a header instead. */
     showHeader?: boolean;
+    /** Accessible name of the slider. */
+    label?: string;
   }>(),
   {
     maxValue: null,
@@ -27,6 +29,7 @@ const props = withDefaults(
     disabled: false,
     hint: "",
     showHeader: true,
+    label: "Effort",
   }
 );
 
@@ -154,7 +157,7 @@ function onKeydown(event: KeyboardEvent) {
       class="track"
       role="slider"
       :tabindex="disabled ? -1 : 0"
-      aria-label="Effort"
+      :aria-label="label"
       aria-valuemin="0"
       :aria-valuemax="maxSelectable"
       :aria-valuenow="selectedLevel"
@@ -194,7 +197,7 @@ function onKeydown(event: KeyboardEvent) {
             :style="labelStyle(index)"
             aria-hidden="true"
           >
-            {{ formatEffortNumber(level) }}
+            {{ level === 0 ? "Fresh" : formatEffortNumber(level) }}
           </span>
         </template>
       </div>

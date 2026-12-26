@@ -292,7 +292,7 @@ describe("ProfilePowerCard", () => {
     expect(panel.text()).not.toContain("Curve 1");
 
     // The open panel holds form controls, not menu items.
-    expect(panel.attributes("role")).toBeUndefined();
+    expect(panel.attributes("role")).toBe("group");
 
     await panel.findAll(".segment")[1].trigger("click");
     await panel.findAll(".segment")[2].trigger("click");
@@ -311,7 +311,7 @@ describe("ProfilePowerCard", () => {
       powerCurveError: null,
     });
     expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
-    expect(wrapper.get(".curve-placeholder").text()).toBe(
+    expect(wrapper.get(".chart-placeholder").text()).toBe(
       "No rides with power data in this window."
     );
 
@@ -320,7 +320,7 @@ describe("ProfilePowerCard", () => {
       powerCurveError: "Curve request failed",
     });
     expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
-    expect(wrapper.get(".curve-placeholder").text()).toBe("Curve request failed");
+    expect(wrapper.get(".chart-placeholder").text()).toBe("Curve request failed");
 
     await wrapper.find(".dropdown-panel").findAll(".segment")[3].trigger("click");
     expect(wrapper.emitted("update:powerCurveWindows")?.at(-1)?.[0]).toEqual([
@@ -329,16 +329,38 @@ describe("ProfilePowerCard", () => {
     expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
   });
 
-  it("shows an error beside the previous curve instead of unmounting the legend", async () => {
+  it("shows a failed refresh inside the plot and keeps the legend panel open", async () => {
     const wrapper = mountCard();
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    await wrapper.setProps({ powerCurveError: "Curve request failed" });
+    await wrapper.setProps({
+      powerCurveChartWindows: [
+        { id: "pcw-1", label: "Last 6 months", colorToken: "--data-brand", points: [] },
+      ],
+      powerCurveHasChart: false,
+      powerCurveLoading: false,
+      powerCurveError: "from Sep 27, 2026 to Dec 26, 2026: Curve request failed",
+    });
 
     expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
     const windows = wrapper.findComponent(PowerCurveCompare).props("windows");
-    expect(windows?.[0]?.points).toHaveLength(1);
-    expect(wrapper.get(".state-line.error").text()).toBe("Curve request failed");
+    expect(windows?.[0]?.points).toEqual([]);
+    const placeholder = wrapper.get(".chart-placeholder");
+    expect(placeholder.text()).toBe("from Sep 27, 2026 to Dec 26, 2026: Curve request failed");
+    expect(placeholder.classes()).toContain("error");
+  });
+
+  it("shows the failed curve name beside the remaining curves", async () => {
+    const wrapper = mountCard({
+      powerCurveError: "from Jun 29, 2026 to Dec 26, 2026: Curve request failed",
+    });
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    expect(wrapper.find(".chart-placeholder").exists()).toBe(false);
+    expect(wrapper.get(".chart-notice").text()).toBe(
+      "from Jun 29, 2026 to Dec 26, 2026: Curve request failed"
+    );
   });
 
   it("opens its details on demand, exposing all sections as nav anchors", async () => {
