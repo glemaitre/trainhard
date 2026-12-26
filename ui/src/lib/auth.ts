@@ -31,11 +31,6 @@ export async function logout(): Promise<void> {
   } catch {
     /* ignore network errors on logout */
   }
-  try {
-    sessionStorage.removeItem(LAST_LOGIN_ATTEMPT_KEY);
-  } catch {
-    /* storage may be disabled */
-  }
   currentUser.value = null;
 }
 
@@ -159,6 +154,14 @@ const LOGIN_RETRY_WINDOW_MS = 10_000;
 function markLoginAttempt(): void {
   try {
     sessionStorage.setItem(LAST_LOGIN_ATTEMPT_KEY, String(Date.now()));
+  } catch {
+    /* storage may be disabled */
+  }
+}
+
+export function clearLoginAttempt(): void {
+  try {
+    sessionStorage.removeItem(LAST_LOGIN_ATTEMPT_KEY);
   } catch {
     /* storage may be disabled */
   }

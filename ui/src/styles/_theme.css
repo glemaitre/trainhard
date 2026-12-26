@@ -165,7 +165,6 @@
   --text-size-chart-title: var(--numbers-14);
   --text-size-card-title: var(--numbers-16);
   --text-size-base: var(--numbers-16);
-  --text-size-feature: var(--numbers-16);
   --text-size-section-title: var(--numbers-16);
   --text-size-nav-mobile: var(--numbers-18);
   --text-size-workout-title: var(--numbers-20);
@@ -174,9 +173,6 @@
   --text-size-stat: var(--numbers-24);
   --text-size-page-stat: var(--numbers-26);
   --text-size-page-title: var(--numbers-28);
-  --text-size-hero-title: clamp(var(--numbers-40), 6vw, var(--numbers-56));
-  --text-size-hero-subtitle: clamp(var(--numbers-16), 2.2vw, var(--numbers-22));
-  --text-size-responsive-title: clamp(var(--numbers-20), 2.4vw, var(--numbers-24));
 
   /* Sized against the inline size of their container, not the viewport: only
    * resolves inside an element with `container-type: inline-size`. The sub size
@@ -200,7 +196,6 @@
   --line-height-copy-tight: 1.35;
   --line-height-copy: 1.45;
   --line-height-body: 1.5;
-  --line-height-code: 1.55;
   --line-height-relaxed: 1.6;
   --tracking-tight: -0.02em;
   --tracking-label: 0.02em;
@@ -224,9 +219,6 @@
   --background-overlay: var(--palette-overlay);
   --background-error-subtle: var(--palette-red-08);
   --background-error-muted: var(--palette-red-10);
-  --background-inverse: var(--palette-white);
-  --background-inverse-subtle: var(--palette-white-14);
-  --background-inverse-hover: var(--palette-white-24);
   --color-brand: var(--palette-brand-500);
   --color-brand-hover: var(--palette-brand-600);
   --color-brand-accent: var(--palette-brand-300);
@@ -235,7 +227,6 @@
   --content-tertiary: var(--palette-gray-500);
   --content-muted: var(--palette-gray-400);
   --content-inverse: var(--palette-white);
-  --content-inverse-subtle: var(--palette-white-90);
   --content-brand: var(--palette-brand-500);
   --content-brand-strong: var(--palette-brand-600);
   --content-negative: var(--palette-red-700);
@@ -252,7 +243,6 @@
   --border-brand-muted: var(--palette-brand-25);
   --border-focus: var(--palette-brand-300);
   --border-inverse: var(--palette-white);
-  --border-inverse-muted: var(--palette-white-40);
   --scrollbar-thumb: var(--color-brand);
   --scrollbar-thumb-hover: var(--color-brand-hover);
   --scrollbar-track: transparent;

@@ -18,10 +18,11 @@ describe("workspace routes", () => {
 });
 
 describe("authentication guard", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
     sessionStorage.clear();
     authReady.value = true;
     currentUser.value = null;
+    await router.push("/register");
   });
 
   afterEach(() => {
@@ -69,7 +70,6 @@ describe("authentication guard", () => {
   it("sends a stale /login bookmark to the identity provider", async () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { origin: "http://localhost:5173", assign });
-    await router.push("/register");
 
     await router.push("/login");
 

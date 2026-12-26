@@ -2,6 +2,7 @@ import { computed, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import { api, type Athlete } from "../lib/api";
 import {
+  clearLoginAttempt,
   currentUser,
   defaultRouteForUser,
   logout,
@@ -38,9 +39,8 @@ export function useAppShell() {
   function onLogout() {
     void (async () => {
       await logout();
+      clearLoginAttempt();
       athletes.value = null;
-      // Not the login route: it bounces straight back to the IDP, which reads as
-      // "nothing happened" right after signing out.
       await router.push({ name: "landing" });
     })();
   }

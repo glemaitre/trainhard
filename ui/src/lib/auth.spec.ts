@@ -140,6 +140,23 @@ describe("fetchAuthed", () => {
     expect(target).toContain(encodeURIComponent("http://localhost:5173/"));
   });
 
+  it("keeps the loop guard so a dead session falls back to the landing page", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { origin: "http://localhost:5173", assign });
+    stubFetch((url) => {
+      if (url === REFRESH_URL) return response(401);
+      if (url === LOGOUT_URL) return response(204);
+      return response(401);
+    });
+    sessionStorage.setItem("trainhard.lastLoginAttempt", String(Date.now()));
+
+    await fetchAuthed("/api/athletes");
+
+    expect(assign).not.toHaveBeenCalled();
+    expect(router.currentRoute.value.name).toBe("landing");
+    sessionStorage.clear();
+  });
+
   it("does not log out when the refresh fails for a non-auth reason", async () => {
     const fetchMock = stubFetch((url) => (url === REFRESH_URL ? response(503) : response(401)));
 
