@@ -86,6 +86,14 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
 
 ## Invariants & protected boundaries
 
+- **The login theme lives in `docker/keycloak/themes/trainhard/login/`,** mounted
+  read-only at `/opt/keycloak/themes/trainhard` and selected by `loginTheme` in
+  `docker/keycloak/trainhard-realm.json`. `template.ftl` is the only layout
+  override; `social-providers.ftl` only puts provider buttons above the form and
+  its "or with email" divider. `--import-realm` skips an existing realm, so an
+  existing dev database keeps the old theme until `pixi run down`, removing the
+  `keycloak-postgres-data` volume, and running `pixi run up` again — or set the
+  login theme in the admin console.
 - **Secrets at rest go through `crypto.py`.** The TrainingPeaks coach cookie
   (`users.tp_cookie_encrypted`) and the Polar access token
   (`athletes.polar_access_token_encrypted`) are Fernet-encrypted with
