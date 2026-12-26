@@ -147,6 +147,52 @@ describe("DropdownMenu", () => {
     wrapper.unmount();
   });
 
+  it("commits a focused field on an outside click but cancels it on Escape", async () => {
+    const onCommit = vi.fn();
+    const wrapper = mount(DropdownMenu, {
+      attachTo: document.body,
+      props: { align: "right", inPlace: true, menu: false },
+      slots: {
+        trigger: ({ toggle, triggerAttrs, inPanel }) =>
+          h(
+            "button",
+            {
+              ...triggerAttrs,
+              type: "button",
+              class: inPanel ? "panel-header" : "",
+              onClick: toggle,
+            },
+            "Legend"
+          ),
+        default: () => h("input", { class: "field", onBlur: onCommit }),
+      },
+    });
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await nextTick();
+    const field = wrapper.get(".field").element as HTMLInputElement;
+    field.focus();
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await nextTick();
+
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(false);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    // An outside click must not pull focus back to the legend.
+    expect(document.activeElement).not.toBe(wrapper.get("[data-dropdown-trigger]").element);
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await nextTick();
+    const again = wrapper.get(".field").element as HTMLInputElement;
+    again.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextTick();
+
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(false);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(wrapper.get("[data-dropdown-trigger]").element);
+    wrapper.unmount();
+  });
+
   it("measures the panel header when lifting an in-place panel near the bottom", async () => {
     const wrapper = mount(DropdownMenu, {
       attachTo: document.body,

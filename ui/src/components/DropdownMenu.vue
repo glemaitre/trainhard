@@ -171,8 +171,13 @@ function toggle(event?: Event) {
   }
 }
 
-function close(options: { restoreFocus?: boolean } = {}) {
+function close(options: { restoreFocus?: boolean; commitFocus?: boolean } = {}) {
   if (!open.value) return;
+  if (options.commitFocus !== false) {
+    // Removing the panel would skip the blur that commits a typed date.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && panel.value?.contains(active)) active.blur();
+  }
   open.value = false;
   stopObserving();
   emit("close");
@@ -188,7 +193,8 @@ function onPointerDown(event: PointerEvent) {
 function onKeydown(event: KeyboardEvent) {
   if (event.key === "Escape" && open.value) {
     event.preventDefault();
-    close({ restoreFocus: true });
+    // Escape cancels an uncommitted edit instead of committing it.
+    close({ restoreFocus: true, commitFocus: false });
   }
 }
 

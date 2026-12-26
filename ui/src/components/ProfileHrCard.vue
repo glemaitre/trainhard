@@ -229,7 +229,9 @@ function save() {
             </p>
           </template>
           <template v-else-if="hrCurveError" #notice>
-            <p class="state-line chart-notice error">{{ hrCurveError }}</p>
+            <p class="state-line chart-notice error" :title="hrCurveError">
+              {{ hrCurveError }}
+            </p>
           </template>
         </PowerCurveCompare>
       </ResizablePlot>

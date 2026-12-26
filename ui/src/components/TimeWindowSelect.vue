@@ -67,14 +67,9 @@ function onSelect(preset: Exclude<TimeWindowPreset, "custom">) {
 
 function applyRange() {
   if (!rangeValid.value) return;
+  const current = timeWindowBounds(timeWindow.value);
+  if (current.start === draftStart.value && current.end === draftEnd.value) return;
   mode.value = "custom";
-  if (
-    timeWindow.value.preset === "custom" &&
-    timeWindow.value.start === draftStart.value &&
-    timeWindow.value.end === draftEnd.value
-  ) {
-    return;
-  }
   commit({ preset: "custom", start: draftStart.value, end: draftEnd.value });
 }
 

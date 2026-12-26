@@ -189,7 +189,8 @@ const profilePmcData = ref<AthletePmc | null>(null);
 const profilePmcLoading = ref(false);
 const profilePmcError = ref<string | null>(null);
 
-const glancePmc = computed(() => currentPmcPoint(profilePmcData.value?.points));
+// Sidebar values keep the last good answer; a failed refresh must not blank them.
+const glancePmc = ref<ReturnType<typeof currentPmcPoint>>(null);
 const showGlanceStats = computed(
   () => activeSection.value === "profile" || activeSection.value === "planning"
 );
@@ -257,6 +258,7 @@ async function loadProfilePmc() {
     });
     if (id !== pmcLoadId) return;
     profilePmcData.value = data;
+    glancePmc.value = currentPmcPoint(data.points);
   } catch (e) {
     if (id !== pmcLoadId) return;
     profilePmcData.value = null;
@@ -932,6 +934,7 @@ async function load() {
   error.value = null;
   athlete.value = null;
   profilePmcData.value = null;
+  glancePmc.value = null;
   syncRouteState();
   try {
     athlete.value = await api.athlete(props.athleteId);

@@ -188,6 +188,30 @@ describe("ForecastingWeeklySummary", () => {
     expect(loadPmc).toHaveBeenLastCalledWith("2026-06-01", "2026-09-30");
   });
 
+  it("does nothing when unedited or restored forecast dates are left", async () => {
+    const wrapper = mountSummary();
+    await flushPromises();
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    const loadPmc = wrapper.props("loadPmc") as ReturnType<typeof vi.fn>;
+    loadPmc.mockClear();
+    const from = wrapper.get('input[aria-label="From"]');
+    const original = (from.element as HTMLInputElement).value;
+
+    await from.trigger("blur");
+    await from.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(loadPmc).not.toHaveBeenCalled();
+    expect(store.has(STORAGE_KEY)).toBe(false);
+
+    await from.trigger("keydown", { key: "2" });
+    await from.setValue("2026-06-01");
+    await from.setValue(original);
+    await from.trigger("blur");
+    await flushPromises();
+    expect(loadPmc).not.toHaveBeenCalled();
+    expect(store.has(STORAGE_KEY)).toBe(false);
+  });
+
   it("waits for Enter or blur before applying a typed forecast date", async () => {
     const wrapper = mountSummary();
     await flushPromises();

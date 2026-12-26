@@ -154,6 +154,69 @@ describe("TimeWindowSelect", () => {
     expect(wrapper.vm.value).toEqual({ preset: "custom", start: "2026-01-01", end: "2026-03-01" });
   });
 
+  it("does nothing when an unedited date field is left or gets Enter", async () => {
+    const wrapper = mountRejecting();
+
+    await openPanel(wrapper);
+    const [start] = wrapper.findAll(".range input");
+    await start.trigger("blur");
+    await start.trigger("keydown", { key: "Enter" });
+
+    expect(wrapper.emitted("update:modelValue")).toBeUndefined();
+    expect(wrapper.findAll(".segment").map((preset) => preset.attributes("aria-pressed"))).toEqual([
+      "false",
+      "true",
+      "false",
+      "false",
+    ]);
+  });
+
+  it("does nothing when an edited date is restored before leaving the field", async () => {
+    const bounds = timeWindowBounds({ preset: "3m" });
+    const wrapper = mountRejecting();
+
+    await openPanel(wrapper);
+    const [start] = wrapper.findAll(".range input");
+    await start.trigger("keydown", { key: "2" });
+    await start.setValue("2026-01-01");
+    await start.setValue(bounds.start);
+    await start.trigger("blur");
+
+    expect(wrapper.emitted("update:modelValue")).toBeUndefined();
+    expect(wrapper.findAll(".segment")[1].attributes("aria-pressed")).toBe("true");
+  });
+
+  it("applies a typed date on an outside click and discards it on Escape", async () => {
+    const bounds = timeWindowBounds({ preset: "3m" });
+    const wrapper = mountWithWindow();
+    document.body.appendChild(wrapper.element);
+    await openPanel(wrapper);
+    const [start] = wrapper.findAll(".range input");
+    (start.element as HTMLInputElement).focus();
+
+    await start.trigger("keydown", { key: "0" });
+    await start.setValue("2026-01-01");
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await nextTick();
+    expect(wrapper.vm.value).toEqual({
+      preset: "custom",
+      start: "2026-01-01",
+      end: bounds.end,
+    });
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(false);
+
+    await openPanel(wrapper);
+    const [nextStart] = wrapper.findAll(".range input");
+    (nextStart.element as HTMLInputElement).focus();
+    await nextStart.trigger("keydown", { key: "0" });
+    await nextStart.setValue("2026-02-02");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextTick();
+    expect((wrapper.vm.value as TimeWindow).start).toBe("2026-01-01");
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it("does not keep a rejected date choice selected", async () => {
     const wrapper = mountRejecting();
     const before = timeWindowBounds({ preset: "3m" });

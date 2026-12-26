@@ -1715,9 +1715,41 @@ describe("WorkoutView", () => {
     expect(power.find(".dropdown-panel").exists()).toBe(true);
     const chart = power.getComponent(WorkoutMeanMaxChart);
     expect(chart.props("ride")).toBeNull();
-    expect(chart.props("placeholder")).toContain("Ride curve failed");
-    expect(power.get(".chart-placeholder").text()).toContain("Ride curve failed");
-    expect(power.get(".chart-placeholder").classes()).toContain("error");
+    // Loaded comparison curves stay drawn; the notice names the ride curve.
+    expect(chart.props("placeholder")).toBeNull();
+    expect(power.find(".chart-placeholder").exists()).toBe(false);
+    expect(power.get(".chart-notice").text()).toBe("This ride: Ride curve failed");
+    const series = chart.props("series") as { points: unknown[] }[];
+    expect(series[0]!.points).toHaveLength(1);
+    wrapper.unmount();
+  });
+
+  it("shows the placeholder only when no curve has points and names each failed curve", async () => {
+    const { wrapper } = await mountWorkout();
+    await clickPowerView(wrapper, "Mean max");
+    const power = card(wrapper, "Power");
+    await power.get("[data-dropdown-trigger]").trigger("click");
+    const range = timeWindowRangeLabels({ preset: "6m" });
+
+    vi.mocked(api.ridePowerCurve).mockRejectedValueOnce(new Error("Ride curve failed"));
+    power
+      .getComponent(WorkoutMeanMaxChart)
+      .getComponent(EffortSlider)
+      .vm.$emit("update:modelValue", 500);
+    await flushPromises();
+    expect(power.get(".chart-notice").text()).toBe("This ride: Ride curve failed");
+
+    vi.mocked(api.athletePowerCurve).mockRejectedValueOnce(new Error("comparison failed"));
+    await power.get(".curve:not(.fixed) .curve-title").trigger("click");
+    await power.findAll(".segment")[2]!.trigger("click");
+    await flushPromises();
+
+    const placeholder = power.get(".chart-placeholder");
+    expect(placeholder.classes()).toContain("error");
+    expect(placeholder.text()).toContain("This ride: Ride curve failed");
+    expect(placeholder.text()).toContain(`from ${range.start} to ${range.end}: comparison failed`);
+    expect(power.find("canvas").exists()).toBe(false);
+    expect(power.find(".dropdown-panel").exists()).toBe(true);
     wrapper.unmount();
   });
 

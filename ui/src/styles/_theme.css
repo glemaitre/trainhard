@@ -561,14 +561,17 @@ button {
 /* Status message shown inside a chart frame while curves cannot be drawn. */
 .chart-notice {
   position: absolute;
-  right: var(--numbers-16);
-  bottom: var(--numbers-8);
+  top: var(--numbers-2);
   left: var(--numbers-16);
-  padding: var(--numbers-4) var(--numbers-8);
+  overflow: hidden;
+  max-width: 50%;
+  padding: var(--numbers-2) var(--numbers-8);
   border-radius: var(--radius-sm);
   margin: 0;
   background: var(--background-card);
-  text-align: center;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Status message passed to a chart frame's placeholder slot. */

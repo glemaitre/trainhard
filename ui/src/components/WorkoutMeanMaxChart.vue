@@ -175,7 +175,7 @@ const rideCounts = computed(() =>
       </p>
     </template>
     <template v-else-if="error" #notice>
-      <p class="state-line chart-notice error">{{ error }}</p>
+      <p class="state-line chart-notice error" :title="error">{{ error }}</p>
     </template>
   </PowerCurveCompare>
 </template>

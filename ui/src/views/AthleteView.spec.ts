@@ -476,6 +476,80 @@ describe("AthleteView", () => {
     wrapper.unmount();
   });
 
+  it("keeps the sidebar Fitness, Fatigue and Form after a failed Fitness–Fatigue refresh", async () => {
+    apiMock.athletePmc.mockResolvedValue({
+      points: [{ day: "2026-03-08", tss: 40, ctl: 50.2, atl: 54.3, tsb: -4.1 }],
+      ride_count: 3,
+      tau_ctl: 42,
+      tau_atl: 7,
+    });
+    const ExpandableCardStub = defineComponent({
+      template: '<div><slot name="actions"/><slot/><slot name="expandableContent"/></div>',
+    });
+    const PmcChartStub = defineComponent({
+      props: { points: { type: Array, default: () => [] } },
+      template:
+        '<div class="pmc-stub"><slot name="selectors"/><slot v-if="points.length === 0" name="placeholder"/></div>',
+    });
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: {
+        stubs: {
+          WorkspaceLayout: WorkspaceLayoutStub,
+          ExpandableCard: ExpandableCardStub,
+          PmcChart: PmcChartStub,
+        },
+        renderStubDefaultSlot: true,
+      },
+    });
+    await vi.waitFor(() => expect(apiMock.athletePmc).toHaveBeenCalled());
+    await flushPromises();
+    const stats = () => wrapper.getComponent(WorkspaceStatsPane).props();
+    expect(stats().ctl).toBe(50.2);
+    expect(stats().atl).toBe(54.3);
+    expect(stats().tsb).toBe(-4.1);
+    expect(stats().pmcDay).toBe("2026-03-08");
+
+    apiMock.athletePmc.mockRejectedValueOnce(new Error("pmc failed"));
+    wrapper.getComponent(TimeWindowSelect).vm.$emit("update:modelValue", { preset: "6m" });
+    await flushPromises();
+
+    expect(wrapper.getComponent(PmcChartStub).props("points")).toEqual([]);
+    expect(wrapper.get(".chart-placeholder").text()).toContain("pmc failed");
+    expect(stats().ctl).toBe(50.2);
+    expect(stats().atl).toBe(54.3);
+    expect(stats().tsb).toBe(-4.1);
+    expect(stats().pmcDay).toBe("2026-03-08");
+    wrapper.unmount();
+  });
+
+  it("does not carry sidebar PMC values to another athlete", async () => {
+    apiMock.athletePmc.mockResolvedValueOnce({
+      points: [{ day: "2026-03-08", tss: 40, ctl: 50.2, atl: 54.3, tsb: -4.1 }],
+      ride_count: 3,
+      tau_ctl: 42,
+      tau_atl: 7,
+    });
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.athletePmc).toHaveBeenCalled());
+    await flushPromises();
+    expect(wrapper.getComponent(WorkspaceStatsPane).props("ctl")).toBe(50.2);
+
+    apiMock.athletePmc.mockRejectedValue(new Error("pmc failed"));
+    await wrapper.setProps({ athleteId: "13ce7507-448e-5483-8843-7ac4fc555399" });
+    await flushPromises();
+
+    const stats = wrapper.getComponent(WorkspaceStatsPane).props();
+    expect(stats.ctl).toBeNull();
+    expect(stats.atl).toBeNull();
+    expect(stats.tsb).toBeNull();
+    expect(stats.pmcDay).toBeNull();
+    wrapper.unmount();
+  });
+
   it("clears a failed heart-rate curve and shows the error", async () => {
     apiMock.athleteHrCurve.mockResolvedValue({
       points: [{ duration_s: 60, max_hr: 180, ride_count: 1 }],

@@ -96,10 +96,12 @@ presentation, chart series, and route guards — no domain logic beyond that.
     legend sits near the bottom, follows content growth, scrolls inside the
     available height, and is a `role="group"` panel rather than a menu. It closes
     only through its title, Escape (returning focus to the legend), or an outside
-    click. Every chart legend follows the same frame: single time-window legends
-    expand into a Date section (`TimeWindowSelect`: 1/3/6/12-month segmented
-    presets plus From/to fields that commit on Enter or blur, on a calendar pick,
-    and ignore incomplete, reversed, or half-typed dates); color keys and toggles
+    click. Closing by title or an outside click commits a typed date first; Escape
+    discards an uncommitted date edit. Every chart legend follows the same frame:
+    single time-window legends expand into a Date section (`TimeWindowSelect`:
+    1/3/6/12-month segmented presets plus From/to fields that commit on Enter or
+    blur, on a calendar pick, do nothing when unedited or restored, and ignore
+    incomplete, reversed, or half-typed dates); color keys and toggles
     keep their contents; curve legends list one row per curve titled by its dates
     (or *This ride*) with its effort chip, and open one curve's settings at a
     time. Each open curve has a Date section with the ride count and, for power
@@ -156,15 +158,17 @@ presentation, chart series, and route guards — no domain logic beyond that.
   from the API; duplicated constants (the 0.79 FTP/MAP ratio) must move together.
 - **Legends expand in place and stay mounted.** Profile power/heart-rate cards,
   the ride mean-max charts, and the Fitness–Fatigue card render one
-  `ChartLegendSelect` inside the plot's selector bar and pass `#placeholder`
-  (loading, empty, dropped curve) and `#notice` (error beside drawn curves) slots
-  to `PowerCurveCompare` or `PmcChart`; the legend is never swapped between a
-  toolbar and the plot. Views keep the previous curve on screen only while a
-  changed window loads, discard late replies from an older choice in both the
-  success and failure paths, and clear a failed curve while showing its error
-  inside the chart frame (named by its dates when several curves exist), so an
-  open legend panel stays usable. While a curve loads, its old ride count, chip
-  data, and max work are hidden and its row shows a loading cue.
+  `ChartLegendSelect` inside the plot's selector bar. `PowerCurveCompare` takes
+  `#placeholder` (loading, empty, no curve points) and `#notice` (error beside
+  drawn curves); `PmcChart` takes `#placeholder` only; the legend is never swapped
+  between a toolbar and the plot. Views keep the previous curve on screen only
+  while a changed window loads, discard late replies from an older choice in both
+  the success and failure paths, and clear a failed curve while showing its error
+  inside the chart frame (each failed curve is named: its dates, or *This ride*),
+  so an open legend panel stays usable. A placeholder replaces the chart only when
+  no curve has points. While a curve loads, its old ride count and max work are
+  hidden and its row shows a loading cue; the sidebar PMC values follow the last
+  successful load and reset when the athlete changes.
 - **Markdown is sanitized with `dompurify`,** and a relative image resolves against
   the SPA route rather than the file's folder, so previews need absolute URLs.
 

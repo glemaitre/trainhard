@@ -378,18 +378,33 @@ const heartRateRideCurveRange = computed(() => rideCurveRange(heartRateRange.val
 
 const powerCurveError = computed<string | null>(() => {
   const parts: string[] = [];
-  if (!powerRange.value && pcError.value) parts.push(pcError.value);
+  if (!powerRange.value && pcError.value) parts.push(`This ride: ${pcError.value}`);
   if (powerComparisonError.value) parts.push(powerComparisonError.value);
   return parts.length > 0 ? parts.join(" · ") : null;
 });
 
+const powerCurveHasPoints = computed(
+  () =>
+    (powerRideCurve.value?.points.length ?? 0) > 0 ||
+    powerChartComparisonSeries.value.some((series) => series.points.length > 0)
+);
+
 const powerCurvePlaceholder = computed<string | null>(() => {
-  if (!powerRange.value && (pcLoading.value || tt.loading.value) && !powerRideCurve.value) {
-    return "Loading power curves…";
-  }
-  if (powerRideCurve.value) return null;
+  if (powerCurveHasPoints.value) return null;
+  if (!powerRange.value && (pcLoading.value || tt.loading.value)) return "Loading power curves…";
   if (powerCurveError.value) return powerCurveError.value;
   return "No power samples for a mean-max curve.";
+});
+
+const hrCurveHasPoints = computed(
+  () =>
+    (rideHrCurve.value?.points.length ?? 0) > 0 ||
+    hrChartComparisonSeries.value.some((series) => series.points.length > 0)
+);
+
+const hrCurvePlaceholder = computed<string | null>(() => {
+  if (hrCurveHasPoints.value) return null;
+  return hrComparisonError.value ?? "No heart-rate samples for a mean-max curve.";
 });
 
 const rideTotalWorkCurrent = computed(() => {
@@ -1617,11 +1632,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 :ride-range="heartRateRideCurveRange"
                 :windows="hrComparisonWindows"
                 :series="hrChartComparisonSeries"
-                :placeholder="
-                  rideHrCurve
-                    ? null
-                    : (hrComparisonError ?? 'No heart-rate samples for a mean-max curve.')
-                "
+                :placeholder="hrCurvePlaceholder"
                 :placeholder-error="Boolean(hrComparisonError)"
                 :error="hrComparisonError"
                 :loading-ids="hrLoadingIds"

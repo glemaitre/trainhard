@@ -246,6 +246,7 @@ const draftValid = computed(
 
 function applyDraft() {
   if (!draftValid.value) return;
+  if (range.value?.start === draftStart.value && range.value?.end === draftEnd.value) return;
   range.value = { start: draftStart.value, end: draftEnd.value };
   customRange.value = true;
   writeStoredRange(range.value);

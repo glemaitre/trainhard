@@ -216,5 +216,5 @@ fixes that: pick the word these tables give you, and never use a bare
   sizes, where `N` tracks the pixel-equivalent size at a 16px root.
 - **legend panel**: the in-place panel a chart legend expands into over the plot,
   titled by the legend and holding its Date and Effort sections or its color
-  keys and toggles. It closes only through its title, Escape, or an outside
-  click.
+  keys and toggles. It closes only through its title, Escape (which discards an
+  uncommitted date edit), or an outside click.
