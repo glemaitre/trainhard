@@ -50,6 +50,7 @@ describe("ComponentsView", () => {
       "Weight",
       "Power unit",
       "Effort slider",
+      "Durability",
       "Typography",
     ]);
     expect(wrapper.text()).toContain("Short menu (left align)");
@@ -78,6 +79,14 @@ describe("ComponentsView", () => {
     await flushPromises();
     expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain("Endurance 2h");
     wrapper.unmount();
+  });
+
+  it("shows the durability playground", async () => {
+    const { wrapper } = await mountCatalog("#durability");
+
+    expect(wrapper.text()).toContain("FTP");
+    expect(wrapper.text()).toContain("MAP");
+    expect(wrapper.findAll("tbody tr")).toHaveLength(4);
   });
 
   it("shows the recovery playground", async () => {

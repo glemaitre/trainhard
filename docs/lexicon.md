@@ -132,7 +132,10 @@ fixes that: pick the word these tables give you, and never use a bare
   `ride_power_curve_after_work` as one JSON list of peaks per 100 kJ step for
   each duration; the fresh `ride_power_curve` is unchanged.
 - **durability**: how power holds up as work done grows; `/durability` returns
-  the after-work power curve plus FTP and MAP fits at each **effort level**.
+  the after-work power curve plus FTP and MAP fits at each **effort level**. The
+  profile Durability view shows them as a fan chart, a table of power as a
+  percentage of fresh, and an FTP/MAP-vs-work chart; those estimates are display
+  only and cannot be saved as thresholds.
 - **histogram aggregation**: summing bin counts across rides aggregates curves,
   which is why percentiles (`p50`, `p90`, `p95`, `p99`) are possible for a date
   range. Changing the bin edges or durations is a breaking change for stored
