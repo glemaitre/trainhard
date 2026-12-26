@@ -38,6 +38,23 @@ describe("ChartLegendSelect", () => {
     expect(rows[1].text()).toContain("Aug 22, 2025");
   });
 
+  it("shows an effort chip on legend rows", () => {
+    const wrapper = mount(ChartLegendSelect, {
+      props: {
+        title: "Mean Max Power",
+        series: [
+          {
+            color: "var(--data-brand)",
+            range: { start: "Aug 19, 2026", end: "Aug 19, 2026" },
+            chip: "≥1,000 kJ",
+          },
+        ],
+      },
+    });
+
+    expect(wrapper.get("[data-dropdown-trigger] .series .chip").text()).toBe("≥1,000 kJ");
+  });
+
   it("keeps the info control out of the trigger and on the title row", () => {
     const wrapper = mount(ChartLegendSelect, {
       props: { title: "Fitness–Fatigue", range: { start: "May 24, 2026", end: "Aug 22, 2026" } },

@@ -49,6 +49,7 @@ describe("ComponentsView", () => {
       "Recovery",
       "Weight",
       "Power unit",
+      "Effort slider",
       "Typography",
     ]);
     expect(wrapper.text()).toContain("Short menu (left align)");
