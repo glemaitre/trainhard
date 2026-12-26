@@ -182,14 +182,26 @@ function chartOptions(wrapper: ReturnType<typeof mountDurability>, chartIndex: n
 }
 
 describe("PowerDurability", () => {
+  const themeColors: Record<string, string> = {
+    "--data-brand": "#ff6600",
+    "--data-brand-selected": "#cc5200",
+    "--data-slate-dark": "#64748b",
+    "--data-sprint": "#dc2626",
+    "--data-sky": "#0ea5e9",
+    "--data-purple": "#a855f7",
+    "--data-endurance": "#16a34a",
+  };
+
   beforeEach(() => {
-    document.documentElement.style.setProperty("--data-brand", "#ff6600");
-    document.documentElement.style.setProperty("--data-ink", "#0f172a");
+    for (const [token, value] of Object.entries(themeColors)) {
+      document.documentElement.style.setProperty(token, value);
+    }
   });
 
   afterEach(() => {
-    document.documentElement.style.removeProperty("--data-brand");
-    document.documentElement.style.removeProperty("--data-ink");
+    for (const token of Object.keys(themeColors)) {
+      document.documentElement.style.removeProperty(token);
+    }
   });
 
   it("draws one fan curve per effort level with a brand-to-dark ramp", () => {
@@ -204,7 +216,7 @@ describe("PowerDurability", () => {
       { x: 3600, y: 250 },
     ]);
     expect(datasets[0]!.borderColor).toBe("#ff6600");
-    expect(datasets[2]!.borderColor).toBe("#0f172a");
+    expect(datasets[2]!.borderColor).toBe("#cc5200");
     expect(chartOptions(wrapper, 0).scales.y.title.text).toBe("Power (W)");
   });
 
@@ -322,6 +334,14 @@ describe("PowerDurability", () => {
       "CP (2-param)",
       "CP (3-param Morton)",
       "MAP (Pinot & Grappe)",
+    ]);
+    expect(new Set(datasets.map((dataset) => dataset.borderColor)).size).toBe(5);
+    expect(datasets.map((dataset) => dataset.borderColor)).toEqual([
+      "#64748b",
+      "#dc2626",
+      "#0ea5e9",
+      "#a855f7",
+      "#16a34a",
     ]);
     expect(datasets[0]!.data).toEqual([
       { x: 0, y: 300 },

@@ -623,18 +623,10 @@ export interface DurabilityPoint {
   max_power: number;
   best_day: string | null;
 }
-export interface DurabilityFtp {
-  fit_points: FtpFitPoint[];
-  ftp_20min: number | null;
-  ftp_60min: number | null;
-  cp2: CpTwoParam | null;
-  ftp_cp2: number | null;
-  cp3: CpThreeParam | null;
-  ftp_cp3: number | null;
-  fit_min_s: number;
-  fit_max_s: number;
-  cp_to_ftp_ratio: number;
-}
+export type DurabilityFtp = Omit<
+  AthleteFtp,
+  "athlete_id" | "start" | "end" | "period" | "ride_count"
+>;
 export interface DurabilityMap {
   slope: number;
   intercept: number;

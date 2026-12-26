@@ -17,7 +17,7 @@ import {
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
 import type { AthleteFtp } from "../lib/api";
-import { fmtPower } from "../lib/format";
+import { fmtDurationShort, fmtPower } from "../lib/format";
 import { readThemeToken } from "../lib/theme";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import MetricHint from "./MetricHint.vue";
@@ -83,13 +83,6 @@ const legendItems = computed<ChartSeriesLegendItem[]>(() => [
     shape: "point",
   },
 ]);
-
-function fmtDurationShort(secs: number): string {
-  if (secs < 60) return `${Math.round(secs)}s`;
-  if (secs < 3600) return `${Math.round(secs / 60)}m`;
-  const h = secs / 3600;
-  return h >= 10 ? `${h.toFixed(0)}h` : `${h.toFixed(1)}h`;
-}
 
 function fmtWPrime(value: number): string {
   return props.perKg ? `${Math.round(value)} J/kg` : `${(value / 1000).toFixed(1)} kJ`;

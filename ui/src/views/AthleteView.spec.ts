@@ -377,4 +377,84 @@ describe("AthleteView", () => {
     });
     wrapper.unmount();
   });
+
+  it("clears profile power data when switching athletes", async () => {
+    const otherId = "other-athlete";
+    const nextAthlete = deferred<unknown>();
+    const nextDurability = deferred<unknown>();
+    const athleteDetail = (id: string) => ({
+      athlete_id: id,
+      tp_athlete_id: null,
+      polar_user_id: null,
+      first_name: "Pat",
+      last_name: "Peak",
+      email: "pat@example.com",
+      workout_count: 1,
+      settings: null,
+      hr_source: null,
+      weight_kg: 72.4,
+      weight_source: "manual",
+      ftp_watts: null,
+      map_watts: null,
+      ftp_source: null,
+      map_source: null,
+      thresholds_updated_at: null,
+      hr_max_bpm: null,
+    });
+    apiMock.athlete.mockImplementation((id: string) =>
+      id === otherId ? nextAthlete.promise : Promise.resolve(athleteDetail(id))
+    );
+    apiMock.athleteDurability.mockImplementation((id: string) =>
+      id === otherId ? nextDurability.promise : Promise.resolve({ levels: [], ride_count: 4 })
+    );
+    apiMock.athletePowerCurve.mockImplementation((id: string) =>
+      Promise.resolve({
+        points: [{ duration_s: 60, max_power: id === otherId ? 350 : 400 }],
+        ride_count: 1,
+      })
+    );
+    apiMock.athleteMap.mockImplementation((id: string) =>
+      Promise.resolve({
+        map_power: id === otherId ? 300 : 320,
+        fit_points: [],
+        candidates: [],
+      })
+    );
+    apiMock.athleteFtp.mockImplementation((id: string) =>
+      Promise.resolve({ ftp_20min: id === otherId ? 230 : 250, fit_points: [] })
+    );
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.athleteDurability).toHaveBeenCalled());
+    await flushPromises();
+    let card = wrapper.getComponent(ProfilePowerCard);
+    expect(card.props("durabilityData")?.ride_count).toBe(4);
+    expect(card.props("ftpData")?.ftp_20min).toBe(250);
+    expect(card.props("mapData")?.map_power).toBe(320);
+    expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(400);
+
+    await wrapper.setProps({ athleteId: otherId });
+    await vi.waitFor(() => expect(apiMock.athlete).toHaveBeenCalledWith(otherId));
+    await flushPromises();
+    expect(wrapper.findComponent(ProfilePowerCard).exists()).toBe(false);
+
+    nextAthlete.resolve(athleteDetail(otherId));
+    await vi.waitFor(() =>
+      expect(apiMock.athleteDurability).toHaveBeenCalledWith(otherId, expect.anything())
+    );
+    await flushPromises();
+    card = wrapper.getComponent(ProfilePowerCard);
+    expect(card.props("durabilityData")).toBeNull();
+    expect(card.props("ftpData")?.ftp_20min).toBe(230);
+    expect(card.props("mapData")?.map_power).toBe(300);
+    expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(350);
+
+    nextDurability.resolve({ levels: [], ride_count: 9 });
+    await vi.waitFor(() =>
+      expect(wrapper.getComponent(ProfilePowerCard).props("durabilityData")?.ride_count).toBe(9)
+    );
+    wrapper.unmount();
+  });
 });

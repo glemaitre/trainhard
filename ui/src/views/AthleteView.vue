@@ -932,6 +932,7 @@ async function load() {
   error.value = null;
   athlete.value = null;
   profilePmcData.value = null;
+  clearProfilePowerData();
   syncRouteState();
   try {
     athlete.value = await api.athlete(props.athleteId);
