@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { AthletePowerCurvePoint, RidePowerCurve } from "../lib/api";
+import { afterWorkToLevel, effortChip } from "../lib/effort";
 import { hasPositiveWeight, scalePower } from "../lib/format";
 import { cssVar, type PowerCurveWindow } from "../lib/powerCurveWindows";
 import type { ThemeToken } from "../lib/theme";
@@ -17,20 +18,35 @@ const props = withDefaults(
     weightKg?: number | null;
     ride: RidePowerCurve;
     rideRange: { start: string; end: string };
+    rideAfterWork?: number;
+    rideTotalWork?: number | null;
+    effortMaxWork?: number | null;
+    rideEffortDisabled?: boolean;
+    rideEffortHint?: string;
     windows: PowerCurveWindow[];
     series: {
       id: string;
       color: ThemeToken;
       points: AthletePowerCurvePoint[];
       rideCount: number | null;
+      maxWork?: number | null;
     }[];
     allowComparisons?: boolean;
   }>(),
-  { unit: "W", perKg: false, weightKg: null }
+  {
+    unit: "W",
+    perKg: false,
+    weightKg: null,
+    rideAfterWork: 0,
+    rideTotalWork: null,
+    rideEffortDisabled: false,
+    rideEffortHint: "",
+  }
 );
 
 const emit = defineEmits<{
   "update:windows": [value: PowerCurveWindow[]];
+  "update:rideAfterWork": [value: number];
 }>();
 
 const RIDE_COLOR: ThemeToken = "--data-brand";
@@ -38,6 +54,10 @@ const RIDE_COLOR: ThemeToken = "--data-brand";
 const chartUnit = computed(() =>
   props.perKg && hasPositiveWeight(props.weightKg) ? "W/kg" : props.unit
 );
+
+const effortEnabled = computed(() => props.effortMaxWork !== undefined);
+
+const fixedMaxWork = computed(() => props.rideTotalWork ?? props.ride.total_work ?? null);
 
 const chartRide = computed(() => ({
   ...props.ride,
@@ -52,13 +72,33 @@ const windowsModel = computed({
   set: (next: PowerCurveWindow[]) => emit("update:windows", next),
 });
 
-const legendSeries = computed(() => [
-  { color: cssVar(RIDE_COLOR), range: props.rideRange },
-  ...props.windows.map((item) => ({
-    color: cssVar(item.color),
-    range: timeWindowRangeLabels(item.window),
-  })),
-]);
+const legendSeries = computed(() => {
+  const rideLevel = afterWorkToLevel(props.rideAfterWork, props.perKg, props.weightKg);
+  const rideChip =
+    effortEnabled.value && rideLevel > 0 ? effortChip(rideLevel, props.perKg) : undefined;
+  return [
+    {
+      color: cssVar(RIDE_COLOR),
+      range: props.rideRange,
+      ...(rideChip ? { chip: rideChip } : {}),
+    },
+    ...props.windows.map((item) => {
+      const level = afterWorkToLevel(item.afterWork, props.perKg, props.weightKg);
+      const chip = effortEnabled.value && level > 0 ? effortChip(level, props.perKg) : undefined;
+      return {
+        color: cssVar(item.color),
+        range: timeWindowRangeLabels(item.window),
+        ...(chip ? { chip } : {}),
+      };
+    }),
+  ];
+});
+
+const maxWorks = computed(() =>
+  Object.fromEntries(
+    props.series.flatMap((item) => (item.maxWork == null ? [] : [[item.id, item.maxWork]]))
+  )
+);
 
 const chartWindows = computed(() =>
   props.windows.map((item) => ({
@@ -97,6 +137,15 @@ const rideCounts = computed(() =>
             }"
             :reserved-colors="[RIDE_COLOR]"
             :allow-add="allowComparisons"
+            :effort-max-work="effortMaxWork"
+            :max-works="maxWorks"
+            :per-kg="perKg"
+            :weight-kg="weightKg"
+            :fixed-after-work="rideAfterWork"
+            :fixed-max-work="fixedMaxWork"
+            :fixed-effort-disabled="rideEffortDisabled"
+            :fixed-effort-hint="rideEffortHint"
+            @update:fixed-after-work="emit('update:rideAfterWork', $event)"
           />
         </template>
       </ChartLegendSelect>

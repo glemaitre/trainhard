@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { RidePowerCurve } from "../lib/api";
 import WorkoutMeanMaxChart from "./WorkoutMeanMaxChart.vue";
 import PowerCurveCompare from "./PowerCurveCompare.vue";
+import EffortSlider from "./EffortSlider.vue";
 
 vi.mock("vue-chartjs", () => ({
   Line: {
@@ -26,7 +27,7 @@ describe("WorkoutMeanMaxChart", () => {
         unit: "W",
         ride,
         rideRange: { start: "Aug 19, 2026", end: "Aug 19, 2026" },
-        windows: [{ id: "pcw-1", window: { preset: "3m" }, color: "--data-sky" }],
+        windows: [{ id: "pcw-1", window: { preset: "3m" }, color: "--data-sky", afterWork: 0 }],
         series: [{ id: "pcw-1", color: "--data-sky", points: [], rideCount: 4 }],
         allowComparisons: true,
       },
@@ -51,7 +52,7 @@ describe("WorkoutMeanMaxChart", () => {
         weightKg: 50,
         ride,
         rideRange: { start: "Aug 19, 2026", end: "Aug 19, 2026" },
-        windows: [{ id: "pcw-1", window: { preset: "3m" }, color: "--data-sky" }],
+        windows: [{ id: "pcw-1", window: { preset: "3m" }, color: "--data-sky", afterWork: 0 }],
         series: [
           {
             id: "pcw-1",
@@ -79,5 +80,42 @@ describe("WorkoutMeanMaxChart", () => {
     expect(chart.props("unit")).toBe("W/kg");
     expect(chart.props("ride")!.points[0]!.max_power).toBe(8);
     expect(chart.props("windows")![0]!.points[0]!.max_power).toBe(5.5);
+  });
+
+  it("shows effort chips, ride total work and a disabled hint on the ride slider", async () => {
+    const wrapper = mount(WorkoutMeanMaxChart, {
+      props: {
+        title: "Mean Max Power",
+        unit: "W",
+        perKg: false,
+        weightKg: 50,
+        ride,
+        rideRange: { start: "Aug 19, 2026", end: "Aug 19, 2026" },
+        rideAfterWork: 1000,
+        rideTotalWork: 1200,
+        effortMaxWork: 2300,
+        rideEffortDisabled: true,
+        rideEffortHint: "Clear the selected range to set an effort level",
+        windows: [{ id: "pcw-1", window: { preset: "3m" }, color: "--data-sky", afterWork: 1000 }],
+        series: [{ id: "pcw-1", color: "--data-sky", points: [], rideCount: 4, maxWork: 1500 }],
+        allowComparisons: true,
+      },
+    });
+
+    const legendRows = wrapper.findAll("[data-dropdown-trigger] .series");
+    expect(legendRows[0].text()).toContain("≥1,000 kJ");
+    expect(legendRows[1].text()).toContain("≥1,000 kJ");
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    expect(wrapper.get(".curve.fixed .work").text()).toBe("1,200 kJ");
+    const sliders = wrapper.findAllComponents(EffortSlider);
+    expect(sliders).toHaveLength(2);
+    expect(sliders[0].props("disabled")).toBe(true);
+    expect(sliders[0].props("hint")).toContain("Clear the selected range");
+    expect(sliders[0].props("maxValue")).toBe(1200);
+    expect(sliders[1].props("maxValue")).toBe(1500);
+
+    sliders[0].vm.$emit("update:modelValue", 500);
+    expect(wrapper.emitted("update:rideAfterWork")?.[0]).toEqual([500]);
   });
 });

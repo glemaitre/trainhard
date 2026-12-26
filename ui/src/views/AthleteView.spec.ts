@@ -255,4 +255,36 @@ describe("AthleteView", () => {
     expect(card.props("mapData")!.map_power).toBe(320);
     wrapper.unmount();
   });
+
+  it("refetches only the curve whose effort changed", async () => {
+    apiMock.athletePowerCurve.mockResolvedValue({
+      points: [{ duration_s: 60, max_power: 400, ride_count: 1 }],
+      ride_count: 1,
+      max_work: 1500,
+      history_max_work: 2300,
+    });
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.athletePowerCurve).toHaveBeenCalled());
+    await flushPromises();
+    const card = wrapper.getComponent(ProfilePowerCard);
+    expect(card.props("powerCurveEffortMax")).toBe(2300);
+    expect(card.props("powerCurveMaxWorks")).toEqual({ "pcw-1": 1500 });
+    apiMock.athletePowerCurve.mockClear();
+
+    card.vm.$emit("update:powerCurveWindows", [
+      { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand", afterWork: 500 },
+    ]);
+
+    await vi.waitFor(() =>
+      expect(apiMock.athletePowerCurve).toHaveBeenCalledWith(
+        athleteId,
+        expect.objectContaining({ period: "3m", afterKj: 500 })
+      )
+    );
+    expect(apiMock.athletePowerCurve).toHaveBeenCalledTimes(1);
+    wrapper.unmount();
+  });
 });

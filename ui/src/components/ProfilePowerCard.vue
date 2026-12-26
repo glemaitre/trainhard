@@ -79,8 +79,11 @@ const props = defineProps<{
   powerCurveLegendSeries: {
     color: string;
     range: { start: string; end: string };
+    chip?: string;
   }[];
   powerCurveRideCounts: Record<string, number>;
+  powerCurveMaxWorks?: Record<string, number>;
+  powerCurveEffortMax?: number | null;
   powerCurveHasChart: boolean;
   powerCurveLoading: boolean;
   powerCurveError: string | null;
@@ -364,6 +367,10 @@ function save() {
             <PowerCurveWindows
               v-model="powerCurveWindowsModel"
               :ride-counts="powerCurveRideCounts"
+              :max-works="powerCurveMaxWorks ?? {}"
+              :effort-max-work="powerCurveEffortMax ?? null"
+              :per-kg="displayPerKg"
+              :weight-kg="weightKg"
             />
           </template>
         </ChartLegendSelect>
@@ -388,6 +395,10 @@ function save() {
                 <PowerCurveWindows
                   v-model="powerCurveWindowsModel"
                   :ride-counts="powerCurveRideCounts"
+                  :max-works="powerCurveMaxWorks ?? {}"
+                  :effort-max-work="powerCurveEffortMax ?? null"
+                  :per-kg="displayPerKg"
+                  :weight-kg="weightKg"
                 />
               </template>
             </ChartLegendSelect>
