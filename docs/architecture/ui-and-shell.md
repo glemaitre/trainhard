@@ -89,6 +89,20 @@ presentation, chart series, and route guards — no domain logic beyond that.
     unit-only toggle. Embedded details receive weight from their host. Workspace
     summaries use current weight; completed-ride statistics use the completed
     workout's weight. `fmtWatts` remains only as the W branch of the formatter.
+14. **Curve editors split Date and Effort.** `PowerCurveWindows` renders each
+    curve as a header plus a collapsed Date line and, for power curves, an
+    `EffortSlider`. `PowerCurveWindow.afterWork` is stored in kJ and part of
+    `windowIdentity`, so changing either refetches only that curve; the views
+    convert levels (`0, 500, …` kJ or `0, 5, …` kJ/kg) and snap `afterWork` to
+    the new unit's nearest level on a W/W/kg switch. Every curve shares the
+    athlete's `history_max_work` scale from the API; levels above a curve's
+    window `max_work` are hatched and unreachable, and the response's
+    `history_max_work`/`max_work`/`total_work` stay in the requested work unit
+    (`after_kj_per_kg=0` keeps kJ/kg on the legacy path). The ride page's fixed
+    curve requests the workout power curve at its effort level, shows the ride's
+    total work in its header, and disables its slider while a track range is
+    selected because that curve is computed in the browser. Heart-rate curves
+    have no Effort subsection.
 
 ## Invariants & protected boundaries
 

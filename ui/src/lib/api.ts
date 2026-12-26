@@ -259,6 +259,7 @@ export interface RidePowerCurve {
   workout_id: number;
   athlete_id: string;
   points: RidePowerCurvePoint[];
+  total_work?: number | null;
 }
 
 export interface AthletePowerCurvePoint {
@@ -301,7 +302,10 @@ export interface AthletePowerCurve {
   ride_count: number;
   excluded_outliers: number;
   exclude_outliers: boolean;
+  per_kg?: boolean;
   points: AthletePowerCurvePoint[];
+  max_work?: number | null;
+  history_max_work?: number | null;
 }
 
 export interface TemplateSegment {
@@ -881,8 +885,13 @@ export const api = {
   deleteWorkout: (workoutId: number) => deleteRequest(`/api/workouts/${workoutId}`),
   track: (workoutId: number, maxPoints = 2000) =>
     get<Track>(`/api/workouts/${workoutId}/track?max_points=${maxPoints}`),
-  ridePowerCurve: (workoutId: number) =>
-    get<RidePowerCurve>(`/api/workouts/${workoutId}/power-curve`),
+  ridePowerCurve: (workoutId: number, opts: { afterKj?: number; afterKjPerKg?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (opts.afterKj != null) params.set("after_kj", String(opts.afterKj));
+    if (opts.afterKjPerKg != null) params.set("after_kj_per_kg", String(opts.afterKjPerKg));
+    const qs = params.toString();
+    return get<RidePowerCurve>(`/api/workouts/${workoutId}/power-curve${qs ? `?${qs}` : ""}`);
+  },
   athletePmc: (
     athleteId: string,
     opts: {
@@ -1055,6 +1064,8 @@ export const api = {
       end?: string;
       excludeOutliers?: boolean;
       perKg?: boolean;
+      afterKj?: number;
+      afterKjPerKg?: number;
     } = {}
   ) => {
     const params = new URLSearchParams();
@@ -1063,6 +1074,8 @@ export const api = {
     if (opts.end) params.set("end", opts.end);
     if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
     if (opts.perKg) params.set("per_kg", "true");
+    if (opts.afterKj != null) params.set("after_kj", String(opts.afterKj));
+    if (opts.afterKjPerKg != null) params.set("after_kj_per_kg", String(opts.afterKjPerKg));
     const qs = params.toString();
     return get<AthletePowerCurve>(`/api/athletes/${athleteId}/power-curve${qs ? `?${qs}` : ""}`);
   },

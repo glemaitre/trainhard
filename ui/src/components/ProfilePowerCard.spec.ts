@@ -67,7 +67,7 @@ const mapData: AthleteMap = {
 };
 
 const windows: PowerCurveWindow[] = [
-  { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand" },
+  { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand", afterWork: 0 },
 ];
 
 function mountCard(overrides: Partial<InstanceType<typeof ProfilePowerCard>["$props"]> = {}) {

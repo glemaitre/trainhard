@@ -8,7 +8,7 @@ import PowerCurveCompare from "./PowerCurveCompare.vue";
 import ProfileHrCard from "./ProfileHrCard.vue";
 
 const windows: PowerCurveWindow[] = [
-  { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand" },
+  { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand", afterWork: 0 },
 ];
 
 /** Seconds per 1 bpm bin: 600 s at 120 bpm (I1) and 300 s at 180 bpm (I5 of 188). */

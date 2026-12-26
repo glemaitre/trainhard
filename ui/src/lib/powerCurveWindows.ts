@@ -18,15 +18,22 @@ export interface PowerCurveWindow {
   id: string;
   window: TimeWindow;
   color: ThemeToken;
+  /** Effort level stored as canonical kJ (level × weight in W/kg mode). */
+  afterWork: number;
 }
 
-export function windowIdentity(window: TimeWindow): string {
-  if (window.preset !== "custom") return window.preset;
-  return `custom:${window.start ?? ""}:${window.end ?? ""}`;
+export function windowIdentity(window: TimeWindow, afterWork = 0): string {
+  const base =
+    window.preset !== "custom" ? window.preset : `custom:${window.start ?? ""}:${window.end ?? ""}`;
+  return afterWork > 0 ? `${base}@${afterWork}` : base;
 }
 
 export function cssVar(token: ThemeToken): string {
   return `var(${token})`;
+}
+
+function windowKey(item: Pick<PowerCurveWindow, "window" | "afterWork">): string {
+  return windowIdentity(item.window, item.afterWork);
 }
 
 function nextId(existing: PowerCurveWindow[]): string {
@@ -47,12 +54,12 @@ function nextColor(
 }
 
 function nextCustomWindow(existing: PowerCurveWindow[]): TimeWindow {
-  const used = new Set(existing.map((item) => windowIdentity(item.window)));
+  const used = new Set(existing.map((item) => windowKey(item)));
   let end = todayIso();
   for (let i = 0; i < 12; i += 1) {
     const start = addDaysIso(end, -90);
     const candidate: TimeWindow = { preset: "custom", start, end };
-    if (!used.has(windowIdentity(candidate))) return candidate;
+    if (!used.has(windowIdentity(candidate, 0))) return candidate;
     end = addDaysIso(start, -1);
   }
   return { preset: "custom" };
@@ -60,12 +67,12 @@ function nextCustomWindow(existing: PowerCurveWindow[]): TimeWindow {
 
 export function nextPowerCurveWindow(existing: PowerCurveWindow[]): TimeWindow | null {
   if (existing.length >= MAX_POWER_CURVE_WINDOWS) return null;
-  const used = new Set(existing.map((item) => windowIdentity(item.window)));
+  const used = new Set(existing.map((item) => windowKey(item)));
   for (const preset of TIME_WINDOW_ROLLING_PRESETS) {
     if (!used.has(preset)) return { preset };
   }
   const custom = nextCustomWindow(existing);
-  if (existing.some((item) => windowIdentity(item.window) === windowIdentity(custom))) return null;
+  if (existing.some((item) => windowKey(item) === windowIdentity(custom, 0))) return null;
   return custom;
 }
 
@@ -75,13 +82,15 @@ export function addPowerCurveWindow(
 ): PowerCurveWindow[] | null {
   const window = nextPowerCurveWindow(existing);
   if (window === null) return null;
-  if (existing.some((item) => windowIdentity(item.window) === windowIdentity(window))) return null;
+  if (existing.some((item) => windowKey(item) === windowIdentity(window, 0))) return null;
   return [
     ...existing,
-    { id: nextId(existing), window, color: nextColor(existing, reservedColors) },
+    { id: nextId(existing), window, color: nextColor(existing, reservedColors), afterWork: 0 },
   ];
 }
 
 export function defaultPowerCurveWindows(): PowerCurveWindow[] {
-  return [{ id: "pcw-1", window: { preset: "3m" }, color: POWER_CURVE_WINDOW_COLORS[0] }];
+  return [
+    { id: "pcw-1", window: { preset: "3m" }, color: POWER_CURVE_WINDOW_COLORS[0], afterWork: 0 },
+  ];
 }

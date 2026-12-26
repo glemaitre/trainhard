@@ -6,6 +6,8 @@ export interface ChartLegendSeries {
   /** CSS colour for the stroke and dates, e.g. `var(--data-brand)`. */
   color: string;
   range: { start: string; end: string };
+  /** Optional note such as an effort level chip. */
+  chip?: string;
 }
 
 const {
@@ -64,6 +66,7 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
             <span class="date" :style="{ color: item.color }">{{ item.range.start }}</span>
             <span>to</span>
             <span class="date" :style="{ color: item.color }">{{ item.range.end }}</span>
+            <span v-if="item.chip" class="chip">{{ item.chip }}</span>
           </span>
         </button>
       </template>
@@ -128,6 +131,17 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
   height: var(--numbers-1);
   flex-shrink: 0;
   background: var(--content-muted);
+}
+
+.chip {
+  padding: 0 var(--numbers-4);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--background-tertiary);
+  color: var(--content-secondary);
+  font-size: var(--text-size-tiny);
+  line-height: var(--line-height-snug);
+  white-space: nowrap;
 }
 
 .trigger:focus-visible {

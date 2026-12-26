@@ -530,6 +530,7 @@ describe("WorkoutView", () => {
       expect(api.athletePowerCurve).toHaveBeenCalledWith("a1", {
         period: "3m",
         perKg: true,
+        afterKjPerKg: 0,
       })
     );
     await flushPromises();
@@ -1603,7 +1604,7 @@ describe("WorkoutView", () => {
     arrive(track);
     await flushPromises();
 
-    expect(api.ridePowerCurve).toHaveBeenCalledWith(7);
+    expect(api.ridePowerCurve).toHaveBeenCalledWith(7, {});
     expect(api.athletePowerCurve).toHaveBeenCalled();
     expect(api.athleteHrCurve).toHaveBeenCalled();
     await card(wrapper, "Power").get(".more").trigger("click");
@@ -1617,7 +1618,7 @@ describe("WorkoutView", () => {
 
     await mountWorkout();
 
-    expect(api.ridePowerCurve).toHaveBeenCalledWith(7);
+    expect(api.ridePowerCurve).toHaveBeenCalledWith(7, {});
     expect(api.athletePowerCurve).toHaveBeenCalled();
     expect(api.athleteHrCurve).toHaveBeenCalled();
   });
@@ -1654,17 +1655,39 @@ describe("WorkoutView", () => {
     const ranged = power.findComponent(WorkoutMeanMaxChart);
     expect(ranged.props("rideRange")).toEqual({ start: "0m", end: "30m" });
     expect(ranged.props("ride").points[0].max_power).toBe(220);
+    expect(ranged.props("rideEffortDisabled")).toBe(true);
+    expect(ranged.props("rideEffortHint")).toContain("Clear the selected range");
 
     await power.get('button[aria-label="Clear Power range"]').trigger("click");
 
     expect(power.find(".range-badge").exists()).toBe(false);
-    expect(power.findComponent(WorkoutMeanMaxChart).props("ride")).toEqual(ridePowerCurve);
+    const restored = power.findComponent(WorkoutMeanMaxChart);
+    expect(restored.props("ride")).toEqual(ridePowerCurve);
+    expect(restored.props("rideEffortDisabled")).toBe(false);
+  });
+
+  it("refetches only the ride curve when its effort changes", async () => {
+    const { wrapper } = await mountWorkout();
+    await clickPowerView(wrapper, "Mean max");
+    const chart = card(wrapper, "Power").getComponent(WorkoutMeanMaxChart);
+    vi.mocked(api.ridePowerCurve).mockClear();
+    vi.mocked(api.athletePowerCurve).mockClear();
+
+    chart.vm.$emit("update:rideAfterWork", 1000);
+    await flushPromises();
+
+    expect(api.ridePowerCurve).toHaveBeenCalledTimes(1);
+    expect(api.ridePowerCurve).toHaveBeenCalledWith(7, { afterKj: 1000 });
+    expect(api.athletePowerCurve).not.toHaveBeenCalled();
+    expect(card(wrapper, "Power").getComponent(WorkoutMeanMaxChart).props("rideAfterWork")).toBe(
+      1000
+    );
   });
 
   it("loads comparison curves and gives the power and heart-rate plots a profile legend", async () => {
     const { wrapper } = await mountWorkout();
 
-    expect(api.ridePowerCurve).toHaveBeenCalledWith(7);
+    expect(api.ridePowerCurve).toHaveBeenCalledWith(7, {});
     expect(api.athletePowerCurve).toHaveBeenCalledTimes(1);
     expect(api.athletePowerCurve).toHaveBeenCalledWith("a1", { period: "3m" });
 
@@ -1710,7 +1733,7 @@ describe("WorkoutView", () => {
 
     expect(api.workout).toHaveBeenLastCalledWith(8);
     expect(api.track).toHaveBeenLastCalledWith(8);
-    expect(api.ridePowerCurve).toHaveBeenLastCalledWith(8);
+    expect(api.ridePowerCurve).toHaveBeenLastCalledWith(8, {});
     expect(wrapper.get(".bar-heading .bar-title").text()).toBe("Sweet spot 8");
   });
 
@@ -1732,6 +1755,150 @@ describe("WorkoutView", () => {
     ).toMatchObject({
       workout_id: ridePowerCurve.workout_id,
     });
+  });
+
+  it("drops comparison curves from the workout left behind by a reload", async () => {
+    const stalePower = deferred<AthletePowerCurve>();
+    const staleHr = deferred<{
+      athlete_id: string;
+      start: null;
+      end: null;
+      period: string;
+      ride_count: number;
+      excluded_outliers: number;
+      exclude_outliers: boolean;
+      points: {
+        duration_s: number;
+        max_hr: number;
+        p50: null;
+        p90: null;
+        p95: null;
+        p99: null;
+        best_day: string;
+        samples_count: number;
+        ride_count: number;
+      }[];
+    }>();
+    const freshPower: AthletePowerCurve = {
+      ...athletePowerCurve,
+      points: athletePowerCurve.points.map((point) => ({ ...point, max_power: 111 })),
+    };
+    const freshHr = {
+      athlete_id: "a1",
+      start: null,
+      end: null,
+      period: "3m",
+      ride_count: 4,
+      excluded_outliers: 0,
+      exclude_outliers: true,
+      points: [
+        {
+          duration_s: 60,
+          max_hr: 150,
+          p50: null,
+          p90: null,
+          p95: null,
+          p99: null,
+          best_day: "2026-03-01",
+          samples_count: 1,
+          ride_count: 1,
+        },
+      ],
+    };
+    vi.mocked(api.athletePowerCurve)
+      .mockImplementationOnce(() => stalePower.promise)
+      .mockResolvedValue(freshPower);
+    vi.mocked(api.athleteHrCurve)
+      .mockImplementationOnce(() => staleHr.promise)
+      .mockResolvedValue(freshHr);
+    const { wrapper } = await mountWorkout();
+    await vi.waitFor(() => expect(api.athletePowerCurve).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(api.athleteHrCurve).toHaveBeenCalledTimes(1));
+
+    await wrapper.setProps({ workoutId: "8" });
+    await flushPromises();
+    await vi.waitFor(() => expect(api.athletePowerCurve).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(api.athleteHrCurve).toHaveBeenCalledTimes(2));
+    stalePower.resolve({
+      ...athletePowerCurve,
+      points: athletePowerCurve.points.map((point) => ({ ...point, max_power: 999 })),
+    });
+    staleHr.resolve({
+      ...freshHr,
+      points: freshHr.points.map((point) => ({ ...point, max_hr: 199 })),
+    });
+    await flushPromises();
+
+    await clickPowerView(wrapper, "Mean max");
+    const powerComparison = card(wrapper, "Power").getComponent(PowerCurveCompare);
+    expect(powerComparison.props("windows")![0]!.points[0]!.max_power).toBe(111);
+    const heartRate = card(wrapper, "Heart rate");
+    await heartRate
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Mean max")!
+      .trigger("click");
+    const hrComparison = heartRate.getComponent(WorkoutMeanMaxChart);
+    expect(
+      hrComparison.getComponent(PowerCurveCompare).props("windows")![0]!.points[0]!.max_power
+    ).toBe(150);
+  });
+
+  it("snaps comparison efforts on a unit switch", async () => {
+    const { wrapper } = await mountWorkout();
+    await clickPowerView(wrapper, "Mean max");
+    const chart = card(wrapper, "Power").getComponent(WorkoutMeanMaxChart);
+    vi.mocked(api.athletePowerCurve).mockClear();
+
+    chart.vm.$emit("update:windows", [
+      { id: "pcw-1", window: { preset: "3m" }, color: "--data-sky", afterWork: 1500 },
+    ]);
+    await vi.waitFor(() =>
+      expect(api.athletePowerCurve).toHaveBeenCalledWith(
+        "a1",
+        expect.objectContaining({ period: "3m", afterKj: 1500 })
+      )
+    );
+    vi.mocked(api.athletePowerCurve).mockClear();
+
+    usePowerUnit().perKg.value = true;
+    await vi.waitFor(() =>
+      expect(api.athletePowerCurve).toHaveBeenCalledWith(
+        "a1",
+        expect.objectContaining({ period: "3m", perKg: true, afterKjPerKg: 30 })
+      )
+    );
+  });
+
+  it("clamps the ride effort to the ride total work after a unit snap", async () => {
+    vi.mocked(api.workout).mockResolvedValue({ ...workoutDetail(7), weight_kg: 80 });
+    vi.mocked(api.ridePowerCurve).mockImplementation((_id, opts) => {
+      if (opts?.afterKjPerKg != null) {
+        return Promise.resolve({ ...ridePowerCurve, total_work: 10.25 });
+      }
+      if (opts?.afterKj === 1000) {
+        return Promise.resolve({ ...ridePowerCurve, total_work: 820, points: [] });
+      }
+      return Promise.resolve({ ...ridePowerCurve, total_work: 820 });
+    });
+    usePowerUnit().perKg.value = true;
+    const { wrapper } = await mountWorkout();
+    await clickPowerView(wrapper, "Mean max");
+    const chart = card(wrapper, "Power").getComponent(WorkoutMeanMaxChart);
+
+    chart.vm.$emit("update:rideAfterWork", 800);
+    await vi.waitFor(() =>
+      expect(api.ridePowerCurve).toHaveBeenCalledWith(7, { afterKjPerKg: 10 })
+    );
+    await flushPromises();
+
+    usePowerUnit().perKg.value = false;
+    await vi.waitFor(() =>
+      expect(api.ridePowerCurve).toHaveBeenLastCalledWith(7, { afterKj: 500 })
+    );
+    await flushPromises();
+    const restored = card(wrapper, "Power").getComponent(WorkoutMeanMaxChart);
+    expect(restored.props("rideAfterWork")).toBe(500);
+    expect(restored.props("ride").points).toHaveLength(1);
   });
 });
 

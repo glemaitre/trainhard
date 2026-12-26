@@ -31,6 +31,13 @@ import {
   type PowerCurveWindow,
 } from "../lib/powerCurveWindows";
 import { formatIsoDay, timeWindowParams, todayIso } from "../lib/timeWindow";
+import {
+  afterWorkToLevel,
+  clampAfterWorkToMax,
+  effortQueryParams,
+  snapAfterWork,
+  type EffortQueryParams,
+} from "../lib/effort";
 import { currentPmcPoint } from "../lib/pmc";
 import { fmtActivityWhen, fmtPowerWithWeight, hasPositiveWeight } from "../lib/format";
 import { workoutOverviewStats } from "../lib/workoutOverviewStats";
@@ -124,11 +131,14 @@ const heartRateXDomain = ref<ChartXDomain>("distance");
 const cadenceXDomain = ref<ChartXDomain>("distance");
 const activeCard = ref<string | null>(null);
 const ridePc = ref<RidePowerCurve | null>(null);
+/** Total work of the ride, normalized to canonical kJ. */
+const rideTotalWorkKj = ref<number | null>(null);
+const rideAfterWork = ref(0);
 const pcLoading = ref(false);
 const pcError = ref<string | null>(null);
 let loadToken = 0;
 let pcToken = 0;
-let powerComparisonToken = 0;
+let rideToken = 0;
 
 const cards = ref<HTMLElement | null>(null);
 type CardRef = InstanceType<typeof ExpandableCard> | null;
@@ -167,6 +177,8 @@ type ComparisonSeries = PowerCurveWindow & {
   loading: boolean;
   error: string | null;
 };
+
+type CurveQuery = ReturnType<typeof timeWindowParams> & { perKg?: boolean } & EffortQueryParams;
 
 function defaultComparisonSeries(): ComparisonSeries[] {
   return defaultPowerCurveWindows().map((item) => ({
@@ -363,6 +375,24 @@ function rideCurveRange(range: TrackRange): { start: string; end: string } {
 const powerRideCurveRange = computed(() => rideCurveRange(powerRange.value));
 const heartRateRideCurveRange = computed(() => rideCurveRange(heartRateRange.value));
 
+const rideTotalWorkCurrent = computed(() => {
+  const kj = rideTotalWorkKj.value;
+  if (kj == null) return null;
+  const weight = workout.value?.weight_kg;
+  return ridePowerPerKg.value && hasPositiveWeight(weight) ? kj / weight : kj;
+});
+
+const rideEffortMaxWork = computed(() => {
+  const history = powerComparisonSeries.value.find((item) => item.data?.history_max_work != null)
+    ?.data?.history_max_work;
+  return history ?? rideTotalWorkCurrent.value ?? null;
+});
+
+function onRideAfterWork(afterWork: number) {
+  rideAfterWork.value = afterWork;
+  void loadRidePowerCurve();
+}
+
 function mapAthleteHrCurve(curve: AthleteHrCurve): AthletePowerCurve {
   return {
     athlete_id: curve.athlete_id,
@@ -389,13 +419,15 @@ function mapAthleteHrCurve(curve: AthleteHrCurve): AthletePowerCurve {
 function comparisonWindowsModel(target: Ref<ComparisonSeries[]>, loadSeries: (id: string) => void) {
   return computed({
     get: (): PowerCurveWindow[] =>
-      target.value.map(({ id, window, color }) => ({ id, window, color })),
+      target.value.map(({ id, window, color, afterWork }) => ({ id, window, color, afterWork })),
     set: (next: PowerCurveWindow[]) => {
       const previous = new Map(target.value.map((item) => [item.id, item]));
       target.value = next.map((item) => {
         const existing = previous.get(item.id);
         const unchanged =
-          existing != null && windowIdentity(existing.window) === windowIdentity(item.window);
+          existing != null &&
+          windowIdentity(existing.window, existing.afterWork) ===
+            windowIdentity(item.window, item.afterWork);
         return {
           ...item,
           data: unchanged ? existing.data : null,
@@ -405,7 +437,11 @@ function comparisonWindowsModel(target: Ref<ComparisonSeries[]>, loadSeries: (id
       });
       for (const item of next) {
         const existing = previous.get(item.id);
-        if (!existing || windowIdentity(existing.window) !== windowIdentity(item.window)) {
+        if (
+          !existing ||
+          windowIdentity(existing.window, existing.afterWork) !==
+            windowIdentity(item.window, item.afterWork)
+        ) {
           loadSeries(item.id);
         }
       }
@@ -420,6 +456,7 @@ function chartComparisonSeries(series: Ref<ComparisonSeries[]>) {
       color: item.color,
       points: item.data?.points ?? [],
       rideCount: item.data?.ride_count ?? null,
+      maxWork: item.data?.max_work ?? null,
     }))
   );
 }
@@ -656,11 +693,10 @@ const shellProps = computed<Record<string, unknown>>(() =>
 async function loadComparisonSeries(
   target: Ref<ComparisonSeries[]>,
   id: string,
-  fetchCurve: (
-    athleteId: string,
-    params: ReturnType<typeof timeWindowParams>
-  ) => Promise<AthletePowerCurve>,
-  isCurrent: () => boolean = () => true
+  fetchCurve: (athleteId: string, params: CurveQuery) => Promise<AthletePowerCurve>,
+  paramsFor: (series: ComparisonSeries) => CurveQuery = (series) => timeWindowParams(series.window),
+  isCurrent: () => boolean = () => true,
+  reload?: (id: string) => void
 ) {
   const w = workout.value;
   if (!w) return;
@@ -668,7 +704,8 @@ async function loadComparisonSeries(
   const index = target.value.findIndex((item) => item.id === id);
   if (index < 0) return;
   const series = target.value[index];
-  const params = timeWindowParams(series.window);
+  const identity = windowIdentity(series.window, series.afterWork);
+  const params = paramsFor(series);
   if (series.window.preset === "custom" && params.start == null) {
     target.value[index] = { ...series, data: null, loading: false, error: null };
     return;
@@ -679,13 +716,29 @@ async function loadComparisonSeries(
     if (token !== pcToken || !isCurrent()) return;
     const current = target.value.findIndex((item) => item.id === id);
     if (current < 0) return;
-    target.value[current] = { ...target.value[current], data, loading: false, error: null };
+    const currentItem = target.value[current];
+    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
+    const perKg = params.perKg ?? false;
+    const clamped = clampAfterWorkToMax(
+      currentItem.afterWork,
+      data.max_work,
+      perKg,
+      workout.value?.weight_kg
+    );
+    if (clamped != null) {
+      target.value[current] = { ...currentItem, afterWork: clamped };
+      reload?.(id);
+      return;
+    }
+    target.value[current] = { ...currentItem, data, loading: false, error: null };
   } catch (e) {
     if (token !== pcToken || !isCurrent()) return;
     const current = target.value.findIndex((item) => item.id === id);
     if (current < 0) return;
+    const currentItem = target.value[current];
+    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
     target.value[current] = {
-      ...target.value[current],
+      ...currentItem,
       data: null,
       loading: false,
       error: (e as Error).message,
@@ -693,14 +746,23 @@ async function loadComparisonSeries(
   }
 }
 
-async function loadPowerComparisonSeries(id: string) {
-  const token = ++powerComparisonToken;
-  await loadComparisonSeries(
+function loadPowerComparisonSeries(id: string) {
+  const perKg = ridePowerPerKg.value;
+  const weightKg = workout.value?.weight_kg ?? null;
+  return loadComparisonSeries(
     powerComparisonSeries,
     id,
-    (athleteId, params) =>
-      api.athletePowerCurve(athleteId, ridePowerPerKg.value ? { ...params, perKg: true } : params),
-    () => token === powerComparisonToken
+    (athleteId, params) => api.athletePowerCurve(athleteId, params),
+    (series) => {
+      const level = afterWorkToLevel(series.afterWork, perKg, weightKg);
+      return {
+        ...timeWindowParams(series.window),
+        ...(perKg ? { perKg: true } : {}),
+        ...effortQueryParams(level, perKg),
+      };
+    },
+    () => perKg === ridePowerPerKg.value,
+    (seriesId) => void loadPowerComparisonSeries(seriesId)
   );
 }
 
@@ -708,6 +770,52 @@ async function loadHrComparisonSeries(id: string) {
   await loadComparisonSeries(hrComparisonSeries, id, async (athleteId, params) =>
     mapAthleteHrCurve(await api.athleteHrCurve(athleteId, params))
   );
+}
+
+function rideEffortParams(): EffortQueryParams {
+  const perKg = ridePowerPerKg.value;
+  const level = afterWorkToLevel(rideAfterWork.value, perKg, workout.value?.weight_kg);
+  return effortQueryParams(level, perKg);
+}
+
+function normalizeRideTotalWork(
+  totalWork: number | null | undefined,
+  params: EffortQueryParams,
+  weightKg: number | null | undefined
+): number | null {
+  if (totalWork == null) return null;
+  if (params.afterKjPerKg != null) {
+    return hasPositiveWeight(weightKg) ? totalWork * weightKg : null;
+  }
+  return totalWork;
+}
+
+async function loadRidePowerCurve() {
+  const w = workout.value;
+  if (!w) return;
+  const token = ++rideToken;
+  const params = rideEffortParams();
+  try {
+    const ride = await api.ridePowerCurve(w.workout_id, params);
+    if (token !== rideToken) return;
+    rideTotalWorkKj.value = normalizeRideTotalWork(ride.total_work, params, w.weight_kg);
+    const clamped = clampAfterWorkToMax(
+      rideAfterWork.value,
+      ride.total_work,
+      ridePowerPerKg.value,
+      w.weight_kg
+    );
+    if (clamped != null) {
+      rideAfterWork.value = clamped;
+      void loadRidePowerCurve();
+      return;
+    }
+    ridePc.value = ride;
+    pcError.value = null;
+  } catch (e) {
+    if (token !== rideToken) return;
+    pcError.value = (e as Error).message;
+  }
 }
 
 async function loadPowerCurves() {
@@ -720,16 +828,8 @@ async function loadPowerCurves() {
     ...powerComparisonSeries.value.map((item) => loadPowerComparisonSeries(item.id)),
     ...hrComparisonSeries.value.map((item) => loadHrComparisonSeries(item.id)),
   ]);
-  try {
-    const ride = await api.ridePowerCurve(w.workout_id);
-    if (token !== pcToken) return;
-    ridePc.value = ride;
-  } catch (e) {
-    if (token !== pcToken) return;
-    pcError.value = (e as Error).message;
-  } finally {
-    if (token === pcToken) pcLoading.value = false;
-  }
+  await loadRidePowerCurve();
+  if (token === pcToken) pcLoading.value = false;
 }
 
 function calendarPath(athleteId: string): string {
@@ -933,7 +1033,7 @@ function onEditToggle() {
 async function load() {
   const token = ++loadToken;
   pcToken += 1;
-  powerComparisonToken += 1;
+  rideToken += 1;
   loading.value = true;
   error.value = null;
   workout.value = null;
@@ -942,6 +1042,8 @@ async function load() {
   currentThresholds.value = null;
   effectiveThresholds.value = null;
   ridePc.value = null;
+  rideTotalWorkKj.value = null;
+  rideAfterWork.value = 0;
   editing.value = false;
   notesError.value = null;
   cancelLayoutAutosave();
@@ -1030,16 +1132,20 @@ watch(
   }
 );
 watch(() => props.workoutId, load);
-watch(ridePowerPerKg, () => {
-  if (!workout.value || tt.loading.value || (!tt.track.value && !tt.error.value)) return;
-  powerComparisonToken += 1;
+watch(ridePowerPerKg, (next) => {
+  if (!workout.value) return;
+  const weightKg = workout.value.weight_kg;
+  rideAfterWork.value = snapAfterWork(rideAfterWork.value, next, weightKg);
   powerComparisonSeries.value = powerComparisonSeries.value.map((item) => ({
     ...item,
+    afterWork: snapAfterWork(item.afterWork, next, weightKg),
     data: null,
     loading: false,
     error: null,
   }));
+  if (tt.loading.value || (!tt.track.value && !tt.error.value)) return;
   void Promise.all(powerComparisonSeries.value.map((item) => loadPowerComparisonSeries(item.id)));
+  if (rideAfterWork.value > 0) void loadRidePowerCurve();
 });
 watch([workout, athleteDetail, headline, viewMode], updateCrumb);
 watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
@@ -1321,10 +1427,16 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 :weight-kg="workout.weight_kg"
                 :ride="powerRideCurve"
                 :ride-range="powerRideCurveRange"
+                :ride-after-work="rideAfterWork"
+                :ride-total-work="rideTotalWorkCurrent"
+                :effort-max-work="rideEffortMaxWork"
+                :ride-effort-disabled="powerRange != null"
+                ride-effort-hint="Clear the selected range to set an effort level"
                 :windows="powerComparisonWindows"
                 :series="powerChartComparisonSeries"
                 allow-comparisons
                 @update:windows="powerComparisonWindows = $event"
+                @update:ride-after-work="onRideAfterWork"
               />
             </ResizablePlot>
             <p v-else class="empty text-muted">No power samples for a mean-max curve.</p>
