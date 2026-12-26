@@ -230,8 +230,8 @@ describe("PowerDurability", () => {
 
     await trigger.trigger("click");
     await wrapper
-      .findAll('[role="menuitemradio"]')
-      .find((item) => item.text() === "Last 6 months")!
+      .findAll(".date-section .segment")
+      .find((item) => item.text() === "6 mo")!
       .trigger("click");
 
     expect(wrapper.emitted("update:window")?.[0]).toEqual([{ preset: "6m" }]);

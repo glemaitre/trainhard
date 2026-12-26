@@ -276,13 +276,11 @@ function toggleMethod(id: DurabilityMethodId) {
     <div class="chart-wrap fan-wrap">
       <ChartSelectorBar @height="onSelectorBarHeight">
         <ChartLegendSelect title="Durability" :range="timeWindowRangeLabels(window)">
-          <template #default="{ close }">
-            <TimeWindowSelect
-              :model-value="window"
-              @update:model-value="emit('update:window', $event)"
-              @done="close"
-            />
-          </template>
+          <TimeWindowSelect
+            :model-value="window"
+            hide-heading
+            @update:model-value="emit('update:window', $event)"
+          />
         </ChartLegendSelect>
       </ChartSelectorBar>
       <div class="plot">

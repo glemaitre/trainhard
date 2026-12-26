@@ -260,8 +260,8 @@ describe("ProfilePowerCard", () => {
     expect(wrapper.findComponent(PowerCurveCompare).exists()).toBe(false);
     await wrapper.get('#power-panel-durability button[aria-label="Durability"]').trigger("click");
     await wrapper
-      .findAll('[role="menuitemradio"]')
-      .find((item) => item.text() === "Last 6 months")!
+      .findAll("#power-panel-durability .date-section .segment")
+      .find((item) => item.text() === "6 mo")!
       .trigger("click");
     expect(wrapper.emitted("update:durabilityWindow")?.[0]).toEqual([{ preset: "6m" }]);
   });
