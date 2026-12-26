@@ -982,6 +982,7 @@ async function load() {
   pmcLoadId += 1;
   profilePmcLoading.value = false;
   glancePmc.value = null;
+  clearProfilePowerData();
   syncRouteState();
   try {
     athlete.value = await api.athlete(props.athleteId);

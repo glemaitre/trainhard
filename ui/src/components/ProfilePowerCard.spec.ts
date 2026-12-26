@@ -7,7 +7,6 @@ import type { PowerCurveWindow } from "../lib/powerCurveWindows";
 import FtpChart from "./FtpChart.vue";
 import MapChart from "./MapChart.vue";
 import PowerCurveCompare from "./PowerCurveCompare.vue";
-import PowerDurability from "./PowerDurability.vue";
 import PowerUnitToggle from "./PowerUnitToggle.vue";
 import ProfilePowerCard from "./ProfilePowerCard.vue";
 
@@ -246,23 +245,8 @@ describe("ProfilePowerCard", () => {
     expect(wrapper.getComponent(PowerUnitToggle).props("perKg")).toBe(false);
   });
 
-  it("offers a Durability tab that forwards the window and data to PowerDurability", async () => {
-    const wrapper = mountCard({
-      durabilityData: {
-        athlete_id: "a",
-        start: null,
-        end: null,
-        period: "3m",
-        work_unit: "kj",
-        per_kg: false,
-        exclude_outliers: true,
-        excluded_outliers: 0,
-        ride_count: 2,
-        max_work: 500,
-        levels: [],
-      },
-      durabilityWindow: { preset: "3m" },
-    });
+  it("offers a Durability tab whose legend changes the time window", async () => {
+    const wrapper = mountCard();
 
     expect(wrapper.findAll("[role='tab']").map((tab) => tab.text())).toEqual([
       "Curve",
@@ -274,10 +258,11 @@ describe("ProfilePowerCard", () => {
 
     expect(wrapper.get("#power-view-durability").attributes("aria-selected")).toBe("true");
     expect(wrapper.findComponent(PowerCurveCompare).exists()).toBe(false);
-    const durability = wrapper.getComponent(PowerDurability);
-    expect(durability.props("window")).toEqual({ preset: "3m" });
-    expect(durability.props("data")?.ride_count).toBe(2);
-    durability.vm.$emit("update:window", { preset: "6m" });
+    await wrapper.get('#power-panel-durability button[aria-label="Durability"]').trigger("click");
+    await wrapper
+      .findAll('[role="menuitemradio"]')
+      .find((item) => item.text() === "Last 6 months")!
+      .trigger("click");
     expect(wrapper.emitted("update:durabilityWindow")?.[0]).toEqual([{ preset: "6m" }]);
   });
 

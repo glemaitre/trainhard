@@ -18,7 +18,7 @@ import {
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
 import type { RidePowerCurve, AthletePowerCurve } from "../lib/api";
-import { fmtPower } from "../lib/format";
+import { fmtDurationShort, fmtPower } from "../lib/format";
 import { readThemeToken, type ThemeToken } from "../lib/theme";
 import { formatIsoDay } from "../lib/timeWindow";
 import {
@@ -173,13 +173,6 @@ const headingText = computed(() => {
   if (typeof props.heading === "string" && props.heading.length > 0) return props.heading;
   return "Power curve";
 });
-
-function fmtDurationShort(secs: number): string {
-  if (secs < 60) return `${Math.round(secs)}s`;
-  if (secs < 3600) return `${Math.round(secs / 60)}m`;
-  const h = secs / 3600;
-  return h >= 10 ? `${h.toFixed(0)}h` : `${h.toFixed(1)}h`;
-}
 
 const chartData = computed<ChartData<"line">>(() => {
   void chartTheme.value;

@@ -37,7 +37,7 @@ import {
   type DurabilityMethodId,
 } from "../lib/durability";
 import { formatEffortLevel } from "../lib/effort";
-import { fmtPower } from "../lib/format";
+import { fmtDurationShort, fmtPower } from "../lib/format";
 import { timeWindowRangeLabels, type TimeWindow } from "../lib/timeWindow";
 import { readThemeToken } from "../lib/theme";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
@@ -86,7 +86,7 @@ const chartTheme = computed(() => {
   void resolved.value;
   return {
     brand: readThemeToken("--data-brand"),
-    ink: readThemeToken("--data-ink"),
+    rampEnd: readThemeToken("--data-brand-selected"),
     grid: readThemeToken("--data-grid"),
     methodColors: Object.fromEntries(
       DURABILITY_METHOD_SERIES.map((series) => [series.id, readThemeToken(series.colorToken)])
@@ -97,12 +97,10 @@ const chartTheme = computed(() => {
 const levels = computed(() => props.data?.levels ?? []);
 
 const fanColors = computed(() =>
-  rampColors(chartTheme.value.brand, chartTheme.value.ink, levels.value.length)
+  rampColors(chartTheme.value.brand, chartTheme.value.rampEnd, levels.value.length)
 );
 
-const freshLevel = computed(
-  () => levels.value.find((level) => level.after === 0) ?? levels.value[0] ?? null
-);
+const freshLevel = computed(() => levels.value[0] ?? null);
 
 const rows = computed(() =>
   levels.value.map((level, index) => ({
@@ -163,13 +161,6 @@ const fanChartData = computed<ChartData<"line">>(() => {
     }),
   };
 });
-
-function fmtDurationShort(secs: number): string {
-  if (secs < 60) return `${Math.round(secs)}s`;
-  if (secs < 3600) return `${Math.round(secs / 60)}m`;
-  const h = secs / 3600;
-  return h >= 10 ? `${h.toFixed(0)}h` : `${h.toFixed(1)}h`;
-}
 
 const fanOptions = computed<ChartOptions<"line">>(() => ({
   responsive: true,
@@ -499,9 +490,9 @@ function toggleMethod(id: DurabilityMethodId) {
 
 .method-head {
   display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--numbers-6);
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--numbers-4);
 }
 
 .durability-table td.low {

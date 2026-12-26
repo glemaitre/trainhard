@@ -38,10 +38,10 @@ export interface DurabilityMethodSeries {
 }
 
 export const DURABILITY_METHOD_SERIES: DurabilityMethodSeries[] = [
-  { id: "ftp_20min", label: FTP_METHOD_LABELS.ftp_20min, colorToken: "--data-sky" },
-  { id: "ftp_60min", label: FTP_METHOD_LABELS.ftp_60min, colorToken: "--data-purple" },
-  { id: "ftp_cp2", label: FTP_METHOD_LABELS.ftp_cp2, colorToken: "--data-violet" },
-  { id: "ftp_cp3", label: FTP_METHOD_LABELS.ftp_cp3, colorToken: "--data-slate-dark" },
+  { id: "ftp_20min", label: FTP_METHOD_LABELS.ftp_20min, colorToken: "--data-slate-dark" },
+  { id: "ftp_60min", label: FTP_METHOD_LABELS.ftp_60min, colorToken: "--data-sprint" },
+  { id: "ftp_cp2", label: FTP_METHOD_LABELS.ftp_cp2, colorToken: "--data-sky" },
+  { id: "ftp_cp3", label: FTP_METHOD_LABELS.ftp_cp3, colorToken: "--data-purple" },
   { id: "map", label: "MAP (Pinot & Grappe)", colorToken: "--data-endurance" },
 ];
 
@@ -110,27 +110,21 @@ interface Rgb {
   b: number;
 }
 
-function parseColor(value: string): Rgb | null {
-  const text = value.trim();
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(text);
-  if (hex) {
-    const digits = hex[1]!;
-    const full =
-      digits.length === 3
-        ? digits
-            .split("")
-            .map((d) => `${d}${d}`)
-            .join("")
-        : digits;
-    return {
-      r: parseInt(full.slice(0, 2), 16),
-      g: parseInt(full.slice(2, 4), 16),
-      b: parseInt(full.slice(4, 6), 16),
-    };
-  }
-  const rgb = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(text);
-  if (rgb) return { r: Number(rgb[1]), g: Number(rgb[2]), b: Number(rgb[3]) };
-  return null;
+function parseHex(value: string): Rgb {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim())!;
+  const digits = hex[1]!;
+  const full =
+    digits.length === 3
+      ? digits
+          .split("")
+          .map((d) => `${d}${d}`)
+          .join("")
+      : digits;
+  return {
+    r: parseInt(full.slice(0, 2), 16),
+    g: parseInt(full.slice(2, 4), 16),
+    b: parseInt(full.slice(4, 6), 16),
+  };
 }
 
 function toHex({ r, g, b }: Rgb): string {
@@ -141,12 +135,9 @@ function toHex({ r, g, b }: Rgb): string {
 /** Interpolate a list of theme colors from `from` to `to`, inclusive. */
 export function rampColors(from: string, to: string, count: number): string[] {
   if (count <= 0) return [];
-  const start = parseColor(from);
-  const end = parseColor(to);
-  if (!start || !end) {
-    const fallback = from || to || "transparent";
-    return Array.from({ length: count }, () => fallback);
-  }
+  if (!from || !to) return Array.from({ length: count }, () => from || "transparent");
+  const start = parseHex(from);
+  const end = parseHex(to);
   if (count === 1) return [toHex(start)];
   return Array.from({ length: count }, (_, index) => {
     const t = index / (count - 1);

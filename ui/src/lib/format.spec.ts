@@ -3,6 +3,7 @@ import {
   fmtActivityWhen,
   fmtDecimal,
   fmtDuration,
+  fmtDurationShort,
   fmtKm,
   fmtMeters,
   fmtPower,
@@ -22,6 +23,15 @@ describe("fmtDuration", () => {
   it("formats minutes and hours", () => {
     expect(fmtDuration(90 / 3600)).toBe("1:30");
     expect(fmtDuration(1.5)).toBe("1h30");
+  });
+});
+
+describe("fmtDurationShort", () => {
+  it("formats seconds, minutes, and hours", () => {
+    expect(fmtDurationShort(30)).toBe("30s");
+    expect(fmtDurationShort(300)).toBe("5m");
+    expect(fmtDurationShort(3600)).toBe("1.0h");
+    expect(fmtDurationShort(72000)).toBe("20h");
   });
 });
 
