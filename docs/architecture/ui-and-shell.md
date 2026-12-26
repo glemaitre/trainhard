@@ -30,13 +30,15 @@ presentation, chart series, and route guards — no domain logic beyond that.
    guard never renders a half-known shell. A refresh network error or timeout resolves
    as anonymous and marks auth ready, so the app still mounts without clearing cookies
    or leaving an unhandled rejection.
-2. **The guard** lets `landing`, `register`, `invite`, and `components` through;
-   sends an unauthenticated visitor straight to the IDP (`requestLogin`), falling
-   back to the landing page if a login redirect was already attempted in the last
-   10 s — there is deliberately no intermediate login page; sends a roleless
-   account to `coach-profile`, the only place a role can be picked; keeps
-   non-coaches off `coach-profile`; and in athlete view mode redirects the roster
-   and athlete routes to the user's own workspace.
+2. **The guard** lets `register`, `invite`, and `components` through. `/` is
+   guarded: a signed-in visitor goes to their default route, and an anonymous
+   visitor goes straight to the IDP (`requestLogin`) — there is deliberately no
+   intermediate login page. The `landing` route is only the fallback shown when a
+   login was just attempted (within 10 s), which stops the app and IDP from
+   bouncing the browser in a loop; other guarded routes still fall back to it.
+   The guard sends a roleless account to `coach-profile`, the only place a role
+   can be picked; keeps non-coaches off `coach-profile`; and in athlete view mode
+   redirects the roster and athlete routes to the user's own workspace.
 3. **The api client** is the single place that knows URLs, headers, and shapes.
    Auth rides on the OIDC `HttpOnly` cookies, so requests send
    `credentials: "include"` against the API origin. In development the Vite server

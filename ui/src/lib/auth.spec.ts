@@ -116,7 +116,9 @@ describe("fetchAuthed", () => {
     expect(currentUser.value).toEqual(user);
   });
 
-  it("logs out and lands when the refresh is rejected", async () => {
+  it("logs out and sends the browser to the identity provider when the refresh is rejected", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { origin: "http://localhost:5173", assign });
     const fetchMock = stubFetch((url) => {
       if (url === REFRESH_URL) return response(401);
       if (url === LOGOUT_URL) return response(204);
@@ -132,7 +134,10 @@ describe("fetchAuthed", () => {
       LOGOUT_URL,
     ]);
     expect(currentUser.value).toBeNull();
-    expect(router.currentRoute.value.name).toBe("landing");
+    expect(assign).toHaveBeenCalledTimes(1);
+    const target = String(assign.mock.calls[0][0]);
+    expect(target).toContain("/api/auth/login?");
+    expect(target).toContain(encodeURIComponent("http://localhost:5173/"));
   });
 
   it("does not log out when the refresh fails for a non-auth reason", async () => {
@@ -166,6 +171,8 @@ describe("fetchAuthed", () => {
   });
 
   it("does not refresh a second time when the retry still fails", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { origin: "http://localhost:5173", assign });
     const fetchMock = stubFetch((url) => {
       if (url === REFRESH_URL) return response(200);
       if (url === LOGOUT_URL) return response(204);
@@ -182,7 +189,9 @@ describe("fetchAuthed", () => {
       "/api/athletes",
       LOGOUT_URL,
     ]);
-    expect(router.currentRoute.value.name).toBe("landing");
+    expect(assign).toHaveBeenCalledTimes(1);
+    const target = String(assign.mock.calls[0][0]);
+    expect(target).toContain(encodeURIComponent("http://localhost:5173/"));
   });
 });
 

@@ -4,6 +4,7 @@ import {
   currentUser,
   defaultRouteForUser,
   loadCurrentUser,
+  loginJustAttempted,
   requestLogin,
   resolveViewMode,
 } from "./lib/auth";
@@ -16,7 +17,7 @@ import AcceptInviteView from "./views/AcceptInviteView.vue";
 import CoachProfileView from "./views/CoachProfileView.vue";
 import PlannedSessionView from "./views/PlannedSessionView.vue";
 
-const publicRouteNames = new Set(["landing", "register", "invite", "components"]);
+const publicRouteNames = new Set(["register", "invite", "components"]);
 
 const devOnlyRoutes: RouteRecordRaw[] = import.meta.env.DEV
   ? [
@@ -78,13 +79,20 @@ router.beforeEach(async (to) => {
     return true;
   }
   if (!currentUser.value) {
-    // No intermediate page: hand the browser straight to the identity provider,
-    // and fall back to the landing page when that redirect cannot be trusted.
+    // The landing route is only the fallback shown when the IDP was just tried, so
+    // the guard does not bounce an anonymous visitor back to it in a loop.
+    if (to.name === "landing" && loginJustAttempted()) {
+      return true;
+    }
+    // No intermediate page: hand the browser straight to the identity provider.
     return requestLogin(`${window.location.origin}${to.fullPath}`) ? false : { name: "landing" };
   }
 
   const user = currentUser.value;
   if (user) {
+    if (to.name === "landing") {
+      return defaultRouteForUser(user);
+    }
     // A freshly provisioned account has no role yet, and the roles card on the
     // profile page is the only way to pick one.
     if (!user.is_coach && !user.is_athlete) {
