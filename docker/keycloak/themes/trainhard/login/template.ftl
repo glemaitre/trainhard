@@ -1,3 +1,4 @@
+<#import "theme-resources.ftl" as themeResourceTags>
 <#macro username>
   <#assign label>
     <#if !realm.loginWithEmailAllowed>${msg("username")}<#elseif !realm.registrationEmailAsUsername>${msg("usernameOrEmail")}<#else>${msg("email")}</#if>
@@ -31,9 +32,20 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light${darkMode?then(' dark', '')}">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <#if properties.meta?has_content>
+    <#list properties.meta?split(' ') as meta>
+      <meta name="${meta?split('==')[0]}" content="${meta?split('==')[1]}"/>
+    </#list>
+  </#if>
   <title>${title!}</title>
+  <#if themeResources?? && themeResources.favicons?has_content>
+    <@themeResourceTags.renderFavicons themeResources.favicons url.resourcesPath />
+  <#else>
+    <link rel="icon" href="${url.resourcesPath}/img/favicon.ico" />
+  </#if>
   <link rel="preconnect" href="https://rsms.me/" />
   <link rel="stylesheet" href="https://rsms.me/inter/inter.css" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -46,9 +58,20 @@
     crossorigin="anonymous"
     referrerpolicy="no-referrer"
   />
-  <#list properties.styles?split(' ') as style>
-    <link href="${url.resourcesPath}/${style}" rel="stylesheet" />
-  </#list>
+  <#if themeResources?? && themeResources.stylesCommon?has_content>
+    <@themeResourceTags.renderStyles themeResources.stylesCommon url.resourcesCommonPath />
+  <#elseif properties.stylesCommon?has_content>
+    <#list properties.stylesCommon?split(' ') as style>
+      <link href="${url.resourcesCommonPath}/${style}" rel="stylesheet" />
+    </#list>
+  </#if>
+  <#if themeResources?? && themeResources.styles?has_content>
+    <@themeResourceTags.renderStyles themeResources.styles url.resourcesPath />
+  <#elseif properties.styles?has_content>
+    <#list properties.styles?split(' ') as style>
+      <link href="${url.resourcesPath}/${style}" rel="stylesheet" />
+    </#list>
+  </#if>
   <script type="importmap">
     {
       "imports": {
@@ -56,6 +79,34 @@
       }
     }
   </script>
+  <#if darkMode>
+    <script type="module" async blocking="render">
+      <#outputformat "JavaScript">
+      const DARK_MODE_CLASS = ${properties.kcDarkModeClass?c};
+      const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+      updateDarkMode(mediaQuery.matches);
+      mediaQuery.addEventListener("change", (event) => updateDarkMode(event.matches));
+
+      function updateDarkMode(isEnabled) {
+        const { classList } = document.documentElement;
+
+        if (isEnabled) {
+          classList.add(DARK_MODE_CLASS);
+        } else {
+          classList.remove(DARK_MODE_CLASS);
+        }
+      }
+      </#outputformat>
+    </script>
+  </#if>
+  <#if themeResources?? && themeResources.scripts?has_content>
+    <@themeResourceTags.renderScripts themeResources.scripts url.resourcesPath "text/javascript" />
+  <#elseif properties.scripts?has_content>
+    <#list properties.scripts?split(' ') as script>
+      <script src="${url.resourcesPath}/${script}" type="text/javascript"></script>
+    </#list>
+  </#if>
   <#if scripts??>
     <#list scripts as script>
       <script src="${script}" type="text/javascript"></script>
@@ -134,24 +185,19 @@
         </#if>
       </div>
 
-      <#if !(auth?has_content && auth.showUsername() && !auth.showResetCredentials())>
-        <#if displayRequiredFields>
-          <p class="th-required-fields">
-            <span class="pf-v5-c-form__label-required">*</span> ${msg("requiredFields")}
-          </p>
-        </#if>
-      <#else>
-        <#if displayRequiredFields>
-          <p class="th-required-fields">
-            <span class="pf-v5-c-form__label-required">*</span> ${msg("requiredFields")}
-          </p>
-        </#if>
+      <#if displayRequiredFields>
+        <p class="th-required-fields">
+          <span class="pf-v5-c-form__label-required">*</span> ${msg("requiredFields")}
+        </p>
+      </#if>
+
+      <#if auth?has_content && auth.showUsername() && !auth.showResetCredentials()>
         <#nested "show-username">
         <@username />
       </#if>
 
       <#if displayMessage && message?has_content && (message.type != 'warning' || !isAppInitiatedAction??)>
-        <div class="th-alert th-alert-${(message.type = 'error')?then('error', message.type)}" role="alert">
+        <div class="th-alert th-alert-${message.type}" role="alert">
           <#if message.type = 'success'><i class="fa-solid fa-circle-check" aria-hidden="true"></i></#if>
           <#if message.type = 'warning'><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i></#if>
           <#if message.type = 'error'><i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i></#if>
@@ -160,7 +206,6 @@
         </div>
       </#if>
 
-      <#nested "socialProviders">
       <#nested "form">
 
       <#if auth?has_content && auth.showTryAnotherWayLink()>
@@ -183,6 +228,7 @@
         </form>
       </#if>
 
+      <#nested "socialProviders">
       <#if displayInfo>
         <div id="kc-info" class="th-info"><#nested "info"></div>
       </#if>

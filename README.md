@@ -226,8 +226,9 @@ pixi run ui             # Vite on  http://localhost:5173
 
 Routes:
 
-- `/` — landing page listing every athlete in the database (one card per
-  athlete with workout count).
+- `/` — sign-in redirect: anonymous visitors go to the Keycloak sign-in, and
+  signed-in users go to their default page (coach `/athletes`, athlete own
+  workspace, no role `/coach/profile`).
 - `/athletes/<id>` — month calendar of that athlete's workouts. Chips show
   sport + title; a dot indicates a FIT file was uploaded. Use `‹` / `›` to
   navigate months.
@@ -563,9 +564,8 @@ App login is OAuth2/OIDC via Keycloak, with PKCE. `pixi run up` imports the
 `trainhard` realm with a fixed dev user, `dev@trainhard.local` / `dev-password`,
 and publishes the admin console at http://localhost:9090/admin (`admin` / `admin`).
 The login pages use the bundled `trainhard` theme; an existing dev Keycloak
-database keeps its previous theme until `pixi run down`, removing the
-`keycloak-postgres-data` volume, and `pixi run up` (or set the login theme in
-the admin console).
+database keeps its previous theme until the realm is re-imported as described in
+[Traps](docs/README.md#traps) (or set the login theme in the admin console).
 The API sets `HttpOnly` cookies after `/api/auth/callback`. Create API keys at
 `/coach/profile` for the Python SDK (`Client(api_key=...)` or
 `TRAINHARD_API_KEY`).
