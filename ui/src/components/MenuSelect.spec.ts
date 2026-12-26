@@ -22,5 +22,7 @@ describe("MenuSelect", () => {
     await wrapper.findAll('[role="menuitem"]')[1].trigger("click");
 
     expect(wrapper.emitted("update:modelValue")?.[0]).toEqual(["6m"]);
+    expect(wrapper.get("[data-dropdown-trigger]").attributes("aria-expanded")).toBe("false");
+    expect(wrapper.find('[role="menu"]').exists()).toBe(false);
   });
 });

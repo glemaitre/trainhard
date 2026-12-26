@@ -17,7 +17,7 @@ import {
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
 import type { AthleteMap } from "../lib/api";
-import { fmtPower } from "../lib/format";
+import { fmtDurationShort, fmtPower } from "../lib/format";
 import { readThemeToken } from "../lib/theme";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import MetricHint from "./MetricHint.vue";
@@ -66,13 +66,6 @@ const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
 
 function onSelectorBarHeight(px: number) {
   selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
-}
-
-function fmtDurationShort(secs: number): string {
-  if (secs < 60) return `${Math.round(secs)}s`;
-  if (secs < 3600) return `${Math.round(secs / 60)}m`;
-  const h = secs / 3600;
-  return h >= 10 ? `${h.toFixed(0)}h` : `${h.toFixed(1)}h`;
 }
 
 function fmtResidual(value: number): string {

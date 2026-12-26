@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import {
   api,
   type AthleteDetail,
+  type AthleteDurability,
   type AthleteEditPayload,
   type AthleteFtp,
   type AthleteHrCurve,
@@ -565,6 +566,11 @@ const profileFtpData = ref<AthleteFtp | null>(null);
 const profileFtpChartData = ref<AthleteFtp | null>(null);
 const profileFtpLoading = ref(false);
 const profileFtpError = ref<string | null>(null);
+const profileDurabilityWindow = ref<TimeWindow>({ preset: "3m" });
+const profileDurability = ref<AthleteDurability | null>(null);
+const profileDurabilityLoading = ref(false);
+const profileDurabilityError = ref<string | null>(null);
+let durabilityRequest = 0;
 const thresholdsSaving = ref(false);
 const THRESHOLD_HISTORY_PAGE_SIZE = 10;
 
@@ -660,6 +666,36 @@ async function loadProfileEstimates() {
   }
 }
 
+async function loadProfileDurability() {
+  if (!athlete.value) return;
+  const request = ++durabilityRequest;
+  const params = timeWindowParams(profileDurabilityWindow.value);
+  const perKg = powerPerKg.value;
+  if (profileDurabilityWindow.value.preset === "custom" && params.start == null) {
+    profileDurability.value = null;
+    profileDurabilityLoading.value = false;
+    profileDurabilityError.value = null;
+    return;
+  }
+  profileDurabilityLoading.value = true;
+  profileDurabilityError.value = null;
+  try {
+    const data = await api.athleteDurability(athlete.value.athlete_id, {
+      ...params,
+      workUnit: perKg ? "kj_per_kg" : "kj",
+      perKg,
+    });
+    if (request !== durabilityRequest) return;
+    profileDurability.value = data;
+  } catch (e) {
+    if (request !== durabilityRequest) return;
+    profileDurability.value = null;
+    profileDurabilityError.value = (e as Error).message;
+  } finally {
+    if (request === durabilityRequest) profileDurabilityLoading.value = false;
+  }
+}
+
 function clearProfilePowerData() {
   profilePcSeries.value = profilePcSeries.value.map((item) => ({
     ...item,
@@ -675,6 +711,10 @@ function clearProfilePowerData() {
   profileFtpLoading.value = false;
   profileMapError.value = null;
   profileFtpError.value = null;
+  durabilityRequest += 1;
+  profileDurability.value = null;
+  profileDurabilityLoading.value = false;
+  profileDurabilityError.value = null;
 }
 
 watch(powerPerKg, (next) => {
@@ -687,10 +727,15 @@ watch(powerPerKg, (next) => {
   if (activeSection.value !== "profile" || !athlete.value) return;
   void loadProfilePowerCurve();
   void loadProfileEstimates();
+  void loadProfileDurability();
 });
 
 watch(profileEstimateWindow, () => {
   if (activeSection.value === "profile") loadProfileEstimates();
+});
+
+watch(profileDurabilityWindow, () => {
+  if (activeSection.value === "profile") void loadProfileDurability();
 });
 
 const profileHrEstimateWindow = ref<TimeWindow>({ preset: "3m" });
@@ -887,6 +932,7 @@ async function load() {
   error.value = null;
   athlete.value = null;
   profilePmcData.value = null;
+  clearProfilePowerData();
   syncRouteState();
   try {
     athlete.value = await api.athlete(props.athleteId);
@@ -1225,6 +1271,9 @@ watch(
       if (!profilePcSeries.value.some((item) => item.data || item.loading)) loadProfilePowerCurve();
       if (!profileHrSeries.value.some((item) => item.data || item.loading)) loadProfileHrCurve();
       if (!profileMapData.value && !profileMapLoading.value) loadProfileEstimates();
+      if (!profileDurability.value && !profileDurabilityLoading.value) {
+        void loadProfileDurability();
+      }
       if (!profilePmcData.value && !profilePmcLoading.value) loadProfilePmc();
       if (!profileHrObservedLoading.value && profileHrObserved.value == null) {
         void loadProfileHrObserved();
@@ -1556,6 +1605,10 @@ async function onSelect(key: string) {
             :power-curve-has-chart="profilePcHasChart"
             :power-curve-loading="profilePcLoading"
             :power-curve-error="profilePcError"
+            :durability-data="profileDurability"
+            :durability-window="profileDurabilityWindow"
+            :durability-loading="profileDurabilityLoading"
+            :durability-error="profileDurabilityError"
             :saving="thresholdsSaving"
             :ftp-history="ftpHistory.page"
             :map-history="mapHistory.page"
@@ -1565,6 +1618,7 @@ async function onSelect(key: string) {
             :map-history-error="mapHistory.error"
             :deleting-history-id="deletingHistoryId"
             @update:estimate-window="profileEstimateWindow = $event"
+            @update:durability-window="profileDurabilityWindow = $event"
             @update:power-curve-windows="profilePcWindows = $event"
             @history-page="
               (metric, page) => (metric === 'ftp' ? ftpHistory : mapHistory).load(page)

@@ -121,6 +121,10 @@ function mountCard(overrides: Partial<InstanceType<typeof ProfilePowerCard>["$pr
       powerCurveHasChart: true,
       powerCurveLoading: false,
       powerCurveError: null,
+      durabilityData: null,
+      durabilityWindow: { preset: "3m" },
+      durabilityLoading: false,
+      durabilityError: null,
       ...overrides,
     },
   });
@@ -239,6 +243,27 @@ describe("ProfilePowerCard", () => {
     expect(wrapper.get(".pills").text()).toContain("FTP 250 W");
     expect(wrapper.get(".pills").text()).toContain("MAP 320 W");
     expect(wrapper.getComponent(PowerUnitToggle).props("perKg")).toBe(false);
+  });
+
+  it("offers a Durability tab whose legend changes the time window", async () => {
+    const wrapper = mountCard();
+
+    expect(wrapper.findAll("[role='tab']").map((tab) => tab.text())).toEqual([
+      "Curve",
+      "Durability",
+      "Zones",
+    ]);
+
+    await wrapper.get("#power-view-durability").trigger("click");
+
+    expect(wrapper.get("#power-view-durability").attributes("aria-selected")).toBe("true");
+    expect(wrapper.findComponent(PowerCurveCompare).exists()).toBe(false);
+    await wrapper.get('#power-panel-durability button[aria-label="Durability"]').trigger("click");
+    await wrapper
+      .findAll('[role="menuitemradio"]')
+      .find((item) => item.text() === "Last 6 months")!
+      .trigger("click");
+    expect(wrapper.emitted("update:durabilityWindow")?.[0]).toEqual([{ preset: "6m" }]);
   });
 
   it("switches to the zones table without duplicate threshold summaries or resizing", async () => {
