@@ -39,6 +39,10 @@ request from blobs (unavailable blobs, unbounded latency).
 - **The bin edges and `DURATIONS_S` are a storage contract.** Changing either
   invalidates every stored histogram and requires `trainhard power-curve backfill`
   (`--force`). The same is true for HR binning.
+- **`WORK_STEP_KJ` is a storage contract.** Changing the 100 kJ work step
+  invalidates every stored `ride_power_curve_after_work` list and requires
+  recomputing that table (`trainhard db post-deploy` after clearing its backfill
+  record, or a full curve rebuild).
 - The hub computes fences over the athlete's whole history, so a partial or
   half-written ride skews the fences for every later query.
 - The denormalised `workout_id` keeps range queries to one join through

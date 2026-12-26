@@ -9,6 +9,7 @@ from trainhard.analytics import (
     compute_hr_curve,
     compute_pmc,
     compute_power_curve,
+    compute_power_curve_after_work,
     summarize_windows,
 )
 from trainhard.io import parse_activity, parse_activity_from_bytes
@@ -29,6 +30,7 @@ __all__ = [
     "compute_hr_curve",
     "compute_pmc",
     "compute_power_curve",
+    "compute_power_curve_after_work",
     "parse_activity",
     "parse_activity_from_bytes",
     "summarize_windows",

@@ -3,12 +3,14 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 import numpy as np
+import pytest
 
 from trainhard.analytics import (
     BIN_CENTERS,
     NBINS,
     aggregate_histograms,
     compute_power_curve,
+    compute_power_curve_after_work,
     enforce_monotonic_decreasing,
     outlier_fences,
     outlier_rides,
@@ -120,3 +122,54 @@ def test_percentiles_from_single_bin() -> None:
     hist[10] = 5
     p50, p90 = percentiles_from_hist(hist, (0.5, 0.9))
     assert p50 == p90 == float(BIN_CENTERS[10])
+
+
+def test_after_work_constant_power_step_lengths() -> None:
+    power = 300.0
+    total_s = 1000
+    step_kj = 100
+    durations = (1, 5, 60)
+    curve = compute_power_curve_after_work(np.full(total_s, power), durations, step_kj)
+
+    for point in curve:
+        expected = int(power * (total_s - point.duration_s) / (1000 * step_kj)) + 1
+        assert len(point.max_power_by_step) == expected
+        assert point.max_power_by_step == [power] * expected
+
+
+def test_after_work_curve_only_drops_with_work() -> None:
+    rng = np.random.default_rng(1)
+    power = rng.uniform(100.0, 600.0, size=3600)
+    curve = compute_power_curve_after_work(power, durations=(1, 60, 600), step_kj=100)
+
+    for point in curve:
+        assert point.max_power_by_step
+        for earlier, later in zip(
+            point.max_power_by_step, point.max_power_by_step[1:], strict=False
+        ):
+            assert later <= earlier
+
+
+def test_after_work_index_zero_matches_power_curve() -> None:
+    rng = np.random.default_rng(2)
+    power = rng.uniform(0.0, 500.0, size=1200)
+    durations = (1, 10, 60, 300)
+    fresh = {point.duration_s: point.max_power for point in compute_power_curve(power, durations)}
+    after_work = compute_power_curve_after_work(power, durations, step_kj=100)
+
+    assert {point.duration_s for point in after_work} == set(fresh)
+    for point in after_work:
+        assert point.max_power_by_step[0] == pytest.approx(fresh[point.duration_s])
+
+
+def test_after_work_window_must_start_after_threshold() -> None:
+    effort_before = np.concatenate([np.full(30, 500.0), np.full(200, 100.0)])
+    effort_after = np.concatenate([np.full(100, 100.0), np.full(30, 500.0)])
+    duration = 10
+
+    before = compute_power_curve_after_work(effort_before, (duration,), step_kj=20)[0]
+    after = compute_power_curve_after_work(effort_after, (duration,), step_kj=20)[0]
+
+    # 20 kJ is reached after the effort in the first ride, before it in the second.
+    assert before.max_power_by_step[1] == pytest.approx(100.0)
+    assert after.max_power_by_step[1] == pytest.approx(500.0)

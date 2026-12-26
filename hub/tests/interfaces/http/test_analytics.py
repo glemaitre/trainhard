@@ -15,6 +15,7 @@ from trainhard_hub.infrastructure.database.models import (
     Ride,
     RideHrCurve,
     RidePowerCurve,
+    RidePowerCurveAfterWork,
     Workout,
 )
 from trainhard_hub.infrastructure.database.session import get_engine, session_scope
@@ -128,6 +129,50 @@ def _seed_power_ride(
                     max_power=max_power,
                     samples_count=duration_s,
                     histogram=list(hist),
+                )
+            )
+
+
+def _seed_after_work_ride(
+    athlete_id: uuid.UUID,
+    workout_id: int,
+    day: date,
+    lists: dict[int, list[float]],
+) -> None:
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=athlete_id,
+                workout_day=day,
+                title="After work",
+                sport="Bike",
+                completed=True,
+            )
+        )
+        session.flush()
+        ride = Ride(workout_id=workout_id, sport="cycling")
+        session.add(ride)
+        session.flush()
+        hist = [0] * NBINS
+        hist[25] = 8
+        for duration_s, values in lists.items():
+            session.add(
+                RidePowerCurve(
+                    ride_id=ride.id,
+                    workout_id=workout_id,
+                    duration_s=duration_s,
+                    max_power=values[0],
+                    samples_count=duration_s,
+                    histogram=list(hist),
+                )
+            )
+            session.add(
+                RidePowerCurveAfterWork(
+                    ride_id=ride.id,
+                    workout_id=workout_id,
+                    duration_s=duration_s,
+                    max_power_by_step=values,
                 )
             )
 
@@ -273,6 +318,8 @@ def test_per_kg_normalizes_each_ride_before_curve_ftp_and_map(
             "excluded_outliers",
             "exclude_outliers",
             "points",
+            "max_work",
+            "history_max_work",
         },
         "ftp": {
             "athlete_id",
@@ -771,3 +818,347 @@ def test_pmc_planned_today_yields_to_recorded_workout(
     assert pmc.status_code == 200, pmc.text
     by_day = {p["day"]: p["tss"] for p in pmc.json()["points"]}
     assert by_day[today.isoformat()] == 60.0
+
+
+def test_power_curve_after_work_drops_power_and_rides(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    day_a = date.today() - timedelta(days=3)
+    day_b = date.today() - timedelta(days=2)
+    _seed_after_work_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 7_000_000,
+        day_a,
+        {60: [300.0, 250.0, 200.0], 300: [280.0, 240.0, 190.0]},
+    )
+    _seed_after_work_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 7_000_000,
+        day_b,
+        {60: [280.0, 260.0, 150.0], 300: [260.0, 200.0]},
+    )
+
+    url = f"/api/athletes/{athlete_id}/power-curve"
+    legacy = client.get(url, headers=headers, params={"period": "all", "exclude_outliers": "false"})
+    zero = client.get(
+        url,
+        headers=headers,
+        params={"period": "all", "exclude_outliers": "false", "after_kj": 0},
+    )
+    assert legacy.status_code == 200, legacy.text
+    assert zero.content == legacy.content
+    assert legacy.json()["max_work"] == 200.0
+    assert legacy.json()["history_max_work"] == 200.0
+
+    first = client.get(
+        url,
+        headers=headers,
+        params={"period": "all", "exclude_outliers": "false", "after_kj": 100},
+    )
+    assert first.status_code == 200, first.text
+    body = first.json()
+    assert body["max_work"] == 200.0
+    assert body["history_max_work"] == 200.0
+    points = {point["duration_s"]: point for point in body["points"]}
+    assert points[60]["max_power"] == 260.0
+    assert points[60]["ride_count"] == 2
+    assert points[300]["max_power"] == 240.0
+    assert points[300]["ride_count"] == 2
+    assert all(
+        point[key] is None for point in body["points"] for key in ("p50", "p90", "p95", "p99")
+    )
+
+    second = client.get(
+        url,
+        headers=headers,
+        params={"period": "all", "exclude_outliers": "false", "after_kj": 200},
+    )
+    assert second.status_code == 200, second.text
+    later_points = {point["duration_s"]: point for point in second.json()["points"]}
+    for duration_s, point in later_points.items():
+        assert point["max_power"] <= points[duration_s]["max_power"]
+        assert point["ride_count"] <= points[duration_s]["ride_count"]
+    assert later_points[60]["max_power"] == 200.0
+    assert later_points[300]["max_power"] == 190.0
+    assert later_points[300]["ride_count"] == 1
+
+
+def test_power_curve_after_work_drops_history_outliers_at_every_level(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    normal_peaks = ((300.0, 200.0), (310.0, 210.0), (305.0, 205.0), (315.0, 215.0))
+    spike_day = date.today() - timedelta(days=1)
+    days = [date.today() - timedelta(days=index + 2) for index in range(4)]
+    days.append(spike_day)
+    for day, peaks in zip(days[:-1], normal_peaks, strict=True):
+        _seed_after_work_ride(
+            athlete_id,
+            uuid.uuid4().int % 2_000_000_000 + 8_700_000,
+            day,
+            {60: [peaks[0], peaks[1]], 120: [peaks[0] - 10.0, peaks[1] - 10.0]},
+        )
+    _seed_after_work_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 8_700_000,
+        spike_day,
+        {60: [1000.0, 900.0], 120: [990.0, 890.0]},
+    )
+    _add_weight_events(athlete_id, tuple((day, 70.0) for day in days))
+    url = f"/api/athletes/{athlete_id}/power-curve"
+
+    fresh = client.get(
+        url,
+        headers=headers,
+        params={"period": "all", "exclude_outliers": "true"},
+    )
+    fresh_points = {point["duration_s"]: point for point in fresh.json()["points"]}
+    assert fresh_points[60]["ride_count"] == 4
+
+    for params in (
+        {"after_kj": 100},
+        {"after_kj_per_kg": 1.0},
+    ):
+        response = client.get(
+            url,
+            headers=headers,
+            params={"period": "all", "exclude_outliers": "true", **params},
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["excluded_outliers"] > 0
+        points = {point["duration_s"]: point for point in body["points"]}
+        assert points[60]["ride_count"] == fresh_points[60]["ride_count"]
+        assert points[120]["ride_count"] == fresh_points[120]["ride_count"]
+        assert points[60]["max_power"] == 215.0
+        assert points[60]["best_day"] != spike_day.isoformat()
+        assert points[120]["max_power"] == 205.0
+
+
+def test_power_curve_after_kj_per_kg_uses_each_rides_weight(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    heavy_day = date.today() - timedelta(days=4)
+    light_day = date.today() - timedelta(days=3)
+    _seed_after_work_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 8_000_000,
+        heavy_day,
+        {60: [300.0, 200.0]},
+    )
+    _seed_after_work_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 8_000_000,
+        light_day,
+        {60: [250.0, 100.0]},
+    )
+    _add_weight_events(athlete_id, ((heavy_day, 80.0), (light_day, 40.0)))
+
+    response = client.get(
+        f"/api/athletes/{athlete_id}/power-curve",
+        headers=headers,
+        params={
+            "period": "all",
+            "exclude_outliers": "false",
+            "after_kj_per_kg": 1.0,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    points = {point["duration_s"]: point for point in body["points"]}
+    # 80 kg -> step 1 (200 W), 40 kg -> step 0 (250 W).
+    assert points[60]["max_power"] == 250.0
+    assert points[60]["ride_count"] == 2
+    assert body["max_work"] == pytest.approx(100.0 / 40.0)
+
+
+def test_durability_kj_per_kg_and_per_kg_use_ride_weights(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    heavy_day = date.today() - timedelta(days=4)
+    light_day = date.today() - timedelta(days=3)
+    _seed_after_work_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 8_500_000,
+        heavy_day,
+        {60: [300.0, 200.0, 150.0, 120.0, 100.0, 90.0, 80.0]},
+    )
+    _seed_after_work_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 8_500_000,
+        light_day,
+        {60: [250.0, 210.0, 180.0, 160.0, 140.0, 130.0, 120.0]},
+    )
+    _add_weight_events(athlete_id, ((heavy_day, 80.0), (light_day, 40.0)))
+
+    response = client.get(
+        f"/api/athletes/{athlete_id}/durability",
+        headers=headers,
+        params={
+            "period": "all",
+            "work_unit": "kj_per_kg",
+            "per_kg": "true",
+            "exclude_outliers": "false",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["work_unit"] == "kj_per_kg"
+    # Longest list is 6 * 100 kJ; divided by the 40 kg ride.
+    assert body["max_work"] == pytest.approx(600.0 / 40.0)
+    assert [level["after"] for level in body["levels"]] == [0.0, 5.0, 10.0, 15.0]
+    level_zero = body["levels"][0]["points"][0]
+    assert level_zero["max_power"] == pytest.approx(250.0 / 40.0)
+    level_15 = body["levels"][3]["points"][0]
+    assert level_15["max_power"] == pytest.approx(120.0 / 40.0)
+
+
+def test_power_curve_after_work_rejects_invalid_parameters(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    url = f"/api/athletes/{athlete_id}/power-curve"
+    cases = (
+        {"after_kj": 150},
+        {"after_kj": -100},
+        {"after_kj_per_kg": -1.0},
+        {"after_kj_per_kg": float("nan")},
+        {"after_kj_per_kg": float("inf")},
+        {"after_kj_per_kg": 1e308},
+        {"after_kj": 100, "after_kj_per_kg": 1.0},
+    )
+    for params in cases:
+        response = client.get(url, headers=headers, params=params)
+        assert response.status_code == 422, (params, response.text)
+
+
+def test_per_kg_curve_uses_history_weight_outside_window(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    old_day = date.today() - timedelta(days=200)
+    recent_day = date.today() - timedelta(days=5)
+    _seed_after_work_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 7_000_000,
+        old_day,
+        {60: [200.0, 150.0, 100.0]},
+    )
+    _seed_after_work_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 7_100_000,
+        recent_day,
+        {60: [160.0, 120.0]},
+    )
+    _add_weight_events(athlete_id, ((old_day, 60.0), (recent_day, 80.0)))
+
+    response = client.get(
+        f"/api/athletes/{athlete_id}/power-curve",
+        headers=headers,
+        params={
+            "period": "3m",
+            "per_kg": "true",
+            "after_kj_per_kg": 0,
+            "exclude_outliers": "false",
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["max_work"] == pytest.approx(100.0 / 80.0)
+    # The older ride reached 200 kJ at 60 kg, beyond the 3-month window.
+    assert body["history_max_work"] == pytest.approx(200.0 / 60.0)
+
+
+def test_workout_power_curve_after_work_and_total_work(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    workout_id = uuid.uuid4().int % 2_000_000_000 + 9_000_000
+    _seed_after_work_ride(
+        athlete_id,
+        workout_id,
+        date.today() - timedelta(days=1),
+        {60: [300.0, 220.0, 180.0], 300: [280.0, 200.0]},
+    )
+    url = f"/api/workouts/{workout_id}/power-curve"
+
+    legacy = client.get(url, headers=headers)
+    assert legacy.status_code == 200, legacy.text
+    assert legacy.json()["total_work"] == 200.0
+
+    response = client.get(url, headers=headers, params={"after_kj": 100})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["total_work"] == 200.0
+    points = {point["duration_s"]: point for point in body["points"]}
+    assert points[60]["max_power"] == 220.0
+    assert points[300]["max_power"] == 200.0
+
+    invalid = client.get(url, headers=headers, params={"after_kj": 100, "after_kj_per_kg": 1.0})
+    assert invalid.status_code == 422
+
+
+def test_durability_level_zero_matches_power_curve_ftp_and_map(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    day = date.today() - timedelta(days=2)
+    step_lists = {}
+    for duration_s, start in (
+        (60, 450.0),
+        (180, 380.0),
+        (300, 340.0),
+        (600, 310.0),
+        (1200, 290.0),
+        (1800, 270.0),
+    ):
+        step_lists[duration_s] = [start - index * 5.0 for index in range(13)]
+    step_lists[3600] = [250.0]
+    workout_id = uuid.uuid4().int % 2_000_000_000 + 9_500_000
+    _seed_after_work_ride(athlete_id, workout_id, day, step_lists)
+
+    params = {"period": "all", "exclude_outliers": "false"}
+    curve = client.get(f"/api/athletes/{athlete_id}/power-curve", headers=headers, params=params)
+    ftp = client.get(f"/api/athletes/{athlete_id}/ftp", headers=headers, params=params)
+    map_resp = client.get(f"/api/athletes/{athlete_id}/map", headers=headers, params=params)
+    durability = client.get(
+        f"/api/athletes/{athlete_id}/durability", headers=headers, params=params
+    )
+    assert durability.status_code == 200, durability.text
+    body = durability.json()
+    assert body["work_unit"] == "kj"
+    assert [level["after"] for level in body["levels"]] == [0.0, 500.0, 1000.0]
+    assert body["max_work"] == 1200.0
+
+    level_zero = body["levels"][0]
+    curve_by_duration = {point["duration_s"]: point for point in curve.json()["points"]}
+    zero_by_duration = {point["duration_s"]: point for point in level_zero["points"]}
+    assert set(zero_by_duration) == set(curve_by_duration)
+    for duration_s, point in zero_by_duration.items():
+        assert point["max_power"] == curve_by_duration[duration_s]["max_power"]
+        assert point["best_day"] == curve_by_duration[duration_s]["best_day"]
+    assert level_zero["ftp"]["ftp_20min"] == ftp.json()["ftp_20min"]
+    assert level_zero["ftp"]["ftp_60min"] == ftp.json()["ftp_60min"]
+    assert level_zero["ftp"]["ftp_cp2"] == ftp.json()["ftp_cp2"]
+    assert level_zero["ftp"]["ftp_cp3"] == ftp.json()["ftp_cp3"]
+    assert level_zero["map"]["map_power"] == map_resp.json()["map_power"]
+    assert level_zero["map"]["fit_points"] == map_resp.json()["fit_points"]
+
+    # 3600 s is missing after 500 kJ, so the 60-minute FTP method is null.
+    level_500 = body["levels"][1]
+    assert all(point["duration_s"] != 3600 for point in level_500["points"])
+    assert level_500["ftp"]["ftp_60min"] is None
+    assert level_500["ftp"]["ftp_20min"] is not None
