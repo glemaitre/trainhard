@@ -115,14 +115,13 @@ describe("ForecastingWeeklySummary", () => {
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
 
-    expect(wrapper.findAll('[role="menu"] h3').map((heading) => heading.text())).toEqual([
-      "Time of interest",
+    expect(wrapper.get(".dropdown-panel").attributes("role")).toBeUndefined();
+    expect(wrapper.findAll(".dropdown-panel h3").map((heading) => heading.text())).toEqual([
+      "Date",
       "Curves",
     ]);
 
-    const fatigue = wrapper
-      .findAll('[role="menuitemcheckbox"]')
-      .find((item) => item.text().includes("Fatigue"))!;
+    const fatigue = wrapper.findAll(".option").find((item) => item.text().includes("Fatigue"))!;
     await fatigue.trigger("click");
 
     expect(wrapper.getComponent({ name: "PmcChart" }).props("series")).toEqual([
@@ -181,9 +180,9 @@ describe("ForecastingWeeklySummary", () => {
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
     await wrapper.get('input[aria-label="From"]').setValue("2026-06-01");
     await wrapper.get('input[aria-label="To"]').setValue("2026-09-30");
-    await wrapper.get("button.apply").trigger("click");
     await flushPromises();
 
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
     expect(store.get(STORAGE_KEY)).toBe('{"start":"2026-06-01","end":"2026-09-30"}');
     const loadPmc = wrapper.props("loadPmc") as ReturnType<typeof vi.fn>;
     expect(loadPmc).toHaveBeenLastCalledWith("2026-06-01", "2026-09-30");

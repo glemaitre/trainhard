@@ -12,13 +12,10 @@ function mountWithWindow(modelValue: TimeWindow = { preset: "3m" }) {
       emits: ["update:modelValue"],
       template: `
         <ChartLegendSelect title="Fitness–Fatigue" :range="{ start: 'May 24, 2026', end: 'Aug 22, 2026' }">
-          <template #default="{ close }">
-            <TimeWindowSelect
-              :model-value="modelValue"
-              @update:model-value="$emit('update:modelValue', $event)"
-              @done="close"
-            />
-          </template>
+          <TimeWindowSelect
+            :model-value="modelValue"
+            @update:model-value="$emit('update:modelValue', $event)"
+          />
         </ChartLegendSelect>
       `,
     },
@@ -26,10 +23,13 @@ function mountWithWindow(modelValue: TimeWindow = { preset: "3m" }) {
   );
 }
 
-describe("TimeWindowSelect", () => {
-  it("opens under a chart title and lists time-of-interest choices", async () => {
-    const wrapper = mountWithWindow();
+async function openPanel(wrapper: ReturnType<typeof mountWithWindow>) {
+  await wrapper.get("[data-dropdown-trigger]").trigger("click");
+}
 
+describe("TimeWindowSelect", () => {
+  it("expands the legend title into a Date section", async () => {
+    const wrapper = mountWithWindow();
     const trigger = wrapper.get("[data-dropdown-trigger]");
     expect(trigger.text()).toContain("Fitness–Fatigue");
     // Only the dates carry the brand colour; the connecting words stay tertiary.
@@ -37,49 +37,87 @@ describe("TimeWindowSelect", () => {
       "May 24, 2026",
       "Aug 22, 2026",
     ]);
-    await trigger.trigger("click");
 
-    expect(wrapper.get(".heading").text()).toBe("Time of interest");
-    const options = wrapper.findAll('[role="menuitemradio"]');
-    expect(options.map((option) => option.text())).toEqual([
-      "Last month",
-      "Last 3 months",
-      "Last 6 months",
-      "Last 12 months",
+    await openPanel(wrapper);
+
+    expect(wrapper.get(".dropdown-panel").attributes("role")).toBeUndefined();
+    expect(wrapper.get(".date-section .heading").text()).toBe("Date");
+    const presets = wrapper.findAll(".segment");
+    expect(presets.map((preset) => preset.text())).toEqual(["1 mo", "3 mo", "6 mo", "12 mo"]);
+    expect(presets.map((preset) => preset.attributes("aria-pressed"))).toEqual([
+      "false",
+      "true",
+      "false",
+      "false",
     ]);
-    // The custom window is set inline through the date fields, not a menu row.
-    expect(wrapper.findAll(".range input")).toHaveLength(2);
+    expect(wrapper.findAll(".range input").map((input) => input.attributes("aria-label"))).toEqual([
+      "From",
+      "To",
+    ]);
+    expect(wrapper.find(".apply").exists()).toBe(false);
   });
 
-  it("emits the picked preset", async () => {
+  it("emits the picked preset and keeps the panel open", async () => {
     const wrapper = mountWithWindow();
 
-    await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    await wrapper.findAll('[role="menuitemradio"]')[2].trigger("click");
+    await openPanel(wrapper);
+    await wrapper.findAll(".segment")[2].trigger("click");
+
     expect(wrapper.emitted("update:modelValue")?.[0]).toEqual([{ preset: "6m" }]);
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    expect(wrapper.findAll(".segment")[2].attributes("aria-pressed")).toBe("true");
   });
 
-  it("only emits a custom range once both dates are applied", async () => {
+  it("applies a custom range as soon as both dates are complete", async () => {
     const wrapper = mountWithWindow();
 
-    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await openPanel(wrapper);
     const [start, end] = wrapper.findAll(".range input");
+    await end.setValue("");
     await start.setValue("2026-01-01");
-    await end.setValue("2026-03-31");
     expect(wrapper.emitted("update:modelValue")).toBeUndefined();
 
-    await wrapper.get(".apply").trigger("click");
-    expect(wrapper.emitted("update:modelValue")?.[0]).toEqual([
-      { preset: "custom", start: "2026-01-01", end: "2026-03-31" },
+    await end.setValue("2026-03-31");
+    expect(wrapper.emitted("update:modelValue")).toEqual([
+      [{ preset: "custom", start: "2026-01-01", end: "2026-03-31" }],
+    ]);
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+  });
+
+  it("ignores reversed ranges, incomplete dates and a half-typed year", async () => {
+    const wrapper = mountWithWindow();
+
+    await openPanel(wrapper);
+    const [start, end] = wrapper.findAll(".range input");
+    await end.setValue("");
+    await start.setValue("2026-03-01");
+    await end.setValue("2026-02-01");
+    expect(wrapper.emitted("update:modelValue")).toBeUndefined();
+
+    await start.setValue("0202-01-01");
+    await end.setValue("2026-03-01");
+    expect(wrapper.emitted("update:modelValue")).toBeUndefined();
+
+    await start.setValue("2026-01-01");
+    expect(wrapper.emitted("update:modelValue")).toEqual([
+      [{ preset: "custom", start: "2026-01-01", end: "2026-03-01" }],
     ]);
   });
 
-  it("refuses a range that ends before it starts", async () => {
-    const wrapper = mountWithWindow({ preset: "custom", start: "2026-03-01", end: "2026-03-31" });
+  it("shows the ride count on the right of the Date heading", () => {
+    const wrapper = mount(TimeWindowSelect, {
+      props: { modelValue: { preset: "3m" }, rideCount: 1 },
+    });
+    expect(wrapper.get(".heading-row .detail").text()).toBe("1 ride");
 
-    await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    await wrapper.findAll(".range input")[1].setValue("2026-02-01");
+    const many = mount(TimeWindowSelect, {
+      props: { modelValue: { preset: "3m" }, rideCount: 18 },
+    });
+    expect(many.get(".heading-row .detail").text()).toBe("18 rides");
+  });
 
-    expect(wrapper.get(".apply").attributes("disabled")).toBeDefined();
+  it("omits the ride count when it is unknown", () => {
+    const wrapper = mount(TimeWindowSelect, { props: { modelValue: { preset: "3m" } } });
+    expect(wrapper.find(".detail").exists()).toBe(false);
   });
 });

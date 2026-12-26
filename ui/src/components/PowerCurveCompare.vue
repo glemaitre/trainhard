@@ -354,7 +354,8 @@ const options = computed<ChartOptions<"line">>(() => ({
           </template>
         </FloatingTooltip>
       </div>
-      <Line :data="chartData" :options="options" :plugins="chartPlugins" />
+      <slot v-if="$slots.placeholder" name="placeholder" />
+      <Line v-else :data="chartData" :options="options" :plugins="chartPlugins" />
     </div>
   </div>
 </template>

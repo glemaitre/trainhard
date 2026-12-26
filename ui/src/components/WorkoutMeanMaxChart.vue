@@ -16,7 +16,7 @@ const props = withDefaults(
     unit?: "W" | "W/kg" | "bpm" | "rpm";
     perKg?: boolean;
     weightKg?: number | null;
-    ride: RidePowerCurve;
+    ride?: RidePowerCurve | null;
     rideRange: { start: string; end: string };
     rideAfterWork?: number;
     rideTotalWork?: number | null;
@@ -32,11 +32,15 @@ const props = withDefaults(
       maxWork?: number | null;
     }[];
     allowComparisons?: boolean;
+    /** Shown inside the chart frame while there is no curve to draw. */
+    placeholder?: string | null;
+    placeholderError?: boolean;
   }>(),
   {
     unit: "W",
     perKg: false,
     weightKg: null,
+    ride: null,
     rideAfterWork: 0,
     rideTotalWork: null,
     rideEffortDisabled: false,
@@ -57,15 +61,18 @@ const chartUnit = computed(() =>
 
 const effortEnabled = computed(() => props.effortMaxWork !== undefined);
 
-const fixedMaxWork = computed(() => props.rideTotalWork ?? props.ride.total_work ?? null);
+const fixedMaxWork = computed(() => props.rideTotalWork ?? props.ride?.total_work ?? null);
 
-const chartRide = computed(() => ({
-  ...props.ride,
-  points: props.ride.points.map((point) => ({
-    ...point,
-    max_power: scalePower(point.max_power, props.perKg ?? false, props.weightKg),
-  })),
-}));
+const chartRide = computed(() => {
+  if (!props.ride) return null;
+  return {
+    ...props.ride,
+    points: props.ride.points.map((point) => ({
+      ...point,
+      max_power: scalePower(point.max_power, props.perKg ?? false, props.weightKg),
+    })),
+  };
+});
 
 const windowsModel = computed({
   get: () => props.windows,
@@ -81,6 +88,7 @@ const legendSeries = computed(() => {
   return [
     {
       color: cssVar(RIDE_COLOR),
+      label: "This ride",
       range: props.rideRange,
       ...(rideChip ? { chip: rideChip } : {}),
     },
@@ -127,7 +135,7 @@ const rideCounts = computed(() =>
     :unit="chartUnit"
   >
     <template #selectors>
-      <ChartLegendSelect :title="title" :series="legendSeries" scrollable>
+      <ChartLegendSelect :title="title" :series="legendSeries">
         <template #default>
           <PowerCurveWindows
             v-model="windowsModel"
@@ -152,5 +160,25 @@ const rideCounts = computed(() =>
         </template>
       </ChartLegendSelect>
     </template>
+    <template v-if="placeholder" #placeholder>
+      <p class="placeholder" :class="{ error: placeholderError }">{{ placeholder }}</p>
+    </template>
   </PowerCurveCompare>
 </template>
+
+<style scoped>
+.placeholder {
+  position: absolute;
+  right: var(--numbers-16);
+  bottom: var(--numbers-24);
+  left: var(--numbers-16);
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-supporting);
+  text-align: center;
+}
+
+.placeholder.error {
+  color: var(--content-negative);
+}
+</style>

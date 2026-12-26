@@ -111,7 +111,7 @@ describe("ComponentsView", () => {
     expect(
       (wrapper.get('[aria-label="Empty duration minutes"]').element as HTMLInputElement).value
     ).toBe("");
-    expect(wrapper.text()).toContain("Time of interest");
+    expect(wrapper.text()).toContain("Date");
     expect(wrapper.find('input[type="date"]').exists()).toBe(true);
   });
 

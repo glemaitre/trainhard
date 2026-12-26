@@ -6,11 +6,17 @@ const props = withDefaults(
     align?: "left" | "right";
     maxVisibleItems?: number;
     scrollable?: boolean;
+    /** Open over the anchor's own box instead of hanging below it. */
+    inPlace?: boolean;
+    /** Menu semantics for action menus; a disclosure panel drops them. */
+    menu?: boolean;
   }>(),
   {
     align: "left",
     maxVisibleItems: 5,
     scrollable: true,
+    inPlace: false,
+    menu: true,
   }
 );
 
@@ -36,12 +42,12 @@ const triggerAttrs = computed(() => ({
   id: triggerId,
   "aria-controls": menuId,
   "aria-expanded": open.value,
-  "aria-haspopup": "menu" as const,
+  ...(props.menu ? { "aria-haspopup": "menu" as const } : {}),
   "data-dropdown-trigger": "",
 }));
 
 const bodyStyle = computed(() =>
-  props.scrollable
+  props.scrollable && !props.inPlace
     ? {
         maxHeight: `${props.maxVisibleItems * 2.75}rem`,
       }
@@ -80,7 +86,19 @@ function positionPanel() {
   // Fixed panels are laid out against the viewport, which excludes a classic
   // page scrollbar; `innerWidth` covers environments without a layout box.
   const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
-  const top = anchorRect.bottom + gap;
+  let top = props.inPlace ? anchorRect.top : anchorRect.bottom + gap;
+  if (props.inPlace) {
+    // Open at the legend, but keep the panel usable when the legend sits near
+    // the bottom of the viewport: lift it just enough to fit.
+    const body = panel.value.querySelector<HTMLElement>(".dropdown-body");
+    const natural =
+      panel.value.offsetHeight - (body?.clientHeight ?? 0) + (body?.scrollHeight ?? 0);
+    const maxTop =
+      window.innerHeight -
+      viewportPadding -
+      Math.min(natural, window.innerHeight - viewportPadding * 2);
+    top = Math.max(viewportPadding, Math.min(top, maxTop));
+  }
   const availableHeight = Math.max(0, window.innerHeight - top - viewportPadding);
 
   const panelWidth = panel.value.offsetWidth;
@@ -159,12 +177,12 @@ defineExpose({ close, open });
         ref="panel"
         :id="menuId"
         class="dropdown-panel"
-        :class="`align-${align}`"
+        :class="[`align-${align}`, { 'in-place': inPlace }]"
         :style="panelStyle"
-        role="menu"
+        :role="menu ? 'menu' : undefined"
         :aria-labelledby="triggerId"
       >
-        <slot name="header" :close="close" />
+        <slot name="header" :close="close" :panel-id="menuId" />
         <div class="dropdown-body" :class="{ scrollable }" :style="bodyStyle">
           <slot :close="close" />
         </div>
@@ -229,6 +247,16 @@ defineExpose({ close, open });
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+}
+
+.dropdown-panel.in-place {
+  overflow: hidden;
+}
+
+.dropdown-panel.in-place .dropdown-body {
+  min-height: 0;
+  max-height: none;
+  flex: 1 1 auto;
 }
 
 .dropdown-enter-active,

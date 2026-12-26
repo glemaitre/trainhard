@@ -8,19 +8,17 @@ import {
 } from "../lib/powerCurveWindows";
 import {
   afterWorkToLevel,
-  effortCaption,
+  effortChip,
   effortLevels,
   formatWork,
   levelToAfterWork,
 } from "../lib/effort";
 import type { ThemeToken } from "../lib/theme";
-import {
-  TIME_WINDOW_PRESET_LABELS,
-  timeWindowRangeLabels,
-  type TimeWindow,
-} from "../lib/timeWindow";
+import { timeWindowRangeLabels, type TimeWindow } from "../lib/timeWindow";
 import EffortSlider from "./EffortSlider.vue";
 import TimeWindowSelect from "./TimeWindowSelect.vue";
+
+const FIXED_ID = "fixed";
 
 const windows = defineModel<PowerCurveWindow[]>({ required: true });
 
@@ -62,9 +60,11 @@ const emit = defineEmits<{
   "update:fixedAfterWork": [number];
 }>();
 
-const expandedId = ref<string | null>(null);
-
 const showEffort = computed(() => effortMaxWork !== undefined);
+
+const expandedId = ref<string | null>(
+  showEffort.value && fixedCurve ? FIXED_ID : (windows.value[0]?.id ?? null)
+);
 
 const levels = computed(() => effortLevels(effortMaxWork, perKg));
 
@@ -73,14 +73,14 @@ const canAdd = computed(
 );
 
 const rows = computed(() =>
-  windows.value.map((item, index) => {
+  windows.value.map((item) => {
     const labels = timeWindowRangeLabels(item.window);
+    const level = afterWorkToLevel(item.afterWork, perKg, weightKg);
     return {
       ...item,
-      name: `Curve ${index + 1}`,
       labels,
-      dateChoice: `${TIME_WINDOW_PRESET_LABELS[item.window.preset]} · ${labels.start} – ${labels.end}`,
-      level: afterWorkToLevel(item.afterWork, perKg, weightKg),
+      level,
+      chip: level > 0 ? effortChip(level, perKg) : "",
       maxWork: maxWorks?.[item.id] ?? effortMaxWork ?? null,
     };
   })
@@ -88,15 +88,23 @@ const rows = computed(() =>
 
 const fixedLevel = computed(() => afterWorkToLevel(fixedAfterWork, perKg, weightKg));
 
+const fixedChip = computed(() =>
+  showEffort.value && !fixedEffortDisabled && fixedLevel.value > 0
+    ? effortChip(fixedLevel.value, perKg)
+    : ""
+);
+
 const fixedDate = computed(() => {
   if (!fixedCurve) return "";
   const { start, end } = fixedCurve.range;
   return start === end ? start : `${start} – ${end}`;
 });
 
-function rideCountLabel(count: number): string {
-  return `${count} ${count === 1 ? "ride" : "rides"}`;
-}
+const effortNote = computed(() => `work done before, ${perKg ? "kJ/kg" : "kJ"}`);
+
+const fixedEffortNote = computed(() =>
+  fixedMaxWork == null ? effortNote.value : `Ride reached ${formatWork(fixedMaxWork, perKg)}`
+);
 
 function remove(id: string) {
   if (!fixedCurve && windows.value.length <= 1) return;
@@ -133,61 +141,92 @@ function add() {
   expandedId.value = next[next.length - 1]?.id ?? null;
 }
 
-function toggleDate(id: string) {
+function toggle(id: string) {
   expandedId.value = expandedId.value === id ? null : id;
 }
 </script>
 
 <template>
-  <section class="section">
-    <h3 class="heading">Curves</h3>
+  <section class="curves">
     <div v-if="fixedCurve" class="curve fixed">
-      <div class="header">
-        <span
-          class="swatch"
-          :style="{ background: `var(${fixedCurve.color})` }"
-          aria-hidden="true"
-        />
-        <span class="name fixed-label">{{ fixedCurve.label }}</span>
-        <span v-if="fixedMaxWork != null" class="work">{{ formatWork(fixedMaxWork, perKg) }}</span>
-        <span v-if="showEffort" class="effort-meta">
-          <span class="effort-label">Effort</span>
-          <span class="effort-caption" :style="{ color: `var(${fixedCurve.color})` }">
-            {{ effortCaption(fixedLevel, perKg) }}
-          </span>
+      <div class="curve-row" :class="{ open: expandedId === FIXED_ID }">
+        <button
+          v-if="showEffort"
+          type="button"
+          class="curve-title"
+          :aria-expanded="expandedId === FIXED_ID"
+          @click="toggle(FIXED_ID)"
+        >
+          <span
+            class="swatch"
+            :style="{ background: `var(${fixedCurve.color})` }"
+            aria-hidden="true"
+          />
+          <span class="name">{{ fixedCurve.label }}</span>
+          <span class="date">{{ fixedDate }}</span>
+          <span v-if="fixedChip" class="chip">{{ fixedChip }}</span>
+          <i
+            class="fa-solid"
+            :class="expandedId === FIXED_ID ? 'fa-chevron-up' : 'fa-chevron-down'"
+            aria-hidden="true"
+          />
+        </button>
+        <span v-else class="curve-title static">
+          <span
+            class="swatch"
+            :style="{ background: `var(${fixedCurve.color})` }"
+            aria-hidden="true"
+          />
+          <span class="name">{{ fixedCurve.label }}</span>
+          <span class="date">{{ fixedDate }}</span>
         </span>
       </div>
-      <div class="date-line static">
-        <span class="sub-label">Date</span>
-        <span class="date-choice">{{ fixedDate }}</span>
+      <div v-if="showEffort && expandedId === FIXED_ID" class="editor">
+        <section class="section">
+          <div class="section-heading">
+            <h3 class="section-title">Effort</h3>
+            <span class="section-note">{{ fixedEffortNote }}</span>
+          </div>
+          <EffortSlider
+            :model-value="fixedLevel"
+            :levels="levels"
+            :max-value="fixedMaxWork"
+            :per-kg="perKg"
+            :color="`var(${fixedCurve.color})`"
+            :disabled="fixedEffortDisabled"
+            :hint="fixedEffortHint"
+            :show-header="false"
+            @update:model-value="setFixedAfterWork"
+          />
+        </section>
       </div>
-      <EffortSlider
-        v-if="showEffort"
-        class="effort"
-        :model-value="fixedLevel"
-        :levels="levels"
-        :max-value="fixedMaxWork"
-        :per-kg="perKg"
-        :color="`var(${fixedCurve.color})`"
-        :disabled="fixedEffortDisabled"
-        :hint="fixedEffortHint"
-        :show-header="false"
-        @update:model-value="setFixedAfterWork"
-      />
     </div>
     <div v-for="item in rows" :key="item.id" class="curve">
-      <div class="header">
-        <span class="swatch" :style="{ background: `var(${item.color})` }" aria-hidden="true" />
-        <span class="name">{{ item.name }}</span>
-        <span v-if="rideCounts?.[item.id] != null" class="count">
-          {{ rideCountLabel(rideCounts[item.id]) }}
-        </span>
-        <span v-if="showEffort" class="effort-meta">
-          <span class="effort-label">Effort</span>
-          <span class="effort-caption" :style="{ color: `var(${item.color})` }">
-            {{ effortCaption(item.level, perKg) }}
+      <div class="curve-row" :class="{ open: expandedId === item.id }">
+        <button
+          type="button"
+          class="curve-title"
+          :aria-expanded="expandedId === item.id"
+          @click="toggle(item.id)"
+        >
+          <span class="swatch" :style="{ background: `var(${item.color})` }" aria-hidden="true" />
+          <span class="range">
+            <span>from</span>
+            <span class="date" :style="{ color: `var(${item.color})` }">
+              {{ item.labels.start }}
+            </span>
+            <span>to</span>
+            <span class="date" :style="{ color: `var(${item.color})` }">
+              {{ item.labels.end }}
+            </span>
           </span>
-        </span>
+          <span v-if="item.chip" class="chip">{{ item.chip }}</span>
+          <i
+            class="fa-solid"
+            :class="expandedId === item.id ? 'fa-chevron-up' : 'fa-chevron-down'"
+            aria-hidden="true"
+          />
+        </button>
         <button
           type="button"
           class="remove"
@@ -198,76 +237,89 @@ function toggleDate(id: string) {
           <i class="fa-solid fa-xmark" aria-hidden="true" />
         </button>
       </div>
-      <button
-        type="button"
-        class="date-line"
-        :aria-expanded="expandedId === item.id"
-        @click="toggleDate(item.id)"
-      >
-        <span class="sub-label">Date</span>
-        <span class="date-choice">{{ item.dateChoice }}</span>
-        <i
-          class="fa-solid"
-          :class="expandedId === item.id ? 'fa-chevron-up' : 'fa-chevron-down'"
-          aria-hidden="true"
+      <div v-if="expandedId === item.id" class="editor">
+        <TimeWindowSelect
+          :model-value="item.window"
+          :ride-count="rideCounts?.[item.id] ?? null"
+          @update:model-value="setWindow(item.id, $event)"
         />
-      </button>
-      <TimeWindowSelect
-        v-if="expandedId === item.id"
-        class="editor"
-        hide-heading
-        :model-value="item.window"
-        @update:model-value="setWindow(item.id, $event)"
-        @done="expandedId = null"
-      />
-      <EffortSlider
-        v-if="showEffort"
-        class="effort"
-        :model-value="item.level"
-        :levels="levels"
-        :max-value="item.maxWork"
-        :per-kg="perKg"
-        :color="`var(${item.color})`"
-        :show-header="false"
-        @update:model-value="setAfterWork(item.id, $event)"
-      />
+        <section v-if="showEffort" class="section">
+          <div class="section-heading">
+            <h3 class="section-title">Effort</h3>
+            <span class="section-note">{{ effortNote }}</span>
+          </div>
+          <EffortSlider
+            :model-value="item.level"
+            :levels="levels"
+            :max-value="item.maxWork"
+            :per-kg="perKg"
+            :color="`var(${item.color})`"
+            :show-header="false"
+            @update:model-value="setAfterWork(item.id, $event)"
+          />
+        </section>
+      </div>
     </div>
     <button v-if="canAdd" type="button" class="add" @click="add">+ Add curve</button>
   </section>
 </template>
 
 <style scoped>
-.section {
+.curves {
   display: flex;
-  min-width: 16rem;
+  min-width: 0;
   flex-direction: column;
-  padding-bottom: var(--numbers-6);
-}
-
-.heading {
-  padding: var(--numbers-10) var(--numbers-12) var(--numbers-6);
-  margin: 0;
-  color: var(--content-primary);
-  font-size: var(--text-size-body);
-  font-weight: var(--font-weight-semibold);
-}
-
-.curve {
-  display: flex;
-  flex-direction: column;
-  padding: var(--numbers-6) var(--numbers-10) var(--numbers-8) var(--numbers-12);
-  gap: var(--numbers-4);
 }
 
 .curve + .curve {
   border-top: var(--stroke-width-md) solid var(--border-primary);
 }
 
-.header {
+.curve-row {
   display: flex;
-  min-height: var(--numbers-24);
+  min-height: var(--numbers-32);
   align-items: center;
+  padding: 0 var(--numbers-8) 0 var(--numbers-12);
+  gap: var(--numbers-4);
+}
+
+.curve-row.open {
+  background: var(--background-secondary);
+}
+
+.curve.fixed .curve-row {
+  padding-right: var(--numbers-12);
+}
+
+.curve-title {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  padding: var(--numbers-6) 0;
+  border: 0;
+  background: transparent;
+  color: var(--content-secondary);
+  cursor: pointer;
+  font: inherit;
   gap: var(--numbers-6);
+  text-align: left;
+}
+
+.curve-title.static {
+  cursor: default;
+}
+
+.curve-title i {
+  flex-shrink: 0;
+  color: var(--content-muted);
+  font-size: var(--text-size-tiny);
+}
+
+.curve-title:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: var(--stroke-width-lg) solid var(--border-focus);
+  outline-offset: calc(var(--numbers-1) * -1);
 }
 
 .swatch {
@@ -275,57 +327,43 @@ function toggleDate(id: string) {
   width: var(--numbers-14);
   height: var(--numbers-1);
   flex-shrink: 0;
+  background: var(--content-muted);
 }
 
 .name {
-  color: var(--content-secondary);
-  font-size: var(--text-size-supporting);
-  font-weight: var(--font-weight-semibold);
-}
-
-.fixed-label {
   color: var(--content-primary);
-}
-
-.count,
-.work {
-  color: var(--content-muted);
-  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
-.work {
-  margin-left: auto;
-  color: var(--content-secondary);
-  font-weight: var(--font-weight-semibold);
-}
-
-.effort-meta {
+.range {
   display: inline-flex;
+  min-width: 0;
+  flex-wrap: wrap;
   align-items: baseline;
+  font-size: var(--text-size-caption);
   gap: var(--numbers-4);
+}
+
+.date {
+  font-weight: var(--font-weight-semibold);
   white-space: nowrap;
 }
 
-.effort-label {
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-overline);
-  text-transform: uppercase;
+.curve-title:not(.static):hover .date,
+.curve-title:not(.static):hover i {
+  color: var(--color-brand);
 }
 
-.effort-caption {
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-semibold);
-}
-
-.curve.fixed .effort-meta {
-  margin-left: auto;
-}
-
-.curve.fixed .work + .effort-meta {
-  margin-left: var(--numbers-6);
+.chip {
+  padding: 0 var(--numbers-4);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--background-tertiary);
+  color: var(--content-secondary);
+  font-size: var(--text-size-tiny);
+  line-height: var(--line-height-snug);
+  white-space: nowrap;
 }
 
 .remove {
@@ -337,7 +375,6 @@ function toggleDate(id: string) {
   justify-content: center;
   padding: 0;
   border: 0;
-  margin-left: auto;
   background: transparent;
   color: var(--content-muted);
   cursor: pointer;
@@ -348,72 +385,50 @@ function toggleDate(id: string) {
   cursor: not-allowed;
 }
 
-.date-line {
-  display: flex;
-  width: 100%;
-  min-width: 0;
-  align-items: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--content-secondary);
-  cursor: pointer;
-  font: inherit;
-  gap: var(--numbers-4);
-  text-align: left;
-}
-
-.date-line.static {
-  cursor: default;
-}
-
-.date-line i {
-  flex-shrink: 0;
-  color: var(--content-muted);
-  font-size: var(--text-size-tiny);
-}
-
-.sub-label {
-  flex-shrink: 0;
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-overline);
-  text-transform: uppercase;
-}
-
-.date-choice {
-  overflow: hidden;
-  min-width: 0;
-  color: var(--content-secondary);
-  font-size: var(--text-size-caption);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.date-line:not(.static):hover .date-choice,
-.date-line:not(.static):hover i,
-.date-line:focus-visible {
-  color: var(--color-brand);
-}
-
-.date-line:focus-visible {
+.remove:focus-visible {
   border-radius: var(--radius-sm);
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: var(--numbers-1);
-}
-
-.editor {
-  min-width: 0;
-  padding: 0;
-}
-
-.effort {
-  margin-top: var(--numbers-4);
+  outline-offset: calc(var(--numbers-1) * -1);
 }
 
 .remove:hover:not(:disabled) {
   color: var(--color-brand);
+}
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  background: var(--background-secondary);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  padding: var(--numbers-10) var(--numbers-12) var(--numbers-12);
+  gap: var(--numbers-6);
+}
+
+.editor > .section:not(:first-child) {
+  border-top: var(--stroke-width-md) dashed var(--border-secondary);
+}
+
+.section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--numbers-8);
+}
+
+.section-title {
+  margin: 0;
+  color: var(--content-primary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+}
+
+.section-note {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
 }
 
 .add {
@@ -421,13 +436,11 @@ function toggleDate(id: string) {
   width: 100%;
   min-height: var(--numbers-36);
   align-items: center;
-  padding: var(--numbers-9) var(--numbers-16) var(--numbers-9) var(--numbers-12);
+  padding: var(--numbers-9) var(--numbers-12);
+  border: 0;
   border-top: var(--stroke-width-md) solid var(--border-primary);
-  border-right: 0;
-  border-bottom: 0;
-  border-left: 0;
   background: transparent;
-  color: var(--content-secondary);
+  color: var(--color-brand);
   cursor: pointer;
   font: inherit;
   text-align: left;
@@ -435,6 +448,11 @@ function toggleDate(id: string) {
 
 .add:hover {
   background: var(--background-hover);
-  color: var(--color-brand);
+}
+
+.add:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: var(--stroke-width-lg) solid var(--border-focus);
+  outline-offset: calc(var(--numbers-1) * -1);
 }
 </style>

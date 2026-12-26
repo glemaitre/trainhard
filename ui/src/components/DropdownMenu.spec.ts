@@ -118,4 +118,32 @@ describe("DropdownMenu", () => {
     expect(onOpen).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledOnce();
   });
+
+  it("opens over its anchor without menu semantics when in place", async () => {
+    const wrapper = mount(DropdownMenu, {
+      attachTo: document.body,
+      props: { align: "right", inPlace: true, menu: false },
+      slots: {
+        trigger: ({ toggle, triggerAttrs }) =>
+          h("button", { ...triggerAttrs, type: "button", onClick: toggle }, "Legend"),
+        default: () => h("p", { class: "panel-body" }, "Settings"),
+      },
+    });
+    vi.spyOn(
+      wrapper.get("[data-dropdown-trigger]").element,
+      "getBoundingClientRect"
+    ).mockReturnValue({ ...triggerRect, top: 40 });
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await nextTick();
+
+    const panel = wrapper.get(".dropdown-panel");
+    expect(panel.classes()).toContain("in-place");
+    expect(panel.attributes("role")).toBeUndefined();
+    expect(panel.attributes("style")).toContain("top: 40px");
+    expect(wrapper.get("[data-dropdown-trigger]").attributes("aria-haspopup")).toBeUndefined();
+    // The 14rem scroll cap belongs to hanging menus, not the in-place panel.
+    expect(wrapper.get(".dropdown-body").attributes("style")).toBeUndefined();
+    wrapper.unmount();
+  });
 });

@@ -375,6 +375,19 @@ function rideCurveRange(range: TrackRange): { start: string; end: string } {
 const powerRideCurveRange = computed(() => rideCurveRange(powerRange.value));
 const heartRateRideCurveRange = computed(() => rideCurveRange(heartRateRange.value));
 
+const powerCurvePlaceholder = computed<string | null>(() => {
+  if (!powerRange.value && (pcLoading.value || tt.loading.value)) {
+    return powerRideCurve.value ? null : "Loading power curves…";
+  }
+  if (powerRideCurve.value) return null;
+  if (!powerRange.value && pcError.value) return pcError.value;
+  return "No power samples for a mean-max curve.";
+});
+
+const powerCurvePlaceholderError = computed(
+  () => !powerRange.value && Boolean(pcError.value) && !powerRideCurve.value
+);
+
 const rideTotalWorkCurrent = computed(() => {
   const kj = rideTotalWorkKj.value;
   if (kj == null) return null;
@@ -430,7 +443,8 @@ function comparisonWindowsModel(target: Ref<ComparisonSeries[]>, loadSeries: (id
             windowIdentity(item.window, item.afterWork);
         return {
           ...item,
-          data: unchanged ? existing.data : null,
+          // Keep the previous curve on screen until the new one arrives.
+          data: existing?.data ?? null,
           loading: unchanged ? existing.loading : false,
           error: unchanged ? existing.error : null,
         };
@@ -707,7 +721,7 @@ async function loadComparisonSeries(
   const identity = windowIdentity(series.window, series.afterWork);
   const params = paramsFor(series);
   if (series.window.preset === "custom" && params.start == null) {
-    target.value[index] = { ...series, data: null, loading: false, error: null };
+    target.value[index] = { ...series, loading: false, error: null };
     return;
   }
   target.value[index] = { ...series, loading: true, error: null };
@@ -739,7 +753,6 @@ async function loadComparisonSeries(
     if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
     target.value[current] = {
       ...currentItem,
-      data: null,
       loading: false,
       error: (e as Error).message,
     };
@@ -1139,7 +1152,6 @@ watch(ridePowerPerKg, (next) => {
   powerComparisonSeries.value = powerComparisonSeries.value.map((item) => ({
     ...item,
     afterWork: snapAfterWork(item.afterWork, next, weightKg),
-    data: null,
     loading: false,
     error: null,
   }));
@@ -1412,12 +1424,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             />
           </div>
           <div v-else id="power-panel-meanmax" role="tabpanel" aria-labelledby="power-view-meanmax">
-            <p v-if="!powerRange && (pcLoading || tt.loading.value)" class="empty">
-              Loading power curves…
-            </p>
-            <p v-else-if="!powerRange && pcError" class="empty error">{{ pcError }}</p>
             <ResizablePlot
-              v-else-if="powerRideCurve"
               storage-key="workout-power-mean-max"
               label="Resize mean max power height"
             >
@@ -1434,12 +1441,16 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 ride-effort-hint="Clear the selected range to set an effort level"
                 :windows="powerComparisonWindows"
                 :series="powerChartComparisonSeries"
+                :placeholder="powerCurvePlaceholder"
+                :placeholder-error="powerCurvePlaceholderError"
                 allow-comparisons
                 @update:windows="powerComparisonWindows = $event"
                 @update:ride-after-work="onRideAfterWork"
               />
             </ResizablePlot>
-            <p v-else class="empty text-muted">No power samples for a mean-max curve.</p>
+            <p v-if="!powerCurvePlaceholder && !powerRange && pcError" class="empty error">
+              {{ pcError }}
+            </p>
           </div>
 
           <template #expandableContent>
@@ -1564,7 +1575,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             />
           </template>
           <ResizablePlot
-            v-else-if="rideHrCurve"
+            v-else
             storage-key="workout-heart-rate-mean-max"
             label="Resize mean max heart-rate height"
           >
@@ -1575,11 +1586,11 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               :ride-range="heartRateRideCurveRange"
               :windows="hrComparisonWindows"
               :series="hrChartComparisonSeries"
+              :placeholder="rideHrCurve ? null : 'No heart-rate samples for a mean-max curve.'"
               allow-comparisons
               @update:windows="hrComparisonWindows = $event"
             />
           </ResizablePlot>
-          <p v-else class="empty text-muted">No heart-rate samples for a mean-max curve.</p>
 
           <template #expandableContent>
             <section id="block-heart-rate-analysis" class="overview-section">

@@ -85,9 +85,7 @@ const hasNights = computed(() => props.days.length > 0);
   <ExpandableCard title="Recovery" icon="fa-solid fa-moon">
     <template #actions>
       <ChartLegendSelect title="Averages" :range="timeWindowRangeLabels(window)">
-        <template #default="{ close }">
-          <TimeWindowSelect v-model="windowModel" @done="close" />
-        </template>
+        <TimeWindowSelect v-model="windowModel" />
       </ChartLegendSelect>
     </template>
     <p v-if="loading" class="state-line">Loading recovery nights…</p>

@@ -1,27 +1,30 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import {
-  TIME_WINDOW_PRESET_LABELS,
+  isIsoDay,
   TIME_WINDOW_ROLLING_PRESETS,
   timeWindowBounds,
   type TimeWindow,
   type TimeWindowPreset,
 } from "../lib/timeWindow";
 
-const { hideHeading = false } = defineProps<{
-  /** Drop the section heading when nested under a parent Windows row. */
-  hideHeading?: boolean;
+const { rideCount = null } = defineProps<{
+  /** Ride count shown on the right of the Date heading, when known. */
+  rideCount?: number | null;
 }>();
 
 const timeWindow = defineModel<TimeWindow>({ required: true });
 
-const emit = defineEmits<{
-  done: [];
-}>();
+const PRESET_LABELS: Record<Exclude<TimeWindowPreset, "custom">, string> = {
+  "1m": "1 mo",
+  "3m": "3 mo",
+  "6m": "6 mo",
+  "1y": "12 mo",
+};
 
 const options = TIME_WINDOW_ROLLING_PRESETS.map((preset) => ({
   value: preset,
-  label: TIME_WINDOW_PRESET_LABELS[preset],
+  label: PRESET_LABELS[preset],
 }));
 
 const mode = ref<TimeWindowPreset>(timeWindow.value.preset);
@@ -37,8 +40,13 @@ watch(timeWindow, (value) => {
 });
 
 const rangeValid = computed(
-  () => draftStart.value !== "" && draftEnd.value !== "" && draftStart.value <= draftEnd.value
+  () => isIsoDay(draftStart.value) && isIsoDay(draftEnd.value) && draftStart.value <= draftEnd.value
 );
+
+const rideCountLabel = computed(() => {
+  if (rideCount == null) return "";
+  return `${rideCount} ${rideCount === 1 ? "ride" : "rides"}`;
+});
 
 function onSelect(preset: Exclude<TimeWindowPreset, "custom">) {
   mode.value = preset;
@@ -46,95 +54,141 @@ function onSelect(preset: Exclude<TimeWindowPreset, "custom">) {
   const next = timeWindowBounds({ preset });
   draftStart.value = next.start;
   draftEnd.value = next.end;
-  emit("done");
 }
 
 function applyRange() {
   if (!rangeValid.value) return;
+  const next: TimeWindow = { preset: "custom", start: draftStart.value, end: draftEnd.value };
   mode.value = "custom";
-  timeWindow.value = { preset: "custom", start: draftStart.value, end: draftEnd.value };
-  emit("done");
+  if (
+    timeWindow.value.preset === "custom" &&
+    timeWindow.value.start === next.start &&
+    timeWindow.value.end === next.end
+  ) {
+    return;
+  }
+  timeWindow.value = next;
 }
 </script>
 
 <template>
-  <section class="section" :class="{ nested: hideHeading }">
-    <h3 v-if="!hideHeading" class="heading">Time of interest</h3>
-    <button
-      v-for="option in options"
-      :key="option.value"
-      type="button"
-      class="option"
-      :class="{ selected: option.value === mode }"
-      role="menuitemradio"
-      :aria-checked="option.value === mode"
-      @click="onSelect(option.value)"
-    >
-      {{ option.label }}
-    </button>
+  <section class="date-section">
+    <div class="heading-row">
+      <h3 class="heading">Date</h3>
+      <span v-if="rideCount != null" class="detail">{{ rideCountLabel }}</span>
+    </div>
+    <div class="segments" role="group" aria-label="Date preset">
+      <button
+        v-for="option in options"
+        :key="option.value"
+        type="button"
+        class="segment"
+        :class="{ selected: option.value === mode }"
+        :aria-pressed="option.value === mode"
+        @click="onSelect(option.value)"
+      >
+        {{ option.label }}
+      </button>
+    </div>
     <div class="range" :class="{ selected: mode === 'custom' }">
       <span>From</span>
-      <input v-model="draftStart" type="date" :max="draftEnd" aria-label="From" />
+      <input
+        v-model="draftStart"
+        type="date"
+        :max="draftEnd || undefined"
+        aria-label="From"
+        @change="applyRange"
+      />
       <span>to</span>
-      <input v-model="draftEnd" type="date" :min="draftStart" aria-label="To" />
-      <button type="button" class="apply" :disabled="!rangeValid" @click="applyRange">Apply</button>
+      <input
+        v-model="draftEnd"
+        type="date"
+        :min="draftStart || undefined"
+        aria-label="To"
+        @change="applyRange"
+      />
     </div>
   </section>
 </template>
 
 <style scoped>
-.section {
+.date-section {
   display: flex;
-  min-width: 14rem;
   flex-direction: column;
-  padding-bottom: var(--numbers-6);
+  padding: var(--numbers-10) var(--numbers-12) var(--numbers-12);
+  gap: var(--numbers-8);
+}
+
+.heading-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--numbers-8);
 }
 
 .heading {
-  padding: var(--numbers-10) var(--numbers-12) var(--numbers-6);
   margin: 0;
   color: var(--content-primary);
-  font-size: var(--text-size-body);
+  font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);
 }
 
-/* Indented under the heading, so the rows read as belonging to the section. */
-.option {
-  display: flex;
-  width: 100%;
-  min-height: var(--numbers-36);
-  align-items: center;
-  padding: var(--numbers-6) var(--numbers-16) var(--numbers-6) var(--numbers-26);
+.detail {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+}
+
+.segments {
+  display: grid;
+  overflow: hidden;
+  border: var(--stroke-width-md) solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--background-card);
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.segment {
+  min-height: var(--numbers-28);
+  padding: var(--numbers-4) 0;
   border: 0;
+  border-left: var(--stroke-width-md) solid var(--border-primary);
   background: transparent;
   color: var(--content-secondary);
   cursor: pointer;
   font: inherit;
-  text-align: left;
-  white-space: nowrap;
+  font-size: var(--text-size-caption);
 }
 
-.option.selected {
-  color: var(--color-brand);
+.segment:first-child {
+  border-left: 0;
 }
 
-.option:hover {
+.segment:hover {
   background: var(--background-hover);
+}
+
+.segment.selected {
+  background: var(--background-brand-subtle);
+  color: var(--content-brand-strong);
+  font-weight: var(--font-weight-semibold);
 }
 
 .range {
   display: flex;
   align-items: center;
-  padding: var(--numbers-6) var(--numbers-16) var(--numbers-6) var(--numbers-26);
   color: var(--content-secondary);
+  font-size: var(--text-size-caption);
   gap: var(--numbers-6);
 }
 
 .range.selected {
-  color: var(--color-brand);
+  color: var(--content-brand-strong);
 }
 
 .range input {
+  width: 0;
+  min-width: 0;
+  flex: 1;
   padding: var(--numbers-4) var(--numbers-6);
   border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
@@ -144,26 +198,9 @@ function applyRange() {
   font-size: var(--text-size-caption);
 }
 
-.apply {
-  padding: var(--numbers-4) var(--numbers-10);
-  border: 0;
-  border-radius: var(--radius-sm);
-  margin-left: var(--numbers-1);
-  background: var(--background-brand);
-  color: var(--content-inverse);
-  font: inherit;
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-medium);
-}
-
-.apply:disabled {
-  background: var(--background-hover);
-  color: var(--content-muted);
-  cursor: not-allowed;
-}
-
-.section.nested .option,
-.section.nested .range {
-  padding-left: var(--numbers-6);
+.segment:focus-visible,
+.range input:focus-visible {
+  outline: var(--stroke-width-lg) solid var(--border-focus);
+  outline-offset: calc(var(--numbers-1) * -1);
 }
 </style>

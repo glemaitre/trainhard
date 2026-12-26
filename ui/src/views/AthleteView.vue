@@ -243,21 +243,34 @@ async function loadGlanceRecovery() {
   }
 }
 
+let pmcLoadId = 0;
+
 async function loadProfilePmc() {
   if (!athlete.value) return;
+  const id = ++pmcLoadId;
   profilePmcLoading.value = true;
   profilePmcError.value = null;
   try {
-    profilePmcData.value = await api.athletePmc(athlete.value.athlete_id, {
+    const data = await api.athletePmc(athlete.value.athlete_id, {
       ...timeWindowParams(profilePmcWindow.value),
       forecastDays: 0,
     });
+    if (id !== pmcLoadId) return;
+    profilePmcData.value = data;
   } catch (e) {
+    if (id !== pmcLoadId) return;
     profilePmcError.value = (e as Error).message;
   } finally {
-    profilePmcLoading.value = false;
+    if (id === pmcLoadId) profilePmcLoading.value = false;
   }
 }
+
+const profilePmcPlaceholder = computed<string | null>(() => {
+  if ((profilePmcData.value?.points.length ?? 0) > 0) return null;
+  if (profilePmcLoading.value) return "Loading fitness status…";
+  if (profilePmcError.value) return profilePmcError.value;
+  return "No TSS data yet for this athlete. Sync some workouts first.";
+});
 
 watch(profilePmcWindow, () => {
   if (activeSection.value === "profile") loadProfilePmc();
@@ -341,10 +354,9 @@ const profilePcLoading = computed(
     !profilePcSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
 );
 
-const profilePcError = computed(() => {
-  if (profilePcHasChart.value) return null;
-  return profilePcSeries.value.find((item) => item.error)?.error ?? null;
-});
+const profilePcError = computed(
+  () => profilePcSeries.value.find((item) => item.error)?.error ?? null
+);
 
 function applyProfilePcWindows(next: PowerCurveWindow[]) {
   const prevById = new Map(profilePcSeries.value.map((item) => [item.id, item]));
@@ -358,7 +370,8 @@ function applyProfilePcWindows(next: PowerCurveWindow[]) {
       window: item.window,
       color: item.color,
       afterWork: item.afterWork,
-      data: same ? prev.data : null,
+      // Keep the previous curve on screen until the new one arrives.
+      data: prev?.data ?? null,
       loading: same ? prev.loading : false,
       error: same ? prev.error : null,
     };
@@ -389,7 +402,7 @@ async function loadProfilePowerCurveSeries(id: string) {
     ...effortQueryParams(level, perKg),
   };
   if (series.window.preset === "custom" && params.start == null) {
-    profilePcSeries.value[index] = { ...series, data: null, loading: false, error: null };
+    profilePcSeries.value[index] = { ...series, loading: false, error: null };
     return;
   }
   profilePcSeries.value[index] = { ...series, loading: true, error: null };
@@ -415,7 +428,6 @@ async function loadProfilePowerCurveSeries(id: string) {
     if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
     profilePcSeries.value[current] = {
       ...currentItem,
-      data: null,
       loading: false,
       error: (e as Error).message,
     };
@@ -486,10 +498,9 @@ const profileHrLoading = computed(
     !profileHrSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
 );
 
-const profileHrError = computed(() => {
-  if (profileHrHasChart.value) return null;
-  return profileHrSeries.value.find((item) => item.error)?.error ?? null;
-});
+const profileHrError = computed(
+  () => profileHrSeries.value.find((item) => item.error)?.error ?? null
+);
 
 function applyProfileHrWindows(next: PowerCurveWindow[]) {
   const prevById = new Map(profileHrSeries.value.map((item) => [item.id, item]));
@@ -503,7 +514,8 @@ function applyProfileHrWindows(next: PowerCurveWindow[]) {
       window: item.window,
       color: item.color,
       afterWork: item.afterWork,
-      data: same ? prev.data : null,
+      // Keep the previous curve on screen until the new one arrives.
+      data: prev?.data ?? null,
       loading: same ? prev.loading : false,
       error: same ? prev.error : null,
     };
@@ -526,7 +538,7 @@ async function loadProfileHrCurveSeries(id: string) {
   const series = profileHrSeries.value[index];
   const params = timeWindowParams(series.window);
   if (series.window.preset === "custom" && params.start == null) {
-    profileHrSeries.value[index] = { ...series, data: null, loading: false, error: null };
+    profileHrSeries.value[index] = { ...series, loading: false, error: null };
     return;
   }
   profileHrSeries.value[index] = { ...series, loading: true, error: null };
@@ -545,7 +557,6 @@ async function loadProfileHrCurveSeries(id: string) {
     if (current < 0) return;
     profileHrSeries.value[current] = {
       ...profileHrSeries.value[current],
-      data: null,
       loading: false,
       error: (e as Error).message,
     };
@@ -1462,25 +1473,9 @@ async function onSelect(key: string) {
           icon="fa-solid fa-dumbbell"
           @expanded="onCardExpanded"
         >
-          <template v-if="!profilePmcData || profilePmcData.points.length === 0" #actions>
-            <ChartLegendSelect
-              title="Fitness–Fatigue"
-              :range="timeWindowRangeLabels(profilePmcWindow)"
-            >
-              <template #default="{ close }">
-                <TimeWindowSelect v-model="profilePmcWindow" @done="close" />
-              </template>
-            </ChartLegendSelect>
-          </template>
-          <p v-if="profilePmcLoading" class="state-line text-muted">Loading fitness status…</p>
-          <p v-else-if="profilePmcError" class="state-line error">{{ profilePmcError }}</p>
-          <ResizablePlot
-            v-else-if="profilePmcData && profilePmcData.points.length > 0"
-            storage-key="profile-fitness-status"
-            label="Resize fitness status height"
-          >
+          <ResizablePlot storage-key="profile-fitness-status" label="Resize fitness status height">
             <PmcChart
-              :points="profilePmcData.points"
+              :points="profilePmcData?.points ?? []"
               :forecast-start="null"
               :series="profilePmcSeries"
             >
@@ -1489,7 +1484,7 @@ async function onSelect(key: string) {
                   title="Fitness–Fatigue"
                   :range="timeWindowRangeLabels(profilePmcWindow)"
                 >
-                  <template #info>
+                  <template v-if="profilePmcData" #info>
                     <FloatingTooltip placement="bottom-end">
                       <template #default="{ tooltipId }">
                         <button
@@ -1508,16 +1503,22 @@ async function onSelect(key: string) {
                       </template>
                     </FloatingTooltip>
                   </template>
-                  <template #default="{ close }">
-                    <TimeWindowSelect v-model="profilePmcWindow" @done="close" />
-                    <ChartSeriesToggle v-model="profilePmcSeries" :items="PMC_SERIES" />
-                  </template>
+                  <TimeWindowSelect v-model="profilePmcWindow" />
+                  <ChartSeriesToggle v-model="profilePmcSeries" :items="PMC_SERIES" />
                 </ChartLegendSelect>
+              </template>
+              <template v-if="profilePmcPlaceholder" #placeholder>
+                <p
+                  class="state-line fitness-placeholder"
+                  :class="profilePmcError ? 'error' : 'text-muted'"
+                >
+                  {{ profilePmcPlaceholder }}
+                </p>
               </template>
             </PmcChart>
           </ResizablePlot>
-          <p v-else class="state-line text-muted">
-            No TSS data yet for this athlete. Sync some workouts first.
+          <p v-if="profilePmcError && !profilePmcPlaceholder" class="state-line error">
+            {{ profilePmcError }}
           </p>
           <template #expandableContent>
             <div id="block-fitness-weekly" data-block-key="fitness-weekly">
@@ -1756,6 +1757,15 @@ async function onSelect(key: string) {
 </template>
 
 <style scoped>
+.fitness-placeholder {
+  position: absolute;
+  right: var(--numbers-16);
+  bottom: var(--numbers-24);
+  left: var(--numbers-16);
+  margin: 0;
+  text-align: center;
+}
+
 .state {
   padding: var(--numbers-32);
   color: var(--content-tertiary);

@@ -288,6 +288,86 @@ describe("AthleteView", () => {
     wrapper.unmount();
   });
 
+  it("keeps the previous curve while the next window loads and drops a stale reply", async () => {
+    apiMock.athletePowerCurve.mockResolvedValue({
+      points: [{ duration_s: 60, max_power: 400, ride_count: 1 }],
+      ride_count: 1,
+      max_work: 1500,
+      history_max_work: 2300,
+    });
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.athletePowerCurve).toHaveBeenCalled());
+    await flushPromises();
+    const card = wrapper.getComponent(ProfilePowerCard);
+
+    const sixMonths = deferred<unknown>();
+    const oneYear = deferred<unknown>();
+    apiMock.athletePowerCurve
+      .mockImplementationOnce(() => sixMonths.promise)
+      .mockImplementationOnce(() => oneYear.promise);
+
+    card.vm.$emit("update:powerCurveWindows", [
+      { id: "pcw-1", window: { preset: "6m" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    await flushPromises();
+    expect(card.props("powerCurveLoading")).toBe(false);
+    expect(card.props("powerCurveHasChart")).toBe(true);
+    expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(400);
+
+    card.vm.$emit("update:powerCurveWindows", [
+      { id: "pcw-1", window: { preset: "1y" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    await flushPromises();
+
+    sixMonths.resolve({
+      points: [{ duration_s: 60, max_power: 111, ride_count: 1 }],
+      ride_count: 1,
+      max_work: 1500,
+      history_max_work: 2300,
+    });
+    await flushPromises();
+    expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(400);
+
+    oneYear.resolve({
+      points: [{ duration_s: 60, max_power: 222, ride_count: 1 }],
+      ride_count: 1,
+      max_work: 1500,
+      history_max_work: 2300,
+    });
+    await flushPromises();
+    expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(222);
+    wrapper.unmount();
+  });
+
+  it("keeps the previous curve and reports the error when a refresh fails", async () => {
+    apiMock.athletePowerCurve.mockResolvedValue({
+      points: [{ duration_s: 60, max_power: 400, ride_count: 1 }],
+      ride_count: 1,
+      max_work: 1500,
+      history_max_work: 2300,
+    });
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.athletePowerCurve).toHaveBeenCalled());
+    await flushPromises();
+    const card = wrapper.getComponent(ProfilePowerCard);
+
+    apiMock.athletePowerCurve.mockRejectedValueOnce(new Error("power curve failed"));
+    card.vm.$emit("update:powerCurveWindows", [
+      { id: "pcw-1", window: { preset: "6m" }, color: "--data-brand", afterWork: 0 },
+    ]);
+
+    await vi.waitFor(() => expect(card.props("powerCurveError")).toBe("power curve failed"));
+    expect(card.props("powerCurveHasChart")).toBe(true);
+    expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(400);
+    wrapper.unmount();
+  });
+
   it("snaps each curve's effort to the new unit on a power-unit switch", async () => {
     apiMock.athletePowerCurve.mockImplementation((_id, opts) =>
       Promise.resolve({

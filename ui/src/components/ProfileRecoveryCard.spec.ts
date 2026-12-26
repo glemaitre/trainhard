@@ -41,8 +41,9 @@ describe("ProfileRecoveryCard", () => {
     const wrapper = mountCard([]);
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    await wrapper.findAll('[role="menuitemradio"]')[1].trigger("click");
+    await wrapper.findAll(".segment")[1].trigger("click");
 
     expect(wrapper.emitted("update:window")?.[0]).toEqual([{ preset: "3m" }]);
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
   });
 });

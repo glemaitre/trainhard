@@ -274,12 +274,71 @@ describe("ProfilePowerCard", () => {
       powerCurveHasChart: false,
     });
 
-    expect(wrapper.get(".curve-toolbar").text()).toContain("Mean Max Power");
+    expect(wrapper.get("[data-dropdown-trigger]").text()).toContain("Mean Max Power");
     expect(wrapper.text()).toContain("No rides with power data in this window.");
+    expect(wrapper.findComponent(PowerCurveCompare).exists()).toBe(true);
 
-    await wrapper.get(".curve-toolbar [data-dropdown-trigger]").trigger("click");
-    await wrapper.get(".curve-toolbar .add").trigger("click");
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await wrapper.get(".add").trigger("click");
     expect(wrapper.emitted("update:powerCurveWindows")?.[0]?.[0]).toHaveLength(2);
+  });
+
+  it("keeps the legend panel open across an empty result, an error and a date choice", async () => {
+    const wrapper = mountCard();
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    const panel = wrapper.get(".dropdown-panel");
+    expect(panel.findAll(".segment")).toHaveLength(4);
+    expect(panel.text()).not.toContain("Curve 1");
+
+    // The open panel holds form controls, not menu items.
+    expect(panel.attributes("role")).toBeUndefined();
+
+    await panel.findAll(".segment")[1].trigger("click");
+    await panel.findAll(".segment")[2].trigger("click");
+    expect(wrapper.emitted("update:powerCurveWindows")?.[0]?.[0]).toEqual([
+      { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    expect(wrapper.emitted("update:powerCurveWindows")?.[1]?.[0]).toEqual([
+      { id: "pcw-1", window: { preset: "6m" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+
+    await wrapper.setProps({
+      powerCurveChartWindows: [],
+      powerCurveHasChart: false,
+      powerCurveLoading: false,
+      powerCurveError: null,
+    });
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    expect(wrapper.get(".curve-placeholder").text()).toBe(
+      "No rides with power data in this window."
+    );
+
+    await wrapper.setProps({
+      powerCurveHasChart: false,
+      powerCurveError: "Curve request failed",
+    });
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    expect(wrapper.get(".curve-placeholder").text()).toBe("Curve request failed");
+
+    await wrapper.find(".dropdown-panel").findAll(".segment")[3].trigger("click");
+    expect(wrapper.emitted("update:powerCurveWindows")?.at(-1)?.[0]).toEqual([
+      { id: "pcw-1", window: { preset: "1y" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+  });
+
+  it("shows an error beside the previous curve instead of unmounting the legend", async () => {
+    const wrapper = mountCard();
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await wrapper.setProps({ powerCurveError: "Curve request failed" });
+
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    const windows = wrapper.findComponent(PowerCurveCompare).props("windows");
+    expect(windows?.[0]?.points).toHaveLength(1);
+    expect(wrapper.get(".state-line.error").text()).toBe("Curve request failed");
   });
 
   it("opens its details on demand, exposing all sections as nav anchors", async () => {
@@ -334,11 +393,10 @@ describe("ProfilePowerCard", () => {
     expect(wrapper.findAll(".threshold-meta")[0].text()).toBe("Never set");
 
     await wrapper.get('.thresholds [aria-label="Time of interest"]').trigger("click");
-    await wrapper
-      .findAll('.thresholds [role="menuitemradio"]')
-      .find((item) => item.text() === "Last 6 months")!
-      .trigger("click");
+    await wrapper.findAll(".thresholds .segment")[2]!.trigger("click");
     expect(wrapper.emitted("update:estimateWindow")?.[0]).toEqual([{ preset: "6m" }]);
+    // The Date section stays open after a preset is picked.
+    expect(wrapper.find(".thresholds .dropdown-panel").exists()).toBe(true);
 
     await wrapper.get('[aria-label^="using the following method"]').trigger("click");
     const ftpItems = wrapper.findAll('[role="menuitem"]');

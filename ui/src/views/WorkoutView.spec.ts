@@ -59,6 +59,7 @@ import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable
 import RideOverviewStats from "../components/RideOverviewStats.vue";
 import LapTable from "../components/LapTable.vue";
 import LapAnalysisBar from "../components/LapAnalysisBar.vue";
+import EffortSlider from "../components/EffortSlider.vue";
 import PowerUnitToggle from "../components/PowerUnitToggle.vue";
 import PowerCurveCompare from "../components/PowerCurveCompare.vue";
 import BlockLayoutEditor from "../components/BlockLayoutEditor.vue";
@@ -1654,7 +1655,7 @@ describe("WorkoutView", () => {
 
     const ranged = power.findComponent(WorkoutMeanMaxChart);
     expect(ranged.props("rideRange")).toEqual({ start: "0m", end: "30m" });
-    expect(ranged.props("ride").points[0].max_power).toBe(220);
+    expect(ranged.props("ride")!.points[0]!.max_power).toBe(220);
     expect(ranged.props("rideEffortDisabled")).toBe(true);
     expect(ranged.props("rideEffortHint")).toContain("Clear the selected range");
 
@@ -1681,6 +1682,40 @@ describe("WorkoutView", () => {
     expect(api.athletePowerCurve).not.toHaveBeenCalled();
     expect(card(wrapper, "Power").getComponent(WorkoutMeanMaxChart).props("rideAfterWork")).toBe(
       1000
+    );
+  });
+
+  it("keeps the ride legend open while its effort changes and across a failed request", async () => {
+    const { wrapper } = await mountWorkout();
+    await clickPowerView(wrapper, "Mean max");
+    const power = card(wrapper, "Power");
+
+    await power.get("[data-dropdown-trigger]").trigger("click");
+    expect(power.find(".dropdown-panel").exists()).toBe(true);
+    expect(power.find(".dropdown-panel").text()).not.toContain("Curve 1");
+
+    vi.mocked(api.ridePowerCurve).mockClear();
+    power
+      .getComponent(WorkoutMeanMaxChart)
+      .getComponent(EffortSlider)
+      .vm.$emit("update:modelValue", 500);
+    await flushPromises();
+
+    expect(api.ridePowerCurve).toHaveBeenCalledWith(7, { afterKj: 500 });
+    expect(power.find(".dropdown-panel").exists()).toBe(true);
+    expect(power.find(".curve.fixed .editor").exists()).toBe(true);
+
+    vi.mocked(api.ridePowerCurve).mockRejectedValueOnce(new Error("Ride curve failed"));
+    power
+      .getComponent(WorkoutMeanMaxChart)
+      .getComponent(EffortSlider)
+      .vm.$emit("update:modelValue", 1000);
+    await flushPromises();
+
+    expect(power.find(".dropdown-panel").exists()).toBe(true);
+    expect(power.text()).toContain("Ride curve failed");
+    expect(power.getComponent(WorkoutMeanMaxChart).props("ride")?.points).toHaveLength(
+      ridePowerCurve.points.length
     );
   });
 
@@ -1898,7 +1933,7 @@ describe("WorkoutView", () => {
     await flushPromises();
     const restored = card(wrapper, "Power").getComponent(WorkoutMeanMaxChart);
     expect(restored.props("rideAfterWork")).toBe(500);
-    expect(restored.props("ride").points).toHaveLength(1);
+    expect(restored.props("ride")!.points).toHaveLength(1);
   });
 });
 

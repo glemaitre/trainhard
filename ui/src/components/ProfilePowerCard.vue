@@ -141,6 +141,13 @@ const powerCurveWindowsModel = computed({
 
 const displayPerKg = computed(() => props.perKg && hasPositiveWeight(props.weightKg));
 
+const powerCurvePlaceholder = computed<string | null>(() => {
+  if (props.powerCurveHasChart) return null;
+  if (props.powerCurveLoading) return "Loading power curve…";
+  if (props.powerCurveError) return props.powerCurveError;
+  return "No rides with power data in this window.";
+});
+
 const availableFtpMethods = computed<FtpMethod[]>(() => {
   const d = props.ftpData;
   if (!d) return [];
@@ -361,27 +368,7 @@ function save() {
       role="tabpanel"
       aria-labelledby="power-view-curve"
     >
-      <div v-if="!powerCurveHasChart" class="curve-toolbar">
-        <ChartLegendSelect title="Mean Max Power" :series="powerCurveLegendSeries" scrollable>
-          <template #default>
-            <PowerCurveWindows
-              v-model="powerCurveWindowsModel"
-              :ride-counts="powerCurveRideCounts"
-              :max-works="powerCurveMaxWorks ?? {}"
-              :effort-max-work="powerCurveEffortMax ?? null"
-              :per-kg="displayPerKg"
-              :weight-kg="weightKg"
-            />
-          </template>
-        </ChartLegendSelect>
-      </div>
-      <p v-if="powerCurveLoading" class="state-line">Loading power curve…</p>
-      <p v-else-if="powerCurveError" class="state-line error">{{ powerCurveError }}</p>
-      <ResizablePlot
-        v-else-if="powerCurveHasChart"
-        storage-key="profile-power-curve"
-        label="Resize power curve height"
-      >
+      <ResizablePlot storage-key="profile-power-curve" label="Resize power curve height">
         <PowerCurveCompare
           :ride="null"
           :athlete="null"
@@ -390,22 +377,27 @@ function save() {
           :unit="displayPerKg ? 'W/kg' : 'W'"
         >
           <template #selectors>
-            <ChartLegendSelect title="Mean Max Power" :series="powerCurveLegendSeries" scrollable>
-              <template #default>
-                <PowerCurveWindows
-                  v-model="powerCurveWindowsModel"
-                  :ride-counts="powerCurveRideCounts"
-                  :max-works="powerCurveMaxWorks ?? {}"
-                  :effort-max-work="powerCurveEffortMax ?? null"
-                  :per-kg="displayPerKg"
-                  :weight-kg="weightKg"
-                />
-              </template>
+            <ChartLegendSelect title="Mean Max Power" :series="powerCurveLegendSeries">
+              <PowerCurveWindows
+                v-model="powerCurveWindowsModel"
+                :ride-counts="powerCurveRideCounts"
+                :max-works="powerCurveMaxWorks ?? {}"
+                :effort-max-work="powerCurveEffortMax ?? null"
+                :per-kg="displayPerKg"
+                :weight-kg="weightKg"
+              />
             </ChartLegendSelect>
+          </template>
+          <template v-if="powerCurvePlaceholder" #placeholder>
+            <p class="state-line curve-placeholder" :class="{ error: powerCurveError }">
+              {{ powerCurvePlaceholder }}
+            </p>
           </template>
         </PowerCurveCompare>
       </ResizablePlot>
-      <p v-else class="state-line">No rides with power data in this window.</p>
+      <p v-if="powerCurveError && !powerCurvePlaceholder" class="state-line error">
+        {{ powerCurveError }}
+      </p>
     </div>
 
     <div v-else id="power-panel-zones" role="tabpanel" aria-labelledby="power-view-zones">
@@ -433,9 +425,7 @@ function save() {
                 title="Time of interest"
                 :range="timeWindowRangeLabels(estimateWindow)"
               >
-                <template #default="{ close }">
-                  <TimeWindowSelect v-model="estimateWindowModel" @done="close" />
-                </template>
+                <TimeWindowSelect v-model="estimateWindowModel" />
               </ChartLegendSelect>
             </div>
           </div>
@@ -768,13 +758,13 @@ function save() {
   min-height: 0;
 }
 
-.curve-toolbar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: var(--numbers-10);
-  color: var(--content-secondary);
-  font-size: var(--text-size-caption);
-  line-height: var(--line-height-snug);
+.curve-placeholder {
+  position: absolute;
+  right: var(--numbers-16);
+  bottom: var(--numbers-24);
+  left: var(--numbers-16);
+  margin: 0;
+  text-align: center;
 }
 
 .define {

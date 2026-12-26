@@ -153,12 +153,42 @@ describe("ProfileHrCard", () => {
       hrCurveHasChart: false,
     });
 
-    expect(wrapper.get(".curve-toolbar").text()).toContain("Mean Max Heart Rate");
+    expect(wrapper.get("[data-dropdown-trigger]").text()).toContain("Mean Max Heart Rate");
     expect(wrapper.text()).toContain("No rides with heart-rate data in this window.");
+    expect(wrapper.findComponent(PowerCurveCompare).exists()).toBe(true);
 
-    await wrapper.get(".curve-toolbar [data-dropdown-trigger]").trigger("click");
-    await wrapper.get(".curve-toolbar .add").trigger("click");
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await wrapper.get(".add").trigger("click");
     expect(wrapper.emitted("update:hrCurveWindows")?.[0]?.[0]).toHaveLength(2);
+  });
+
+  it("keeps the legend panel open across an empty result and a date choice", async () => {
+    const wrapper = mountCard();
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    expect(wrapper.findAll(".curve-title")).toHaveLength(1);
+    expect(wrapper.findComponent({ name: "EffortSlider" }).exists()).toBe(false);
+
+    await wrapper.findAll(".segment")[2].trigger("click");
+    expect(wrapper.emitted("update:hrCurveWindows")?.[0]?.[0]).toEqual([
+      { id: "pcw-1", window: { preset: "6m" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+
+    await wrapper.setProps({
+      hrCurveChartWindows: [],
+      hrCurveHasChart: false,
+      hrCurveLoading: false,
+      hrCurveError: null,
+    });
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    expect(wrapper.get(".curve-placeholder").text()).toBe(
+      "No rides with heart-rate data in this window."
+    );
+
+    await wrapper.setProps({ hrCurveError: "Heart-rate curve failed" });
+    expect(wrapper.get(".curve-placeholder").text()).toBe("Heart-rate curve failed");
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
   });
 
   it("saves the observed max for the current time of interest", async () => {
@@ -179,11 +209,9 @@ describe("ProfileHrCard", () => {
     expect(wrapper.get(".threshold-meta .threshold-date").text().length).toBeGreaterThan(0);
 
     await wrapper.get('.thresholds [aria-label="Time of interest"]').trigger("click");
-    await wrapper
-      .findAll('.thresholds [role="menuitemradio"]')
-      .find((item) => item.text() === "Last 6 months")!
-      .trigger("click");
+    await wrapper.findAll(".thresholds .segment")[2].trigger("click");
     expect(wrapper.emitted("update:estimateWindow")?.[0]).toEqual([{ preset: "6m" }]);
+    expect(wrapper.find(".thresholds .dropdown-panel").exists()).toBe(true);
 
     const save = wrapper.get(".sources .save");
     expect(save.attributes("disabled")).toBeUndefined();

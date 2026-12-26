@@ -7,7 +7,7 @@ import ChartLegendSelect from "./ChartLegendSelect.vue";
 import ChartSeriesToggle from "./ChartSeriesToggle.vue";
 import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "./PmcChart.vue";
 import MetricHint from "./MetricHint.vue";
-import { addDaysIso, formatIsoDay, todayIso } from "../lib/timeWindow";
+import { addDaysIso, formatIsoDay, isIsoDay, todayIso } from "../lib/timeWindow";
 
 type View = "chart" | "table";
 
@@ -240,7 +240,7 @@ const rangeLabels = computed(() => ({
 }));
 
 const draftValid = computed(
-  () => draftStart.value !== "" && draftEnd.value !== "" && draftStart.value <= draftEnd.value
+  () => isIsoDay(draftStart.value) && isIsoDay(draftEnd.value) && draftStart.value <= draftEnd.value
 );
 
 function applyDraft() {
@@ -335,35 +335,32 @@ defineExpose({ reload: load });
         </div>
         <div class="legend-frame" data-dropdown-anchor>
           <ChartLegendSelect title="Fatigue-Fitness" :range="rangeLabels">
-            <template #default="{ close }">
-              <section class="range-section">
-                <h3 class="heading">Time of interest</h3>
-                <div class="range-menu">
-                  <span>From</span>
-                  <input v-model="draftStart" type="date" :max="draftEnd" aria-label="From" />
-                  <span>to</span>
-                  <input v-model="draftEnd" type="date" :min="draftStart" aria-label="To" />
-                  <button
-                    type="button"
-                    class="apply"
-                    :disabled="!draftValid"
-                    @click="
-                      () => {
-                        applyDraft();
-                        close();
-                      }
-                    "
-                  >
-                    Apply
-                  </button>
-                </div>
-              </section>
-              <ChartSeriesToggle
-                v-if="view === 'chart'"
-                v-model="visibleSeries"
-                :items="PMC_SERIES"
-              />
-            </template>
+            <section class="range-section">
+              <h3 class="heading">Date</h3>
+              <div class="range-menu">
+                <span>From</span>
+                <input
+                  v-model="draftStart"
+                  type="date"
+                  :max="draftEnd || undefined"
+                  aria-label="From"
+                  @change="applyDraft"
+                />
+                <span>to</span>
+                <input
+                  v-model="draftEnd"
+                  type="date"
+                  :min="draftStart || undefined"
+                  aria-label="To"
+                  @change="applyDraft"
+                />
+              </div>
+            </section>
+            <ChartSeriesToggle
+              v-if="view === 'chart'"
+              v-model="visibleSeries"
+              :items="PMC_SERIES"
+            />
           </ChartLegendSelect>
         </div>
       </div>
@@ -548,30 +545,30 @@ defineExpose({ reload: load });
 
 .range-section {
   display: flex;
-  min-width: 14rem;
   flex-direction: column;
-  padding-bottom: var(--numbers-6);
+  padding: var(--numbers-10) var(--numbers-12) var(--numbers-12);
+  gap: var(--numbers-8);
 }
 
 .range-section .heading {
-  padding: var(--numbers-10) var(--numbers-12) var(--numbers-6);
   margin: 0;
   color: var(--content-primary);
-  font-size: var(--text-size-body);
+  font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);
 }
 
-/* Indented under the heading, so the row reads as belonging to the section. */
 .range-menu {
   display: flex;
   align-items: center;
-  padding: var(--numbers-6) var(--numbers-16) var(--numbers-6) var(--numbers-26);
   color: var(--content-secondary);
+  font-size: var(--text-size-caption);
   gap: var(--numbers-6);
-  white-space: nowrap;
 }
 
 .range-menu input {
+  width: 0;
+  min-width: 0;
+  flex: 1;
   padding: var(--numbers-4) var(--numbers-6);
   border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
@@ -579,24 +576,6 @@ defineExpose({ reload: load });
   color: var(--content-primary);
   font: inherit;
   font-size: var(--text-size-caption);
-}
-
-.apply {
-  padding: var(--numbers-4) var(--numbers-10);
-  border: 0;
-  border-radius: var(--radius-sm);
-  margin-left: var(--numbers-1);
-  background: var(--background-brand);
-  color: var(--content-inverse);
-  font: inherit;
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-medium);
-}
-
-.apply:disabled {
-  background: var(--background-hover);
-  color: var(--content-muted);
-  cursor: not-allowed;
 }
 
 /* Frame matching PmcChart and PowerCurveCompare on the other cards. */

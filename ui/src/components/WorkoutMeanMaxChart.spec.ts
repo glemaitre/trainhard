@@ -39,8 +39,27 @@ describe("WorkoutMeanMaxChart", () => {
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
     expect(wrapper.findAll(".curve")[0].text()).toContain("This ride");
+    expect(wrapper.findAll(".curve")[0].text()).toContain("Aug 19, 2026");
     await wrapper.get('[aria-label^="Remove curve"]').trigger("click");
     expect(wrapper.emitted("update:windows")?.[0]).toEqual([[]]);
+  });
+
+  it("keeps the legend visible with a message while the ride curve is missing", async () => {
+    const wrapper = mount(WorkoutMeanMaxChart, {
+      props: {
+        title: "Mean Max Power",
+        ride: null,
+        rideRange: { start: "Aug 19, 2026", end: "Aug 19, 2026" },
+        windows: [{ id: "pcw-1", window: { preset: "3m" }, color: "--data-sky", afterWork: 0 }],
+        series: [{ id: "pcw-1", color: "--data-sky", points: [], rideCount: 4 }],
+        placeholder: "Loading power curves…",
+      },
+    });
+
+    expect(wrapper.text()).toContain("Loading power curves…");
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    expect(wrapper.findAll(".curve")).toHaveLength(2);
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
   });
 
   it("divides only this ride by the ride-day weight", () => {
@@ -103,6 +122,7 @@ describe("WorkoutMeanMaxChart", () => {
     });
 
     const legendRows = wrapper.findAll("[data-dropdown-trigger] .series");
+    expect(legendRows[0].text()).toContain("This ride");
     expect(legendRows[0].text()).not.toContain("kJ");
     expect(legendRows[1].text()).toContain("≥1,000 kJ");
 
@@ -111,16 +131,24 @@ describe("WorkoutMeanMaxChart", () => {
     await wrapper.setProps({ rideEffortDisabled: true });
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    expect(wrapper.get(".curve.fixed .work").text()).toBe("1,200 kJ");
-    expect(wrapper.get(".curve.fixed .effort-meta").text()).toContain("1,000 kJ");
-    const sliders = wrapper.findAllComponents(EffortSlider);
-    expect(sliders).toHaveLength(2);
-    expect(sliders[0].props("disabled")).toBe(true);
-    expect(sliders[0].props("hint")).toContain("Clear the selected range");
-    expect(sliders[0].props("maxValue")).toBe(1200);
-    expect(sliders[1].props("maxValue")).toBe(1500);
+    const fixed = wrapper.get(".curve.fixed");
+    expect(fixed.get(".section-note").text()).toBe("Ride reached 1,200 kJ");
+    expect(fixed.get(".curve-title").text()).not.toContain("kJ");
+    const fixedSlider = wrapper.getComponent(EffortSlider);
+    expect(fixedSlider.props("disabled")).toBe(true);
+    expect(fixedSlider.props("hint")).toContain("Clear the selected range");
+    expect(fixedSlider.props("maxValue")).toBe(1200);
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
 
-    sliders[0].vm.$emit("update:modelValue", 500);
+    fixedSlider.vm.$emit("update:modelValue", 500);
     expect(wrapper.emitted("update:rideAfterWork")?.[0]).toEqual([500]);
+    // Moving the slider leaves the fixed curve's settings open.
+    expect(wrapper.find(".dropdown-panel .curve.fixed .editor").exists()).toBe(true);
+
+    await wrapper.get(".curve:not(.fixed) .curve-title").trigger("click");
+    const sliders = wrapper.findAllComponents(EffortSlider);
+    expect(sliders).toHaveLength(1);
+    expect(sliders[0].props("maxValue")).toBe(1500);
+    expect(wrapper.find(".dropdown-panel .curve:not(.fixed) .editor").exists()).toBe(true);
   });
 });
