@@ -84,6 +84,7 @@ describe("fetchAuthed", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    sessionStorage.clear();
     currentUser.value = null;
     authReady.value = false;
   });
@@ -154,7 +155,6 @@ describe("fetchAuthed", () => {
 
     expect(assign).not.toHaveBeenCalled();
     expect(router.currentRoute.value.name).toBe("landing");
-    sessionStorage.clear();
   });
 
   it("does not log out when the refresh fails for a non-auth reason", async () => {
