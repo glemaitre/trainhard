@@ -21,13 +21,14 @@ break without warning, and are kept behind one client class each.
   pipeline, `upsert_athlete`, `_ensure_workout_stub`, `store_activity_file` (one
   file → `WorkoutFile` row, stored bytes, optional parsed ride with laps/curves/
   track/intervals and workout metrics), `store_parsed_ride`, `backfill_tracks`,
-  `backfill_power_curves`, and `backfill_hr_curves`.
+  `backfill_power_curves`, `backfill_power_curves_after_work`, and
+  `backfill_hr_curves`.
 - **`domain/ingest/sync_state.py`:** durable `Sync` status and progress creation,
   conditional progress updates, completion, latest-status lookup, and marking
   active rows interrupted at API startup.
-- **`domain/ingest/backfills.py`:** `BACKFILLS` (the ordered `power-curve` and
-  `hr-curve` registry) and `run_pending_backfills`, which records each success in
-  `backfills`.
+- **`domain/ingest/backfills.py`:** `BACKFILLS` (the ordered `power-curve`,
+  `hr-curve`, and `power-curve-after-work` registry) and `run_pending_backfills`,
+  which records each success in `backfills`.
 - **`domain/ingest/polar_sync.py`:** `sync_polar_athlete`, `apply_sleep` /
   `apply_recharge` / `apply_activity`, `iso_duration_seconds`, `_activity_windows`.
 - **`interfaces/http/routers/{sync,polar}.py`:** `POST /api/athletes/{id}/sync`,

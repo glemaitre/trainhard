@@ -63,8 +63,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   own event for a metric, the seeded history for that metric is not written, so
   counts differ from a clean seed.
 - **`sdk.py`:** the HTTP-only notebook client (`Client`, `Ride`,
-  `NoFitFileError`), including the power-curve `per_kg` option. `api.py` and
-  `cli.py` are compatibility shims.
+  `NoFitFileError`), including the power-curve `per_kg`, `after_kj`, and
+  `after_kj_per_kg` options and the `durability` method. `api.py` and `cli.py`
+  are compatibility shims.
 
 ## How it works today
 
@@ -107,7 +108,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    `user_api_keys`, `auth_oauth_states`), workspace (`athletes`, `coach_athletes`,
    `invitations`, `polar_oauth_states`, `syncs`), activity (`workouts`, `workout_files`,
    `rides`, `ride_laps`, `ride_detected_laps`), curves (`ride_power_curve`,
-   `ride_hr_curve`), planning (`workout_session_templates`, `planned_workouts`,
+   `ride_power_curve_after_work`, `ride_hr_curve`), planning (`workout_session_templates`, `planned_workouts`,
    `saved_routes`), thresholds (`athlete_threshold_events`), recovery
    (`athlete_recovery_days`), and platform (`backfills`). JSON/JSONB columns hold
    upstream payloads (`workouts.raw`, `rides.raw_session`, `ride_laps.raw_lap`,
@@ -280,6 +281,24 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   missing ride-day weight returns 422. `per_kg` is always echoed; false keeps
   every legacy field and value, with only the additive echo changed. Workout
   detail exposes the same day's `weight_kg`.
+- **After-work power curves are stored separately from fresh curves.**
+  `ride_power_curve_after_work` holds one row per (ride, duration) with a JSON
+  `max_power_by_step` list, unique per (ride, duration), denormalized
+  `workout_id`, and `WORK_STEP_KJ` (100 kJ) as a storage contract. The fresh
+  `ride_power_curve` rows and queries are unchanged. Rides missing after-work
+  rows are simply absent from after-work responses, so the API works before the
+  `power-curve-after-work` backfill finishes. Outliers are judged once from the
+  fresh full-history watt fences and dropped from every effort level and both
+  work units; percentiles are null on after-work responses. `after_kj` must be a
+  non-negative multiple of `WORK_STEP_KJ`, `after_kj_per_kg` uses the ride day's
+  body weight, and setting both is a 422. Omitting both, or passing 0, keeps the
+  legacy code path and answers exactly as before, plus the additive work fields
+  (`max_work`, `history_max_work`, `total_work`) that size the UI effort scale.
+  `/api/athletes/{id}/durability` reuses the same aggregation, stepping levels
+  by 500 kJ or 5 kJ/kg up to the window's `max_work` and fitting FTP and MAP on
+  each level's points. `max_work`, `history_max_work`, and `total_work` are the
+  highest effort level with data, floored to `WORK_STEP_KJ`; they are not the
+  ride's energy, and any displayed total kJ should come from the ride itself.
 - **The SDK stays HTTP-only.** It must not import `domain` or `infrastructure`.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")

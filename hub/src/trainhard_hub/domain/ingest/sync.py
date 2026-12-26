@@ -13,6 +13,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
+import numpy as np
 from sqlalchemy import func, select, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import SQLAlchemyError
@@ -22,6 +23,7 @@ from trainhard.analytics import (
     build_1hz_power_series,
     compute_hr_curve,
     compute_power_curve,
+    compute_power_curve_after_work,
     has_hr_data,
     has_power_data,
 )
@@ -37,6 +39,7 @@ from trainhard_hub.infrastructure.database.models import (
     RideHrCurve,
     RideLap,
     RidePowerCurve,
+    RidePowerCurveAfterWork,
     Workout,
     WorkoutFile,
 )
@@ -269,11 +272,15 @@ def _lap_from_dict(idx: int, lap: dict[str, Any]) -> RideLap:
     )
 
 
-def _power_curve_rows(ride: Ride, workout_id: int, parsed: ParsedFit) -> list[RidePowerCurve]:
-    """Compute power-curve histograms from the parsed records, if any."""
+def _power_1hz(parsed: ParsedFit) -> np.ndarray:
+    """Return the ride's 1 Hz power series, or an empty array without power."""
     if not has_power_data(parsed.records):
-        return []
-    power_1hz = build_1hz_power_series(parsed.records, parsed.start_time)
+        return np.array([], dtype=np.float64)
+    return build_1hz_power_series(parsed.records, parsed.start_time)
+
+
+def _power_curve_rows(ride: Ride, workout_id: int, power_1hz: np.ndarray) -> list[RidePowerCurve]:
+    """Compute power-curve histograms from the ride's 1 Hz power series."""
     if power_1hz.size == 0:
         return []
     curve = compute_power_curve(power_1hz)
@@ -287,6 +294,23 @@ def _power_curve_rows(ride: Ride, workout_id: int, parsed: ParsedFit) -> list[Ri
             histogram=point.histogram,
         )
         for point in curve
+    ]
+
+
+def _after_work_curve_rows(
+    ride: Ride, workout_id: int, power_1hz: np.ndarray
+) -> list[RidePowerCurveAfterWork]:
+    """Compute after-work power curves from the ride's 1 Hz power series."""
+    if power_1hz.size == 0:
+        return []
+    return [
+        RidePowerCurveAfterWork(
+            ride=ride,
+            workout_id=workout_id,
+            duration_s=point.duration_s,
+            max_power_by_step=point.max_power_by_step,
+        )
+        for point in compute_power_curve_after_work(power_1hz)
     ]
 
 
@@ -339,8 +363,11 @@ def store_parsed_ride(
     ride.track = build_track_data(parsed)
     for i, lap in enumerate(parsed.laps):
         ride.laps.append(_lap_from_dict(i, lap))
-    for pc in _power_curve_rows(ride, workout_id, parsed):
+    power_1hz = _power_1hz(parsed)
+    for pc in _power_curve_rows(ride, workout_id, power_1hz):
         ride.power_curve.append(pc)
+    for pc in _after_work_curve_rows(ride, workout_id, power_1hz):
+        ride.power_curve_after_work.append(pc)
     for row in _hr_curve_rows(ride, workout_id, parsed):
         ride.hr_curve.append(row)
     session.add(ride)
@@ -498,8 +525,54 @@ def backfill_power_curves(
             for old in list(ride.power_curve):
                 session.delete(old)
             session.flush()
-            for pc in _power_curve_rows(ride, ride.workout_id, parsed):
+            for pc in _power_curve_rows(ride, ride.workout_id, _power_1hz(parsed)):
                 ride.power_curve.append(pc)
+            stats["computed"] += 1
+    return stats
+
+
+def backfill_power_curves_after_work(
+    workout_ids: list[int] | None = None,
+    *,
+    force: bool = False,
+) -> dict[str, int]:
+    """Recompute after-work power curves for rides that lack them.
+
+    Iterates rides with a workout file; without ``force``, skips rides that
+    already have after-work rows so an already-computed ride with missing bytes
+    counts as skipped. Rides whose file cannot be read count as missing.
+    """
+    stats = {"considered": 0, "computed": 0, "skipped": 0, "missing": 0}
+    storage = get_fit_storage()
+
+    with session_scope() as session:
+        stmt = (
+            select(Ride, WorkoutFile)
+            .join(WorkoutFile, WorkoutFile.id == Ride.workout_file_id)
+            .options(defer(WorkoutFile.content))
+        )
+        if workout_ids:
+            stmt = stmt.where(Ride.workout_id.in_(workout_ids))
+        for ride, wf in session.execute(stmt).all():
+            stats["considered"] += 1
+            if not force and ride.power_curve_after_work:
+                stats["skipped"] += 1
+                continue
+            try:
+                raw = storage.get(wf)
+            except FileNotFoundError:
+                stats["missing"] += 1
+                continue
+            try:
+                parsed = parse_activity_from_bytes(raw)
+            except Exception:
+                log.exception("parse failed for workout_file %s", wf.id)
+                continue
+            for old in list(ride.power_curve_after_work):
+                session.delete(old)
+            session.flush()
+            for pc in _after_work_curve_rows(ride, ride.workout_id, _power_1hz(parsed)):
+                ride.power_curve_after_work.append(pc)
             stats["computed"] += 1
     return stats
 

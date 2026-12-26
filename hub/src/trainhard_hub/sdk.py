@@ -217,6 +217,8 @@ class Client:
         period: str | None = None,
         exclude_outliers: bool = True,
         per_kg: bool = False,
+        after_kj: int | None = None,
+        after_kj_per_kg: float | None = None,
     ) -> pd.DataFrame:
         """Return the aggregated power-duration curve as a DataFrame.
 
@@ -232,6 +234,8 @@ class Client:
         duration is above that duration's Tukey fence (sensor spikes). Set to
         False to see raw maxes. ``per_kg`` divides each ride by its day's body
         weight before aggregation and returns null percentile columns.
+        ``after_kj`` or ``after_kj_per_kg`` keeps only windows that start after
+        that effort level and returns null percentiles.
         """
         params: dict[str, str] = {}
         if start is not None:
@@ -244,6 +248,10 @@ class Client:
             params["exclude_outliers"] = "false"
         if per_kg:
             params["per_kg"] = "true"
+        if after_kj is not None:
+            params["after_kj"] = str(after_kj)
+        if after_kj_per_kg is not None:
+            params["after_kj_per_kg"] = str(after_kj_per_kg)
         payload = self._get(f"/api/athletes/{athlete_id}/power-curve", params=params)
         df = pd.DataFrame(payload.get("points") or [])
         df.attrs["athlete_id"] = payload.get("athlete_id")
@@ -254,7 +262,41 @@ class Client:
         df.attrs["excluded_outliers"] = payload.get("excluded_outliers")
         df.attrs["exclude_outliers"] = payload.get("exclude_outliers")
         df.attrs["per_kg"] = payload["per_kg"]
+        df.attrs["max_work"] = payload.get("max_work")
+        df.attrs["history_max_work"] = payload.get("history_max_work")
         return df
+
+    def durability(
+        self,
+        athlete_id: str,
+        *,
+        start: str | date | datetime | None = None,
+        end: str | date | datetime | None = None,
+        period: str | None = None,
+        work_unit: str = "kj",
+        per_kg: bool = False,
+        exclude_outliers: bool = True,
+    ) -> dict[str, Any]:
+        """Return power curves and FTP/MAP fits at each effort level.
+
+        Levels start at 0 and step by 500 kJ or 5 kJ/kg up to ``max_work``.
+        The returned dictionary contains ``levels``; each level has its
+        ``after``, ``ride_count``, curve ``points``, and FTP and MAP fits.
+        """
+        params: dict[str, str] = {}
+        if start is not None:
+            params["start"] = _to_iso_date(start)
+        if end is not None:
+            params["end"] = _to_iso_date(end)
+        if period is not None:
+            params["period"] = period
+        if work_unit != "kj":
+            params["work_unit"] = work_unit
+        if per_kg:
+            params["per_kg"] = "true"
+        if not exclude_outliers:
+            params["exclude_outliers"] = "false"
+        return self._get(f"/api/athletes/{athlete_id}/durability", params=params)
 
     def pmc(
         self,

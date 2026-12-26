@@ -480,6 +480,9 @@ class Ride(Base):
     hr_curve: Mapped[list[RideHrCurve]] = relationship(
         back_populates="ride", cascade="all, delete-orphan"
     )
+    power_curve_after_work: Mapped[list[RidePowerCurveAfterWork]] = relationship(
+        back_populates="ride", cascade="all, delete-orphan"
+    )
 
 
 class RidePowerCurve(Base):
@@ -506,6 +509,25 @@ class RidePowerCurve(Base):
     histogram: Mapped[list[int]] = mapped_column(JSON)
 
     ride: Mapped[Ride] = relationship(back_populates="power_curve")
+
+
+class RidePowerCurveAfterWork(Base):
+    """One row per (ride, duration) holding max power after each work step."""
+
+    __tablename__ = "ride_power_curve_after_work"
+    __table_args__ = (UniqueConstraint("ride_id", "duration_s"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ride_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("rides.id", ondelete="CASCADE"), index=True
+    )
+    workout_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("workouts.workout_id", ondelete="CASCADE"), index=True
+    )
+    duration_s: Mapped[int] = mapped_column(Integer, index=True)
+    max_power_by_step: Mapped[list[float]] = mapped_column(JSON)
+
+    ride: Mapped[Ride] = relationship(back_populates="power_curve_after_work")
 
 
 class RideHrCurve(Base):
