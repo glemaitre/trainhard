@@ -5,6 +5,7 @@ import type { TemplateGroup, WorkoutTemplate, WorkoutTemplateCreate } from "../l
 import type { WorkoutSessionFilter } from "../lib/workoutSessionFilters";
 import FloatingTooltip from "./FloatingTooltip.vue";
 import WorkoutSessionFilterBar from "./WorkoutSessionFilterBar.vue";
+import PowerUnitToggle from "./PowerUnitToggle.vue";
 import WorkoutSessionsCard from "./WorkoutSessionsCard.vue";
 
 afterEach(() => {
@@ -50,13 +51,18 @@ function template(
   };
 }
 
-function factory(isCoach = true, templates = [template("endurance"), template("sprint")]) {
+function factory(
+  isCoach = true,
+  templates = [template("endurance"), template("sprint")],
+  overrides: Record<string, unknown> = {}
+) {
   const props = {
     isCoach,
     loadTemplates: vi.fn().mockResolvedValue(templates),
     createTemplate: vi.fn().mockResolvedValue(undefined),
     patchTemplate: vi.fn().mockResolvedValue(undefined),
     archiveTemplate: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
   };
   const wrapper = mount(WorkoutSessionsCard, {
     props,
@@ -97,6 +103,40 @@ describe("WorkoutSessionsCard", () => {
       "border-left-color: var(--workout-group-endurance)"
     );
     expect(wrapper.text()).not.toContain("A useful workout.");
+  });
+
+  it("switches layout summaries with the header toggle without editing a ride type", async () => {
+    const endurance = template("endurance", {
+      block_layout: {
+        nodes: [
+          {
+            type: "step",
+            end: { kind: "time", duration_s: 3600 },
+            power: { basis: "ftp", value: 0.95 },
+            cadence: null,
+          },
+        ],
+        duration_behavior: "fill",
+        default_power: { basis: "map", value: 0.575 },
+      },
+    });
+    const { wrapper, props } = factory(false, [endurance], {
+      ftpWatts: 300,
+      mapWatts: 400,
+      perKg: true,
+      weightKg: 72.4,
+    });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("95% FTP · 3.94 W/kg");
+    const toggle = wrapper.getComponent(PowerUnitToggle);
+    await toggle.findAll("button")[0].trigger("click");
+    expect(wrapper.emitted("update:perKg")?.[0]).toEqual([false]);
+
+    await wrapper.setProps({ perKg: false });
+    expect(wrapper.text()).toContain("95% FTP · 285 W");
+    expect(props.createTemplate).not.toHaveBeenCalled();
+    expect(props.patchTemplate).not.toHaveBeenCalled();
   });
 
   it("shows truncated table details in floating tooltips", async () => {

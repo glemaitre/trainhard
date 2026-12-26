@@ -39,6 +39,8 @@ const props = withDefaults(
     createPlanned: (body: PlannedWorkoutCreate) => Promise<void>;
     ftpWatts?: number | null;
     mapWatts?: number | null;
+    perKg?: boolean;
+    weightKg?: number | null;
     prefill?: CalendarDraftPrefill | null;
     loadSavedRoutes?: () => Promise<SavedRouteSummary[]>;
     loadSavedRoute?: (id: number) => Promise<SavedRouteDetail>;
@@ -46,6 +48,8 @@ const props = withDefaults(
     routeElevation?: RouteElevation;
   }>(),
   {
+    perKg: false,
+    weightKg: null,
     prefill: null,
     routeLeg: (start, end) => Promise.resolve([start, end]),
     routeElevation: (points: PlannedRouteWaypoint[]) => Promise.resolve(points.map(() => null)),
@@ -271,6 +275,10 @@ watch(selected, (template) => {
             v-model:selected-id="selectedId"
             :templates="templates"
             :clear-disabled="clearDisabled"
+            :ftp-watts="ftpWatts"
+            :map-watts="mapWatts"
+            :per-kg="perKg"
+            :weight-kg="weightKg"
             @clear="resetDraft"
           />
         </section>
@@ -280,6 +288,8 @@ watch(selected, (template) => {
           :group-editable="selected === null"
           :ftp-watts="ftpWatts"
           :map-watts="mapWatts"
+          :per-kg="perKg"
+          :weight-kg="weightKg"
           :ride-type="selected?.name"
           :reveal-block-layout="
             selected !== null || (overrides.block_layout?.nodes.length ?? 0) > 0

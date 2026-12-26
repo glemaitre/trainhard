@@ -1365,6 +1365,8 @@ async function onSelect(key: string) {
       <WorkspaceStatsPane
         :map-watts="athlete.map_watts"
         :ftp-watts="athlete.ftp_watts"
+        :per-kg="powerPerKg"
+        :weight-kg="athlete.weight_kg"
         :hr-max-bpm="athlete.hr_max_bpm"
         :ctl="glancePmc?.ctl ?? null"
         :atl="glancePmc?.atl ?? null"
@@ -1611,6 +1613,8 @@ async function onSelect(key: string) {
             :route-elevation="fetchRouteElevations"
             :ftp-watts="athlete.ftp_watts"
             :map-watts="athlete.map_watts"
+            :per-kg="powerPerKg"
+            :weight-kg="athlete.weight_kg"
             @open-activity="openActivityDrawer"
             @changed="forecastSummary?.reload()"
           />
@@ -1634,6 +1638,9 @@ async function onSelect(key: string) {
             :archive-template="archiveWorkoutTemplate"
             :ftp-watts="athlete.ftp_watts"
             :map-watts="athlete.map_watts"
+            :per-kg="powerPerKg"
+            :weight-kg="athlete.weight_kg"
+            @update:per-kg="storedPowerPerKg = $event"
           />
         </div>
         <div id="block-route-records" data-block-key="route-records" class="block">
@@ -1674,6 +1681,7 @@ async function onSelect(key: string) {
     :open="selectedActivity != null"
     :activity="selectedActivity"
     :activities="drawerActivities"
+    :weight-kg="athlete?.weight_kg ?? null"
     @close="closeActivityDrawer"
     @select="selectedActivity = $event"
     @changed="onPlannedChanged"

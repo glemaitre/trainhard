@@ -61,6 +61,7 @@ import LapTable from "../components/LapTable.vue";
 import LapAnalysisBar from "../components/LapAnalysisBar.vue";
 import PowerUnitToggle from "../components/PowerUnitToggle.vue";
 import PowerCurveCompare from "../components/PowerCurveCompare.vue";
+import BlockLayoutEditor from "../components/BlockLayoutEditor.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
 import WorkoutView from "./WorkoutView.vue";
 
@@ -464,6 +465,32 @@ describe("WorkoutView", () => {
     expect(overview.text()).toContain("200 W");
   });
 
+  it("uses ride-day weight for block-layout displays without saving the layout", async () => {
+    vi.mocked(api.workout).mockResolvedValue({
+      ...workoutDetail(7),
+      block_layout: enduranceLayout,
+    });
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: { value: 200, source: "manual", effective_on: "2026-03-01" },
+      map: null,
+      hr_max: null,
+      weight_kg: null,
+    });
+    const { wrapper } = await mountWorkout();
+    vi.mocked(api.patchWorkout).mockClear();
+
+    usePowerUnit().perKg.value = true;
+    await flushPromises();
+    const overview = card(wrapper, "Overview");
+    await overview.get(".more").trigger("click");
+    const editor = overview.getComponent(BlockLayoutEditor);
+
+    expect(editor.props("perKg")).toBe(true);
+    expect(editor.props("weightKg")).toBe(50);
+    expect(editor.text()).toContain("90% FTP · 3.60 W/kg");
+    expect(api.patchWorkout).not.toHaveBeenCalled();
+  });
+
   it("keeps a ride without weight in watts and disables W/kg", async () => {
     vi.mocked(api.workout).mockResolvedValue({ ...workoutDetail(7), weight_kg: null });
     usePowerUnit().perKg.value = true;
@@ -740,6 +767,19 @@ describe("WorkoutView", () => {
       "55.1",
       "-6.7",
     ]);
+  });
+
+  it("uses current weight for workspace stats instead of ride-day weight", async () => {
+    vi.mocked(api.athlete).mockResolvedValue({ ...athleteWithZones(), map_watts: 320 });
+    usePowerUnit().perKg.value = true;
+    const { wrapper } = await mountWorkout();
+
+    const stats = wrapper.getComponent(WorkspaceStatsPane);
+    expect(stats.props("perKg")).toBe(true);
+    expect(stats.props("weightKg")).toBe(72.4);
+    expect(stats.text()).toContain("4.42 W/kg");
+    expect(stats.text()).toContain("3.45 W/kg");
+    expect(stats.text()).not.toContain("6.40 W/kg");
   });
 
   it("dates the key stats from the thresholds in force today", async () => {

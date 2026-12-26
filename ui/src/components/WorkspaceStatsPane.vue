@@ -1,29 +1,34 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { fmtBpm, fmtNumber, fmtWatts } from "../lib/format";
+import { fmtBpm, fmtNumber, fmtPowerWithWeight } from "../lib/format";
 import { type RecoveryBaselines, type RecoveryMetric } from "../lib/recoveryBaseline";
 import { formatIsoDay } from "../lib/timeWindow";
 import FloatingTooltip from "./FloatingTooltip.vue";
 import MetricHint from "./MetricHint.vue";
 
-const props = defineProps<{
-  mapWatts: number | null;
-  ftpWatts: number | null;
-  hrMaxBpm: number | null;
-  ctl: number | null;
-  atl: number | null;
-  tsb: number | null;
-  /** Effective day of each stored threshold, shown in its tooltip. */
-  mapSetOn: string | null;
-  ftpSetOn: string | null;
-  hrMaxSetOn: string | null;
-  /** Day the fitness, fatigue and form values were computed for. */
-  pmcDay: string | null;
-  /** Rolling usual level for the compact recovery glance; omit a metric to drop its row. */
-  recoveryBaselines?: RecoveryBaselines | null;
-  /** Folded to icons only, with the label and value moved into a tooltip. */
-  collapsed?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    mapWatts: number | null;
+    ftpWatts: number | null;
+    perKg?: boolean;
+    weightKg?: number | null;
+    hrMaxBpm: number | null;
+    ctl: number | null;
+    atl: number | null;
+    tsb: number | null;
+    /** Effective day of each stored threshold, shown in its tooltip. */
+    mapSetOn: string | null;
+    ftpSetOn: string | null;
+    hrMaxSetOn: string | null;
+    /** Day the fitness, fatigue and form values were computed for. */
+    pmcDay: string | null;
+    /** Rolling usual level for the compact recovery glance; omit a metric to drop its row. */
+    recoveryBaselines?: RecoveryBaselines | null;
+    /** Folded to icons only, with the label and value moved into a tooltip. */
+    collapsed?: boolean;
+  }>(),
+  { perKg: false, weightKg: null }
+);
 
 type HintMetric =
   | "map"
@@ -121,7 +126,7 @@ const trainingRows = computed<StatRow[]>(() => [
     icon: "fa-solid fa-bolt",
     label: "MAP",
     hint: "map",
-    value: fmtWatts(props.mapWatts),
+    value: fmtPowerWithWeight(props.mapWatts, props.weightKg, props.perKg),
     note: setOn(props.mapWatts, props.mapSetOn),
     muted: props.mapWatts == null,
   },
@@ -130,7 +135,7 @@ const trainingRows = computed<StatRow[]>(() => [
     icon: "fa-solid fa-gauge-high",
     label: "FTP",
     hint: "ftp",
-    value: fmtWatts(props.ftpWatts),
+    value: fmtPowerWithWeight(props.ftpWatts, props.weightKg, props.perKg),
     note: setOn(props.ftpWatts, props.ftpSetOn),
     muted: props.ftpWatts == null,
   },

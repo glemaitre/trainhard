@@ -9,6 +9,8 @@ const props = defineProps<{
   group?: TemplateGroup | null;
   ftpWatts?: number | null;
   mapWatts?: number | null;
+  perKg?: boolean;
+  weightKg?: number | null;
   totalDurationS?: number | null;
 }>();
 
@@ -39,7 +41,7 @@ const color = computed(() => templateGroupColor(props.group) ?? "var(--color-bra
         background: color,
         opacity: blockLayoutShade(step.pct_ftp),
       }"
-      :title="powerTargetLabel(step.power, ftpWatts, mapWatts)"
+      :title="powerTargetLabel(step.power, ftpWatts, mapWatts, perKg, weightKg)"
     />
     <span v-if="!steps.length" class="empty" />
   </div>

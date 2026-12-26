@@ -19,6 +19,7 @@ import FloatingTooltip from "./FloatingTooltip.vue";
 import MarkdownNote from "./MarkdownNote.vue";
 import MetricHint from "./MetricHint.vue";
 import WorkoutBlockLayoutProfile from "./WorkoutBlockLayoutProfile.vue";
+import PowerUnitToggle from "./PowerUnitToggle.vue";
 import WorkoutSessionEditorDrawer from "./WorkoutSessionEditorDrawer.vue";
 import WorkoutSessionFilterBar from "./WorkoutSessionFilterBar.vue";
 
@@ -32,6 +33,12 @@ const props = defineProps<{
   archiveTemplate: (id: string) => Promise<void>;
   ftpWatts?: number | null;
   mapWatts?: number | null;
+  perKg?: boolean;
+  weightKg?: number | null;
+}>();
+
+const emit = defineEmits<{
+  "update:perKg": [boolean];
 }>();
 
 const templates = ref<WorkoutTemplate[]>([]);
@@ -237,16 +244,24 @@ watch(pageCount, (count) => {
 
 <template>
   <ExpandableCard title="Workout templates" icon="fa-solid fa-layer-group" :is-expandable="false">
-    <template v-if="isCoach" #actions>
-      <button
-        type="button"
-        class="btn-icon large"
-        aria-label="New workout template"
-        title="New workout template"
-        @click="openNew"
-      >
-        <i class="fa-solid fa-plus" aria-hidden="true" />
-      </button>
+    <template #actions>
+      <div class="header-actions">
+        <PowerUnitToggle
+          :per-kg="perKg ?? false"
+          :weight-kg="weightKg"
+          @update:per-kg="emit('update:perKg', $event)"
+        />
+        <button
+          v-if="isCoach"
+          type="button"
+          class="btn-icon large"
+          aria-label="New workout template"
+          title="New workout template"
+          @click="openNew"
+        >
+          <i class="fa-solid fa-plus" aria-hidden="true" />
+        </button>
+      </div>
     </template>
     <div class="workout-sessions">
       <p v-if="loading" class="state">Loading workout templates…</p>
@@ -319,6 +334,8 @@ watch(pageCount, (count) => {
                       :group="template.group"
                       :ftp-watts="ftpWatts"
                       :map-watts="mapWatts"
+                      :per-kg="perKg"
+                      :weight-kg="weightKg"
                       :total-duration-s="template.default_duration_s"
                     />
                   </div>
@@ -339,6 +356,8 @@ watch(pageCount, (count) => {
                           describeBlockLayout(template.block_layout, {
                             ftpWatts,
                             mapWatts,
+                            perKg,
+                            weightKg,
                           }).summary
                         }}
                       </span>
@@ -349,6 +368,8 @@ watch(pageCount, (count) => {
                           describeBlockLayout(template.block_layout, {
                             ftpWatts,
                             mapWatts,
+                            perKg,
+                            weightKg,
                           }).markdown
                         "
                       />
@@ -424,6 +445,8 @@ watch(pageCount, (count) => {
     :error="editorError"
     :ftp-watts="ftpWatts"
     :map-watts="mapWatts"
+    :per-kg="perKg"
+    :weight-kg="weightKg"
     :can-previous="canPrevious"
     :can-next="canNext"
     @update:model-value="draft = $event"
@@ -443,6 +466,14 @@ watch(pageCount, (count) => {
 </template>
 
 <style scoped>
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--numbers-8);
+}
+
 .workout-sessions {
   display: grid;
   min-width: 0;
