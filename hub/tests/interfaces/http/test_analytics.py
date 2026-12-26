@@ -1042,6 +1042,44 @@ def test_power_curve_after_work_rejects_invalid_parameters(
         assert response.status_code == 422, (params, response.text)
 
 
+def test_per_kg_curve_uses_history_weight_outside_window(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    old_day = date.today() - timedelta(days=200)
+    recent_day = date.today() - timedelta(days=5)
+    _seed_after_work_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 7_000_000,
+        old_day,
+        {60: [200.0, 150.0, 100.0]},
+    )
+    _seed_after_work_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 7_100_000,
+        recent_day,
+        {60: [160.0, 120.0]},
+    )
+    _add_weight_events(athlete_id, ((old_day, 60.0), (recent_day, 80.0)))
+
+    response = client.get(
+        f"/api/athletes/{athlete_id}/power-curve",
+        headers=headers,
+        params={
+            "period": "3m",
+            "per_kg": "true",
+            "after_kj_per_kg": 0,
+            "exclude_outliers": "false",
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["max_work"] == pytest.approx(100.0 / 80.0)
+    # The older ride reached 200 kJ at 60 kg, beyond the 3-month window.
+    assert body["history_max_work"] == pytest.approx(200.0 / 60.0)
+
+
 def test_workout_power_curve_after_work_and_total_work(
     client: TestClient, registered_user: dict[str, str]
 ) -> None:

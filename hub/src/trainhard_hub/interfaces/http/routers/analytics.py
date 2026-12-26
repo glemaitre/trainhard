@@ -602,19 +602,20 @@ def athlete_power_curve(
     if resolved_end is not None:
         stmt = stmt.where(Workout.workout_day <= resolved_end)
     rows = session.execute(stmt).all()
-    weights = _require_weights(session, athlete_id, {row[6] for row in rows}) if per_kg else None
     work_unit = "kj_per_kg" if after_kj_per_kg is not None else "kj"
     _aw_rows, aw_kept, _aw_ride_ids, _aw_excluded, flagged = _prepared_after_work(
         session, athlete_id, resolved_start, resolved_end, exclude_outliers
     )
     history_lengths = _load_after_work_lengths(session, athlete_id, flagged)
-    work_weights = weights
-    if (work_unit == "kj_per_kg" or per_kg) and work_weights is None:
-        work_weights = _require_weights(
+    weights = None
+    if per_kg or work_unit == "kj_per_kg":
+        # History days outside the window still size history_max_work in kJ/kg.
+        weights = _require_weights(
             session,
             athlete_id,
             {row[6] for row in rows} | {row[0] for row in history_lengths},
         )
+    work_weights = weights
     max_work = _window_max_work(aw_kept, work_unit, work_weights)
     history_max_work = _max_work_from_lengths(history_lengths, work_unit, work_weights)
 
