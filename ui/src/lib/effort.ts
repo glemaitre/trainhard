@@ -71,19 +71,21 @@ export function clampAfterWorkToMax(
   return levelToAfterWork(Math.max(0, maxLevel), perKg, weightKg);
 }
 
-export function formatEffortLevel(level: number, perKg: boolean): string {
-  const value = level.toLocaleString("en-US", { maximumFractionDigits: 1 });
-  return perKg ? `${value} kJ/kg` : `${value} kJ`;
-}
-
 export function formatEffortNumber(level: number): string {
   return level.toLocaleString("en-US", { maximumFractionDigits: 1 });
 }
 
+export function formatEffortLevel(level: number, perKg: boolean): string {
+  const value = formatEffortNumber(level);
+  return perKg ? `${value} kJ/kg` : `${value} kJ`;
+}
+
 export function formatWork(value: number | null | undefined, perKg: boolean): string {
-  if (value == null) return "—";
-  const formatted = value.toLocaleString("en-US", { maximumFractionDigits: 1 });
-  return perKg ? `${formatted} kJ/kg` : `${formatted} kJ`;
+  return value == null ? "—" : formatEffortLevel(value, perKg);
+}
+
+export function effortCaption(level: number, perKg: boolean): string {
+  return level <= 0 ? "Fresh" : formatEffortLevel(level, perKg);
 }
 
 export function effortChip(level: number, perKg: boolean): string {
@@ -105,6 +107,7 @@ export function effortQueryParams(level: number, perKg: boolean): EffortQueryPar
  * Label indices that stay readable: always first, last and selected, plus
  * evenly spaced interior levels up to `maxLabels`.
  */
+// shortcut: fixed 5-label cap, not width-based; revisit if the dropdown width changes.
 export function thinEffortLabelIndices(
   count: number,
   selectedIndex: number,

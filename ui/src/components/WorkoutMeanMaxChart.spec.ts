@@ -103,11 +103,16 @@ describe("WorkoutMeanMaxChart", () => {
     });
 
     const legendRows = wrapper.findAll("[data-dropdown-trigger] .series");
-    expect(legendRows[0].text()).toContain("≥1,000 kJ");
+    expect(legendRows[0].text()).not.toContain("kJ");
     expect(legendRows[1].text()).toContain("≥1,000 kJ");
+
+    await wrapper.setProps({ rideEffortDisabled: false });
+    expect(wrapper.findAll("[data-dropdown-trigger] .series")[0].text()).toContain("≥1,000 kJ");
+    await wrapper.setProps({ rideEffortDisabled: true });
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
     expect(wrapper.get(".curve.fixed .work").text()).toBe("1,200 kJ");
+    expect(wrapper.get(".curve.fixed .effort-meta").text()).toContain("1,000 kJ");
     const sliders = wrapper.findAllComponents(EffortSlider);
     expect(sliders).toHaveLength(2);
     expect(sliders[0].props("disabled")).toBe(true);

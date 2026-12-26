@@ -287,4 +287,47 @@ describe("AthleteView", () => {
     expect(apiMock.athletePowerCurve).toHaveBeenCalledTimes(1);
     wrapper.unmount();
   });
+
+  it("snaps each curve's effort to the new unit on a power-unit switch", async () => {
+    apiMock.athletePowerCurve.mockImplementation((_id, opts) =>
+      Promise.resolve({
+        points: [{ duration_s: 60, max_power: 400, ride_count: 1 }],
+        ride_count: 1,
+        max_work: opts?.afterKjPerKg != null ? 20 : 1500,
+        history_max_work: opts?.afterKjPerKg != null ? 25 : 2300,
+      })
+    );
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.athletePowerCurve).toHaveBeenCalled());
+    await flushPromises();
+    const card = wrapper.getComponent(ProfilePowerCard);
+    apiMock.athletePowerCurve.mockClear();
+
+    card.vm.$emit("update:powerCurveWindows", [
+      { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand", afterWork: 1500 },
+    ]);
+    await vi.waitFor(() =>
+      expect(apiMock.athletePowerCurve).toHaveBeenCalledWith(
+        athleteId,
+        expect.objectContaining({ period: "3m", afterKj: 1500 })
+      )
+    );
+    apiMock.athletePowerCurve.mockClear();
+
+    usePowerUnit().perKg.value = true;
+    await vi.waitFor(() =>
+      expect(apiMock.athletePowerCurve).toHaveBeenCalledWith(
+        athleteId,
+        expect.objectContaining({ period: "3m", perKg: true, afterKjPerKg: 20 })
+      )
+    );
+    const windows = wrapper.getComponent(ProfilePowerCard).props("powerCurveWindows") as {
+      afterWork: number;
+    }[];
+    expect(windows[0]!.afterWork).toBe(20 * 72.4);
+    wrapper.unmount();
+  });
 });

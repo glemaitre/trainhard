@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import { formatEffortLevel, formatEffortNumber, thinEffortLabelIndices } from "../lib/effort";
+import {
+  effortCaption,
+  effortValueText,
+  formatEffortNumber,
+  thinEffortLabelIndices,
+} from "../lib/effort";
 
 const props = withDefaults(
   defineProps<{
@@ -12,6 +17,8 @@ const props = withDefaults(
     color?: string;
     disabled?: boolean;
     hint?: string;
+    /** Render the Effort label and caption row; hosts may show them in a header instead. */
+    showHeader?: boolean;
   }>(),
   {
     maxValue: null,
@@ -19,6 +26,7 @@ const props = withDefaults(
     color: "var(--data-brand)",
     disabled: false,
     hint: "",
+    showHeader: true,
   }
 );
 
@@ -60,15 +68,9 @@ const selectedIndex = computed(() => {
 
 const selectedLevel = computed(() => allLevels.value[selectedIndex.value] ?? 0);
 
-const caption = computed(() =>
-  selectedLevel.value === 0 ? "Fresh" : formatEffortLevel(selectedLevel.value, props.perKg)
-);
+const caption = computed(() => effortCaption(selectedLevel.value, props.perKg));
 
-const valueText = computed(() =>
-  selectedLevel.value === 0
-    ? "Fresh"
-    : `≥${formatEffortLevel(selectedLevel.value, props.perKg)} before the effort`
-);
+const valueText = computed(() => effortValueText(selectedLevel.value, props.perKg));
 
 const labelIndices = computed(() =>
   thinEffortLabelIndices(allLevels.value.length, selectedIndex.value)
@@ -143,7 +145,7 @@ function onKeydown(event: KeyboardEvent) {
 
 <template>
   <div class="effort-slider" :class="{ disabled }">
-    <div class="top">
+    <div v-if="showHeader" class="top">
       <span class="label">Effort</span>
       <span class="caption" :style="{ color }">{{ caption }}</span>
     </div>
@@ -252,7 +254,7 @@ function onKeydown(event: KeyboardEvent) {
 
 .scale {
   position: relative;
-  height: var(--numbers-36);
+  height: var(--numbers-28);
 }
 
 .rail {
@@ -306,7 +308,7 @@ function onKeydown(event: KeyboardEvent) {
 
 .tick-label {
   position: absolute;
-  top: var(--numbers-22);
+  top: var(--numbers-18);
   color: var(--content-tertiary);
   font-size: var(--text-size-tiny);
   line-height: var(--line-height-none);

@@ -75,7 +75,9 @@ const windowsModel = computed({
 const legendSeries = computed(() => {
   const rideLevel = afterWorkToLevel(props.rideAfterWork, props.perKg, props.weightKg);
   const rideChip =
-    effortEnabled.value && rideLevel > 0 ? effortChip(rideLevel, props.perKg) : undefined;
+    effortEnabled.value && !props.rideEffortDisabled && rideLevel > 0
+      ? effortChip(rideLevel, props.perKg)
+      : undefined;
   return [
     {
       color: cssVar(RIDE_COLOR),

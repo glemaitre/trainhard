@@ -695,10 +695,12 @@ async function loadComparisonSeries(
   id: string,
   fetchCurve: (athleteId: string, params: CurveQuery) => Promise<AthletePowerCurve>,
   paramsFor: (series: ComparisonSeries) => CurveQuery = (series) => timeWindowParams(series.window),
-  isCurrent: () => boolean = () => true
+  isCurrent: () => boolean = () => true,
+  reload?: (id: string) => void
 ) {
   const w = workout.value;
   if (!w) return;
+  const token = pcToken;
   const index = target.value.findIndex((item) => item.id === id);
   if (index < 0) return;
   const series = target.value[index];
@@ -711,7 +713,7 @@ async function loadComparisonSeries(
   target.value[index] = { ...series, loading: true, error: null };
   try {
     const data = await fetchCurve(w.athlete_id, params);
-    if (!isCurrent()) return;
+    if (token !== pcToken || !isCurrent()) return;
     const current = target.value.findIndex((item) => item.id === id);
     if (current < 0) return;
     const currentItem = target.value[current];
@@ -725,12 +727,12 @@ async function loadComparisonSeries(
     );
     if (clamped != null) {
       target.value[current] = { ...currentItem, afterWork: clamped };
-      void loadPowerComparisonSeries(id);
+      reload?.(id);
       return;
     }
     target.value[current] = { ...currentItem, data, loading: false, error: null };
   } catch (e) {
-    if (!isCurrent()) return;
+    if (token !== pcToken || !isCurrent()) return;
     const current = target.value.findIndex((item) => item.id === id);
     if (current < 0) return;
     const currentItem = target.value[current];
@@ -759,7 +761,8 @@ function loadPowerComparisonSeries(id: string) {
         ...effortQueryParams(level, perKg),
       };
     },
-    () => perKg === ridePowerPerKg.value
+    () => perKg === ridePowerPerKg.value,
+    (seriesId) => void loadPowerComparisonSeries(seriesId)
   );
 }
 
@@ -769,20 +772,19 @@ async function loadHrComparisonSeries(id: string) {
   );
 }
 
-function rideEffortParams(): EffortQueryParams | null {
+function rideEffortParams(): EffortQueryParams {
   const perKg = ridePowerPerKg.value;
   const level = afterWorkToLevel(rideAfterWork.value, perKg, workout.value?.weight_kg);
-  if (!perKg && level === 0) return null;
   return effortQueryParams(level, perKg);
 }
 
 function normalizeRideTotalWork(
   totalWork: number | null | undefined,
-  params: EffortQueryParams | null,
+  params: EffortQueryParams,
   weightKg: number | null | undefined
 ): number | null {
   if (totalWork == null) return null;
-  if (params?.afterKjPerKg != null) {
+  if (params.afterKjPerKg != null) {
     return hasPositiveWeight(weightKg) ? totalWork * weightKg : null;
   }
   return totalWork;
@@ -794,12 +796,21 @@ async function loadRidePowerCurve() {
   const token = ++rideToken;
   const params = rideEffortParams();
   try {
-    const ride = params
-      ? await api.ridePowerCurve(w.workout_id, params)
-      : await api.ridePowerCurve(w.workout_id);
+    const ride = await api.ridePowerCurve(w.workout_id, params);
     if (token !== rideToken) return;
-    ridePc.value = ride;
     rideTotalWorkKj.value = normalizeRideTotalWork(ride.total_work, params, w.weight_kg);
+    const clamped = clampAfterWorkToMax(
+      rideAfterWork.value,
+      ride.total_work,
+      ridePowerPerKg.value,
+      w.weight_kg
+    );
+    if (clamped != null) {
+      rideAfterWork.value = clamped;
+      void loadRidePowerCurve();
+      return;
+    }
+    ridePc.value = ride;
     pcError.value = null;
   } catch (e) {
     if (token !== rideToken) return;

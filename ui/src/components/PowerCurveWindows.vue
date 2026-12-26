@@ -6,7 +6,13 @@ import {
   windowIdentity,
   type PowerCurveWindow,
 } from "../lib/powerCurveWindows";
-import { afterWorkToLevel, effortLevels, formatWork, levelToAfterWork } from "../lib/effort";
+import {
+  afterWorkToLevel,
+  effortCaption,
+  effortLevels,
+  formatWork,
+  levelToAfterWork,
+} from "../lib/effort";
 import type { ThemeToken } from "../lib/theme";
 import {
   TIME_WINDOW_PRESET_LABELS,
@@ -144,6 +150,12 @@ function toggleDate(id: string) {
         />
         <span class="name fixed-label">{{ fixedCurve.label }}</span>
         <span v-if="fixedMaxWork != null" class="work">{{ formatWork(fixedMaxWork, perKg) }}</span>
+        <span v-if="showEffort" class="effort-meta">
+          <span class="effort-label">Effort</span>
+          <span class="effort-caption" :style="{ color: `var(${fixedCurve.color})` }">
+            {{ effortCaption(fixedLevel, perKg) }}
+          </span>
+        </span>
       </div>
       <div class="date-line static">
         <span class="sub-label">Date</span>
@@ -159,6 +171,7 @@ function toggleDate(id: string) {
         :color="`var(${fixedCurve.color})`"
         :disabled="fixedEffortDisabled"
         :hint="fixedEffortHint"
+        :show-header="false"
         @update:model-value="setFixedAfterWork"
       />
     </div>
@@ -168,6 +181,12 @@ function toggleDate(id: string) {
         <span class="name">{{ item.name }}</span>
         <span v-if="rideCounts?.[item.id] != null" class="count">
           {{ rideCountLabel(rideCounts[item.id]) }}
+        </span>
+        <span v-if="showEffort" class="effort-meta">
+          <span class="effort-label">Effort</span>
+          <span class="effort-caption" :style="{ color: `var(${item.color})` }">
+            {{ effortCaption(item.level, perKg) }}
+          </span>
         </span>
         <button
           type="button"
@@ -209,6 +228,7 @@ function toggleDate(id: string) {
         :max-value="item.maxWork"
         :per-kg="perKg"
         :color="`var(${item.color})`"
+        :show-header="false"
         @update:model-value="setAfterWork(item.id, $event)"
       />
     </div>
@@ -278,6 +298,34 @@ function toggleDate(id: string) {
   margin-left: auto;
   color: var(--content-secondary);
   font-weight: var(--font-weight-semibold);
+}
+
+.effort-meta {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--numbers-4);
+  white-space: nowrap;
+}
+
+.effort-label {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-overline);
+  text-transform: uppercase;
+}
+
+.effort-caption {
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+}
+
+.curve.fixed .effort-meta {
+  margin-left: auto;
+}
+
+.curve.fixed .work + .effort-meta {
+  margin-left: var(--numbers-6);
 }
 
 .remove {

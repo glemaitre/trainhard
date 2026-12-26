@@ -52,8 +52,8 @@ describe("effort levels", () => {
     expect(labels.length).toBeLessThanOrEqual(5);
     expect(labels).toEqual([0, 3, 7, 10]);
 
-    const END = [...thinEffortLabelIndices(13, 12)].sort((a, b) => a - b);
-    expect(END).toContain(12);
-    expect(END.length).toBeLessThanOrEqual(5);
+    const end = [...thinEffortLabelIndices(13, 12)].sort((a, b) => a - b);
+    expect(end).toContain(12);
+    expect(end.length).toBeLessThanOrEqual(5);
   });
 });

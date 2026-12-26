@@ -64,9 +64,13 @@ describe("PowerCurveWindows", () => {
     expect(dateLine.classes()).toContain("static");
     expect(dateLine.text()).toContain("Aug 19, 2026");
     expect(wrapper.get(".curve.fixed .date-line").element.tagName).not.toBe("BUTTON");
+    expect(wrapper.get(".curve.fixed .effort-meta").text()).toContain("Effort");
+    expect(wrapper.get(".curve.fixed .effort-meta").text()).toContain("Fresh");
 
     const slider = wrapper.findAllComponents(EffortSlider)[0];
     expect(slider.props("maxValue")).toBe(1200);
+    expect(slider.props("showHeader")).toBe(false);
+    expect(slider.find(".top").exists()).toBe(false);
     slider.vm.$emit("update:modelValue", 500);
     expect(wrapper.emitted("update:fixedAfterWork")?.[0]).toEqual([500]);
   });
@@ -80,6 +84,8 @@ describe("PowerCurveWindows", () => {
     const slider = wrapper.getComponent(EffortSlider);
     expect(slider.props("levels")).toEqual([0, 500, 1000, 1500, 2000]);
     expect(slider.props("maxValue")).toBe(1500);
+    expect(wrapper.get(".header .effort-meta").text()).toContain("Effort");
+    expect(wrapper.get(".header .effort-meta").text()).toContain("Fresh");
 
     slider.vm.$emit("update:modelValue", 500);
     const emitted = wrapper.emitted("update:modelValue")?.[0]?.[0] as PowerCurveWindow[];
