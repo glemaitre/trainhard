@@ -68,11 +68,26 @@ export function formatIsoDay(iso: string): string {
   return date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
+/** True for a complete `YYYY-MM-DD` day with a plausible year. */
+export function isIsoDay(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  // A half-typed year such as `0202` has the right shape but is not a date.
+  if (year < 1900 || year > 2200) return false;
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+}
+
 export function isCompleteRange(window: TimeWindow): boolean {
   return (
     window.preset === "custom" &&
     window.start != null &&
     window.end != null &&
+    isIsoDay(window.start) &&
+    isIsoDay(window.end) &&
     window.start <= window.end
   );
 }

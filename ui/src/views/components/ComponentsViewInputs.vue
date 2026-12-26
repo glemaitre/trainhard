@@ -81,7 +81,7 @@ const timeWindow = ref<TimeWindow>({ preset: "3m" });
     </p>
 
     <h2>Time</h2>
-    <p>Segmented durations, date fields, and the time-of-interest window used on charts.</p>
+    <p>Segmented durations, date fields, and the Date section used in chart legends.</p>
     <div class="grid">
       <label>
         Duration

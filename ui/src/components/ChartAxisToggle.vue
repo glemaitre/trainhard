@@ -36,8 +36,7 @@ function select(value: ChartXDomain) {
       type="button"
       class="option"
       :class="{ hidden: modelValue !== item.value }"
-      role="menuitemradio"
-      :aria-checked="modelValue === item.value"
+      :aria-pressed="modelValue === item.value"
       :disabled="item.value === 'distance' && distanceDisabled"
       @click="select(item.value)"
     >

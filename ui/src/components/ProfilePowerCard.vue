@@ -79,11 +79,15 @@ const props = defineProps<{
   powerCurveLegendSeries: {
     color: string;
     range: { start: string; end: string };
+    chip?: string;
   }[];
   powerCurveRideCounts: Record<string, number>;
+  powerCurveMaxWorks?: Record<string, number>;
+  powerCurveEffortMax?: number | null;
   powerCurveHasChart: boolean;
   powerCurveLoading: boolean;
   powerCurveError: string | null;
+  powerCurveLoadingIds?: string[];
   saving?: boolean;
   ftpHistory?: ThresholdHistoryPage;
   mapHistory?: ThresholdHistoryPage;
@@ -137,6 +141,13 @@ const powerCurveWindowsModel = computed({
 });
 
 const displayPerKg = computed(() => props.perKg && hasPositiveWeight(props.weightKg));
+
+const powerCurvePlaceholder = computed<string | null>(() => {
+  if (props.powerCurveHasChart) return null;
+  if (props.powerCurveLoading) return "Loading power curve…";
+  if (props.powerCurveError) return props.powerCurveError;
+  return "No rides with power data in this window.";
+});
 
 const availableFtpMethods = computed<FtpMethod[]>(() => {
   const d = props.ftpData;
@@ -358,23 +369,7 @@ function save() {
       role="tabpanel"
       aria-labelledby="power-view-curve"
     >
-      <div v-if="!powerCurveHasChart" class="curve-toolbar">
-        <ChartLegendSelect title="Mean Max Power" :series="powerCurveLegendSeries" scrollable>
-          <template #default>
-            <PowerCurveWindows
-              v-model="powerCurveWindowsModel"
-              :ride-counts="powerCurveRideCounts"
-            />
-          </template>
-        </ChartLegendSelect>
-      </div>
-      <p v-if="powerCurveLoading" class="state-line">Loading power curve…</p>
-      <p v-else-if="powerCurveError" class="state-line error">{{ powerCurveError }}</p>
-      <ResizablePlot
-        v-else-if="powerCurveHasChart"
-        storage-key="profile-power-curve"
-        label="Resize power curve height"
-      >
+      <ResizablePlot storage-key="profile-power-curve" label="Resize power curve height">
         <PowerCurveCompare
           :ride="null"
           :athlete="null"
@@ -383,18 +378,30 @@ function save() {
           :unit="displayPerKg ? 'W/kg' : 'W'"
         >
           <template #selectors>
-            <ChartLegendSelect title="Mean Max Power" :series="powerCurveLegendSeries" scrollable>
-              <template #default>
-                <PowerCurveWindows
-                  v-model="powerCurveWindowsModel"
-                  :ride-counts="powerCurveRideCounts"
-                />
-              </template>
+            <ChartLegendSelect title="Mean Max Power" :series="powerCurveLegendSeries">
+              <PowerCurveWindows
+                v-model="powerCurveWindowsModel"
+                :ride-counts="powerCurveRideCounts"
+                :max-works="powerCurveMaxWorks ?? {}"
+                :effort-max-work="powerCurveEffortMax ?? null"
+                :per-kg="displayPerKg"
+                :weight-kg="weightKg"
+                :loading-ids="powerCurveLoadingIds ?? []"
+              />
             </ChartLegendSelect>
+          </template>
+          <template v-if="powerCurvePlaceholder" #placeholder>
+            <p class="state-line chart-placeholder" :class="{ error: powerCurveError }">
+              {{ powerCurvePlaceholder }}
+            </p>
+          </template>
+          <template v-else-if="powerCurveError" #notice>
+            <p class="state-line chart-notice error" :title="powerCurveError">
+              {{ powerCurveError }}
+            </p>
           </template>
         </PowerCurveCompare>
       </ResizablePlot>
-      <p v-else class="state-line">No rides with power data in this window.</p>
     </div>
 
     <div v-else id="power-panel-zones" role="tabpanel" aria-labelledby="power-view-zones">
@@ -422,9 +429,7 @@ function save() {
                 title="Time of interest"
                 :range="timeWindowRangeLabels(estimateWindow)"
               >
-                <template #default="{ close }">
-                  <TimeWindowSelect v-model="estimateWindowModel" @done="close" />
-                </template>
+                <TimeWindowSelect v-model="estimateWindowModel" />
               </ChartLegendSelect>
             </div>
           </div>
@@ -755,15 +760,6 @@ function save() {
 
 .curve-view {
   min-height: 0;
-}
-
-.curve-toolbar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: var(--numbers-10);
-  color: var(--content-secondary);
-  font-size: var(--text-size-caption);
-  line-height: var(--line-height-snug);
 }
 
 .define {

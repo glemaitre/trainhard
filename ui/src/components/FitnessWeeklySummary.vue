@@ -397,9 +397,7 @@ watch(window, load, { deep: true, immediate: true });
         </div>
         <div class="legend-frame" data-dropdown-anchor>
           <ChartLegendSelect title="Time of interest" :range="timeWindowRangeLabels(window)">
-            <template #default="{ close }">
-              <TimeWindowSelect v-model="window" @done="close" />
-            </template>
+            <TimeWindowSelect v-model="window" />
           </ChartLegendSelect>
         </div>
       </div>
@@ -417,28 +415,20 @@ watch(window, load, { deep: true, immediate: true });
       <div class="chart-frame">
         <ChartSelectorBar @height="onSelectorBarHeight">
           <ChartLegendSelect :title="metricLabel">
-            <template #default="{ close }">
-              <div class="metric-menu">
-                <button
-                  v-for="option in metricOptions"
-                  :key="option.value"
-                  type="button"
-                  class="metric-option"
-                  :class="{ selected: metric === option.value }"
-                  role="menuitemradio"
-                  :aria-checked="metric === option.value"
-                  @click="
-                    () => {
-                      metric = option.value;
-                      close();
-                    }
-                  "
-                >
-                  <i :class="option.icon" aria-hidden="true" />
-                  <span>{{ option.label }}</span>
-                </button>
-              </div>
-            </template>
+            <div class="metric-menu">
+              <button
+                v-for="option in metricOptions"
+                :key="option.value"
+                type="button"
+                class="metric-option"
+                :class="{ selected: metric === option.value }"
+                :aria-pressed="metric === option.value"
+                @click="metric = option.value"
+              >
+                <i :class="option.icon" aria-hidden="true" />
+                <span>{{ option.label }}</span>
+              </button>
+            </div>
           </ChartLegendSelect>
         </ChartSelectorBar>
         <div class="plot-area">

@@ -39,8 +39,7 @@ function toggle(value: string) {
       type="button"
       class="option"
       :class="{ hidden: !modelValue.includes(item.value) }"
-      role="menuitemcheckbox"
-      :aria-checked="modelValue.includes(item.value)"
+      :aria-pressed="modelValue.includes(item.value)"
       @click="toggle(item.value)"
     >
       <i

@@ -118,4 +118,130 @@ describe("DropdownMenu", () => {
     expect(onOpen).toHaveBeenCalledOnce();
     expect(onClose).toHaveBeenCalledOnce();
   });
+
+  it("opens over its anchor without menu semantics when in place", async () => {
+    const wrapper = mount(DropdownMenu, {
+      attachTo: document.body,
+      props: { align: "right", inPlace: true, menu: false },
+      slots: {
+        trigger: ({ toggle, triggerAttrs }) =>
+          h("button", { ...triggerAttrs, type: "button", onClick: toggle }, "Legend"),
+        default: () => h("p", { class: "panel-body" }, "Settings"),
+      },
+    });
+    vi.spyOn(
+      wrapper.get("[data-dropdown-trigger]").element,
+      "getBoundingClientRect"
+    ).mockReturnValue({ ...triggerRect, top: 40 });
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await nextTick();
+
+    const panel = wrapper.get(".dropdown-panel");
+    expect(panel.classes()).toContain("in-place");
+    expect(panel.attributes("role")).toBe("group");
+    expect(panel.attributes("style")).toContain("top: 40px");
+    expect(wrapper.get("[data-dropdown-trigger]").attributes("aria-haspopup")).toBeUndefined();
+    // The 14rem scroll cap belongs to hanging menus, not the in-place panel.
+    expect(wrapper.get(".dropdown-body").attributes("style")).toBeUndefined();
+    wrapper.unmount();
+  });
+
+  it("commits a focused field on an outside click but cancels it on Escape", async () => {
+    const onCommit = vi.fn();
+    const wrapper = mount(DropdownMenu, {
+      attachTo: document.body,
+      props: { align: "right", inPlace: true, menu: false },
+      slots: {
+        trigger: ({ toggle, triggerAttrs, inPanel }) =>
+          h(
+            "button",
+            {
+              ...triggerAttrs,
+              type: "button",
+              class: inPanel ? "panel-header" : "",
+              onClick: toggle,
+            },
+            "Legend"
+          ),
+        default: () => h("input", { class: "field", onBlur: onCommit }),
+      },
+    });
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await nextTick();
+    const field = wrapper.get(".field").element as HTMLInputElement;
+    field.focus();
+    document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    await nextTick();
+
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(false);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    // An outside click must not pull focus back to the legend.
+    expect(document.activeElement).not.toBe(wrapper.get("[data-dropdown-trigger]").element);
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await nextTick();
+    const again = wrapper.get(".field").element as HTMLInputElement;
+    again.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await nextTick();
+
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(false);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(wrapper.get("[data-dropdown-trigger]").element);
+    wrapper.unmount();
+  });
+
+  it("measures the panel header when lifting an in-place panel near the bottom", async () => {
+    const wrapper = mount(DropdownMenu, {
+      attachTo: document.body,
+      props: { align: "right", inPlace: true, menu: false },
+      slots: {
+        trigger: ({ toggle, triggerAttrs, inPanel }) =>
+          h(
+            "button",
+            {
+              ...triggerAttrs,
+              type: "button",
+              class: inPanel ? "panel-header" : "",
+              onClick: toggle,
+            },
+            "Legend"
+          ),
+        default: () => h("div", { class: "content" }, "Content"),
+      },
+    });
+    vi.spyOn(
+      wrapper.get("[data-dropdown-trigger]").element,
+      "getBoundingClientRect"
+    ).mockReturnValue({ ...triggerRect, top: 700, bottom: 740 });
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await nextTick();
+
+    const panel = wrapper.get(".dropdown-panel").element as HTMLElement;
+    const body = wrapper.get(".dropdown-body").element as HTMLElement;
+    let bodyContentHeight = 250;
+    Object.defineProperty(body, "offsetTop", { configurable: true, get: () => 33 });
+    Object.defineProperty(body, "scrollHeight", {
+      configurable: true,
+      get: () => bodyContentHeight,
+    });
+    window.dispatchEvent(new Event("resize"));
+    await nextTick();
+
+    // 768 viewport - 16 padding - (33 header + 250 body) = 469.
+    expect(panel.style.top).toBe("469px");
+    expect(panel.style.maxHeight).toBe("283px");
+
+    bodyContentHeight = 450;
+    body.appendChild(document.createElement("div"));
+    await nextTick();
+    await nextTick();
+
+    expect(panel.style.top).toBe("269px");
+    expect(panel.style.maxHeight).toBe("483px");
+    wrapper.unmount();
+  });
 });

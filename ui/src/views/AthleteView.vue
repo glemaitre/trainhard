@@ -57,6 +57,13 @@ import {
 } from "../lib/timeWindow";
 import { currentPmcPoint } from "../lib/pmc";
 import { hasPositiveWeight } from "../lib/format";
+import {
+  afterWorkToLevel,
+  clampAfterWorkToMax,
+  effortChip,
+  effortQueryParams,
+  snapAfterWork,
+} from "../lib/effort";
 import { recoveryBaselines } from "../lib/recoveryBaseline";
 import {
   cssVar,
@@ -182,7 +189,8 @@ const profilePmcData = ref<AthletePmc | null>(null);
 const profilePmcLoading = ref(false);
 const profilePmcError = ref<string | null>(null);
 
-const glancePmc = computed(() => currentPmcPoint(profilePmcData.value?.points));
+// Sidebar values keep the last good answer; a failed refresh must not blank them.
+const glancePmc = ref<ReturnType<typeof currentPmcPoint>>(null);
 const showGlanceStats = computed(
   () => activeSection.value === "profile" || activeSection.value === "planning"
 );
@@ -236,21 +244,36 @@ async function loadGlanceRecovery() {
   }
 }
 
+let pmcLoadId = 0;
+
 async function loadProfilePmc() {
   if (!athlete.value) return;
+  const id = ++pmcLoadId;
   profilePmcLoading.value = true;
   profilePmcError.value = null;
   try {
-    profilePmcData.value = await api.athletePmc(athlete.value.athlete_id, {
+    const data = await api.athletePmc(athlete.value.athlete_id, {
       ...timeWindowParams(profilePmcWindow.value),
       forecastDays: 0,
     });
+    if (id !== pmcLoadId) return;
+    profilePmcData.value = data;
+    glancePmc.value = currentPmcPoint(data.points);
   } catch (e) {
+    if (id !== pmcLoadId) return;
+    profilePmcData.value = null;
     profilePmcError.value = (e as Error).message;
   } finally {
-    profilePmcLoading.value = false;
+    if (id === pmcLoadId) profilePmcLoading.value = false;
   }
 }
+
+const profilePmcPlaceholder = computed<string | null>(() => {
+  if ((profilePmcData.value?.points.length ?? 0) > 0) return null;
+  if (profilePmcLoading.value) return "Loading fitness status…";
+  if (profilePmcError.value) return profilePmcError.value;
+  return "No TSS data yet for this athlete. Sync some workouts first.";
+});
 
 watch(profilePmcWindow, () => {
   if (activeSection.value === "profile") loadProfilePmc();
@@ -273,15 +296,24 @@ const profilePcSeries = ref<ProfilePcSeries[]>(
 
 const profilePcWindows = computed({
   get: (): PowerCurveWindow[] =>
-    profilePcSeries.value.map(({ id, window, color }) => ({ id, window, color })),
+    profilePcSeries.value.map(({ id, window, color, afterWork }) => ({
+      id,
+      window,
+      color,
+      afterWork,
+    })),
   set: (next) => applyProfilePcWindows(next),
 });
 
 const profilePcLegendSeries = computed(() =>
-  profilePcSeries.value.map((item) => ({
-    color: cssVar(item.color),
-    range: timeWindowRangeLabels(item.window),
-  }))
+  profilePcSeries.value.map((item) => {
+    const level = afterWorkToLevel(item.afterWork, powerPerKg.value, athlete.value?.weight_kg);
+    return {
+      color: cssVar(item.color),
+      range: timeWindowRangeLabels(item.window),
+      ...(level > 0 ? { chip: effortChip(level, powerPerKg.value) } : {}),
+    };
+  })
 );
 
 const profilePcChartWindows = computed(() =>
@@ -296,10 +328,30 @@ const profilePcChartWindows = computed(() =>
 const profilePcRideCounts = computed(() => {
   const counts: Record<string, number> = {};
   for (const item of profilePcSeries.value) {
-    if (item.data) counts[item.id] = item.data.ride_count;
+    if (item.data && !item.loading) counts[item.id] = item.data.ride_count;
   }
   return counts;
 });
+
+const profilePcMaxWorks = computed(() => {
+  const works: Record<string, number> = {};
+  for (const item of profilePcSeries.value) {
+    if (item.data && !item.loading && item.data.max_work != null) {
+      works[item.id] = item.data.max_work;
+    }
+  }
+  return works;
+});
+
+const profilePcLoadingIds = computed(() =>
+  profilePcSeries.value.filter((item) => item.loading).map((item) => item.id)
+);
+
+const profilePcEffortMax = computed(
+  () =>
+    profilePcSeries.value.find((item) => item.data?.history_max_work != null)?.data
+      ?.history_max_work ?? null
+);
 
 const profilePcHasChart = computed(() =>
   profilePcSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
@@ -311,28 +363,50 @@ const profilePcLoading = computed(
     !profilePcSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
 );
 
-const profilePcError = computed(() => {
-  if (profilePcHasChart.value) return null;
-  return profilePcSeries.value.find((item) => item.error)?.error ?? null;
-});
+const profilePcError = computed(() =>
+  curveError(profilePcSeries.value, profilePcSeries.value.length > 1)
+);
+
+/** A single curve keeps the raw error; several curves are named by their dates. */
+function curveError(
+  series: { window: TimeWindow; error: string | null }[],
+  labelEach: boolean
+): string | null {
+  const failed = series.filter((item) => item.error != null);
+  if (failed.length === 0) return null;
+  if (!labelEach) return failed[0]!.error;
+  return failed
+    .map((item) => {
+      const { start, end } = timeWindowRangeLabels(item.window);
+      return `from ${start} to ${end}: ${item.error}`;
+    })
+    .join(" · ");
+}
 
 function applyProfilePcWindows(next: PowerCurveWindow[]) {
   const prevById = new Map(profilePcSeries.value.map((item) => [item.id, item]));
   profilePcSeries.value = next.map((item) => {
     const prev = prevById.get(item.id);
-    const same = prev != null && windowIdentity(prev.window) === windowIdentity(item.window);
+    const same =
+      prev != null &&
+      windowIdentity(prev.window, prev.afterWork) === windowIdentity(item.window, item.afterWork);
     return {
       id: item.id,
       window: item.window,
       color: item.color,
-      data: same ? prev.data : null,
+      afterWork: item.afterWork,
+      // Keep the previous curve on screen until the new one arrives.
+      data: prev?.data ?? null,
       loading: same ? prev.loading : false,
       error: same ? prev.error : null,
     };
   });
   for (const item of next) {
     const prev = prevById.get(item.id);
-    if (!prev || windowIdentity(prev.window) !== windowIdentity(item.window)) {
+    if (
+      !prev ||
+      windowIdentity(prev.window, prev.afterWork) !== windowIdentity(item.window, item.afterWork)
+    ) {
       void loadProfilePowerCurveSeries(item.id);
     }
   }
@@ -343,9 +417,17 @@ async function loadProfilePowerCurveSeries(id: string) {
   const index = profilePcSeries.value.findIndex((item) => item.id === id);
   if (index < 0) return;
   const series = profilePcSeries.value[index];
-  const params = { ...timeWindowParams(series.window), perKg: powerPerKg.value };
+  const perKg = powerPerKg.value;
+  const weightKg = athlete.value.weight_kg;
+  const identity = windowIdentity(series.window, series.afterWork);
+  const level = afterWorkToLevel(series.afterWork, perKg, weightKg);
+  const params = {
+    ...timeWindowParams(series.window),
+    perKg,
+    ...effortQueryParams(level, perKg),
+  };
   if (series.window.preset === "custom" && params.start == null) {
-    profilePcSeries.value[index] = { ...series, data: null, loading: false, error: null };
+    profilePcSeries.value[index] = { ...series, loading: false, error: null };
     return;
   }
   profilePcSeries.value[index] = { ...series, loading: true, error: null };
@@ -354,18 +436,23 @@ async function loadProfilePowerCurveSeries(id: string) {
     if (params.perKg !== powerPerKg.value) return;
     const current = profilePcSeries.value.findIndex((item) => item.id === id);
     if (current < 0) return;
-    profilePcSeries.value[current] = {
-      ...profilePcSeries.value[current],
-      data,
-      loading: false,
-      error: null,
-    };
+    const currentItem = profilePcSeries.value[current];
+    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
+    const clamped = clampAfterWorkToMax(currentItem.afterWork, data.max_work, perKg, weightKg);
+    if (clamped != null) {
+      profilePcSeries.value[current] = { ...currentItem, afterWork: clamped };
+      void loadProfilePowerCurveSeries(id);
+      return;
+    }
+    profilePcSeries.value[current] = { ...currentItem, data, loading: false, error: null };
   } catch (e) {
     if (params.perKg !== powerPerKg.value) return;
     const current = profilePcSeries.value.findIndex((item) => item.id === id);
     if (current < 0) return;
+    const currentItem = profilePcSeries.value[current];
+    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
     profilePcSeries.value[current] = {
-      ...profilePcSeries.value[current],
+      ...currentItem,
       data: null,
       loading: false,
       error: (e as Error).message,
@@ -394,7 +481,12 @@ const profileHrSeries = ref<ProfileHrSeries[]>(
 
 const profileHrWindows = computed({
   get: (): PowerCurveWindow[] =>
-    profileHrSeries.value.map(({ id, window, color }) => ({ id, window, color })),
+    profileHrSeries.value.map(({ id, window, color, afterWork }) => ({
+      id,
+      window,
+      color,
+      afterWork,
+    })),
   set: (next) => applyProfileHrWindows(next),
 });
 
@@ -417,10 +509,14 @@ const profileHrChartWindows = computed(() =>
 const profileHrRideCounts = computed(() => {
   const counts: Record<string, number> = {};
   for (const item of profileHrSeries.value) {
-    if (item.data) counts[item.id] = item.data.ride_count;
+    if (item.data && !item.loading) counts[item.id] = item.data.ride_count;
   }
   return counts;
 });
+
+const profileHrLoadingIds = computed(() =>
+  profileHrSeries.value.filter((item) => item.loading).map((item) => item.id)
+);
 
 const profileHrHasChart = computed(() =>
   profileHrSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
@@ -432,28 +528,34 @@ const profileHrLoading = computed(
     !profileHrSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
 );
 
-const profileHrError = computed(() => {
-  if (profileHrHasChart.value) return null;
-  return profileHrSeries.value.find((item) => item.error)?.error ?? null;
-});
+const profileHrError = computed(() =>
+  curveError(profileHrSeries.value, profileHrSeries.value.length > 1)
+);
 
 function applyProfileHrWindows(next: PowerCurveWindow[]) {
   const prevById = new Map(profileHrSeries.value.map((item) => [item.id, item]));
   profileHrSeries.value = next.map((item) => {
     const prev = prevById.get(item.id);
-    const same = prev != null && windowIdentity(prev.window) === windowIdentity(item.window);
+    const same =
+      prev != null &&
+      windowIdentity(prev.window, prev.afterWork) === windowIdentity(item.window, item.afterWork);
     return {
       id: item.id,
       window: item.window,
       color: item.color,
-      data: same ? prev.data : null,
+      afterWork: item.afterWork,
+      // Keep the previous curve on screen until the new one arrives.
+      data: prev?.data ?? null,
       loading: same ? prev.loading : false,
       error: same ? prev.error : null,
     };
   });
   for (const item of next) {
     const prev = prevById.get(item.id);
-    if (!prev || windowIdentity(prev.window) !== windowIdentity(item.window)) {
+    if (
+      !prev ||
+      windowIdentity(prev.window, prev.afterWork) !== windowIdentity(item.window, item.afterWork)
+    ) {
       void loadProfileHrCurveSeries(item.id);
     }
   }
@@ -464,9 +566,10 @@ async function loadProfileHrCurveSeries(id: string) {
   const index = profileHrSeries.value.findIndex((item) => item.id === id);
   if (index < 0) return;
   const series = profileHrSeries.value[index];
+  const identity = windowIdentity(series.window, series.afterWork);
   const params = timeWindowParams(series.window);
   if (series.window.preset === "custom" && params.start == null) {
-    profileHrSeries.value[index] = { ...series, data: null, loading: false, error: null };
+    profileHrSeries.value[index] = { ...series, loading: false, error: null };
     return;
   }
   profileHrSeries.value[index] = { ...series, loading: true, error: null };
@@ -474,8 +577,10 @@ async function loadProfileHrCurveSeries(id: string) {
     const data = await api.athleteHrCurve(athlete.value.athlete_id, params);
     const current = profileHrSeries.value.findIndex((item) => item.id === id);
     if (current < 0) return;
+    const currentItem = profileHrSeries.value[current];
+    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
     profileHrSeries.value[current] = {
-      ...profileHrSeries.value[current],
+      ...currentItem,
       data,
       loading: false,
       error: null,
@@ -483,8 +588,10 @@ async function loadProfileHrCurveSeries(id: string) {
   } catch (e) {
     const current = profileHrSeries.value.findIndex((item) => item.id === id);
     if (current < 0) return;
+    const currentItem = profileHrSeries.value[current];
+    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
     profileHrSeries.value[current] = {
-      ...profileHrSeries.value[current],
+      ...currentItem,
       data: null,
       loading: false,
       error: (e as Error).message,
@@ -617,7 +724,12 @@ function clearProfilePowerData() {
   profileFtpError.value = null;
 }
 
-watch(powerPerKg, () => {
+watch(powerPerKg, (next) => {
+  const weightKg = athlete.value?.weight_kg;
+  profilePcSeries.value = profilePcSeries.value.map((item) => ({
+    ...item,
+    afterWork: snapAfterWork(item.afterWork, next, weightKg),
+  }));
   clearProfilePowerData();
   if (activeSection.value !== "profile" || !athlete.value) return;
   void loadProfilePowerCurve();
@@ -822,6 +934,9 @@ async function load() {
   error.value = null;
   athlete.value = null;
   profilePmcData.value = null;
+  pmcLoadId += 1;
+  profilePmcLoading.value = false;
+  glancePmc.value = null;
   syncRouteState();
   try {
     athlete.value = await api.athlete(props.athleteId);
@@ -1397,25 +1512,9 @@ async function onSelect(key: string) {
           icon="fa-solid fa-dumbbell"
           @expanded="onCardExpanded"
         >
-          <template v-if="!profilePmcData || profilePmcData.points.length === 0" #actions>
-            <ChartLegendSelect
-              title="Fitness–Fatigue"
-              :range="timeWindowRangeLabels(profilePmcWindow)"
-            >
-              <template #default="{ close }">
-                <TimeWindowSelect v-model="profilePmcWindow" @done="close" />
-              </template>
-            </ChartLegendSelect>
-          </template>
-          <p v-if="profilePmcLoading" class="state-line text-muted">Loading fitness status…</p>
-          <p v-else-if="profilePmcError" class="state-line error">{{ profilePmcError }}</p>
-          <ResizablePlot
-            v-else-if="profilePmcData && profilePmcData.points.length > 0"
-            storage-key="profile-fitness-status"
-            label="Resize fitness status height"
-          >
+          <ResizablePlot storage-key="profile-fitness-status" label="Resize fitness status height">
             <PmcChart
-              :points="profilePmcData.points"
+              :points="profilePmcData?.points ?? []"
               :forecast-start="null"
               :series="profilePmcSeries"
             >
@@ -1424,7 +1523,7 @@ async function onSelect(key: string) {
                   title="Fitness–Fatigue"
                   :range="timeWindowRangeLabels(profilePmcWindow)"
                 >
-                  <template #info>
+                  <template v-if="profilePmcData" #info>
                     <FloatingTooltip placement="bottom-end">
                       <template #default="{ tooltipId }">
                         <button
@@ -1443,16 +1542,22 @@ async function onSelect(key: string) {
                       </template>
                     </FloatingTooltip>
                   </template>
-                  <template #default="{ close }">
-                    <TimeWindowSelect v-model="profilePmcWindow" @done="close" />
-                    <ChartSeriesToggle v-model="profilePmcSeries" :items="PMC_SERIES" />
-                  </template>
+                  <TimeWindowSelect v-model="profilePmcWindow" />
+                  <ChartSeriesToggle v-model="profilePmcSeries" :items="PMC_SERIES" />
                 </ChartLegendSelect>
+              </template>
+              <template v-if="profilePmcPlaceholder" #placeholder>
+                <p
+                  class="state-line chart-placeholder"
+                  :class="profilePmcError ? 'error' : 'text-muted'"
+                >
+                  {{ profilePmcPlaceholder }}
+                </p>
               </template>
             </PmcChart>
           </ResizablePlot>
-          <p v-else class="state-line text-muted">
-            No TSS data yet for this athlete. Sync some workouts first.
+          <p v-if="profilePmcError && !profilePmcPlaceholder" class="state-line error">
+            {{ profilePmcError }}
           </p>
           <template #expandableContent>
             <div id="block-fitness-weekly" data-block-key="fitness-weekly">
@@ -1486,9 +1591,12 @@ async function onSelect(key: string) {
             :power-curve-chart-windows="profilePcChartWindows"
             :power-curve-legend-series="profilePcLegendSeries"
             :power-curve-ride-counts="profilePcRideCounts"
+            :power-curve-max-works="profilePcMaxWorks"
+            :power-curve-effort-max="profilePcEffortMax"
             :power-curve-has-chart="profilePcHasChart"
             :power-curve-loading="profilePcLoading"
             :power-curve-error="profilePcError"
+            :power-curve-loading-ids="profilePcLoadingIds"
             :saving="thresholdsSaving"
             :ftp-history="ftpHistory.page"
             :map-history="mapHistory.page"
@@ -1544,6 +1652,7 @@ async function onSelect(key: string) {
             :hr-curve-has-chart="profileHrHasChart"
             :hr-curve-loading="profileHrLoading"
             :hr-curve-error="profileHrError"
+            :hr-curve-loading-ids="profileHrLoadingIds"
             :hr-distribution-seconds="profileHrDistribution"
             :hr-distribution-loading="profileHrDistributionLoading"
             :hr-distribution-error="profileHrDistributionError"

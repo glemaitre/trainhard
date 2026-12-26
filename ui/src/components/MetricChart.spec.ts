@@ -120,11 +120,12 @@ describe("MetricChart", () => {
     expect(trigger.get("i").classes()).toContain("fa-chevron-down");
     await trigger.trigger("click");
 
-    const options = wrapper.findAll('[role="menuitemcheckbox"]');
+    const options = wrapper.findAll(".option");
     expect(options.map((option) => option.text())).toEqual([
       "Measured power",
       "Planned block layout (r = 0.92)",
     ]);
+    expect(options[0].attributes("aria-pressed")).toBe("true");
     expect(options[0].get(".swatch").attributes("style")).toContain("var(--data-brand)");
     expect(options[1].get(".swatch").attributes("style")).toContain("var(--content-primary)");
     expect(options[1].get(".swatch").classes()).toContain("dashed");
@@ -172,7 +173,7 @@ describe("MetricChart", () => {
     });
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    await wrapper.findAll('[role="menuitemradio"]')[1].trigger("click");
+    await wrapper.findAll(".option")[1].trigger("click");
 
     const overlay = wrapper.findComponent({ name: "Line" }).props("data").datasets[2].data;
     expect(overlay).toEqual([
@@ -201,7 +202,7 @@ describe("MetricChart", () => {
     });
     stubOverlayWidth(wrapper);
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    await wrapper.findAll('[role="menuitemradio"]')[1].trigger("click");
+    await wrapper.findAll(".option")[1].trigger("click");
 
     await wrapper.findAll(".x-cursor")[0].trigger("mousedown");
     window.dispatchEvent(new MouseEvent("mousemove", { clientX: 50 }));

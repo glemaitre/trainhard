@@ -55,7 +55,10 @@ describe("CombinedChart", () => {
     ).toEqual(["Power (W)", "Elevation (m)"]);
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    expect(wrapper.findAll('[role="menuitemcheckbox"]').map((option) => option.text())).toEqual([
+    const seriesOptions = wrapper
+      .findAll(".option")
+      .filter((option) => option.find(".swatch").exists());
+    expect(seriesOptions.map((option) => option.text())).toEqual([
       "Power (W)",
       "Heart rate (bpm)",
       "Cadence (rpm)",
@@ -76,7 +79,7 @@ describe("CombinedChart", () => {
     });
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    await wrapper.findAll('[role="menuitemradio"]')[1].trigger("click");
+    await wrapper.findAll(".option")[1].trigger("click");
 
     expect(wrapper.findComponent({ name: "Line" }).props("data").datasets[0].data[1].x).toBe(5000);
     wrapper

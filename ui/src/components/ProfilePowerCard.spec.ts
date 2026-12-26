@@ -67,7 +67,7 @@ const mapData: AthleteMap = {
 };
 
 const windows: PowerCurveWindow[] = [
-  { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand" },
+  { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand", afterWork: 0 },
 ];
 
 function mountCard(overrides: Partial<InstanceType<typeof ProfilePowerCard>["$props"]> = {}) {
@@ -274,12 +274,93 @@ describe("ProfilePowerCard", () => {
       powerCurveHasChart: false,
     });
 
-    expect(wrapper.get(".curve-toolbar").text()).toContain("Mean Max Power");
+    expect(wrapper.get("[data-dropdown-trigger]").text()).toContain("Mean Max Power");
     expect(wrapper.text()).toContain("No rides with power data in this window.");
+    expect(wrapper.findComponent(PowerCurveCompare).exists()).toBe(true);
 
-    await wrapper.get(".curve-toolbar [data-dropdown-trigger]").trigger("click");
-    await wrapper.get(".curve-toolbar .add").trigger("click");
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await wrapper.get(".add").trigger("click");
     expect(wrapper.emitted("update:powerCurveWindows")?.[0]?.[0]).toHaveLength(2);
+  });
+
+  it("keeps the legend panel open across an empty result, an error and a date choice", async () => {
+    const wrapper = mountCard();
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    const panel = wrapper.get(".dropdown-panel");
+    expect(panel.findAll(".segment")).toHaveLength(4);
+    expect(panel.text()).not.toContain("Curve 1");
+
+    // The open panel holds form controls, not menu items.
+    expect(panel.attributes("role")).toBe("group");
+
+    await panel.findAll(".segment")[1].trigger("click");
+    await panel.findAll(".segment")[2].trigger("click");
+    expect(wrapper.emitted("update:powerCurveWindows")?.[0]?.[0]).toEqual([
+      { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    expect(wrapper.emitted("update:powerCurveWindows")?.[1]?.[0]).toEqual([
+      { id: "pcw-1", window: { preset: "6m" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+
+    await wrapper.setProps({
+      powerCurveChartWindows: [],
+      powerCurveHasChart: false,
+      powerCurveLoading: false,
+      powerCurveError: null,
+    });
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    expect(wrapper.get(".chart-placeholder").text()).toBe(
+      "No rides with power data in this window."
+    );
+
+    await wrapper.setProps({
+      powerCurveHasChart: false,
+      powerCurveError: "Curve request failed",
+    });
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    expect(wrapper.get(".chart-placeholder").text()).toBe("Curve request failed");
+
+    await wrapper.find(".dropdown-panel").findAll(".segment")[3].trigger("click");
+    expect(wrapper.emitted("update:powerCurveWindows")?.at(-1)?.[0]).toEqual([
+      { id: "pcw-1", window: { preset: "1y" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+  });
+
+  it("shows a failed refresh inside the plot and keeps the legend panel open", async () => {
+    const wrapper = mountCard();
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await wrapper.setProps({
+      powerCurveChartWindows: [
+        { id: "pcw-1", label: "Last 6 months", colorToken: "--data-brand", points: [] },
+      ],
+      powerCurveHasChart: false,
+      powerCurveLoading: false,
+      powerCurveError: "from Sep 27, 2026 to Dec 26, 2026: Curve request failed",
+    });
+
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    const windows = wrapper.findComponent(PowerCurveCompare).props("windows");
+    expect(windows?.[0]?.points).toEqual([]);
+    const placeholder = wrapper.get(".chart-placeholder");
+    expect(placeholder.text()).toBe("from Sep 27, 2026 to Dec 26, 2026: Curve request failed");
+    expect(placeholder.classes()).toContain("error");
+  });
+
+  it("shows the failed curve name beside the remaining curves", async () => {
+    const wrapper = mountCard({
+      powerCurveError: "from Jun 29, 2026 to Dec 26, 2026: Curve request failed",
+    });
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    expect(wrapper.find(".chart-placeholder").exists()).toBe(false);
+    expect(wrapper.get(".chart-notice").text()).toBe(
+      "from Jun 29, 2026 to Dec 26, 2026: Curve request failed"
+    );
   });
 
   it("opens its details on demand, exposing all sections as nav anchors", async () => {
@@ -334,11 +415,10 @@ describe("ProfilePowerCard", () => {
     expect(wrapper.findAll(".threshold-meta")[0].text()).toBe("Never set");
 
     await wrapper.get('.thresholds [aria-label="Time of interest"]').trigger("click");
-    await wrapper
-      .findAll('.thresholds [role="menuitemradio"]')
-      .find((item) => item.text() === "Last 6 months")!
-      .trigger("click");
+    await wrapper.findAll(".thresholds .segment")[2]!.trigger("click");
     expect(wrapper.emitted("update:estimateWindow")?.[0]).toEqual([{ preset: "6m" }]);
+    // The Date section stays open after a preset is picked.
+    expect(wrapper.find(".thresholds .dropdown-panel").exists()).toBe(true);
 
     await wrapper.get('[aria-label^="using the following method"]').trigger("click");
     const ftpItems = wrapper.findAll('[role="menuitem"]');

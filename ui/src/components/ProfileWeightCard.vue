@@ -195,9 +195,7 @@ defineExpose({ expand: () => card.value?.expand() });
           {{ storedWeight != null ? `${storedWeight.toFixed(1)} kg` : "not set" }}
         </span>
         <ChartLegendSelect title="Time of interest" :range="timeWindowRangeLabels(window)">
-          <template #default="{ close }">
-            <TimeWindowSelect v-model="windowModel" @done="close" />
-          </template>
+          <TimeWindowSelect v-model="windowModel" />
         </ChartLegendSelect>
       </div>
     </template>

@@ -6,11 +6,17 @@ const props = withDefaults(
     align?: "left" | "right";
     maxVisibleItems?: number;
     scrollable?: boolean;
+    /** Open over the anchor's own box instead of hanging below it. */
+    inPlace?: boolean;
+    /** Menu semantics for action menus; a disclosure panel drops them. */
+    menu?: boolean;
   }>(),
   {
     align: "left",
     maxVisibleItems: 5,
     scrollable: true,
+    inPlace: false,
+    menu: true,
   }
 );
 
@@ -26,22 +32,31 @@ const panelPosition = ref<{
   left: number | null;
   right: number | null;
   top: number;
-  availableHeight: number;
-}>({ left: 0, right: null, top: 0, availableHeight: 0 });
+  availableHeight: number | null;
+}>({ left: 0, right: null, top: 0, availableHeight: null });
 const id = `dropdown-${useId()}`;
 const triggerId = `${id}-trigger`;
+const headerId = `${id}-header`;
 const menuId = `${id}-menu`;
+let resizeObserver: ResizeObserver | null = null;
+let contentObserver: MutationObserver | null = null;
 
 const triggerAttrs = computed(() => ({
   id: triggerId,
   "aria-controls": menuId,
   "aria-expanded": open.value,
-  "aria-haspopup": "menu" as const,
+  ...(props.menu ? { "aria-haspopup": "menu" as const } : {}),
   "data-dropdown-trigger": "",
 }));
 
+const headerAttrs = computed(() => ({
+  id: headerId,
+  "aria-controls": menuId,
+  "aria-expanded": open.value,
+}));
+
 const bodyStyle = computed(() =>
-  props.scrollable
+  props.scrollable && !props.inPlace
     ? {
         maxHeight: `${props.maxVisibleItems * 2.75}rem`,
       }
@@ -52,7 +67,10 @@ const panelStyle = computed(() => ({
   left: panelPosition.value.left === null ? "auto" : `${panelPosition.value.left}px`,
   right: panelPosition.value.right === null ? "auto" : `${panelPosition.value.right}px`,
   top: `${panelPosition.value.top}px`,
-  maxHeight: `${panelPosition.value.availableHeight}px`,
+  maxHeight:
+    panelPosition.value.availableHeight === null
+      ? undefined
+      : `${panelPosition.value.availableHeight}px`,
 }));
 
 function triggerElement(): HTMLElement | null {
@@ -80,7 +98,22 @@ function positionPanel() {
   // Fixed panels are laid out against the viewport, which excludes a classic
   // page scrollbar; `innerWidth` covers environments without a layout box.
   const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
-  const top = anchorRect.bottom + gap;
+  let top = props.inPlace ? anchorRect.top : anchorRect.bottom + gap;
+  if (props.inPlace) {
+    // Open at the legend, but keep the panel usable when the legend sits near
+    // the bottom of the viewport: lift it just enough to fit its header and body.
+    const style = window.getComputedStyle(panel.value);
+    const border =
+      (Number.parseFloat(style.borderTopWidth) || 0) +
+      (Number.parseFloat(style.borderBottomWidth) || 0);
+    const body = panel.value.querySelector<HTMLElement>(".dropdown-body");
+    const natural = body ? body.offsetTop + body.scrollHeight + border : panel.value.scrollHeight;
+    const maxTop =
+      window.innerHeight -
+      viewportPadding -
+      Math.min(natural, window.innerHeight - viewportPadding * 2);
+    top = Math.max(viewportPadding, Math.min(top, maxTop));
+  }
   const availableHeight = Math.max(0, window.innerHeight - top - viewportPadding);
 
   const panelWidth = panel.value.offsetWidth;
@@ -102,19 +135,51 @@ function positionPanel() {
   panelPosition.value = { left, right: null, top, availableHeight };
 }
 
-function toggle(event?: Event) {
-  event?.stopPropagation();
-  if (open.value) close();
-  else {
-    open.value = true;
-    emit("open");
-    void nextTick(positionPanel);
+function stopObserving() {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  contentObserver?.disconnect();
+  contentObserver = null;
+}
+
+function startObserving() {
+  stopObserving();
+  if (!panel.value || !props.inPlace) return;
+  if (typeof ResizeObserver !== "undefined") {
+    resizeObserver = new ResizeObserver(() => positionPanel());
+    resizeObserver.observe(panel.value);
+  }
+  if (typeof MutationObserver !== "undefined") {
+    // Content can grow inside a panel already capped by the viewport, which
+    // does not change its box size, so watch the subtree as well.
+    contentObserver = new MutationObserver(() => positionPanel());
+    contentObserver.observe(panel.value, { childList: true, subtree: true, characterData: true });
   }
 }
 
-function close(options: { restoreFocus?: boolean } = {}) {
+function toggle(event?: Event) {
+  event?.stopPropagation();
+  if (open.value) close({ restoreFocus: props.inPlace });
+  else {
+    panelPosition.value = { left: 0, right: null, top: 0, availableHeight: null };
+    open.value = true;
+    emit("open");
+    void nextTick(() => {
+      positionPanel();
+      startObserving();
+    });
+  }
+}
+
+function close(options: { restoreFocus?: boolean; commitFocus?: boolean } = {}) {
   if (!open.value) return;
+  if (options.commitFocus !== false) {
+    // Removing the panel would skip the blur that commits a typed date.
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && panel.value?.contains(active)) active.blur();
+  }
   open.value = false;
+  stopObserving();
   emit("close");
   if (options.restoreFocus) {
     void nextTick(() => triggerElement()?.focus());
@@ -128,7 +193,8 @@ function onPointerDown(event: PointerEvent) {
 function onKeydown(event: KeyboardEvent) {
   if (event.key === "Escape" && open.value) {
     event.preventDefault();
-    close({ restoreFocus: true });
+    // Escape cancels an uncommitted edit instead of committing it.
+    close({ restoreFocus: true, commitFocus: false });
   }
 }
 
@@ -140,6 +206,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopObserving();
   document.removeEventListener("pointerdown", onPointerDown);
   document.removeEventListener("keydown", onKeydown);
   window.removeEventListener("resize", positionPanel);
@@ -151,7 +218,13 @@ defineExpose({ close, open });
 
 <template>
   <div ref="root" class="dropdown-menu">
-    <slot name="trigger" :open="open" :toggle="toggle" :trigger-attrs="triggerAttrs" />
+    <slot
+      name="trigger"
+      :open="open"
+      :toggle="toggle"
+      :trigger-attrs="triggerAttrs"
+      :in-panel="false"
+    />
 
     <Transition name="dropdown">
       <div
@@ -159,12 +232,20 @@ defineExpose({ close, open });
         ref="panel"
         :id="menuId"
         class="dropdown-panel"
-        :class="`align-${align}`"
+        :class="[`align-${align}`, { 'in-place': inPlace }]"
         :style="panelStyle"
-        role="menu"
-        :aria-labelledby="triggerId"
+        :role="menu ? 'menu' : 'group'"
+        :aria-labelledby="inPlace ? headerId : triggerId"
       >
-        <slot name="header" :close="close" />
+        <!-- An in-place panel is titled by the trigger slot itself. -->
+        <slot
+          v-if="inPlace"
+          name="trigger"
+          :open="open"
+          :toggle="toggle"
+          :trigger-attrs="headerAttrs"
+          :in-panel="true"
+        />
         <div class="dropdown-body" :class="{ scrollable }" :style="bodyStyle">
           <slot :close="close" />
         </div>
@@ -229,6 +310,16 @@ defineExpose({ close, open });
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+}
+
+.dropdown-panel.in-place {
+  overflow: hidden;
+}
+
+.dropdown-panel.in-place .dropdown-body {
+  min-height: 0;
+  max-height: none;
+  flex: 1 1 auto;
 }
 
 .dropdown-enter-active,
