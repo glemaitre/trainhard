@@ -524,22 +524,68 @@ describe("AthleteView", () => {
   });
 
   it("does not carry sidebar PMC values to another athlete", async () => {
-    apiMock.athletePmc.mockResolvedValueOnce({
+    const otherId = "13ce7507-448e-5483-8843-7ac4fc555399";
+    const brunoPmc = {
       points: [{ day: "2026-03-08", tss: 40, ctl: 50.2, atl: 54.3, tsb: -4.1 }],
       ride_count: 3,
       tau_ctl: 42,
       tau_atl: 7,
+    };
+    apiMock.athletePmc.mockResolvedValueOnce(brunoPmc);
+    const ExpandableCardStub = defineComponent({
+      template: '<div><slot name="actions"/><slot/><slot name="expandableContent"/></div>',
+    });
+    const PmcChartStub = defineComponent({
+      props: { points: { type: Array, default: () => [] } },
+      template:
+        '<div class="pmc-stub"><slot name="selectors"/><slot v-if="points.length === 0" name="placeholder"/></div>',
     });
     const wrapper = shallowMount(AthleteView, {
       props: { athleteId },
-      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+      global: {
+        stubs: {
+          WorkspaceLayout: WorkspaceLayoutStub,
+          ExpandableCard: ExpandableCardStub,
+          PmcChart: PmcChartStub,
+        },
+        renderStubDefaultSlot: true,
+      },
     });
     await vi.waitFor(() => expect(apiMock.athletePmc).toHaveBeenCalled());
     await flushPromises();
     expect(wrapper.getComponent(WorkspaceStatsPane).props("ctl")).toBe(50.2);
 
-    apiMock.athletePmc.mockRejectedValue(new Error("pmc failed"));
-    await wrapper.setProps({ athleteId: "13ce7507-448e-5483-8843-7ac4fc555399" });
+    // A refresh for the first athlete is in flight when the athlete changes.
+    const pending = deferred<unknown>();
+    apiMock.athletePmc.mockImplementationOnce(() => pending.promise);
+    wrapper.getComponent(TimeWindowSelect).vm.$emit("update:modelValue", { preset: "6m" });
+    await flushPromises();
+    expect(apiMock.athletePmc).toHaveBeenCalledTimes(2);
+
+    const chloeAthlete = deferred<unknown>();
+    apiMock.athlete.mockImplementationOnce(() => chloeAthlete.promise);
+    const switching = wrapper.setProps({ athleteId: otherId });
+    await vi.waitFor(() => expect(apiMock.athlete).toHaveBeenCalledTimes(2));
+
+    // The previous athlete's answer arrives while the next one is loading.
+    pending.resolve(brunoPmc);
+    await flushPromises();
+
+    apiMock.athletePmc.mockRejectedValueOnce(new Error("pmc failed"));
+    chloeAthlete.resolve({
+      athlete_id: otherId,
+      tp_athlete_id: null,
+      polar_user_id: null,
+      first_name: "Chloe",
+      last_name: "Dubois",
+      email: "chloe@example.com",
+      workout_count: 0,
+      settings: null,
+      hr_source: null,
+      weight_kg: 60,
+      weight_source: "manual",
+    });
+    await switching;
     await flushPromises();
 
     const stats = wrapper.getComponent(WorkspaceStatsPane).props();
@@ -547,6 +593,7 @@ describe("AthleteView", () => {
     expect(stats.atl).toBeNull();
     expect(stats.tsb).toBeNull();
     expect(stats.pmcDay).toBeNull();
+    expect(wrapper.get(".chart-placeholder").text()).toBe("pmc failed");
     wrapper.unmount();
   });
 

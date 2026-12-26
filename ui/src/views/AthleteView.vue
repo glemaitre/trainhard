@@ -934,6 +934,8 @@ async function load() {
   error.value = null;
   athlete.value = null;
   profilePmcData.value = null;
+  pmcLoadId += 1;
+  profilePmcLoading.value = false;
   glancePmc.value = null;
   syncRouteState();
   try {
