@@ -23,6 +23,43 @@ def test_track_rejects_unbounded_max_points(
     assert rejected.status_code == 422
 
 
+def test_workout_detail_includes_weight_on_workout_day(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = _headers(registered_user)
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    workout_id = uuid.uuid4().int % 10**9
+    with session_scope() as session:
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=uuid.UUID(athlete_id),
+                workout_day=date(2026, 8, 23),
+                title="Weighted ride",
+            )
+        )
+
+    detail = client.get(f"/api/workouts/{workout_id}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["weight_kg"] is None
+
+    for effective_on, value in (("2026-08-01", 70), ("2026-09-01", 72)):
+        updated = client.patch(
+            f"/api/athletes/{athlete_id}",
+            headers=headers,
+            json={
+                "weight_kg": value,
+                "weight_source": "manual",
+                "threshold_effective_on": effective_on,
+            },
+        )
+        assert updated.status_code == 200, updated.text
+
+    detail = client.get(f"/api/workouts/{workout_id}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    assert detail.json()["weight_kg"] == 70.0
+
+
 def test_patch_workout_description_and_template(
     client: TestClient, registered_user: dict[str, str]
 ) -> None:

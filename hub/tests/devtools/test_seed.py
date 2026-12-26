@@ -370,6 +370,8 @@ def test_seed_summary_counts_and_api(client: TestClient, seeded: str) -> None:
     assert runner.invoke(app, ["db", "seed"]).exit_code == 0
     anna = client.get(f"/api/athletes/{anna_id}", headers=headers)
     assert anna.status_code == 200, anna.text
+    assert anna.json()["weight_kg"] is not None
+    assert anna.json()["weight_source"] == "manual"
     seeded_sources = {key: anna.json()[key] for key in ("ftp_source", "map_source", "hr_source")}
     assert seeded_sources == {"ftp_source": "manual", "map_source": "manual", "hr_source": "manual"}
     saved = client.patch(
@@ -409,6 +411,22 @@ def test_seed_summary_counts_and_api(client: TestClient, seeded: str) -> None:
     pmc = client.get(f"/api/athletes/{workspace_id}/pmc?period=1y", headers=headers)
     assert pmc.status_code == 200, pmc.text
     assert any(point["ctl"] > 0 for point in pmc.json()["points"]), pmc.text
+
+
+def test_seed_weight_history_only_for_athletes_with_rides(seeded: str) -> None:
+    _ = seeded
+    expected = {demo_athlete_id(slot): 3 for slot in ACTIVE_SLOTS if slot != "dev"}
+    expected[_dev_workspace_id()] = 3
+    with session_scope() as session:
+        rows = session.execute(
+            select(AthleteThresholdEvent.athlete_id, func.count())
+            .where(
+                AthleteThresholdEvent.athlete_id.in_([*expected, demo_athlete_id("diego")]),
+                AthleteThresholdEvent.metric == "weight_kg",
+            )
+            .group_by(AthleteThresholdEvent.athlete_id)
+        ).all()
+    assert dict(rows) == expected
 
 
 def test_seed_planning_route_and_recovery_api(client: TestClient, seeded: str) -> None:
@@ -897,8 +915,9 @@ def test_reset_keeps_rows_outside_the_demo_set(
         assert _demo_counts()["workouts"] == REDUCED_WORKOUTS
         assert _new_row_ids() == before_ids
         after_counts = {key: len(rows) for key, rows in _new_row_fingerprint().items()}
-        assert after_counts["thresholds"] == len(seed_module._METRICS) * len(ACTIVE_SLOTS) * len(
-            seed_module._THRESHOLD_OFFSETS
+        assert after_counts["thresholds"] == (
+            len(seed_module._METRICS) * len(ACTIVE_SLOTS) * len(seed_module._THRESHOLD_OFFSETS)
+            + len(ACTIVE_SLOTS) * len(seed_module._WEIGHT_OFFSETS)
         )
         assert after_counts["routes"] == 3 * len(ACTIVE_SLOTS)
         assert after_counts["recovery"] == seed_module.RECOVERY_DAYS * len(ACTIVE_SLOTS)

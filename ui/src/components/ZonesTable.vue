@@ -1,27 +1,35 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { fmtZoneWatts, POWER_ZONE_ROWS } from "../lib/zones";
+import { fmtPowerWithWeight, hasPositiveWeight } from "../lib/format";
+import { fmtZonePower, POWER_ZONE_ROWS } from "../lib/zones";
 
 const props = withDefaults(
   defineProps<{
     ftp: number | null;
     map: number | null;
     showSummary?: boolean;
+    perKg?: boolean;
+    weightKg?: number | null;
   }>(),
-  { showSummary: true }
+  { showSummary: true, perKg: false, weightKg: null }
 );
 
 const ratio = computed(() =>
   props.ftp != null && props.map != null && props.map > 0 ? props.ftp / props.map : null
 );
+const displayPerKg = computed(() => props.perKg && hasPositiveWeight(props.weightKg));
 </script>
 
 <template>
   <div class="zones">
     <div v-if="showSummary" class="anchor-row">
-      <span v-if="ftp != null" class="anchor-pill">FTP {{ Math.round(ftp) }} W</span>
+      <span v-if="ftp != null" class="anchor-pill"
+        >FTP {{ fmtPowerWithWeight(ftp, weightKg, displayPerKg) }}</span
+      >
       <span v-else class="anchor-pill ghost">FTP not set</span>
-      <span v-if="map != null" class="anchor-pill">MAP {{ Math.round(map) }} W</span>
+      <span v-if="map != null" class="anchor-pill"
+        >MAP {{ fmtPowerWithWeight(map, weightKg, displayPerKg) }}</span
+      >
       <span v-else class="anchor-pill ghost">MAP not set</span>
       <span v-if="ratio !== null" class="anchor-pill ghost"
         >FTP / MAP = {{ ratio.toFixed(2) }}</span
@@ -58,14 +66,14 @@ const ratio = computed(() =>
           <template v-if="ftp != null">
             <td class="zone-key">{{ row.coggan.key }}</td>
             <td class="num">{{ row.coggan.pctLabel }}</td>
-            <td class="num watts">{{ fmtZoneWatts(row.coggan, ftp) }}</td>
+            <td class="num watts">{{ fmtZonePower(row.coggan, ftp, perKg, weightKg) }}</td>
           </template>
           <template v-if="map != null">
             <td class="zone-key" :title="`${row.grappe.frenchName} / ${row.grappe.englishName}`">
               {{ row.grappe.key }}
             </td>
             <td class="num">{{ row.grappe.pctLabel }}</td>
-            <td class="num watts">{{ fmtZoneWatts(row.grappe, map) }}</td>
+            <td class="num watts">{{ fmtZonePower(row.grappe, map, perKg, weightKg) }}</td>
           </template>
         </tr>
       </tbody>

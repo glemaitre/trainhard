@@ -151,6 +151,24 @@ ride, so retained and excluded counts matter.
 where :math:`c_b` is the bin center. The estimate has one-bin resolution, not
 the precision of the original samples, and an empty histogram returns ``None``.
 
+Power curves after work done
+----------------------------
+
+:func:`trainhard.compute_power_curve_after_work` answers how a duration's
+power holds up after a given amount of work. Work done is cumulative energy
+since the start of the ride, ``cumsum(power_1hz) / 1000`` kJ, because samples
+are 1 Hz. A window counts for effort level :math:`i` only when it **starts**
+at or after the first second where cumulative work reaches
+:math:`i \cdot` :data:`trainhard.analytics.WORK_STEP_KJ` kJ. A window that
+overlaps earlier work still counts; only its start matters.
+
+Later levels select a subset of the windows of earlier levels, so each
+duration's list can only drop as work grows, and index 0 equals the fresh
+:func:`trainhard.compute_power_curve` peak. The list stops at the first level
+where no full window fits, so a duration near the ride length has fewer levels
+than a short one. Work steps are a storage contract; changing
+:data:`trainhard.analytics.WORK_STEP_KJ` invalidates stored after-work curves.
+
 Hampel spike removal
 --------------------
 

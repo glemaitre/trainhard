@@ -13,6 +13,10 @@ const props = withDefaults(
   defineProps<{
     templates: WorkoutTemplate[];
     selectedId: string | null;
+    ftpWatts?: number | null;
+    mapWatts?: number | null;
+    perKg?: boolean;
+    weightKg?: number | null;
     clearDisabled?: boolean;
     /** What each option shows below its name. Estimated duration / TSS / IF only
      * mean something while planning; a recorded ride has its own numbers, so
@@ -90,6 +94,10 @@ function clear() {
             class="option-profile"
             :block-layout="template.block_layout"
             :group="template.group"
+            :ftp-watts="ftpWatts"
+            :map-watts="mapWatts"
+            :per-kg="perKg"
+            :weight-kg="weightKg"
           />
           <span v-else>
             {{ Math.round((template.default_duration_s ?? 0) / 60) }} min ·

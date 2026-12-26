@@ -29,6 +29,7 @@ Power curve and thresholds
    :nosignatures:
 
    trainhard.compute_power_curve
+   trainhard.compute_power_curve_after_work
 
 Heart-rate curve
 ----------------

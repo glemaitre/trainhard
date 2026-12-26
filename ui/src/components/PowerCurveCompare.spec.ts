@@ -202,6 +202,28 @@ describe("PowerCurveCompare tooltip", () => {
     expect(text).toBe("This ride: 400 W");
   });
 
+  it("labels axes and tooltips in W/kg without rescaling the series", () => {
+    const wrapper = mount(PowerCurveCompare, {
+      props: { ride: null, athlete, heading: false, unit: "W/kg" },
+    });
+    const line = wrapper.findComponent(Line);
+    const options = line.props("options") as {
+      scales: { y: { title: { text: string } } };
+      plugins: { tooltip: { callbacks: { label: (item: unknown) => string } } };
+    };
+    const data = line.props("data") as { datasets: { data: { y: number }[] }[] };
+
+    expect(options.scales.y.title.text).toBe("Power (W/kg)");
+    expect(data.datasets[0].data[0].y).toBe(400);
+    expect(
+      options.plugins.tooltip.callbacks.label({
+        parsed: { y: 3.456 },
+        raw: { x: 60, y: 3.456, day: "2026-03-12" },
+        dataset: { label: "Last 3 months" },
+      })
+    ).toBe(`3.46 W/kg · ${formatIsoDay("2026-03-12")}`);
+  });
+
   it("labels values in bpm when the heart-rate unit is selected", () => {
     const wrapper = mount(PowerCurveCompare, {
       props: { ride: null, athlete, heading: false, unit: "bpm" },

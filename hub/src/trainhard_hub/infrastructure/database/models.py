@@ -85,7 +85,7 @@ class UserApiKey(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     name: Mapped[str | None] = mapped_column(String(120))
-    key_hash: Mapped[str] = mapped_column(String(255))
+    key_hash: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -144,6 +144,8 @@ class Athlete(Base):
     map_source: Mapped[str | None] = mapped_column(String(32))
     hr_max_bpm: Mapped[float | None] = mapped_column(Float)
     hr_source: Mapped[str | None] = mapped_column(String(32))
+    weight_kg: Mapped[float | None] = mapped_column(Float)
+    weight_source: Mapped[str | None] = mapped_column(String(32))
     thresholds_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     owner: Mapped[User | None] = relationship(
@@ -243,7 +245,10 @@ class AthleteRecoveryDay(Base):
 class AthleteThresholdEvent(Base):
     __tablename__ = "athlete_threshold_events"
     __table_args__ = (
-        CheckConstraint("metric IN ('ftp', 'map', 'hr_max')", name="threshold_event_metric"),
+        CheckConstraint(
+            "metric IN ('ftp', 'map', 'hr_max', 'weight_kg')",
+            name="threshold_event_metric",
+        ),
         UniqueConstraint(
             "athlete_id",
             "metric",
@@ -475,6 +480,9 @@ class Ride(Base):
     hr_curve: Mapped[list[RideHrCurve]] = relationship(
         back_populates="ride", cascade="all, delete-orphan"
     )
+    power_curve_after_work: Mapped[list[RidePowerCurveAfterWork]] = relationship(
+        back_populates="ride", cascade="all, delete-orphan"
+    )
 
 
 class RidePowerCurve(Base):
@@ -501,6 +509,25 @@ class RidePowerCurve(Base):
     histogram: Mapped[list[int]] = mapped_column(JSON)
 
     ride: Mapped[Ride] = relationship(back_populates="power_curve")
+
+
+class RidePowerCurveAfterWork(Base):
+    """One row per (ride, duration) holding max power after each work step."""
+
+    __tablename__ = "ride_power_curve_after_work"
+    __table_args__ = (UniqueConstraint("ride_id", "duration_s"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    ride_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("rides.id", ondelete="CASCADE"), index=True
+    )
+    workout_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("workouts.workout_id", ondelete="CASCADE"), index=True
+    )
+    duration_s: Mapped[int] = mapped_column(Integer, index=True)
+    max_power_by_step: Mapped[list[float]] = mapped_column(JSON)
+
+    ride: Mapped[Ride] = relationship(back_populates="power_curve_after_work")
 
 
 class RideHrCurve(Base):

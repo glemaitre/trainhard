@@ -39,6 +39,8 @@ const props = withDefaults(
     groupEditable?: boolean;
     ftpWatts?: number | null;
     mapWatts?: number | null;
+    perKg?: boolean;
+    weightKg?: number | null;
     tss?: number | null;
     intensityFactor?: number | null;
     revealBlockLayout?: boolean;
@@ -52,6 +54,8 @@ const props = withDefaults(
     templates?: WorkoutTemplate[];
     templateId?: string | null;
     completedStats?: WorkoutOverviewStats | null;
+    completedPerKg?: boolean;
+    completedWeightKg?: number | null;
     coachComments?: string | null;
     completedTrack?: Track | null;
     trackLoading?: boolean;
@@ -60,6 +64,8 @@ const props = withDefaults(
   }>(),
   {
     groupEditable: true,
+    perKg: false,
+    weightKg: null,
     revealBlockLayout: false,
     startEditing: false,
     readOnly: false,
@@ -69,6 +75,8 @@ const props = withDefaults(
     templates: () => [],
     templateId: null,
     completedStats: null,
+    completedPerKg: false,
+    completedWeightKg: null,
     coachComments: null,
     completedTrack: null,
     trackLoading: false,
@@ -154,7 +162,9 @@ const defaultPowerLabel = computed(() =>
   formatPowerTarget(
     blockLayout.value.default_power ?? { basis: "map", value: 0.575 },
     props.ftpWatts,
-    props.mapWatts
+    props.mapWatts,
+    props.perKg,
+    props.weightKg
   )
 );
 
@@ -248,6 +258,10 @@ defineExpose({
               v-if="editingRideType"
               :templates="templates"
               :selected-id="templateId"
+              :ftp-watts="ftpWatts"
+              :map-watts="mapWatts"
+              :per-kg="perKg"
+              :weight-kg="weightKg"
               option-detail="profile"
               @update:selected-id="emit('update:templateId', $event)"
             />
@@ -275,7 +289,12 @@ defineExpose({
           </div>
         </div>
 
-        <RideOverviewStats v-if="completedStats" :stats="completedStats" />
+        <RideOverviewStats
+          v-if="completedStats"
+          :stats="completedStats"
+          :per-kg="completedPerKg"
+          :weight-kg="completedWeightKg"
+        />
         <div v-else class="overview-stats" aria-label="Workout summary">
           <div v-if="!editingEstimates" class="summary-stats">
             <div>
@@ -401,6 +420,8 @@ defineExpose({
               </span>
               <PowerTargetFields
                 :model-value="blockLayout.default_power ?? { basis: 'map', value: 0.575 }"
+                :per-kg="perKg"
+                :weight-kg="weightKg"
                 basis-aria-label="Default power basis"
                 value-aria-label="Default power value"
                 @update:model-value="patchDefaultPower"
@@ -431,6 +452,8 @@ defineExpose({
               :group="group"
               :ftp-watts="ftpWatts"
               :map-watts="mapWatts"
+              :per-kg="perKg"
+              :weight-kg="weightKg"
               :editable="canEditLayout"
               :editing-metrics="editingLayout"
               :measurement-points="completedTrack?.points ?? []"

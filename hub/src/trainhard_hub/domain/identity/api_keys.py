@@ -3,23 +3,25 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import secrets
 import uuid
 from datetime import UTC, datetime
 
-from pwdlib import PasswordHash
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trainhard_hub.domain.exceptions import NotFoundError
 from trainhard_hub.infrastructure.database.models import User, UserApiKey
 
-_password_hash = PasswordHash.recommended()
+
+def hash_api_key_secret(secret: str) -> str:
+    return hashlib.sha256(secret.encode("utf-8")).hexdigest()
 
 
 def generate_api_key(user_id: uuid.UUID) -> tuple[str, str]:
     secret = base64.b64encode(secrets.token_bytes(64)).decode("utf-8")
-    hashed = _password_hash.hash(secret)
+    hashed = hash_api_key_secret(secret)
     encoded_user_id = base64.b64encode(str(user_id).encode()).decode()
     return f"{encoded_user_id}:{secret}", hashed
 

@@ -4,7 +4,7 @@ import NumericInput from "./NumericInput.vue";
 
 function factory(
   modelValue: number | null,
-  extra: { min?: number; max?: number; integer?: boolean; required?: boolean } = {}
+  extra: { min?: number; max?: number; integer?: boolean; digits?: number; required?: boolean } = {}
 ) {
   const wrapper = mount(NumericInput, {
     attachTo: document.body,
@@ -137,6 +137,16 @@ describe("NumericInput", () => {
     await wrapper.get("input").setValue("123456");
     expect(hintText()).toBeNull();
     expect(wrapper.emitted("update:modelValue")?.at(-1)).toEqual([123456]);
+  });
+
+  it("formats committed values with the requested digits", async () => {
+    const wrapper = factory(3.5, { digits: 2 });
+    const input = wrapper.get("input");
+
+    expect((input.element as HTMLInputElement).value).toBe("3.50");
+    await input.setValue("3.456");
+    await input.trigger("blur");
+    expect((input.element as HTMLInputElement).value).toBe("3.46");
   });
 
   it("keeps an in-progress decimal until blur", async () => {

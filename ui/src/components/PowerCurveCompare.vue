@@ -18,6 +18,7 @@ import {
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
 import type { RidePowerCurve, AthletePowerCurve } from "../lib/api";
+import { fmtDurationShort, fmtPower } from "../lib/format";
 import { readThemeToken, type ThemeToken } from "../lib/theme";
 import { formatIsoDay } from "../lib/timeWindow";
 import {
@@ -62,14 +63,18 @@ const props = defineProps<{
     points: { duration_s: number; max_power: number; best_day?: string | null }[];
   }[];
   /** Y-axis unit. Heart-rate curves reuse this chart with `bpm`. */
-  unit?: "W" | "bpm" | "rpm";
+  unit?: "W" | "W/kg" | "bpm" | "rpm";
 }>();
 
 const unitSuffix = computed(() =>
   props.unit === "bpm" ? "bpm" : props.unit === "rpm" ? "rpm" : "W"
 );
 const yAxisTitle = computed(() =>
-  props.unit === "bpm" ? "Heart rate (bpm)" : props.unit === "rpm" ? "Cadence (rpm)" : "Power (W)"
+  props.unit === "bpm"
+    ? "Heart rate (bpm)"
+    : props.unit === "rpm"
+      ? "Cadence (rpm)"
+      : `Power (${props.unit ?? "W"})`
 );
 
 const zoneDisplay = defineModel<ZoneDisplay>("zoneDisplay", { default: "none" });
@@ -168,13 +173,6 @@ const headingText = computed(() => {
   if (typeof props.heading === "string" && props.heading.length > 0) return props.heading;
   return "Power curve";
 });
-
-function fmtDurationShort(secs: number): string {
-  if (secs < 60) return `${Math.round(secs)}s`;
-  if (secs < 3600) return `${Math.round(secs / 60)}m`;
-  const h = secs / 3600;
-  return h >= 10 ? `${h.toFixed(0)}h` : `${h.toFixed(1)}h`;
-}
 
 const chartData = computed<ChartData<"line">>(() => {
   void chartTheme.value;
@@ -291,7 +289,10 @@ const options = computed<ChartOptions<"line">>(() => ({
         // The colour box already says which curve this is, so name the day the
         // effort was ridden instead of repeating the window.
         label: (ctx: TooltipItem<"line">) => {
-          const value = `${Math.round(ctx.parsed.y ?? 0)} ${unitSuffix.value}`;
+          const value =
+            props.unit == null || props.unit === "W" || props.unit === "W/kg"
+              ? fmtPower(ctx.parsed.y, props.unit === "W/kg")
+              : `${Math.round(ctx.parsed.y ?? 0)} ${unitSuffix.value}`;
           const day = (ctx.raw as { day?: string | null } | null)?.day;
           return day ? `${value} · ${formatIsoDay(day)}` : `${ctx.dataset.label}: ${value}`;
         },
@@ -346,7 +347,11 @@ const options = computed<ChartOptions<"line">>(() => ({
           </template>
         </FloatingTooltip>
       </div>
-      <Line :data="chartData" :options="options" :plugins="chartPlugins" />
+      <slot v-if="$slots.placeholder" name="placeholder" />
+      <template v-else>
+        <Line :data="chartData" :options="options" :plugins="chartPlugins" />
+        <slot name="notice" />
+      </template>
     </div>
   </div>
 </template>

@@ -14,6 +14,7 @@ const props = defineProps<{
   open: boolean;
   activity: ActivityDescriptor | null;
   activities: ActivityDescriptor[];
+  weightKg?: number | null;
 }>();
 
 const emit = defineEmits<{
@@ -205,6 +206,7 @@ onBeforeUnmount(() => {
       embedded
       :athlete-id="activity.athleteId"
       :planned-id="activity.plannedId"
+      :weight-kg="weightKg ?? null"
       @changed="emit('changed')"
       @update:editable="editable = $event"
       @update:editing="editingTitle = $event"

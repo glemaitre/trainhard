@@ -17,6 +17,12 @@ vi.mock("../../lib/api", () => ({
   },
 }));
 
+vi.mock("../../composables/usePowerUnit", async () => {
+  const { ref } = await import("vue");
+  const perKg = ref(false);
+  return { usePowerUnit: () => ({ perKg }) };
+});
+
 import {
   api,
   type AthleteDetail,
@@ -26,10 +32,14 @@ import {
   type WorkoutTemplate,
 } from "../../lib/api";
 import MetricHint from "../../components/MetricHint.vue";
+import PlannedWorkoutEditor from "../../components/PlannedWorkoutEditor.vue";
+import RideOverviewStats from "../../components/RideOverviewStats.vue";
+import PowerUnitToggle from "../../components/PowerUnitToggle.vue";
 import WorkspaceStatsPane from "../../components/WorkspaceStatsPane.vue";
 import PlannedRouteCard from "../../components/PlannedRouteCard.vue";
 import type { PlannedRoute } from "../../lib/plannedRoute";
 import { todayIso } from "../../lib/timeWindow";
+import { usePowerUnit } from "../../composables/usePowerUnit";
 import PlannedSessionDetail from "./PlannedSessionDetail.vue";
 
 function completedRide(overrides: Partial<WorkoutDetail> = {}): WorkoutDetail {
@@ -38,6 +48,7 @@ function completedRide(overrides: Partial<WorkoutDetail> = {}): WorkoutDetail {
     athlete_id: "a1",
     athlete_name: "Ada",
     workout_day: "2026-08-23",
+    weight_kg: 50,
     title: "Sweet spot",
     description: "What happened on the bike.",
     sport: "cycling",
@@ -131,6 +142,8 @@ const athlete: AthleteDetail = {
   map_source: null,
   hr_max_bpm: 188,
   hr_source: null,
+  weight_kg: 72.4,
+  weight_source: "manual",
   thresholds_updated_at: null,
   polar_configured: false,
   polar_user_id: null,
@@ -263,6 +276,7 @@ function panelItem(wrapper: VueWrapper, label: string) {
 }
 
 beforeEach(() => {
+  usePowerUnit().perKg.value = false;
   Element.prototype.scrollIntoView = vi.fn();
   vi.mocked(api.plannedWorkout).mockResolvedValue(planned);
   vi.mocked(api.patchPlannedWorkout).mockResolvedValue(planned);
@@ -276,6 +290,7 @@ beforeEach(() => {
     ftp: { value: 250, source: "manual", effective_on: "2026-02-01" },
     map: { value: 320, source: "estimate", effective_on: "2026-02-01" },
     hr_max: { value: 188, source: "observed", effective_on: "2026-02-05" },
+    weight_kg: { value: 72.4, source: "manual", effective_on: "2026-02-05" },
   });
   vi.mocked(api.track).mockResolvedValue({
     points: [],
@@ -292,6 +307,35 @@ afterEach(() => {
 });
 
 describe("PlannedSessionDetail", () => {
+  it("toggles planning units without dirtying or saving the planned workout", async () => {
+    const { wrapper } = await mountDetail();
+    const editor = wrapper.getComponent(PlannedWorkoutEditor);
+    const dirtyEvents = wrapper.emitted("update:dirty")?.length ?? 0;
+
+    await wrapper.getComponent(PowerUnitToggle).findAll("button")[1].trigger("click");
+    await flushPromises();
+
+    expect(usePowerUnit().perKg.value).toBe(true);
+    expect(editor.props("perKg")).toBe(true);
+    expect(editor.props("weightKg")).toBe(72.4);
+    expect(wrapper.getComponent(WorkspaceStatsPane).props("perKg")).toBe(true);
+    expect(wrapper.getComponent(WorkspaceStatsPane).props("weightKg")).toBe(72.4);
+    expect(wrapper.emitted("update:dirty")?.length).toBe(dirtyEvents);
+    expect(wrapper.emitted("update:dirty")?.at(-1)).toEqual([false]);
+    expect(api.patchPlannedWorkout).not.toHaveBeenCalled();
+  });
+
+  it("uses completed-ride weight separately from planning weight", async () => {
+    vi.mocked(api.plannedWorkout).mockResolvedValue({ ...planned, completed_workout_id: 44 });
+    usePowerUnit().perKg.value = true;
+    const { wrapper } = await mountDetail();
+
+    const stats = wrapper.getComponent(RideOverviewStats);
+    expect(stats.props("perKg")).toBe(true);
+    expect(stats.props("weightKg")).toBe(50);
+    expect(stats.text()).toContain("4.00 W/kg");
+  });
+
   it("shows the plan estimates and notes", async () => {
     const { wrapper } = await mountDetail();
 

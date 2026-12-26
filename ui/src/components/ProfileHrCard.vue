@@ -44,6 +44,7 @@ const props = defineProps<{
   hrCurveHasChart: boolean;
   hrCurveLoading: boolean;
   hrCurveError: string | null;
+  hrCurveLoadingIds?: string[];
   hrDistributionSeconds: number[];
   hrDistributionLoading: boolean;
   hrDistributionError: string | null;
@@ -82,6 +83,13 @@ const effectiveOn = ref(TODAY);
 const estimateWindowModel = computed({
   get: () => props.estimateWindow,
   set: (next: TimeWindow) => emit("update:estimateWindow", next),
+});
+
+const hrCurvePlaceholder = computed<string | null>(() => {
+  if (props.hrCurveHasChart) return null;
+  if (props.hrCurveLoading) return "Loading heart-rate curve…";
+  if (props.hrCurveError) return props.hrCurveError;
+  return "No rides with heart-rate data in this window.";
 });
 
 const hrCurveWindowsModel = computed({
@@ -198,20 +206,7 @@ function save() {
       role="tabpanel"
       aria-labelledby="hr-view-curve"
     >
-      <div v-if="!hrCurveHasChart" class="curve-toolbar">
-        <ChartLegendSelect title="Mean Max Heart Rate" :series="hrCurveLegendSeries" scrollable>
-          <template #default>
-            <PowerCurveWindows v-model="hrCurveWindowsModel" :ride-counts="hrCurveRideCounts" />
-          </template>
-        </ChartLegendSelect>
-      </div>
-      <p v-if="hrCurveLoading" class="state-line">Loading heart-rate curve…</p>
-      <p v-else-if="hrCurveError" class="state-line error">{{ hrCurveError }}</p>
-      <ResizablePlot
-        v-else-if="hrCurveHasChart"
-        storage-key="profile-hr-curve"
-        label="Resize heart-rate curve height"
-      >
+      <ResizablePlot storage-key="profile-hr-curve" label="Resize heart-rate curve height">
         <PowerCurveCompare
           :ride="null"
           :athlete="null"
@@ -220,15 +215,26 @@ function save() {
           unit="bpm"
         >
           <template #selectors>
-            <ChartLegendSelect title="Mean Max Heart Rate" :series="hrCurveLegendSeries" scrollable>
-              <template #default>
-                <PowerCurveWindows v-model="hrCurveWindowsModel" :ride-counts="hrCurveRideCounts" />
-              </template>
+            <ChartLegendSelect title="Mean Max Heart Rate" :series="hrCurveLegendSeries">
+              <PowerCurveWindows
+                v-model="hrCurveWindowsModel"
+                :ride-counts="hrCurveRideCounts"
+                :loading-ids="hrCurveLoadingIds ?? []"
+              />
             </ChartLegendSelect>
+          </template>
+          <template v-if="hrCurvePlaceholder" #placeholder>
+            <p class="state-line chart-placeholder" :class="{ error: hrCurveError }">
+              {{ hrCurvePlaceholder }}
+            </p>
+          </template>
+          <template v-else-if="hrCurveError" #notice>
+            <p class="state-line chart-notice error" :title="hrCurveError">
+              {{ hrCurveError }}
+            </p>
           </template>
         </PowerCurveCompare>
       </ResizablePlot>
-      <p v-else class="state-line">No rides with heart-rate data in this window.</p>
     </div>
 
     <div v-else id="hr-panel-zones" role="tabpanel" aria-labelledby="hr-view-zones">
@@ -250,9 +256,7 @@ function save() {
               title="Time of interest"
               :range="timeWindowRangeLabels(estimateWindow)"
             >
-              <template #default="{ close }">
-                <TimeWindowSelect v-model="estimateWindowModel" @done="close" />
-              </template>
+              <TimeWindowSelect v-model="estimateWindowModel" />
             </ChartLegendSelect>
           </div>
         </div>
@@ -423,12 +427,6 @@ function save() {
 
 .curve-view {
   min-height: 0;
-}
-
-.curve-toolbar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: var(--numbers-10);
 }
 
 .thresholds {

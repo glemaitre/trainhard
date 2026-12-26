@@ -18,6 +18,7 @@ from trainhard_hub.infrastructure.database.models import (
     Ride,
     RideHrCurve,
     RidePowerCurve,
+    RidePowerCurveAfterWork,
     Workout,
     WorkoutFile,
 )
@@ -433,5 +434,103 @@ def test_backfill_tracks_counts_parse_failures(session: Session) -> None:
     stats = backfill_tracks(workout_ids=[workout.workout_id])
 
     assert stats == {"considered": 1, "computed": 0, "skipped": 0, "missing": 0, "failed": 1}
+    session.delete(workout)
+    session.commit()
+
+
+def test_store_activity_file_writes_after_work_curve_rows(session: Session) -> None:
+    workout = _workout(session)
+    content = _gpx_1hz([(220.0, 140.0) for _ in range(14400)])
+
+    ride = store_activity_file(
+        session, workout, file_id="gpx-1", file_name="four-hours.gpx", content=content
+    )
+    assert ride is not None
+    after_work = session.scalars(
+        select(RidePowerCurveAfterWork).where(RidePowerCurveAfterWork.ride_id == ride.id)
+    ).all()
+    assert len(after_work) == 25
+    assert {row.duration_s for row in after_work} >= {1, 60, 14400}
+
+    content = _gpx_1hz([(180.0, 140.0) for _ in range(14400)])
+    replaced = store_activity_file(
+        session, workout, file_id="gpx-1", file_name="four-hours.gpx", content=content
+    )
+    assert replaced is not None
+    session.expire_all()
+    rows = session.scalars(
+        select(RidePowerCurveAfterWork).where(
+            RidePowerCurveAfterWork.workout_id == workout.workout_id
+        )
+    ).all()
+    assert len(rows) == 25
+    assert all(row.ride_id == replaced.id for row in rows)
+
+
+def test_backfill_power_curves_after_work_fills_only_missing(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard_hub.domain.ingest.sync import backfill_power_curves_after_work
+
+    content = _gpx_1hz([(200.0, 140.0) for _ in range(600)])
+    workouts = [_workout(session) for _ in range(2)]
+    rides = [
+        store_activity_file(
+            session, workout, file_id="gpx-1", file_name="ride.gpx", content=content
+        )
+        for workout in workouts
+    ]
+    assert all(ride is not None for ride in rides)
+    first, second = rides
+    assert first is not None and second is not None
+    first.power_curve_after_work.clear()
+    session.commit()
+
+    workout_ids = [workout.workout_id for workout in workouts]
+    stats = backfill_power_curves_after_work(workout_ids=workout_ids)
+    assert stats == {"considered": 2, "computed": 1, "skipped": 1, "missing": 0}
+
+    session.expire_all()
+    for ride in rides:
+        rows = session.scalars(
+            select(RidePowerCurveAfterWork).where(RidePowerCurveAfterWork.ride_id == ride.id)
+        ).all()
+        assert rows
+
+    def fail_read(*args: object, **kwargs: object) -> None:
+        raise AssertionError("an idempotent backfill must not read workout files")
+
+    monkeypatch.setattr(
+        "trainhard_hub.infrastructure.storage.ConfiguredFitFileStorage.get", fail_read
+    )
+    second_run = backfill_power_curves_after_work(workout_ids=workout_ids)
+    assert second_run == {"considered": 2, "computed": 0, "skipped": 2, "missing": 0}
+
+    for workout in workouts:
+        session.delete(workout)
+    session.commit()
+
+
+def test_backfill_power_curves_after_work_counts_missing_files(session: Session) -> None:
+    from trainhard_hub.domain.ingest.sync import backfill_power_curves_after_work
+
+    workout = _workout(session)
+    ride = store_activity_file(
+        session,
+        workout,
+        file_id="gpx-1",
+        file_name="ride.gpx",
+        content=_gpx_1hz([(200.0, 140.0) for _ in range(600)]),
+    )
+    assert ride is not None
+    ride.power_curve_after_work.clear()
+    stored = session.scalar(select(WorkoutFile).where(WorkoutFile.workout_id == workout.workout_id))
+    assert stored is not None
+    stored.content = None
+    session.commit()
+
+    stats = backfill_power_curves_after_work(workout_ids=[workout.workout_id])
+
+    assert stats == {"considered": 1, "computed": 0, "skipped": 0, "missing": 1}
     session.delete(workout)
     session.commit()

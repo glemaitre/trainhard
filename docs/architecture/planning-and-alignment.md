@@ -21,7 +21,7 @@ it, and how the recorded power is measured against the prescription.
 - **`domain/planning/{resolve,match,route,saved_route}.py`:**
   `resolved_template_id`; `match_workouts_to_plans`, `MatchAmbiguity`;
   `PlannedRoute` and `parse_planned_route`; `upsert_from_planned` and the saved-route helpers.
-- **`domain/athletes/service.py`:** `threshold_event_effective_on`,
+- **`domain/athletes/service.py`:** `threshold_event_effective_on`, `weights_on`,
   `upsert_threshold_events`, `delete_threshold_event`, `recompute_threshold_cache`.
 - **`domain/workouts/align.py`:** `source_layout_for_workout`,
   `expanded_steps_for_workout`, `rasterize_expanded_steps`, `align_workout_layout`,
@@ -52,10 +52,11 @@ it, and how the recorded power is measured against the prescription.
    produced them live on the row, so a later FTP change cannot silently move a
    stored planned TSS.
 5. **Thresholds are date-effective.** `athlete_threshold_events` holds one row per
-   `(athlete, metric, effective_on)`; a lookup takes the latest event at or before
-   the date and falls back to the earliest one when nothing precedes it, so a ride
-   predating the first record still gets a value
-   ([ADR 0006](../adr/2026-12-21-date-effective-threshold-history.md)).
+   `(athlete, metric, effective_on)` for FTP, MAP, HRmax, and body weight
+   (`weight_kg`); a lookup takes the latest event at or before the date and falls
+   back to the earliest one when nothing precedes it, so a ride predating the
+   first record still gets a value. `weights_on` resolves many ride days in one
+   query ([ADR 0006](../adr/2026-12-21-date-effective-threshold-history.md)).
 6. **Matching happens once per workspace sync.** A day with exactly one unlinked
    plan and one unlinked workout is linked automatically and its intervals are
    persisted immediately; a day with unlinked plans *and* unlinked workouts in any
@@ -95,8 +96,9 @@ it, and how the recorded power is measured against the prescription.
 - **Read the frozen snapshot, never re-expand a plan at read time.** Re-expanding
   against today's thresholds makes old plans report new TSS.
 - **Thresholds change only through `upsert_threshold_events`.** The `ftp_watts`,
-  `map_watts`, and `hr_max_bpm` columns on `athletes` are a cache of the latest
-  event, maintained by `recompute_threshold_cache`; writing them directly
+  `map_watts`, `hr_max_bpm`, and `weight_kg` columns on `athletes` (plus their
+  source fields) are a cache of the latest event, maintained by
+  `recompute_threshold_cache`; writing them directly
   desynchronises them from the history. Saving the same `effective_on` date updates
   that row in place, and an event can be deleted — this is a dated history, not an
   append-only audit log ([ADR 0006](../adr/2026-12-21-date-effective-threshold-history.md)).

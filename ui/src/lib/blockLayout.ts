@@ -1,4 +1,5 @@
 import { toRaw } from "vue";
+import { fmtPowerWithWeight } from "./format";
 import type {
   ExpandedBlockLayoutStep,
   PowerBasis,
@@ -169,11 +170,17 @@ function zoneLabel(system: "coggan" | "grappe", fraction: number): string | null
 export function powerTargetLabel(
   target: PowerTarget,
   ftpWatts?: number | null,
-  mapWatts?: number | null
+  mapWatts?: number | null,
+  perKg = false,
+  weightKg: number | null = null
 ): string {
   if (target.basis === "free") return "Free";
   const midpoint = powerMidpoint(target);
-  if (midpoint == null) return target.basis === "watts" ? "0 W" : target.basis.toUpperCase();
+  if (midpoint == null) {
+    return target.basis === "watts"
+      ? fmtPowerWithWeight(0, weightKg, perKg)
+      : target.basis.toUpperCase();
+  }
   if (target.basis === "watts") {
     const fraction =
       mapWatts != null && mapWatts > 0
@@ -181,8 +188,8 @@ export function powerTargetLabel(
         : ftpWatts != null && ftpWatts > 0
           ? (midpoint * FTP_OVER_MAP) / ftpWatts
           : null;
-    if (fraction == null) return `${Math.round(midpoint)} W`;
-    return zoneLabel("grappe", fraction) ?? `${Math.round(midpoint)} W`;
+    if (fraction == null) return fmtPowerWithWeight(midpoint, weightKg, perKg);
+    return zoneLabel("grappe", fraction) ?? fmtPowerWithWeight(midpoint, weightKg, perKg);
   }
   const system = target.basis === "ftp" ? "coggan" : "grappe";
   return zoneLabel(system, midpoint) ?? target.basis.toUpperCase();
@@ -523,23 +530,22 @@ export function blockLayoutDuration(layout: { nodes: BlockLayoutNode[] }): numbe
 export function formatPowerTarget(
   target: PowerTarget,
   ftpWatts?: number | null,
-  mapWatts?: number | null
+  mapWatts?: number | null,
+  perKg = false,
+  weightKg: number | null = null
 ): string {
   if (target.basis === "free") return "Free";
-  const scale = target.basis === "watts" ? 1 : 100;
-  const display = (raw: number) => {
-    const scaled = raw * scale;
-    const rounded = Math.round(scaled * 10) / 10;
-    return target.basis === "watts" || Number.isInteger(rounded)
-      ? String(Math.round(rounded))
-      : rounded.toFixed(1);
-  };
-  const suffix = (raw: string) =>
-    target.basis === "watts" ? `${raw} W` : `${raw}% ${target.basis.toUpperCase()}`;
   if (target.value == null) return "—";
-  let text = suffix(display(target.value));
+  if (target.basis === "watts") return fmtPowerWithWeight(target.value, weightKg, perKg);
+  const display = (raw: number) => {
+    const rounded = Math.round(raw * 1000) / 10;
+    return Number.isInteger(rounded) ? String(Math.round(rounded)) : rounded.toFixed(1);
+  };
+  let text = `${display(target.value)}% ${target.basis.toUpperCase()}`;
   const resolved = resolvePower(target, ftpWatts ?? null, mapWatts ?? null).watts;
-  if (resolved != null && target.basis !== "watts") text += ` · ${Math.round(resolved)} W`;
+  if (resolved != null) {
+    text += ` · ${perKg ? fmtPowerWithWeight(resolved, weightKg, true) : `${Math.round(resolved)} W`}`;
+  }
   return text;
 }
 
@@ -580,12 +586,20 @@ function formatRange(
 export type BlockLayoutThresholds = {
   ftpWatts?: number | null;
   mapWatts?: number | null;
+  perKg?: boolean;
+  weightKg?: number | null;
 };
 
 function formatStepPower(step: BlockLayoutStep, thresholds?: BlockLayoutThresholds): string {
-  const start = formatPowerTarget(step.power, thresholds?.ftpWatts, thresholds?.mapWatts);
+  const start = formatPowerTarget(
+    step.power,
+    thresholds?.ftpWatts,
+    thresholds?.mapWatts,
+    thresholds?.perKg,
+    thresholds?.weightKg
+  );
   return step.power_end
-    ? `${start} → ${formatPowerTarget(step.power_end, thresholds?.ftpWatts, thresholds?.mapWatts)}`
+    ? `${start} → ${formatPowerTarget(step.power_end, thresholds?.ftpWatts, thresholds?.mapWatts, thresholds?.perKg, thresholds?.weightKg)}`
     : start;
 }
 
@@ -612,7 +626,13 @@ function nodeSummary(node: BlockLayoutNode, thresholds?: BlockLayoutThresholds):
   if (node.type === "repeat") {
     return `${node.count}× (${node.nodes.map((child) => nodeSummary(child, thresholds)).join(", ")})`;
   }
-  const zone = powerTargetLabel(node.power, thresholds?.ftpWatts, thresholds?.mapWatts);
+  const zone = powerTargetLabel(
+    node.power,
+    thresholds?.ftpWatts,
+    thresholds?.mapWatts,
+    thresholds?.perKg,
+    thresholds?.weightKg
+  );
   const power = formatStepPower(node, thresholds);
   const cadence = node.cadence ? formatRange(node.cadence, "rpm") : null;
   const heartRate = node.hr ? formatRange(node.hr, "bpm") : null;
@@ -639,7 +659,13 @@ function markdownNodes(
         ...markdownNodes(node.nodes, depth + 1, thresholds),
       ];
     }
-    const zone = powerTargetLabel(node.power, thresholds?.ftpWatts, thresholds?.mapWatts);
+    const zone = powerTargetLabel(
+      node.power,
+      thresholds?.ftpWatts,
+      thresholds?.mapWatts,
+      thresholds?.perKg,
+      thresholds?.weightKg
+    );
     return [`${indent}- **${zone}** — ${stepDetails(node, zone, thresholds).join("; ")}`];
   });
 }
@@ -659,7 +685,9 @@ export function describeBlockLayout(
       `- **Default power** — ${formatPowerTarget(
         blockLayout.default_power,
         thresholds.ftpWatts,
-        thresholds.mapWatts
+        thresholds.mapWatts,
+        thresholds.perKg,
+        thresholds.weightKg
       )}`
     );
   }

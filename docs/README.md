@@ -188,7 +188,7 @@ which skip only when the endpoint is unreachable.
 **A skip is not a pass.** The `engine` fixture skips the whole DB-backed suite
 when Postgres is unreachable *or* when migrations cannot be applied — including a
 pending stub revision. CI does not fail on skips, so check the skip count before
-trusting a green run. CI itself runs the three suites in
+trusting a green run. CI itself runs these suites in
 `.github/workflows/tests.yaml` (pixi locked) plus `.github/workflows/pre-commit.yaml`,
 which uses plain Python 3.12 and Node 22 rather than pixi.
 `.github/workflows/docs.yaml` builds the Sphinx site on every pull request and
@@ -318,9 +318,9 @@ weekly and, when updates exist, opens one grouped pull request, which the user m
 - **A backup now covers two stores: Postgres and the bucket.** `pg_dump` no
   longer contains the activity files, and dropping the Postgres volume leaves the
   objects in place. A restore needs both, and the two must be kept consistent.
-- **Bump the curve contract carefully.** `DURATIONS_S` and the power/HR bin edges
-  are baked into stored `histogram` columns; changing them invalidates existing
-  rows and needs a backfill.
+- **Bump the curve contract carefully.** `DURATIONS_S`, the power/HR bin edges,
+  and `WORK_STEP_KJ` are baked into stored curve columns; changing them
+  invalidates existing rows and needs a backfill.
 - **Disable is not a session kill in Keycloak.** Introspection returns `active:
   false` for a disabled user, but re-enabling the user makes their old, unexpired
   tokens active again; the sessions are not deleted by the disable.

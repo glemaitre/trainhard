@@ -19,6 +19,8 @@ const athlete: AthleteDetail = {
   map_source: null,
   hr_max_bpm: null,
   hr_source: null,
+  weight_kg: null,
+  weight_source: null,
   thresholds_updated_at: null,
   polar_configured: true,
   polar_user_id: null,

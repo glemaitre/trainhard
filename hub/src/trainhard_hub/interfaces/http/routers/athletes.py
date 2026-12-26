@@ -126,6 +126,8 @@ def _athlete_detail_out(
         map_source=row.map_source,
         hr_max_bpm=row.hr_max_bpm,
         hr_source=row.hr_source,
+        weight_kg=row.weight_kg,
+        weight_source=row.weight_source,
         thresholds_updated_at=row.thresholds_updated_at,
     )
 
@@ -176,6 +178,8 @@ def edit_athlete(
         "map_source",
         "hr_max_bpm",
         "hr_source",
+        "weight_kg",
+        "weight_source",
     )
     if fields & set(threshold_fields):
         if body.threshold_effective_on is None:
@@ -202,6 +206,12 @@ def edit_athlete(
                 updates["hr_max"]["value"] = body.hr_max_bpm
             if "hr_source" in fields:
                 updates["hr_max"]["source"] = body.hr_source
+        if fields & {"weight_kg", "weight_source"}:
+            updates["weight_kg"] = {}
+            if "weight_kg" in fields:
+                updates["weight_kg"]["value"] = body.weight_kg
+            if "weight_source" in fields:
+                updates["weight_kg"]["source"] = body.weight_source
         upsert_threshold_events(
             session,
             row,
@@ -234,7 +244,7 @@ def effective_thresholds(
 ) -> EffectiveThresholdsOut:
     require_athlete_access(session, athlete_id, current_user)
     resolved: dict[ThresholdMetric, EffectiveThresholdOut | None] = {}
-    for metric in ("ftp", "map", "hr_max"):
+    for metric in ("ftp", "map", "hr_max", "weight_kg"):
         event = threshold_event_effective_on(session, athlete_id, metric, on)
         resolved[metric] = (
             EffectiveThresholdOut(
@@ -249,6 +259,7 @@ def effective_thresholds(
         ftp=resolved["ftp"],
         map=resolved["map"],
         hr_max=resolved["hr_max"],
+        weight_kg=resolved["weight_kg"],
     )
 
 

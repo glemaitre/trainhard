@@ -277,7 +277,8 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
     <ChartSelectorBar v-if="hasSelectorBar" @height="onSelectorBarHeight">
       <slot name="selectors" />
     </ChartSelectorBar>
-    <Chart type="bar" :data="chartData" :options="options" />
+    <slot v-if="$slots.placeholder" name="placeholder" />
+    <Chart v-else type="bar" :data="chartData" :options="options" />
   </div>
 </template>
 

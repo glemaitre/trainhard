@@ -7,7 +7,7 @@ import ChartLegendSelect from "./ChartLegendSelect.vue";
 import ChartSeriesToggle from "./ChartSeriesToggle.vue";
 import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "./PmcChart.vue";
 import MetricHint from "./MetricHint.vue";
-import { addDaysIso, formatIsoDay, todayIso } from "../lib/timeWindow";
+import { addDaysIso, formatIsoDay, isIsoDay, todayIso } from "../lib/timeWindow";
 
 type View = "chart" | "table";
 
@@ -51,6 +51,7 @@ const range = ref<DateRange | null>(null);
 const customRange = ref(false);
 const draftStart = ref("");
 const draftEnd = ref("");
+const typing = ref(false);
 const loading = ref(false);
 const error = ref<string | null>(null);
 const workouts = ref<WorkoutSummary[]>([]);
@@ -240,15 +241,38 @@ const rangeLabels = computed(() => ({
 }));
 
 const draftValid = computed(
-  () => draftStart.value !== "" && draftEnd.value !== "" && draftStart.value <= draftEnd.value
+  () => isIsoDay(draftStart.value) && isIsoDay(draftEnd.value) && draftStart.value <= draftEnd.value
 );
 
 function applyDraft() {
   if (!draftValid.value) return;
+  if (range.value?.start === draftStart.value && range.value?.end === draftEnd.value) return;
   range.value = { start: draftStart.value, end: draftEnd.value };
   customRange.value = true;
   writeStoredRange(range.value);
   void load();
+}
+
+function onDateKeydown(event: KeyboardEvent) {
+  if (event.key === "Enter") {
+    applyDraft();
+    return;
+  }
+  typing.value = true;
+}
+
+function onDatePointerDown() {
+  // A pick from the calendar popup sends no key press.
+  typing.value = false;
+}
+
+function onDateChange() {
+  if (!typing.value) applyDraft();
+}
+
+function onDateBlur() {
+  typing.value = false;
+  applyDraft();
 }
 
 async function load() {
@@ -278,8 +302,11 @@ async function load() {
     ]);
     if (current !== loadId) return;
     range.value = active;
-    draftStart.value = active.start;
-    draftEnd.value = active.end;
+    // Typed fields own the drafts until the athlete clears or stores a range.
+    if (!customRange.value) {
+      draftStart.value = active.start;
+      draftEnd.value = active.end;
+    }
     planned.value = plannedRows;
     workouts.value = nextWorkouts;
     pmc.value = nextPmc;
@@ -296,6 +323,8 @@ onMounted(() => {
   const stored = readStoredRange();
   if (stored) {
     range.value = stored;
+    draftStart.value = stored.start;
+    draftEnd.value = stored.end;
     customRange.value = true;
   }
   void load();
@@ -335,35 +364,38 @@ defineExpose({ reload: load });
         </div>
         <div class="legend-frame" data-dropdown-anchor>
           <ChartLegendSelect title="Fatigue-Fitness" :range="rangeLabels">
-            <template #default="{ close }">
-              <section class="range-section">
-                <h3 class="heading">Time of interest</h3>
-                <div class="range-menu">
-                  <span>From</span>
-                  <input v-model="draftStart" type="date" :max="draftEnd" aria-label="From" />
-                  <span>to</span>
-                  <input v-model="draftEnd" type="date" :min="draftStart" aria-label="To" />
-                  <button
-                    type="button"
-                    class="apply"
-                    :disabled="!draftValid"
-                    @click="
-                      () => {
-                        applyDraft();
-                        close();
-                      }
-                    "
-                  >
-                    Apply
-                  </button>
-                </div>
-              </section>
-              <ChartSeriesToggle
-                v-if="view === 'chart'"
-                v-model="visibleSeries"
-                :items="PMC_SERIES"
-              />
-            </template>
+            <section class="range-section">
+              <h3 class="heading">Date</h3>
+              <div class="range-menu">
+                <span>From</span>
+                <input
+                  v-model="draftStart"
+                  type="date"
+                  :max="draftEnd || undefined"
+                  aria-label="From"
+                  @keydown="onDateKeydown"
+                  @pointerdown="onDatePointerDown"
+                  @change="onDateChange"
+                  @blur="onDateBlur"
+                />
+                <span>to</span>
+                <input
+                  v-model="draftEnd"
+                  type="date"
+                  :min="draftStart || undefined"
+                  aria-label="To"
+                  @keydown="onDateKeydown"
+                  @pointerdown="onDatePointerDown"
+                  @change="onDateChange"
+                  @blur="onDateBlur"
+                />
+              </div>
+            </section>
+            <ChartSeriesToggle
+              v-if="view === 'chart'"
+              v-model="visibleSeries"
+              :items="PMC_SERIES"
+            />
           </ChartLegendSelect>
         </div>
       </div>
@@ -548,30 +580,30 @@ defineExpose({ reload: load });
 
 .range-section {
   display: flex;
-  min-width: 14rem;
   flex-direction: column;
-  padding-bottom: var(--numbers-6);
+  padding: var(--numbers-10) var(--numbers-12) var(--numbers-12);
+  gap: var(--numbers-8);
 }
 
 .range-section .heading {
-  padding: var(--numbers-10) var(--numbers-12) var(--numbers-6);
   margin: 0;
   color: var(--content-primary);
-  font-size: var(--text-size-body);
+  font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);
 }
 
-/* Indented under the heading, so the row reads as belonging to the section. */
 .range-menu {
   display: flex;
   align-items: center;
-  padding: var(--numbers-6) var(--numbers-16) var(--numbers-6) var(--numbers-26);
   color: var(--content-secondary);
+  font-size: var(--text-size-caption);
   gap: var(--numbers-6);
-  white-space: nowrap;
 }
 
 .range-menu input {
+  width: 0;
+  min-width: 0;
+  flex: 1;
   padding: var(--numbers-4) var(--numbers-6);
   border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
@@ -579,24 +611,6 @@ defineExpose({ reload: load });
   color: var(--content-primary);
   font: inherit;
   font-size: var(--text-size-caption);
-}
-
-.apply {
-  padding: var(--numbers-4) var(--numbers-10);
-  border: 0;
-  border-radius: var(--radius-sm);
-  margin-left: var(--numbers-1);
-  background: var(--background-brand);
-  color: var(--content-inverse);
-  font: inherit;
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-medium);
-}
-
-.apply:disabled {
-  background: var(--background-hover);
-  color: var(--content-muted);
-  cursor: not-allowed;
 }
 
 /* Frame matching PmcChart and PowerCurveCompare on the other cards. */

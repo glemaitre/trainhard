@@ -52,6 +52,10 @@ DURATIONS_S: tuple[int, ...] = (
     14400,
 )
 
+#: Work step in kilojoules for after-work power curves. This is a storage
+#: contract: changing it invalidates stored ``ride_power_curve_after_work`` rows.
+WORK_STEP_KJ: int = 100
+
 # Histogram: 200 bins of 10 W, spanning 0–2000 W.
 #: Power histogram bin width in watts. Changing it invalidates stored histograms.
 BIN_WIDTH_W: int = 10
@@ -305,6 +309,99 @@ def compute_power_curve(
                 histogram=hist.astype(int).tolist(),
             )
         )
+    out.sort(key=lambda p: p.duration_s)
+    return out
+
+
+@dataclass
+class AfterWorkPowerCurvePoint:
+    """Store the power curve after each work step for one duration.
+
+    Contain the mean maximal power reached by windows that start after the
+    ride has completed each work step.
+
+    Attributes
+    ----------
+    duration_s : int
+        Rolling-window duration in seconds.
+    max_power_by_step : list[float]
+        Mean maximal power in watts for each work step starting at 0 kJ. Index
+        ``i`` covers windows that start at or after the first second where
+        cumulative work reaches ``i * step_kj`` kJ. The list stops at the first
+        step where no full window fits and never increases with the step index.
+    """
+
+    duration_s: int
+    max_power_by_step: list[float]
+
+
+def compute_power_curve_after_work(
+    power_1hz: np.ndarray,
+    durations: tuple[int, ...] = DURATIONS_S,
+    step_kj: int = WORK_STEP_KJ,
+) -> list[AfterWorkPowerCurvePoint]:
+    """Compute mean maximal power after each work step for each duration.
+
+    A window counts for step index ``i`` when it starts at or after the first
+    second where cumulative work reaches ``i * step_kj`` kJ. Because later
+    windows are a subset of earlier ones, power can only drop as work grows,
+    and index 0 equals :func:`compute_power_curve`'s ``max_power``. The list
+    stops at the first step where no full window fits, so its length depends on
+    the ride's total work and the duration.
+
+    Parameters
+    ----------
+    power_1hz : numpy.ndarray
+        Contiguous 1 Hz power samples in watts, typically from
+        :func:`build_1hz_power_series`.
+    durations : tuple of int, optional
+        Window lengths in seconds. Default is :data:`DURATIONS_S`.
+    step_kj : int, optional
+        Work step in kilojoules. Default is :data:`WORK_STEP_KJ`.
+
+    Returns
+    -------
+    list of AfterWorkPowerCurvePoint
+        One point per duration that fits in the series, sorted by ascending
+        duration.
+
+    Raises
+    ------
+    ValueError
+        When ``step_kj`` is not positive.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from trainhard import compute_power_curve_after_work
+    >>> curve = compute_power_curve_after_work(np.full(600, 500.0), durations=(60,))
+    >>> len(curve[0].max_power_by_step)
+    3
+    >>> curve[0].max_power_by_step
+    [500.0, 500.0, 500.0]
+    """
+    if not power_1hz.size:
+        return []
+    if step_kj <= 0:
+        raise ValueError("step_kj must be positive")
+    cumsum = np.concatenate([[0.0], np.cumsum(power_1hz)])
+    work_kj = cumsum / 1000.0
+    out: list[AfterWorkPowerCurvePoint] = []
+    for t in durations:
+        if power_1hz.size < t:
+            continue
+        rolling = (cumsum[t:] - cumsum[:-t]) / float(t)
+        suffix_max = np.maximum.accumulate(rolling[::-1])[::-1]
+        max_start = power_1hz.size - t
+        values: list[float] = []
+        step = 0
+        while True:
+            start = int(np.searchsorted(work_kj, step * step_kj, side="left"))
+            if start > max_start:
+                break
+            values.append(float(suffix_max[start]))
+            step += 1
+        out.append(AfterWorkPowerCurvePoint(duration_s=int(t), max_power_by_step=values))
     out.sort(key=lambda p: p.duration_s)
     return out
 

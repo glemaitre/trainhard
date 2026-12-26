@@ -1,12 +1,25 @@
 import { mount } from "@vue/test-utils";
 import { nextTick } from "vue";
-import { describe, expect, it } from "vitest";
+import { Line } from "vue-chartjs";
+import { describe, expect, it, vi } from "vitest";
 import type { AthleteFtp, AthleteMap } from "../lib/api";
 import type { PowerCurveWindow } from "../lib/powerCurveWindows";
 import FtpChart from "./FtpChart.vue";
 import MapChart from "./MapChart.vue";
 import PowerCurveCompare from "./PowerCurveCompare.vue";
+import PowerUnitToggle from "./PowerUnitToggle.vue";
 import ProfilePowerCard from "./ProfilePowerCard.vue";
+
+vi.mock("vue-chartjs", async () => {
+  const { defineComponent } = await import("vue");
+  return {
+    Line: defineComponent({
+      name: "LineChartStub",
+      props: ["data", "options", "plugins"],
+      template: "<div />",
+    }),
+  };
+});
 
 const ftpData: AthleteFtp = {
   athlete_id: "a",
@@ -54,7 +67,7 @@ const mapData: AthleteMap = {
 };
 
 const windows: PowerCurveWindow[] = [
-  { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand" },
+  { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand", afterWork: 0 },
 ];
 
 function mountCard(overrides: Partial<InstanceType<typeof ProfilePowerCard>["$props"]> = {}) {
@@ -62,11 +75,15 @@ function mountCard(overrides: Partial<InstanceType<typeof ProfilePowerCard>["$pr
     props: {
       storedFtp: 250,
       storedMap: 320,
+      perKg: false,
+      weightKg: 72.4,
       storedFtpSource: "manual",
       storedMapSource: "manual",
       thresholdsUpdatedAt: "2026-08-01T10:00:00Z",
       ftpData: null,
       mapData: null,
+      ftpChartData: null,
+      mapChartData: null,
       ftpLoading: false,
       mapLoading: false,
       ftpError: null,
@@ -104,6 +121,10 @@ function mountCard(overrides: Partial<InstanceType<typeof ProfilePowerCard>["$pr
       powerCurveHasChart: true,
       powerCurveLoading: false,
       powerCurveError: null,
+      durabilityData: null,
+      durabilityWindow: { preset: "3m" },
+      durabilityLoading: false,
+      durabilityError: null,
       ...overrides,
     },
   });
@@ -120,6 +141,129 @@ describe("ProfilePowerCard", () => {
     expect(wrapper.get(".pills").text()).toContain("FTP 250 W");
     expect(wrapper.get(".pills").text()).toContain("MAP 320 W");
     expect(wrapper.find(".resize-handle").exists()).toBe(true);
+  });
+
+  it("updates threshold pills and zones with the shared power unit", async () => {
+    const wrapper = mountCard({ perKg: true, weightKg: 50 });
+
+    expect(wrapper.get(".pills").text()).toContain("FTP 5.00 W/kg");
+    expect(wrapper.get(".pills").text()).toContain("MAP 6.40 W/kg");
+
+    await wrapper.get("#power-view-zones").trigger("click");
+    expect(wrapper.get("#power-panel-zones").text()).toContain("3.80–4.50 W/kg");
+
+    await wrapper.getComponent(PowerUnitToggle).findAll("button")[0].trigger("click");
+    expect(wrapper.emitted("update:perKg")?.[0]).toEqual([false]);
+  });
+
+  it("uses per-kg chart aggregates but keeps editor estimates and saves in watts", async () => {
+    const wrapper = mountCard({
+      perKg: true,
+      weightKg: 50,
+      ftpData,
+      mapData,
+      ftpChartData: {
+        ...ftpData,
+        ftp_20min: 5.4,
+        ftp_60min: 5.1,
+        cp2: { cp: 5.2, w_prime_j: 400, r_squared: 0.98 },
+        ftp_cp2: 5,
+        fit_points: ftpData.fit_points.map((point) => ({
+          ...point,
+          max_power: point.max_power / 50,
+        })),
+      },
+      mapChartData: {
+        ...mapData,
+        map_power: 8,
+        slope: -0.0094,
+        intercept: 2.646,
+        residual_sd: 0.0016,
+        fit_points: mapData.fit_points.map((point) => ({
+          ...point,
+          max_power: point.max_power / 50,
+        })),
+        candidates: mapData.candidates.map((point) => ({
+          ...point,
+          max_power: point.max_power / 50,
+        })),
+      },
+    });
+
+    expect(wrapper.getComponent(PowerCurveCompare).props("unit")).toBe("W/kg");
+    wrapper.vm.expand();
+    await nextTick();
+
+    const ftpChart = wrapper.getComponent(FtpChart);
+    expect(ftpChart.props("perKg")).toBe(true);
+    expect(ftpChart.text()).toContain("5.40 W/kg");
+    expect(ftpChart.text()).toContain("400 J/kg");
+    const ftpLine = ftpChart.findComponent(Line);
+    const ftpOptions = ftpLine.props("options") as {
+      scales: { y: { title: { text: string } } };
+    };
+    const ftpLineData = ftpLine.props("data") as {
+      datasets: { data: { y: number }[] }[];
+    };
+    expect(ftpOptions.scales.y.title.text).toBe("Power (W/kg)");
+    expect(ftpLineData.datasets.at(-1)!.data[0]!.y).toBe(7);
+    expect(wrapper.get(".threshold-alternate").text()).toBe("5.00 W/kg");
+
+    await wrapper.get("#estimate-view-map").trigger("click");
+    const mapChart = wrapper.getComponent(MapChart);
+    expect(mapChart.props("perKg")).toBe(true);
+    expect(mapChart.text()).toContain("8.00 W/kg");
+    expect(mapChart.text()).toContain("PO = -0.01 · ln(t) + 2.65");
+    const mapLine = mapChart.findComponent(Line);
+    const mapOptions = mapLine.props("options") as {
+      scales: { y: { title: { text: string } } };
+    };
+    const mapLineData = mapLine.props("data") as {
+      datasets: { data: { y: number }[] }[];
+    };
+    expect(mapOptions.scales.y.title.text).toBe("Power (W/kg)");
+    expect(mapLineData.datasets[3]!.data[0]!.y).toBe(7.2);
+
+    await wrapper.get('[aria-label^="using the following method"]').trigger("click");
+    await wrapper
+      .findAll('[role="menuitem"]')
+      .find((item) => item.text().includes("20-min"))!
+      .trigger("click");
+    await wrapper.get(".sources .save").trigger("click");
+
+    expect(wrapper.emitted("save")?.[0]?.[0]).toMatchObject({
+      ftp_watts: 270,
+      ftp_source: "ftp_20min",
+    });
+  });
+
+  it("keeps watts when per-kg is requested without a weight", () => {
+    const wrapper = mountCard({ perKg: true, weightKg: null });
+
+    expect(wrapper.get(".pills").text()).toContain("FTP 250 W");
+    expect(wrapper.get(".pills").text()).toContain("MAP 320 W");
+    expect(wrapper.getComponent(PowerUnitToggle).props("perKg")).toBe(false);
+  });
+
+  it("offers a Durability tab whose legend changes the time window", async () => {
+    const wrapper = mountCard();
+
+    expect(wrapper.findAll("[role='tab']").map((tab) => tab.text())).toEqual([
+      "Curve",
+      "Durability",
+      "Zones",
+    ]);
+
+    await wrapper.get("#power-view-durability").trigger("click");
+
+    expect(wrapper.get("#power-view-durability").attributes("aria-selected")).toBe("true");
+    expect(wrapper.findComponent(PowerCurveCompare).exists()).toBe(false);
+    await wrapper.get('#power-panel-durability button[aria-label="Durability"]').trigger("click");
+    await wrapper
+      .findAll("#power-panel-durability .date-section .segment")
+      .find((item) => item.text() === "6 mo")!
+      .trigger("click");
+    expect(wrapper.emitted("update:durabilityWindow")?.[0]).toEqual([{ preset: "6m" }]);
   });
 
   it("switches to the zones table without duplicate threshold summaries or resizing", async () => {
@@ -155,12 +299,93 @@ describe("ProfilePowerCard", () => {
       powerCurveHasChart: false,
     });
 
-    expect(wrapper.get(".curve-toolbar").text()).toContain("Mean Max Power");
+    expect(wrapper.get("[data-dropdown-trigger]").text()).toContain("Mean Max Power");
     expect(wrapper.text()).toContain("No rides with power data in this window.");
+    expect(wrapper.findComponent(PowerCurveCompare).exists()).toBe(true);
 
-    await wrapper.get(".curve-toolbar [data-dropdown-trigger]").trigger("click");
-    await wrapper.get(".curve-toolbar .add").trigger("click");
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await wrapper.get(".add").trigger("click");
     expect(wrapper.emitted("update:powerCurveWindows")?.[0]?.[0]).toHaveLength(2);
+  });
+
+  it("keeps the legend panel open across an empty result, an error and a date choice", async () => {
+    const wrapper = mountCard();
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    const panel = wrapper.get(".dropdown-panel");
+    expect(panel.findAll(".segment")).toHaveLength(4);
+    expect(panel.text()).not.toContain("Curve 1");
+
+    // The open panel holds form controls, not menu items.
+    expect(panel.attributes("role")).toBe("group");
+
+    await panel.findAll(".segment")[1].trigger("click");
+    await panel.findAll(".segment")[2].trigger("click");
+    expect(wrapper.emitted("update:powerCurveWindows")?.[0]?.[0]).toEqual([
+      { id: "pcw-1", window: { preset: "3m" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    expect(wrapper.emitted("update:powerCurveWindows")?.[1]?.[0]).toEqual([
+      { id: "pcw-1", window: { preset: "6m" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+
+    await wrapper.setProps({
+      powerCurveChartWindows: [],
+      powerCurveHasChart: false,
+      powerCurveLoading: false,
+      powerCurveError: null,
+    });
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    expect(wrapper.get(".chart-placeholder").text()).toBe(
+      "No rides with power data in this window."
+    );
+
+    await wrapper.setProps({
+      powerCurveHasChart: false,
+      powerCurveError: "Curve request failed",
+    });
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    expect(wrapper.get(".chart-placeholder").text()).toBe("Curve request failed");
+
+    await wrapper.find(".dropdown-panel").findAll(".segment")[3].trigger("click");
+    expect(wrapper.emitted("update:powerCurveWindows")?.at(-1)?.[0]).toEqual([
+      { id: "pcw-1", window: { preset: "1y" }, color: "--data-brand", afterWork: 0 },
+    ]);
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+  });
+
+  it("shows a failed refresh inside the plot and keeps the legend panel open", async () => {
+    const wrapper = mountCard();
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    await wrapper.setProps({
+      powerCurveChartWindows: [
+        { id: "pcw-1", label: "Last 6 months", colorToken: "--data-brand", points: [] },
+      ],
+      powerCurveHasChart: false,
+      powerCurveLoading: false,
+      powerCurveError: "from Sep 27, 2026 to Dec 26, 2026: Curve request failed",
+    });
+
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    const windows = wrapper.findComponent(PowerCurveCompare).props("windows");
+    expect(windows?.[0]?.points).toEqual([]);
+    const placeholder = wrapper.get(".chart-placeholder");
+    expect(placeholder.text()).toBe("from Sep 27, 2026 to Dec 26, 2026: Curve request failed");
+    expect(placeholder.classes()).toContain("error");
+  });
+
+  it("shows the failed curve name beside the remaining curves", async () => {
+    const wrapper = mountCard({
+      powerCurveError: "from Jun 29, 2026 to Dec 26, 2026: Curve request failed",
+    });
+
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    expect(wrapper.find(".chart-placeholder").exists()).toBe(false);
+    expect(wrapper.get(".chart-notice").text()).toBe(
+      "from Jun 29, 2026 to Dec 26, 2026: Curve request failed"
+    );
   });
 
   it("opens its details on demand, exposing all sections as nav anchors", async () => {
@@ -215,11 +440,10 @@ describe("ProfilePowerCard", () => {
     expect(wrapper.findAll(".threshold-meta")[0].text()).toBe("Never set");
 
     await wrapper.get('.thresholds [aria-label="Time of interest"]').trigger("click");
-    await wrapper
-      .findAll('.thresholds [role="menuitemradio"]')
-      .find((item) => item.text() === "Last 6 months")!
-      .trigger("click");
+    await wrapper.findAll(".thresholds .segment")[2]!.trigger("click");
     expect(wrapper.emitted("update:estimateWindow")?.[0]).toEqual([{ preset: "6m" }]);
+    // The Date section stays open after a preset is picked.
+    expect(wrapper.find(".thresholds .dropdown-panel").exists()).toBe(true);
 
     await wrapper.get('[aria-label^="using the following method"]').trigger("click");
     const ftpItems = wrapper.findAll('[role="menuitem"]');
@@ -245,7 +469,12 @@ describe("ProfilePowerCard", () => {
   });
 
   it("shares the time window and switches between one FTP or MAP analysis", async () => {
-    const wrapper = mountCard({ ftpData, mapData });
+    const wrapper = mountCard({
+      ftpData,
+      mapData,
+      ftpChartData: ftpData,
+      mapChartData: mapData,
+    });
 
     await wrapper.get(".more").trigger("click");
 

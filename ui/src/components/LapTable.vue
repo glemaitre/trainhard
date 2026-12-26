@@ -2,7 +2,14 @@
 import { computed, ref, watch } from "vue";
 import Simplebar from "simplebar-vue";
 import type { Lap } from "../lib/api";
-import { fmtBpm, fmtKm, fmtNumber, fmtSecondsAsHMS, fmtSpeedKmh, fmtWatts } from "../lib/format";
+import {
+  fmtBpm,
+  fmtKm,
+  fmtNumber,
+  fmtPowerWithWeight,
+  fmtSecondsAsHMS,
+  fmtSpeedKmh,
+} from "../lib/format";
 
 const PAGE_SIZE = 10;
 
@@ -11,8 +18,10 @@ const props = withDefaults(
     laps: Lap[];
     embedded?: boolean;
     heading?: string;
+    perKg?: boolean;
+    weightKg?: number | null;
   }>(),
-  { embedded: false }
+  { embedded: false, perKg: false, weightKg: null }
 );
 
 const page = ref(1);
@@ -66,9 +75,9 @@ watch(
             <td>{{ fmtKm(lap.total_distance_m, 2) }}</td>
             <td>{{ fmtBpm(lap.avg_heart_rate) }}</td>
             <td>{{ fmtBpm(lap.max_heart_rate) }}</td>
-            <td>{{ fmtWatts(lap.avg_power) }}</td>
-            <td>{{ fmtWatts(lap.normalized_power) }}</td>
-            <td>{{ fmtWatts(lap.max_power) }}</td>
+            <td>{{ fmtPowerWithWeight(lap.avg_power, weightKg, perKg) }}</td>
+            <td>{{ fmtPowerWithWeight(lap.normalized_power, weightKg, perKg) }}</td>
+            <td>{{ fmtPowerWithWeight(lap.max_power, weightKg, perKg) }}</td>
             <td>{{ fmtNumber(lap.avg_cadence, 0) }} rpm</td>
             <td>{{ fmtSpeedKmh(lap.avg_speed_mps) }}</td>
             <td>{{ fmtNumber(lap.total_ascent_m, 0) }} m</td>

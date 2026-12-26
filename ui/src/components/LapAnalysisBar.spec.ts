@@ -74,6 +74,20 @@ describe("LapAnalysisBar", () => {
     ]);
   });
 
+  it("formats ride and lap power with the ride-day weight", () => {
+    const wrapper = mountBar({ perKg: true, weightKg: 50 });
+
+    expect(wrapper.findAll(".stats tbody td").map((cell) => cell.text())).toEqual([
+      "2.00 W/kg",
+      "4.00 W/kg",
+      "3.00 W/kg",
+      "3.00 W/kg",
+      "0.82 W/kg",
+      "2:00",
+      "4.20 W/kg",
+    ]);
+  });
+
   it("tabulates the selected lap, including its normalized power", async () => {
     const wrapper = mountBar({}, "device", 1);
 

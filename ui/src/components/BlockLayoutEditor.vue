@@ -16,6 +16,8 @@ const props = withDefaults(
     group?: TemplateGroup | null;
     ftpWatts?: number | null;
     mapWatts?: number | null;
+    perKg?: boolean;
+    weightKg?: number | null;
     /** Blocks can be added, removed, converted and their repeats retimed. */
     editable?: boolean;
     /** Every block exposes its duration, power and cadence fields at once. */
@@ -30,6 +32,8 @@ const props = withDefaults(
     group: null,
     ftpWatts: null,
     mapWatts: null,
+    perKg: false,
+    weightKg: null,
     editable: false,
     editingMetrics: false,
     title: "Block layout",
@@ -339,6 +343,8 @@ watch(
       :group="group"
       :ftp-watts="ftpWatts"
       :map-watts="mapWatts"
+      :per-kg="perKg"
+      :weight-kg="weightKg"
       :show-trailer="editable"
     >
       <template #node="{ node, index: nodeIndex }">
@@ -465,6 +471,8 @@ watch(
                     :step="step"
                     :ftp-watts="ftpWatts"
                     :map-watts="mapWatts"
+                    :per-kg="perKg"
+                    :weight-kg="weightKg"
                     :editing="editingAll || editingRepeat === nodeIndex || null"
                     hide-actions
                     :reorderable="editable"
@@ -494,6 +502,8 @@ watch(
             :step="node"
             :ftp-watts="ftpWatts"
             :map-watts="mapWatts"
+            :per-kg="perKg"
+            :weight-kg="weightKg"
             :editing="editingAll || isNewNode(nodeIndex) ? true : null"
             :confirm-icon="isNewNode(nodeIndex) && !editingAll ? 'floppy-disk' : 'check'"
             :hide-actions="!editable"

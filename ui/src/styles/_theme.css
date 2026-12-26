@@ -558,6 +558,33 @@ button {
   color: var(--content-negative);
 }
 
+/* Status message shown inside a chart frame while curves cannot be drawn. */
+.chart-notice {
+  position: absolute;
+  top: var(--numbers-2);
+  left: var(--numbers-16);
+  overflow: hidden;
+  max-width: 50%;
+  padding: var(--numbers-2) var(--numbers-8);
+  border-radius: var(--radius-sm);
+  margin: 0;
+  background: var(--background-card);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Status message passed to a chart frame's placeholder slot. */
+.chart-placeholder {
+  position: absolute;
+  right: var(--numbers-16);
+  bottom: var(--numbers-24);
+  left: var(--numbers-16);
+  margin: 0;
+  font-size: var(--text-size-supporting);
+  text-align: center;
+}
+
 .container {
   max-width: 1200px;
   padding: var(--numbers-24);

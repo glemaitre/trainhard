@@ -89,8 +89,10 @@ _DEMO_THRESHOLD_ID_MIN = 9_400_000_000
 WINDOW_DAYS = 365
 RECOVERY_DAYS = 90
 _THRESHOLD_OFFSETS = (0, 91, 182, 273)
+_WEIGHT_OFFSETS = (0, 182, 273)
 _FUTURE_PLAN_OFFSETS = (1, 4, 7, 10, 14, 17, 21, 24, 28)
 _METRICS: tuple[ThresholdMetric, ...] = ("ftp", "map", "hr_max")
+_WEIGHT_EVENT_ID_OFFSET = len(_METRICS) * len(_THRESHOLD_OFFSETS)
 LEAD_IN_S = 300
 _COMMIT_EVERY = 50
 # Valid for the FTP, MAP and HR sources the athlete endpoints accept (`schemas.py`).
@@ -122,6 +124,7 @@ class _AthleteProfile:
     ftp_watts: float
     map_watts: float
     hr_max_bpm: float
+    weight_kg: float
     ride_count: int
     avg_ride_min: int
     mix: tuple[tuple[ProfileName, float], ...]
@@ -137,6 +140,7 @@ _PROFILES: tuple[_AthleteProfile, ...] = (
         ftp_watts=250.0,
         map_watts=310.0,
         hr_max_bpm=186.0,
+        weight_kg=72.0,
         ride_count=100,
         avg_ride_min=105,
         mix=(("endurance", 0.5), ("intervals", 0.25), ("recovery", 0.15), ("sprints", 0.1)),
@@ -150,6 +154,7 @@ _PROFILES: tuple[_AthleteProfile, ...] = (
         ftp_watts=265.0,
         map_watts=330.0,
         hr_max_bpm=190.0,
+        weight_kg=65.0,
         ride_count=80,
         avg_ride_min=95,
         mix=(("endurance", 0.45), ("recovery", 0.25), ("intervals", 0.2), ("sprints", 0.1)),
@@ -163,6 +168,7 @@ _PROFILES: tuple[_AthleteProfile, ...] = (
         ftp_watts=305.0,
         map_watts=380.0,
         hr_max_bpm=180.0,
+        weight_kg=82.0,
         ride_count=70,
         avg_ride_min=120,
         mix=(("endurance", 0.55), ("intervals", 0.3), ("recovery", 0.1), ("sprints", 0.05)),
@@ -176,6 +182,7 @@ _PROFILES: tuple[_AthleteProfile, ...] = (
         ftp_watts=215.0,
         map_watts=265.0,
         hr_max_bpm=194.0,
+        weight_kg=58.0,
         ride_count=50,
         avg_ride_min=85,
         mix=(("endurance", 0.4), ("recovery", 0.3), ("intervals", 0.2), ("sprints", 0.1)),
@@ -189,6 +196,7 @@ _PROFILES: tuple[_AthleteProfile, ...] = (
         ftp_watts=240.0,
         map_watts=295.0,
         hr_max_bpm=184.0,
+        weight_kg=76.0,
         ride_count=0,
         avg_ride_min=90,
         mix=(("endurance", 0.5), ("recovery", 0.25), ("intervals", 0.15), ("sprints", 0.1)),
@@ -338,12 +346,12 @@ def _preflight_seed(
                 )
             ]
         occupied = {(event.metric, event.effective_on) for event in events}
-        for metric in _METRICS:
+        for metric in (*_METRICS, "weight_kg"):
+            offsets = _WEIGHT_OFFSETS if metric == "weight_kg" else _THRESHOLD_OFFSETS
             if _non_null_threshold_event(events, metric, window_start) is not None:
                 continue
             if all(
-                (metric, window_start + timedelta(days=offset)) in occupied
-                for offset in _THRESHOLD_OFFSETS
+                (metric, window_start + timedelta(days=offset)) in occupied for offset in offsets
             ):
                 raise RuntimeError(
                     f"no {metric} threshold for workspace {workspace_id}; "
@@ -388,7 +396,7 @@ def _reset_demo_rows() -> None:
         )
         athlete = session.get(Athlete, workspace_id)
         if athlete is not None:
-            recompute_threshold_cache(session, athlete, set(_METRICS))
+            recompute_threshold_cache(session, athlete, {*_METRICS, "weight_kg"})
             athlete.thresholds_updated_at = datetime.now(UTC)
             session.add(athlete)
 
@@ -421,7 +429,9 @@ def _seed_athlete(
             return
         athlete = session.get(Athlete, workspace_id)
         assert athlete is not None
-        _ensure_thresholds(session, athlete, profile, slot_index, _window_start(run_date))
+        window_start = _window_start(run_date)
+        _ensure_weights(session, athlete, profile, slot_index, window_start)
+        _ensure_thresholds(session, athlete, profile, slot_index, window_start)
         base = DEMO_WORKOUT_ID_MIN + slot_index * _DEMO_WORKOUT_ID_SPAN
         # Only a workout that still holds a file counts as seeded: a workout left
         # behind without one is rebuilt, so a re-run completes it.
@@ -526,6 +536,42 @@ def _ensure_thresholds(
                 updates,
                 event_ids=event_ids,
             )
+
+
+def _ensure_weights(
+    session: Session,
+    athlete: Athlete,
+    profile: _AthleteProfile,
+    slot_index: int,
+    effective_on: date,
+) -> None:
+    """Add three dated weight events without changing the older event ids."""
+    events = _threshold_history(session, athlete.id)
+    if _non_null_threshold_event(events, "weight_kg", effective_on) is not None:
+        return
+    occupied = {(event.metric, event.effective_on) for event in events}
+    for history_index, offset in enumerate(_WEIGHT_OFFSETS):
+        day = effective_on + timedelta(days=offset)
+        if ("weight_kg", day) in occupied:
+            continue
+        upsert_threshold_events(
+            session,
+            athlete,
+            day,
+            {
+                "weight_kg": {
+                    "value": round(profile.weight_kg * (1.0, 1.01, 0.99)[history_index], 1),
+                    "source": _DEMO_SOURCE,
+                }
+            },
+            event_ids={
+                "weight_kg": _demo_row_id(
+                    _DEMO_THRESHOLD_ID_MIN,
+                    slot_index,
+                    _WEIGHT_EVENT_ID_OFFSET + history_index,
+                )
+            },
+        )
 
 
 def _demo_route(slot_index: int, route_index: int) -> PlannedRoute:

@@ -13,6 +13,8 @@ const props = withDefaults(
     modelValue: WorkoutTemplateCreate | null;
     ftpWatts?: number | null;
     mapWatts?: number | null;
+    perKg?: boolean;
+    weightKg?: number | null;
     saving?: boolean;
     error?: string | null;
     canPrevious?: boolean;
@@ -23,6 +25,8 @@ const props = withDefaults(
     error: null,
     ftpWatts: null,
     mapWatts: null,
+    perKg: false,
+    weightKg: null,
     canPrevious: false,
     canNext: false,
   }
@@ -146,6 +150,8 @@ watch(
         :group-editable="true"
         :ftp-watts="ftpWatts"
         :map-watts="mapWatts"
+        :per-kg="perKg"
+        :weight-kg="weightKg"
         :reveal-block-layout="true"
         :start-editing="mode === 'new'"
         @update:model-value="updateEditor"

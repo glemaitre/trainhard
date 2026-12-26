@@ -77,7 +77,6 @@ async function selectWindow(
   const [startInput, endInput] = wrapper.findAll(".range input");
   await startInput.setValue(start);
   await endInput.setValue(end);
-  await wrapper.get(".apply").trigger("click");
   await flushPromises();
 }
 
@@ -197,10 +196,13 @@ describe("FitnessWeeklySummary", () => {
     const options = wrapper.findAll(".metric-option");
     expect(options.map((option) => option.text())).toEqual(["Time", "Distance", "Elev gain"]);
     expect(options[0].find("i").classes()).toContain("fa-clock");
+    expect(options[1].attributes("aria-pressed")).toBe("true");
 
     await options[0].trigger("click");
     expect(wrapper.get(".chart-frame [data-dropdown-trigger]").text()).toContain("Time (h)");
-    expect(wrapper.find(".metric-option").exists()).toBe(false);
+    // Picking a metric leaves the panel open.
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
+    expect(wrapper.findAll(".metric-option")[0].attributes("aria-pressed")).toBe("true");
   });
 
   it("reports the whole week in the chart tooltip with icons", async () => {

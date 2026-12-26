@@ -4,6 +4,7 @@ import { useRouter } from "vue-router";
 import DateInput from "../../components/DateInput.vue";
 import PlannedRouteCard from "../../components/PlannedRouteCard.vue";
 import PlannedWorkoutEditor from "../../components/PlannedWorkoutEditor.vue";
+import PowerUnitToggle from "../../components/PowerUnitToggle.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../../components/WorkspaceLayout.vue";
 import WorkspaceStatsPane from "../../components/WorkspaceStatsPane.vue";
 import {
@@ -25,19 +26,25 @@ import {
   blockLayoutDuration,
   normalizeBlockLayout,
 } from "../../lib/blockLayout";
-import { fmtActivityWhen } from "../../lib/format";
+import { fmtActivityWhen, hasPositiveWeight } from "../../lib/format";
 import { currentPmcPoint } from "../../lib/pmc";
 import { recoveryBaselines } from "../../lib/recoveryBaseline";
 import { timeWindowBounds, todayIso } from "../../lib/timeWindow";
 import type { PlannedRoute } from "../../lib/plannedRoute";
 import { fetchRouteElevations, fetchRouteLeg } from "../../lib/routeServices";
+import { usePowerUnit } from "../../composables/usePowerUnit";
 import { useTrack } from "../../lib/useTrack";
 import { workoutOverviewStats } from "../../lib/workoutOverviewStats";
 import WorkoutView from "../WorkoutView.vue";
 
 const props = withDefaults(
-  defineProps<{ athleteId: string; plannedId: string | number; embedded?: boolean }>(),
-  { embedded: false }
+  defineProps<{
+    athleteId: string;
+    plannedId: string | number;
+    embedded?: boolean;
+    weightKg?: number | null;
+  }>(),
+  { embedded: false, weightKg: null }
 );
 const emit = defineEmits<{
   loaded: [PlannedWorkout];
@@ -55,6 +62,7 @@ const emit = defineEmits<{
 const WORKSPACE_TAB = "planned";
 
 const router = useRouter();
+const { perKg: storedPowerPerKg } = usePowerUnit();
 
 const planned = ref<PlannedWorkout | null>(null);
 const loading = ref(true);
@@ -120,6 +128,15 @@ const hasCadence = computed(() => tt.track.value?.available_metrics.includes("ca
 const group = computed<TemplateGroup>(
   () =>
     (selectedTemplate.value?.group ?? planned.value?.template_group ?? "endurance") as TemplateGroup
+);
+const planningWeightKg = computed(() =>
+  props.embedded ? props.weightKg : athleteDetail.value?.weight_kg
+);
+const planningPerKg = computed(
+  () => storedPowerPerKg.value && hasPositiveWeight(planningWeightKg.value)
+);
+const completedPowerPerKg = computed(
+  () => storedPowerPerKg.value && hasPositiveWeight(completedWorkout.value?.weight_kg)
 );
 const rideType = computed(
   () => selectedTemplate.value?.name ?? planned.value?.template_name ?? null
@@ -603,6 +620,8 @@ defineExpose({ save, setTitle, setDay, beginEdit });
       <WorkspaceStatsPane
         :map-watts="athleteDetail.map_watts"
         :ftp-watts="athleteDetail.ftp_watts"
+        :per-kg="planningPerKg"
+        :weight-kg="planningWeightKg ?? null"
         :hr-max-bpm="athleteDetail.hr_max_bpm"
         :ctl="glancePmc?.ctl ?? null"
         :atl="glancePmc?.atl ?? null"
@@ -628,6 +647,8 @@ defineExpose({ save, setTitle, setDay, beginEdit });
         :group-editable="false"
         :ftp-watts="planned.ftp_used"
         :map-watts="planned.map_used"
+        :per-kg="planningPerKg"
+        :weight-kg="planningWeightKg ?? null"
         :tss="planned.estimated_tss"
         :intensity-factor="planned.estimated_if"
         :layout-editable="layoutEditable"
@@ -636,6 +657,8 @@ defineExpose({ save, setTitle, setDay, beginEdit });
         :templates="templates"
         :template-id="draft.template_id ?? null"
         :completed-stats="completedStats"
+        :completed-per-kg="completedPowerPerKg"
+        :completed-weight-kg="completedWorkout?.weight_kg ?? null"
         :coach-comments="completedWorkout?.coach_comments ?? null"
         :completed-track="tt.track.value"
         :track-loading="tt.loading.value"
@@ -644,7 +667,15 @@ defineExpose({ save, setTitle, setDay, beginEdit });
         @update:editing="onEditorEditing"
         @update:template-id="applyTemplate"
         @reset-layout="resetRideLayout"
-      />
+      >
+        <template #actions>
+          <PowerUnitToggle
+            :per-kg="planningPerKg"
+            :weight-kg="planningWeightKg ?? null"
+            @update:per-kg="storedPowerPerKg = $event"
+          />
+        </template>
+      </PlannedWorkoutEditor>
       <PlannedRouteCard
         v-if="dayEditable"
         id="card-route"

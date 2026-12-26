@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type {
+  AthleteDurability,
   AthleteFtp,
   AthleteMap,
   AthletePowerCurvePoint,
@@ -12,6 +13,8 @@ import type {
 } from "../lib/api";
 import type { PowerCurveWindow } from "../lib/powerCurveWindows";
 import type { ThemeToken } from "../lib/theme";
+import { FTP_METHOD_LABELS } from "../lib/durability";
+import { fmtPowerWithWeight, hasPositiveWeight } from "../lib/format";
 import { timeWindowRangeLabels, type TimeWindow } from "../lib/timeWindow";
 import { MAP_FROM_FTP_RATIO } from "../lib/zones";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
@@ -23,19 +26,14 @@ import MenuSelect, { type MenuSelectOption } from "./MenuSelect.vue";
 import NumericInput from "./NumericInput.vue";
 import PowerCurveCompare from "./PowerCurveCompare.vue";
 import PowerCurveWindows from "./PowerCurveWindows.vue";
+import PowerDurability from "./PowerDurability.vue";
+import PowerUnitToggle from "./PowerUnitToggle.vue";
 import ResizablePlot from "./ResizablePlot.vue";
 import TimeWindowSelect from "./TimeWindowSelect.vue";
 import ThresholdHistoryTable from "./ThresholdHistoryTable.vue";
 import ZonesTable from "./ZonesTable.vue";
 
-const FTP_METHOD_LABELS: Record<FtpMethod, string> = {
-  ftp_20min: "20-min × 0.95",
-  ftp_60min: "60-min direct",
-  ftp_cp2: "CP (2-param)",
-  ftp_cp3: "CP (3-param Morton)",
-};
-
-type PowerView = "curve" | "zones";
+type PowerView = "curve" | "durability" | "zones";
 type EstimateView = "ftp" | "map";
 
 const UNSAVED_HINT =
@@ -52,11 +50,15 @@ const TODAY = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
 const props = defineProps<{
   storedFtp: number | null;
   storedMap: number | null;
+  perKg: boolean;
+  weightKg: number | null;
   storedFtpSource: FtpSource | null;
   storedMapSource: MapSource | null;
   thresholdsUpdatedAt: string | null;
   ftpData: AthleteFtp | null;
   mapData: AthleteMap | null;
+  ftpChartData: AthleteFtp | null;
+  mapChartData: AthleteMap | null;
   ftpLoading: boolean;
   mapLoading: boolean;
   ftpError: string | null;
@@ -73,11 +75,19 @@ const props = defineProps<{
   powerCurveLegendSeries: {
     color: string;
     range: { start: string; end: string };
+    chip?: string;
   }[];
   powerCurveRideCounts: Record<string, number>;
+  powerCurveMaxWorks?: Record<string, number>;
+  powerCurveEffortMax?: number | null;
   powerCurveHasChart: boolean;
   powerCurveLoading: boolean;
   powerCurveError: string | null;
+  powerCurveLoadingIds?: string[];
+  durabilityData: AthleteDurability | null;
+  durabilityWindow: TimeWindow;
+  durabilityLoading: boolean;
+  durabilityError: string | null;
   saving?: boolean;
   ftpHistory?: ThresholdHistoryPage;
   mapHistory?: ThresholdHistoryPage;
@@ -92,7 +102,9 @@ const EMPTY_HISTORY: ThresholdHistoryPage = { items: [], total: 0, page: 1, page
 
 const emit = defineEmits<{
   expanded: [boolean];
+  "update:perKg": [boolean];
   "update:estimateWindow": [TimeWindow];
+  "update:durabilityWindow": [TimeWindow];
   "update:powerCurveWindows": [PowerCurveWindow[]];
   save: [
     {
@@ -127,6 +139,15 @@ const estimateWindowModel = computed({
 const powerCurveWindowsModel = computed({
   get: () => props.powerCurveWindows,
   set: (next: PowerCurveWindow[]) => emit("update:powerCurveWindows", next),
+});
+
+const displayPerKg = computed(() => props.perKg && hasPositiveWeight(props.weightKg));
+
+const powerCurvePlaceholder = computed<string | null>(() => {
+  if (props.powerCurveHasChart) return null;
+  if (props.powerCurveLoading) return "Loading power curve…";
+  if (props.powerCurveError) return props.powerCurveError;
+  return "No rides with power data in this window.";
 });
 
 const availableFtpMethods = computed<FtpMethod[]>(() => {
@@ -207,20 +228,20 @@ const ftpSourceOptions = computed<MenuSelectOption[]>(() => [
     value: method,
     label:
       props.ftpData?.[method] != null
-        ? `${FTP_METHOD_LABELS[method]} (${Math.round(props.ftpData[method]!)} W)`
+        ? `${FTP_METHOD_LABELS[method]} (${estimateLabel(props.ftpData[method]!)})`
         : FTP_METHOD_LABELS[method],
   })),
   {
     value: "map",
     label:
-      ftpFromMap.value != null ? `MAP × 0.79 (${Math.round(ftpFromMap.value)} W)` : "MAP × 0.79",
+      ftpFromMap.value != null ? `MAP × 0.79 (${estimateLabel(ftpFromMap.value)})` : "MAP × 0.79",
     disabled: ftpFromMap.value === null,
   },
   {
     value: "tp",
     label:
       props.tpFtp != null
-        ? `TrainingPeaks zones (${Math.round(props.tpFtp)} W)`
+        ? `TrainingPeaks zones (${estimateLabel(props.tpFtp)})`
         : "TrainingPeaks zones (not synced)",
     disabled: props.tpFtp === null,
   },
@@ -232,19 +253,29 @@ const mapSourceOptions = computed<MenuSelectOption[]>(() => [
     value: "estimate",
     label:
       props.mapData?.map_power != null
-        ? `Pinot & Grappe (${Math.round(props.mapData.map_power)} W)`
+        ? `Pinot & Grappe (${estimateLabel(props.mapData.map_power)})`
         : "Pinot & Grappe",
   },
   {
     value: "ftp",
     label:
       draftFtp.value != null
-        ? `FTP / 0.79 (${Math.round(draftFtp.value / MAP_FROM_FTP_RATIO)} W)`
+        ? `FTP / 0.79 (${estimateLabel(draftFtp.value / MAP_FROM_FTP_RATIO)})`
         : "FTP / 0.79",
     disabled: draftFtp.value === null,
   },
   { value: "manual", label: "Manual override…" },
 ]);
+
+function powerLabel(value: number | null): string {
+  if (value == null) return "not set";
+  return fmtPowerWithWeight(value, props.weightKg, displayPerKg.value);
+}
+
+function estimateLabel(value: number): string {
+  const watts = `${Math.round(value)} W`;
+  return displayPerKg.value ? `${watts} (${powerLabel(value)})` : watts;
+}
 
 watch(
   () => [props.storedFtp, props.storedMap, props.storedFtpSource, props.storedMapSource] as const,
@@ -276,6 +307,11 @@ function save() {
   >
     <template #actions>
       <div class="header-actions">
+        <PowerUnitToggle
+          :per-kg="displayPerKg"
+          :weight-kg="weightKg"
+          @update:per-kg="emit('update:perKg', $event)"
+        />
         <div class="pills" aria-label="Saved power thresholds">
           <span class="pill" :class="{ ghost: storedFtp == null }">
             <i
@@ -285,7 +321,7 @@ function save() {
               :title="FTP_UNSET_HINT"
               :aria-label="FTP_UNSET_HINT"
             />
-            FTP {{ storedFtp != null ? `${Math.round(storedFtp)} W` : "not set" }}
+            FTP {{ powerLabel(storedFtp) }}
           </span>
           <span class="pill" :class="{ ghost: storedMap == null }">
             <i
@@ -295,7 +331,7 @@ function save() {
               :title="MAP_UNSET_HINT"
               :aria-label="MAP_UNSET_HINT"
             />
-            MAP {{ storedMap != null ? `${Math.round(storedMap)} W` : "not set" }}
+            MAP {{ powerLabel(storedMap) }}
           </span>
         </div>
         <div class="segmented" role="tablist" aria-label="Power view">
@@ -310,6 +346,18 @@ function save() {
             @click="view = 'curve'"
           >
             Curve
+          </button>
+          <button
+            id="power-view-durability"
+            type="button"
+            class="segmented-btn"
+            :class="{ active: view === 'durability' }"
+            role="tab"
+            :aria-selected="view === 'durability'"
+            aria-controls="power-panel-durability"
+            @click="view = 'durability'"
+          >
+            Durability
           </button>
           <button
             id="power-view-zones"
@@ -334,46 +382,66 @@ function save() {
       role="tabpanel"
       aria-labelledby="power-view-curve"
     >
-      <div v-if="!powerCurveHasChart" class="curve-toolbar">
-        <ChartLegendSelect title="Mean Max Power" :series="powerCurveLegendSeries" scrollable>
-          <template #default>
-            <PowerCurveWindows
-              v-model="powerCurveWindowsModel"
-              :ride-counts="powerCurveRideCounts"
-            />
-          </template>
-        </ChartLegendSelect>
-      </div>
-      <p v-if="powerCurveLoading" class="state-line">Loading power curve…</p>
-      <p v-else-if="powerCurveError" class="state-line error">{{ powerCurveError }}</p>
-      <ResizablePlot
-        v-else-if="powerCurveHasChart"
-        storage-key="profile-power-curve"
-        label="Resize power curve height"
-      >
+      <ResizablePlot storage-key="profile-power-curve" label="Resize power curve height">
         <PowerCurveCompare
           :ride="null"
           :athlete="null"
           :windows="powerCurveChartWindows"
           :heading="false"
+          :unit="displayPerKg ? 'W/kg' : 'W'"
         >
           <template #selectors>
-            <ChartLegendSelect title="Mean Max Power" :series="powerCurveLegendSeries" scrollable>
-              <template #default>
-                <PowerCurveWindows
-                  v-model="powerCurveWindowsModel"
-                  :ride-counts="powerCurveRideCounts"
-                />
-              </template>
+            <ChartLegendSelect title="Mean Max Power" :series="powerCurveLegendSeries">
+              <PowerCurveWindows
+                v-model="powerCurveWindowsModel"
+                :ride-counts="powerCurveRideCounts"
+                :max-works="powerCurveMaxWorks ?? {}"
+                :effort-max-work="powerCurveEffortMax ?? null"
+                :per-kg="displayPerKg"
+                :weight-kg="weightKg"
+                :loading-ids="powerCurveLoadingIds ?? []"
+              />
             </ChartLegendSelect>
+          </template>
+          <template v-if="powerCurvePlaceholder" #placeholder>
+            <p class="state-line chart-placeholder" :class="{ error: powerCurveError }">
+              {{ powerCurvePlaceholder }}
+            </p>
+          </template>
+          <template v-else-if="powerCurveError" #notice>
+            <p class="state-line chart-notice error" :title="powerCurveError">
+              {{ powerCurveError }}
+            </p>
           </template>
         </PowerCurveCompare>
       </ResizablePlot>
-      <p v-else class="state-line">No rides with power data in this window.</p>
+    </div>
+
+    <div
+      v-else-if="view === 'durability'"
+      id="power-panel-durability"
+      class="durability-view"
+      role="tabpanel"
+      aria-labelledby="power-view-durability"
+    >
+      <PowerDurability
+        :data="durabilityData"
+        :window="durabilityWindow"
+        :per-kg="displayPerKg"
+        :loading="durabilityLoading"
+        :error="durabilityError"
+        @update:window="emit('update:durabilityWindow', $event)"
+      />
     </div>
 
     <div v-else id="power-panel-zones" role="tabpanel" aria-labelledby="power-view-zones">
-      <ZonesTable :ftp="storedFtp" :map="storedMap" :show-summary="false" />
+      <ZonesTable
+        :ftp="storedFtp"
+        :map="storedMap"
+        :show-summary="false"
+        :per-kg="displayPerKg"
+        :weight-kg="weightKg"
+      />
     </div>
 
     <template #expandableContent>
@@ -391,9 +459,7 @@ function save() {
                 title="Time of interest"
                 :range="timeWindowRangeLabels(estimateWindow)"
               >
-                <template #default="{ close }">
-                  <TimeWindowSelect v-model="estimateWindowModel" @done="close" />
-                </template>
+                <TimeWindowSelect v-model="estimateWindowModel" />
               </ChartLegendSelect>
             </div>
           </div>
@@ -409,6 +475,9 @@ function save() {
                 <div class="threshold-value" :class="{ muted: draftFtp == null }">
                   <template v-if="draftFtp != null">
                     {{ Math.round(draftFtp) }}<span class="threshold-unit">W</span>
+                    <span v-if="displayPerKg" class="threshold-alternate">
+                      {{ powerLabel(draftFtp) }}
+                    </span>
                   </template>
                   <template v-else>—</template>
                 </div>
@@ -456,6 +525,9 @@ function save() {
                 <div class="threshold-value" :class="{ muted: draftMap == null }">
                   <template v-if="draftMap != null">
                     {{ Math.round(draftMap) }}<span class="threshold-unit">W</span>
+                    <span v-if="displayPerKg" class="threshold-alternate">
+                      {{ powerLabel(draftMap) }}
+                    </span>
                   </template>
                   <template v-else>—</template>
                 </div>
@@ -566,11 +638,11 @@ function save() {
             <p v-if="ftpLoading" class="state-line">Loading FTP estimate…</p>
             <p v-else-if="ftpError" class="state-line error">{{ ftpError }}</p>
             <ResizablePlot
-              v-else-if="ftpData && ftpData.fit_points.length >= 2"
+              v-else-if="ftpChartData && ftpChartData.fit_points.length >= 2"
               storage-key="profile-power-estimate"
               label="Resize FTP estimators height"
             >
-              <FtpChart :data="ftpData" />
+              <FtpChart :data="ftpChartData" :per-kg="displayPerKg" />
             </ResizablePlot>
             <p v-else class="state-line">
               Not enough record powers in the 3 – 20 min window to fit a CP model.
@@ -581,11 +653,11 @@ function save() {
             <p v-if="mapLoading" class="state-line">Loading MAP regression…</p>
             <p v-else-if="mapError" class="state-line error">{{ mapError }}</p>
             <ResizablePlot
-              v-else-if="mapData && mapData.fit_points.length >= 3"
+              v-else-if="mapChartData && mapChartData.fit_points.length >= 3"
               storage-key="profile-power-estimate"
               label="Resize MAP regression height"
             >
-              <MapChart :data="mapData" />
+              <MapChart :data="mapChartData" :per-kg="displayPerKg" />
             </ResizablePlot>
             <p v-else class="state-line">
               Not enough record powers in the 10 min – 4 h window to fit the regression.
@@ -613,6 +685,8 @@ function save() {
                 :loading="ftpHistoryLoading ?? false"
                 :error="ftpHistoryError ?? null"
                 :deleting-id="deletingHistoryId ?? null"
+                :per-kg="displayPerKg"
+                :weight-kg="weightKg"
                 @page="emit('history-page', 'ftp', $event)"
                 @delete="emit('delete-history', $event)"
               />
@@ -627,6 +701,8 @@ function save() {
                 :loading="mapHistoryLoading ?? false"
                 :error="mapHistoryError ?? null"
                 :deleting-id="deletingHistoryId ?? null"
+                :per-kg="displayPerKg"
+                :weight-kg="weightKg"
                 @page="emit('history-page', 'map', $event)"
                 @delete="emit('delete-history', $event)"
               />
@@ -712,17 +788,9 @@ function save() {
   font-weight: var(--font-weight-medium);
 }
 
-.curve-view {
+.curve-view,
+.durability-view {
   min-height: 0;
-}
-
-.curve-toolbar {
-  display: flex;
-  justify-content: flex-end;
-  margin-bottom: var(--numbers-10);
-  color: var(--content-secondary);
-  font-size: var(--text-size-caption);
-  line-height: var(--line-height-snug);
 }
 
 .define {
@@ -920,6 +988,14 @@ function save() {
 .threshold-unit {
   margin-left: var(--numbers-4);
   color: var(--content-tertiary);
+  font-size: var(--text-size-control);
+  font-weight: var(--font-weight-medium);
+}
+
+.threshold-alternate {
+  display: inline-block;
+  margin-left: var(--numbers-8);
+  color: var(--content-secondary);
   font-size: var(--text-size-control);
   font-weight: var(--font-weight-medium);
 }

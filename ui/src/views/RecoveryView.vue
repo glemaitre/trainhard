@@ -5,6 +5,7 @@ import RecoveryDayCards from "../components/RecoveryDayCards.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import { clearCrumb, setCrumb } from "../composables/useBreadcrumb";
+import { usePowerUnit } from "../composables/usePowerUnit";
 import {
   api,
   type AthleteDetail,
@@ -13,7 +14,7 @@ import {
   type RecoveryDay,
 } from "../lib/api";
 import { currentUser, resolveViewMode, viewMode } from "../lib/auth";
-import { fmtActivityWhen } from "../lib/format";
+import { fmtActivityWhen, hasPositiveWeight } from "../lib/format";
 import { currentPmcPoint } from "../lib/pmc";
 import { recoveryBaselines } from "../lib/recoveryBaseline";
 import { addDaysIso, timeWindowPresetDays, todayIso } from "../lib/timeWindow";
@@ -25,6 +26,7 @@ const props = defineProps<{
 }>();
 
 const router = useRouter();
+const { perKg: storedPowerPerKg } = usePowerUnit();
 
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -57,6 +59,9 @@ const navItems = computed<WorkspaceNavItem[]>(() => [
 const whenLabel = computed(() => fmtActivityWhen(null, props.date));
 
 const glancePmc = computed(() => currentPmcPoint(glancePmcData.value?.points));
+const powerPerKg = computed(
+  () => storedPowerPerKg.value && hasPositiveWeight(athlete.value?.weight_kg)
+);
 /** The night itself is left out, so it is not averaged into what it is compared with. */
 const baselines = computed(() => recoveryBaselines(baselineDays.value, props.date));
 
@@ -178,6 +183,8 @@ watch([athlete, viewMode], updateCrumb);
       <WorkspaceStatsPane
         :map-watts="athlete.map_watts"
         :ftp-watts="athlete.ftp_watts"
+        :per-kg="powerPerKg"
+        :weight-kg="athlete.weight_kg"
         :hr-max-bpm="athlete.hr_max_bpm"
         :ctl="glancePmc?.ctl ?? null"
         :atl="glancePmc?.atl ?? null"

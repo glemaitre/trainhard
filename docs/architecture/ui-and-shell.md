@@ -17,8 +17,8 @@ presentation, chart series, and route guards — no domain logic beyond that.
 - **`lib/*.ts`:** pure presentation helpers (`metrics`, `pmc`, `zones`,
   `blockLayout`, `meanMax`, `powerCurveWindows`, `recovery*`, `routeServices`,
   `savedRouteMap`, `timeWindow`, `format`, `markdown`, `track`, `useTrack`).
-- **`composables/`:** shared composables (`useBreadcrumb`, `useStoredPlotHeight`,
-  `useTheme`). **`views/`:** the smart views and their view-private composables
+- **`composables/`:** shared composables (`useBreadcrumb`, `usePowerUnit`,
+  `useStoredPlotHeight`, `useTheme`). **`views/`:** the smart views and their view-private composables
   (`useAppShell.ts`, `views/activities/`, `views/planning/`, `views/components/`).
 - **`components/`:** the dumb components, each with a colocated `*.spec.ts`.
 - **`styles/_theme.css`:** the design tokens (colors, type, the `--numbers-N`
@@ -68,6 +68,64 @@ presentation, chart series, and route guards — no domain logic beyond that.
 8. **The ride page loads curves after its track.** `WorkoutView` waits for
    `useTrack` before requesting the ride power curve and the athlete power/HR
    comparison curves, so slow comparison requests do not hold up the chart.
+9. **The profile Weight card is view-fed.** `AthleteView` loads and mutates
+   weight threshold events; `ProfileWeightCard` only filters the selected time
+   window, draws the step chart, and emits save, paging, and delete events.
+10. **Power units stay in the views.** `usePowerUnit` persists one W/W/kg choice
+    in localStorage. Views enable `perKg` only with a positive weight. `fmtPower`
+    formats values already in the selected unit, while `fmtPowerWithWeight`
+    converts raw watts. Unit changes clear profile data; returning to Profile
+    reloads it instead of fetching while Planning is visible.
+11. **Profile aggregates keep their API units.** `AthleteView` requests power
+    curves and FTP/MAP charts with `per_kg` when selected and drops stale replies.
+    Separate watt responses feed the threshold editor. Pills, zones, and history
+    use current weight.
+12. **Ride power uses ride-day weight.** Overview, laps, raw charts, and *This
+    ride* use the workout detail's `weight_kg`; missing weight keeps W. Only power
+    comparisons refetch on a unit change, with stale-reply protection. Zone-time
+    assignment stays in watts while labels are scaled.
+13. **Planning and summaries preserve stored values.** Planning targets use
+    current weight, and editors preserve fractional watts without emitting on a
+    unit-only toggle. Embedded details receive weight from their host. Workspace
+    summaries use current weight; completed-ride statistics use the completed
+    workout's weight. `fmtWatts` remains only as the W branch of the formatter.
+14. **The legend is the editor.** `ChartLegendSelect` opens a disclosure panel
+    in place over the plot through `DropdownMenu`'s `inPlace` mode: the trigger
+    slot also renders the panel title, the panel starts at the legend's position,
+    is about 25rem wide (never wider than the viewport), lifts to fit when the
+    legend sits near the bottom, follows content growth, scrolls inside the
+    available height, and is a `role="group"` panel rather than a menu. It closes
+    only through its title, Escape (returning focus to the legend), or an outside
+    click. Closing by title or an outside click commits a typed date first; Escape
+    discards an uncommitted date edit. Every chart legend follows the same frame:
+    single time-window legends expand into a Date section (`TimeWindowSelect`:
+    1/3/6/12-month segmented presets plus From/to fields that commit on Enter or
+    blur, on a calendar pick, do nothing when unedited or restored, and ignore
+    incomplete, reversed, or half-typed dates); color keys and toggles
+    keep their contents; curve legends list one row per curve titled by its dates
+    (or *This ride*) with its effort chip, and open one curve's settings at a
+    time. Each open curve has a Date section with the ride count and, for power
+    curves, an Effort section holding `EffortSlider`; the ride page's fixed curve
+    has Effort only, and heart-rate curves have Date only. `PowerCurveWindow.afterWork`
+    is stored in kJ and part of `windowIdentity`, so changing date or effort
+    refetches only that curve; views convert levels (`0, 500, …` kJ or
+    `0, 5, …` kJ/kg) and snap `afterWork` to the new unit's nearest level on a
+    W/W/kg switch. Every curve shares the athlete's `history_max_work` scale
+    from the API; levels above a curve's window `max_work` are hatched and
+    unreachable, and the response's `history_max_work`/`max_work`/`total_work`
+    stay in the requested work unit (`after_kj_per_kg=0` keeps kJ/kg on the
+    legacy path). The ride page's fixed curve requests the workout power curve
+    at its effort level and disables its slider while a track range is selected
+    because that curve is computed in the browser.
+15. **The profile Durability view is view-fed.** `AthleteView` loads
+    `GET .../durability` with `work_unit` and `per_kg` following the shared power
+    unit (500 kJ or 5 kJ/kg levels, W or W/kg) and drops stale replies.
+    `PowerDurability` renders the fan chart, the level table (percent of fresh at
+    1, 5, 20, and 60 min, FTP and MAP method menus, ride counts), and the
+    FTP/MAP-vs-work chart from that one response. Method choices, chart chips,
+    and the row-hover highlight are local display state; durability estimates are
+    never saved as thresholds. Changing the time of interest in the chart legend
+    refetches once and redraws the charts and table.
 
 ## Invariants & protected boundaries
 
@@ -107,6 +165,21 @@ presentation, chart series, and route guards — no domain logic beyond that.
   `WorkspaceNavItem`).
 - **The client formats, it does not recompute.** TSS, NP, IF, PMC, and curves come
   from the API; duplicated constants (the 0.79 FTP/MAP ratio) must move together.
+- **Legends expand in place and stay mounted.** Profile power/heart-rate cards,
+  the ride mean-max charts, and the Fitness–Fatigue card render one
+  `ChartLegendSelect` inside the plot's selector bar. `PowerCurveCompare` takes
+  `#placeholder` (loading, empty, no curve points) and `#notice` (error beside
+  drawn curves); `PmcChart` takes `#placeholder` only; the legend is never swapped
+  between a toolbar and the plot. Views keep the previous curve on screen only
+  while a changed window loads, discard late replies from an older choice in both
+  the success and failure paths, and clear a failed curve while showing its error
+  inside the chart frame (each failed curve is named: its dates, or *This ride*),
+  so an open legend panel stays usable. A placeholder replaces the chart only when
+  no curve has points. While a curve loads, its old ride count and max work are
+  hidden and its row shows a loading cue; the sidebar PMC values follow the last
+  successful load and reset when the athlete changes.
+  The Durability view derives percentages of fresh power and MAP-from-FTP in the
+  client from the loaded response, following the same ratio.
 - **Markdown is sanitized with `dompurify`,** and a relative image resolves against
   the SPA route rather than the file's folder, so previews need absolute URLs.
 

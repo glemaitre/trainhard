@@ -1,4 +1,5 @@
 import type { ZoneGroup, ZoneRow } from "./api";
+import { hasPositiveWeight, scalePower } from "./format";
 
 /** Pick the default group (`workoutTypeId 0`) or the first entry — mirrors TrainingPeaks UI. */
 export function defaultGroup(groups: ZoneGroup[] | null | undefined): ZoneGroup | null {
@@ -230,16 +231,22 @@ export function zoneWattBounds(
   };
 }
 
-export function fmtZoneWatts(spec: ZoneSpec, anchor: number): string {
-  if (spec.lower === null && spec.upper !== null) {
-    return `<${Math.round(spec.upper * anchor)} W`;
-  }
-  if (spec.upper === null && spec.lower !== null) {
-    return `>${Math.round(spec.lower * anchor)} W`;
-  }
-  if (spec.lower !== null && spec.upper !== null) {
-    return `${Math.round(spec.lower * anchor)}–${Math.round(spec.upper * anchor)} W`;
-  }
+export function fmtZonePower(
+  spec: ZoneSpec,
+  anchor: number,
+  perKg = false,
+  weightKg: number | null = null
+): string {
+  const scaledPerKg = perKg && hasPositiveWeight(weightKg);
+  const bounds = zoneWattBounds(spec, anchor);
+  const min = bounds.min == null ? null : scalePower(bounds.min, perKg, weightKg);
+  const max = bounds.max == null ? null : scalePower(bounds.max, perKg, weightKg);
+  const unit = scaledPerKg ? "W/kg" : "W";
+  const format = (value: number) => (scaledPerKg ? value.toFixed(2) : String(Math.round(value)));
+
+  if (min === null && max !== null) return `<${format(max)} ${unit}`;
+  if (max === null && min !== null) return `>${format(min)} ${unit}`;
+  if (min !== null && max !== null) return `${format(min)}–${format(max)} ${unit}`;
   return "";
 }
 

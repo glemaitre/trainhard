@@ -84,9 +84,15 @@ fixes that: pick the word these tables give you, and never use a bare
 - **saved route**: a reusable route geometry owned by a workspace
   (`saved_routes`). Duplicates are allowed; only `upsert_from_planned` reuses an
   existing row with the same `geometry_hash`.
-- **threshold event**: a date-effective FTP, MAP, or HRmax value
-  (`athlete_threshold_events`). The `ftp_watts` / `map_watts` / `hr_max_bpm`
-  columns on `athletes` are a cache of the latest event, not the source of truth.
+- **threshold event**: a date-effective FTP, MAP, HRmax, or body-weight value
+  (`athlete_threshold_events`). The `ftp_watts` / `map_watts` / `hr_max_bpm` /
+  `weight_kg` columns on `athletes` are a cache of the latest event, not the
+  source of truth.
+- **body weight**: the athlete's mass in kilograms, stored as `weight_kg`
+  threshold events with `weight_source`. A ride uses the latest event on or
+  before its day, or the oldest event when the ride predates the first one.
+  The profile Weight card edits this history and plots it as a step line over
+  the selected time of interest.
 - **recovery day**: one workspace+date of Polar sleep, Nightly Recharge, and
   daily activity (`athlete_recovery_days`).
 - **integration**: an external source named in sync progress — `TrainingPeaks`
@@ -113,10 +119,31 @@ fixes that: pick the word these tables give you, and never use a bare
   the whole rolling-mean series. Power uses 200 bins of 10 W over 0–2000 W;
   HR uses 1 bpm bins over 0–250 bpm. Durations are the 25 fixed
   `DURATIONS_S` values from 1 s to 4 h.
+- **work done**: cumulative energy since the start of a ride,
+  `cumsum(power_1hz) / 1000` kJ. An effort counts per ride; each ride in a
+  multi-file workout starts at 0 kJ.
+- **effort level**: the work done at which a window must **start** for an
+  after-work curve: a number of kJ, or kJ per kilogram multiplied by the ride
+  day's **body weight**. Increasing the level can only lower power and reduce
+  the ride count. Storage keeps a 100 kJ step (`WORK_STEP_KJ`); UI levels are
+  500 kJ or 5 kJ/kg.
+- **after-work power curve**: the power curve over windows that start after the
+  ride has reached an **effort level**. Stored per ride in
+  `ride_power_curve_after_work` as one JSON list of peaks per 100 kJ step for
+  each duration; the fresh `ride_power_curve` is unchanged.
+- **durability**: how power holds up as work done grows; `/durability` returns
+  the after-work power curve plus FTP and MAP fits at each **effort level**. The
+  profile Durability view shows them as a fan chart, a table of power as a
+  percentage of fresh, and an FTP/MAP-vs-work chart; those estimates are display
+  only and cannot be saved as thresholds.
 - **histogram aggregation**: summing bin counts across rides aggregates curves,
   which is why percentiles (`p50`, `p90`, `p95`, `p99`) are possible for a date
   range. Changing the bin edges or durations is a breaking change for stored
-  histograms.
+  histograms. Per-kg curves divide each ride's peaks by its day's **body weight**
+  before aggregation; their watt-binned percentiles are null.
+- **power unit**: watts (`W`) by default or watts per kilogram (`W/kg`) when
+  `per_kg=true`. FTP and MAP fits use the selected unit; CP W′ is J or J/kg
+  respectively. The UI has one shared W/W/kg setting.
 - **outlier fence**: a Tukey fence per duration over the athlete's ride history.
   When `exclude_outliers=true` (the default), `outlier_rides` flags a ride whose
   peak is strictly above the fence for its duration and the hub drops that ride
@@ -169,7 +196,8 @@ fixes that: pick the word these tables give you, and never use a bare
   The access token is introspected against Keycloak's introspection endpoint on
   every request.
 - **API key**: the `base64(uuid):secret` credential in `user_api_keys`, sent as
-  `X-API-Key` or `Authorization: Bearer`. Only its argon2 hash is stored.
+  `X-API-Key` or `Authorization: Bearer`. New keys store only a SHA-256 hash;
+  a legacy argon2 hash is replaced with that digest after one successful verification.
 - **OAuth state**: a single-use `auth_oauth_states` row that carries the
   post-login redirect, an optional invitation token, and the PKCE verifier through
   the IDP round trip.
@@ -189,3 +217,7 @@ fixes that: pick the word these tables give you, and never use a bare
 - **theme token**: a `--*` variable from `ui/src/styles/_theme.css`.
 - **numbers primitive**: the `--numbers-N` tokens used for spacing and absolute
   sizes, where `N` tracks the pixel-equivalent size at a 16px root.
+- **legend panel**: the in-place panel a chart legend expands into over the plot,
+  titled by the legend and holding its Date and Effort sections or its color
+  keys and toggles. It closes only through its title, Escape (which discards an
+  uncommitted date edit), or an outside click.

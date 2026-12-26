@@ -16,9 +16,8 @@ describe("ChartSeriesToggle", () => {
 
     expect(wrapper.get("h3").text()).toBe("Curves");
 
-    const heartRate = wrapper
-      .findAll('[role="menuitemcheckbox"]')
-      .find((item) => item.text().includes("Heart rate"))!;
+    const heartRate = wrapper.findAll("button").find((item) => item.text().includes("Heart rate"))!;
+    expect(heartRate.attributes("aria-pressed")).toBe("true");
     await heartRate.trigger("click");
 
     expect(wrapper.emitted("update:modelValue")).toEqual([[["power"]]]);

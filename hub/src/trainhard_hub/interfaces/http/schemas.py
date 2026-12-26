@@ -24,7 +24,8 @@ from trainhard_hub.infrastructure.database.models import Athlete, User, Workout
 FtpSource = Literal["ftp_20min", "ftp_60min", "ftp_cp2", "ftp_cp3", "tp", "map", "manual"]
 MapSource = Literal["estimate", "ftp", "manual"]
 HrSource = Literal["window_3m", "window_6m", "window_1y", "observed", "tp", "manual"]
-ThresholdMetric = Literal["ftp", "map", "hr_max"]
+WeightSource = Literal["manual", "tp"]
+ThresholdMetric = Literal["ftp", "map", "hr_max", "weight_kg"]
 
 
 def _athlete_display_name(ath: Athlete | None) -> str | None:
@@ -71,6 +72,8 @@ class AthleteDetailOut(BaseModel):
     map_source: str | None = None
     hr_max_bpm: float | None = None
     hr_source: str | None = None
+    weight_kg: float | None = None
+    weight_source: str | None = None
     thresholds_updated_at: datetime | None = None
 
 
@@ -119,6 +122,8 @@ class AthleteEditIn(BaseModel):
     map_source: MapSource | None = None
     hr_max_bpm: float | None = None
     hr_source: HrSource | None = None
+    weight_kg: float | None = Field(default=None, ge=30, le=200)
+    weight_source: WeightSource | None = None
     threshold_effective_on: date | None = None
 
     @model_validator(mode="after")
@@ -130,6 +135,8 @@ class AthleteEditIn(BaseModel):
             "map_source",
             "hr_max_bpm",
             "hr_source",
+            "weight_kg",
+            "weight_source",
         }
         if self.model_fields_set & threshold_fields and self.threshold_effective_on is None:
             raise ValueError(
@@ -168,6 +175,7 @@ class EffectiveThresholdsOut(BaseModel):
     ftp: EffectiveThresholdOut | None
     map: EffectiveThresholdOut | None
     hr_max: EffectiveThresholdOut | None
+    weight_kg: EffectiveThresholdOut | None
 
 
 class WorkoutSummaryOut(BaseModel):
@@ -232,6 +240,7 @@ class WorkoutDetailOut(BaseModel):
     athlete_id: uuid.UUID
     athlete_name: str | None
     workout_day: date | None
+    weight_kg: float | None
     title: str | None
     description: str | None
     sport: str | None
@@ -331,6 +340,9 @@ class RidePowerCurveOut(BaseModel):
     workout_id: int
     athlete_id: uuid.UUID
     points: list[RidePowerCurvePoint]
+    # Present only when an effort level (after_kj / after_kj_per_kg) is requested.
+    # Highest effort level reached, floored to WORK_STEP_KJ; not the ride's energy.
+    total_work: float | None = None
 
 
 class PowerCurvePoint(BaseModel):
@@ -354,7 +366,69 @@ class PowerCurveOut(BaseModel):
     ride_count: int
     excluded_outliers: int
     exclude_outliers: bool
+    per_kg: bool = False
     points: list[PowerCurvePoint]
+    # Present only when an effort level is requested; in that work unit.
+    # Highest effort level with data, floored to WORK_STEP_KJ; not the ride's energy.
+    max_work: float | None = None
+    history_max_work: float | None = None
+
+
+class DurabilityPoint(BaseModel):
+    duration_s: int
+    max_power: float
+    best_day: date | None
+
+
+class DurabilityFtp(BaseModel):
+    fit_points: list[FtpFitPoint]
+    ftp_20min: float | None
+    ftp_60min: float | None
+    cp2: CpTwoParamOut | None
+    ftp_cp2: float | None
+    cp3: CpThreeParamOut | None
+    ftp_cp3: float | None
+    fit_min_s: int
+    fit_max_s: int
+    cp_to_ftp_ratio: float
+
+
+class DurabilityMap(BaseModel):
+    slope: float
+    intercept: float
+    r_squared: float
+    residual_sd: float
+    fit_points: list[MapFitPoint]
+    candidates: list[MapCandidatePoint]
+    map_power: float | None
+    map_duration_s: int | None
+    fit_min_s: int
+    fit_max_s: int
+    candidate_min_s: int
+    candidate_max_s: int
+
+
+class DurabilityLevel(BaseModel):
+    after: float
+    ride_count: int
+    points: list[DurabilityPoint]
+    ftp: DurabilityFtp
+    map: DurabilityMap | None
+
+
+class DurabilityOut(BaseModel):
+    athlete_id: uuid.UUID
+    start: date | None
+    end: date | None
+    period: str | None
+    work_unit: Literal["kj", "kj_per_kg"]
+    per_kg: bool = False
+    exclude_outliers: bool = True
+    excluded_outliers: int
+    ride_count: int
+    # Highest effort level with data, floored to WORK_STEP_KJ; not the ride's energy.
+    max_work: float
+    levels: list[DurabilityLevel]
 
 
 class MapFitPoint(BaseModel):
@@ -373,8 +447,9 @@ class MapOut(BaseModel):
     start: date | None
     end: date | None
     period: str | None
+    per_kg: bool = False
     ride_count: int
-    # Regression PO = slope * ln(t_min) + intercept (W)
+    # Regression PO = slope * ln(t_min) + intercept (W, or W/kg per_kg).
     slope: float | None
     intercept: float | None
     r_squared: float | None
@@ -391,12 +466,14 @@ class MapOut(BaseModel):
 
 class CpTwoParamOut(BaseModel):
     cp: float
+    # J, or J/kg when the FTP response has per_kg=true.
     w_prime_j: float
     r_squared: float
 
 
 class CpThreeParamOut(BaseModel):
     cp: float
+    # J, or J/kg when the FTP response has per_kg=true.
     w_prime_j: float
     k_s: float
     r_squared: float
@@ -412,6 +489,7 @@ class FtpOut(BaseModel):
     start: date | None
     end: date | None
     period: str | None
+    per_kg: bool = False
     ride_count: int
     fit_points: list[FtpFitPoint]
     # Each method may be missing if the input doesn't support it.

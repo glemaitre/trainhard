@@ -190,6 +190,74 @@ def test_patch_threshold_requires_effective_date_but_other_edits_do_not(
     assert name_only.json()["first_name"] == "Date-free"
 
 
+def test_weight_threshold_cache_history_effective_and_delete(
+    client: TestClient,
+    registered_user: dict[str, str],
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    for effective_on, value in (("2026-01-01", 70), ("2026-02-01", 72)):
+        response = client.patch(
+            f"/api/athletes/{athlete_id}",
+            headers=headers,
+            json={
+                "weight_kg": value,
+                "weight_source": "manual",
+                "threshold_effective_on": effective_on,
+            },
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["weight_kg"] == value
+        assert response.json()["weight_source"] == "manual"
+
+    history = client.get(
+        f"/api/athletes/{athlete_id}/thresholds/history",
+        headers=headers,
+        params={"metric": "weight_kg"},
+    )
+    assert history.status_code == 200, history.text
+    assert history.json()["total"] == 2
+    assert [item["value"] for item in history.json()["items"]] == [72.0, 70.0]
+
+    effective = client.get(
+        f"/api/athletes/{athlete_id}/thresholds/effective",
+        headers=headers,
+        params={"on": "2026-01-15"},
+    )
+    assert effective.status_code == 200, effective.text
+    assert effective.json()["weight_kg"] == {
+        "value": 70.0,
+        "source": "manual",
+        "effective_on": "2026-01-01",
+    }
+
+    newest_id = history.json()["items"][0]["id"]
+    deleted = client.delete(f"/api/athletes/{athlete_id}/thresholds/{newest_id}", headers=headers)
+    assert deleted.status_code == 204, deleted.text
+    restored = client.get(f"/api/athletes/{athlete_id}", headers=headers).json()
+    assert restored["weight_kg"] == 70.0
+    assert restored["weight_source"] == "manual"
+
+
+def test_weight_rejects_out_of_range_values(
+    client: TestClient,
+    registered_user: dict[str, str],
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    for value in (29, 201):
+        response = client.patch(
+            f"/api/athletes/{athlete_id}",
+            headers=headers,
+            json={
+                "weight_kg": value,
+                "weight_source": "manual",
+                "threshold_effective_on": "2026-01-01",
+            },
+        )
+        assert response.status_code == 422
+
+
 def test_threshold_events_save_upsert_and_effective_earliest_fallback(
     client: TestClient,
     registered_user: dict[str, str],
@@ -250,6 +318,7 @@ def test_threshold_events_save_upsert_and_effective_earliest_fallback(
         "ftp": {"value": 265.0, "source": "manual", "effective_on": "2026-02-01"},
         "map": {"value": 330.0, "source": "manual", "effective_on": "2026-02-01"},
         "hr_max": None,
+        "weight_kg": None,
     }
 
 

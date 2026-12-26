@@ -47,6 +47,10 @@ describe("ComponentsView", () => {
       "Lap analysis",
       "Route records",
       "Recovery",
+      "Weight",
+      "Power unit",
+      "Effort slider",
+      "Durability",
       "Typography",
     ]);
     expect(wrapper.text()).toContain("Short menu (left align)");
@@ -77,10 +81,32 @@ describe("ComponentsView", () => {
     wrapper.unmount();
   });
 
+  it("shows the durability playground", async () => {
+    const { wrapper } = await mountCatalog("#durability");
+
+    expect(wrapper.text()).toContain("FTP");
+    expect(wrapper.text()).toContain("MAP");
+    expect(wrapper.findAll("tbody tr")).toHaveLength(4);
+  });
+
   it("shows the recovery playground", async () => {
     const { wrapper } = await mountCatalog("#recovery");
     expect(wrapper.text()).toContain("Nightly Recharge");
     expect(wrapper.findAll(".battery")).toHaveLength(8);
+  });
+
+  it("shows the weight playground", async () => {
+    const { wrapper } = await mountCatalog("#weight");
+
+    expect(wrapper.text()).toContain("72.4 kg");
+    expect(wrapper.find('[aria-label="Time of interest"]').exists()).toBe(true);
+  });
+
+  it("shows the power-unit playground", async () => {
+    const { wrapper } = await mountCatalog("#power-unit");
+
+    expect(wrapper.text()).toContain("Current weight: 72.4 kg");
+    expect(wrapper.text()).toContain("Set your weight in the profile to use W/kg");
   });
 
   it("shows the inputs playground", async () => {
@@ -94,7 +120,7 @@ describe("ComponentsView", () => {
     expect(
       (wrapper.get('[aria-label="Empty duration minutes"]').element as HTMLInputElement).value
     ).toBe("");
-    expect(wrapper.text()).toContain("Time of interest");
+    expect(wrapper.text()).toContain("Date");
     expect(wrapper.find('input[type="date"]').exists()).toBe(true);
   });
 

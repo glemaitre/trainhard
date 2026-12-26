@@ -49,7 +49,8 @@ export type FtpSource = FtpMethod | "manual" | "tp" | "map";
 export type MapSource = "estimate" | "manual" | "ftp";
 export type FtpMethod = "ftp_20min" | "ftp_60min" | "ftp_cp2" | "ftp_cp3";
 export type HrSource = "window_3m" | "window_6m" | "window_1y" | "observed" | "tp" | "manual";
-export type ThresholdMetric = "ftp" | "map" | "hr_max";
+export type WeightSource = "manual" | "tp";
+export type ThresholdMetric = "ftp" | "map" | "hr_max" | "weight_kg";
 
 export interface ThresholdEvent {
   id: number;
@@ -79,6 +80,7 @@ export interface EffectiveThresholds {
   ftp: EffectiveThreshold | null;
   map: EffectiveThreshold | null;
   hr_max: EffectiveThreshold | null;
+  weight_kg: EffectiveThreshold | null;
 }
 
 export interface AthleteDetail {
@@ -101,6 +103,8 @@ export interface AthleteDetail {
   map_source: MapSource | null;
   hr_max_bpm: number | null;
   hr_source: HrSource | null;
+  weight_kg: number | null;
+  weight_source: WeightSource | null;
   thresholds_updated_at: string | null;
 }
 
@@ -143,6 +147,8 @@ export interface AthleteEditPayload {
   map_source?: MapSource | null;
   hr_max_bpm?: number | null;
   hr_source?: HrSource | null;
+  weight_kg?: number | null;
+  weight_source?: WeightSource | null;
   threshold_effective_on?: string;
 }
 
@@ -253,6 +259,7 @@ export interface RidePowerCurve {
   workout_id: number;
   athlete_id: string;
   points: RidePowerCurvePoint[];
+  total_work?: number | null;
 }
 
 export interface AthletePowerCurvePoint {
@@ -295,7 +302,10 @@ export interface AthletePowerCurve {
   ride_count: number;
   excluded_outliers: number;
   exclude_outliers: boolean;
+  per_kg?: boolean;
   points: AthletePowerCurvePoint[];
+  max_work?: number | null;
+  history_max_work?: number | null;
 }
 
 export interface TemplateSegment {
@@ -608,11 +618,56 @@ export interface AthleteMap {
   candidate_max_s: number;
 }
 
+export interface DurabilityPoint {
+  duration_s: number;
+  max_power: number;
+  best_day: string | null;
+}
+export type DurabilityFtp = Omit<
+  AthleteFtp,
+  "athlete_id" | "start" | "end" | "period" | "ride_count"
+>;
+export interface DurabilityMap {
+  slope: number;
+  intercept: number;
+  r_squared: number;
+  residual_sd: number;
+  fit_points: MapFitPoint[];
+  candidates: MapCandidatePoint[];
+  map_power: number | null;
+  map_duration_s: number | null;
+  fit_min_s: number;
+  fit_max_s: number;
+  candidate_min_s: number;
+  candidate_max_s: number;
+}
+export interface DurabilityLevel {
+  after: number;
+  ride_count: number;
+  points: DurabilityPoint[];
+  ftp: DurabilityFtp;
+  map: DurabilityMap | null;
+}
+export interface AthleteDurability {
+  athlete_id: string;
+  start: string | null;
+  end: string | null;
+  period: string | null;
+  work_unit: "kj" | "kj_per_kg";
+  per_kg: boolean;
+  exclude_outliers: boolean;
+  excluded_outliers: number;
+  ride_count: number;
+  max_work: number;
+  levels: DurabilityLevel[];
+}
+
 export interface WorkoutDetail {
   workout_id: number;
   athlete_id: string;
   athlete_name: string | null;
   workout_day: string | null;
+  weight_kg: number | null;
   title: string | null;
   description: string | null;
   sport: string | null;
@@ -874,8 +929,13 @@ export const api = {
   deleteWorkout: (workoutId: number) => deleteRequest(`/api/workouts/${workoutId}`),
   track: (workoutId: number, maxPoints = 2000) =>
     get<Track>(`/api/workouts/${workoutId}/track?max_points=${maxPoints}`),
-  ridePowerCurve: (workoutId: number) =>
-    get<RidePowerCurve>(`/api/workouts/${workoutId}/power-curve`),
+  ridePowerCurve: (workoutId: number, opts: { afterKj?: number; afterKjPerKg?: number } = {}) => {
+    const params = new URLSearchParams();
+    if (opts.afterKj != null) params.set("after_kj", String(opts.afterKj));
+    if (opts.afterKjPerKg != null) params.set("after_kj_per_kg", String(opts.afterKjPerKg));
+    const qs = params.toString();
+    return get<RidePowerCurve>(`/api/workouts/${workoutId}/power-curve${qs ? `?${qs}` : ""}`);
+  },
   athletePmc: (
     athleteId: string,
     opts: {
@@ -1009,6 +1069,7 @@ export const api = {
       start?: string;
       end?: string;
       excludeOutliers?: boolean;
+      perKg?: boolean;
     } = {}
   ) => {
     const params = new URLSearchParams();
@@ -1016,6 +1077,7 @@ export const api = {
     if (opts.start) params.set("start", opts.start);
     if (opts.end) params.set("end", opts.end);
     if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
+    if (opts.perKg) params.set("per_kg", "true");
     const qs = params.toString();
     return get<AthleteMap>(`/api/athletes/${athleteId}/map${qs ? `?${qs}` : ""}`);
   },
@@ -1026,6 +1088,7 @@ export const api = {
       start?: string;
       end?: string;
       excludeOutliers?: boolean;
+      perKg?: boolean;
     } = {}
   ) => {
     const params = new URLSearchParams();
@@ -1033,6 +1096,7 @@ export const api = {
     if (opts.start) params.set("start", opts.start);
     if (opts.end) params.set("end", opts.end);
     if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
+    if (opts.perKg) params.set("per_kg", "true");
     const qs = params.toString();
     return get<AthleteFtp>(`/api/athletes/${athleteId}/ftp${qs ? `?${qs}` : ""}`);
   },
@@ -1043,6 +1107,9 @@ export const api = {
       start?: string;
       end?: string;
       excludeOutliers?: boolean;
+      perKg?: boolean;
+      afterKj?: number;
+      afterKjPerKg?: number;
     } = {}
   ) => {
     const params = new URLSearchParams();
@@ -1050,8 +1117,32 @@ export const api = {
     if (opts.start) params.set("start", opts.start);
     if (opts.end) params.set("end", opts.end);
     if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
+    if (opts.perKg) params.set("per_kg", "true");
+    if (opts.afterKj != null) params.set("after_kj", String(opts.afterKj));
+    if (opts.afterKjPerKg != null) params.set("after_kj_per_kg", String(opts.afterKjPerKg));
     const qs = params.toString();
     return get<AthletePowerCurve>(`/api/athletes/${athleteId}/power-curve${qs ? `?${qs}` : ""}`);
+  },
+  athleteDurability: (
+    athleteId: string,
+    opts: {
+      period?: "3m" | "6m" | "1y" | "all";
+      start?: string;
+      end?: string;
+      workUnit?: "kj" | "kj_per_kg";
+      perKg?: boolean;
+      excludeOutliers?: boolean;
+    } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.period) params.set("period", opts.period);
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    if (opts.workUnit) params.set("work_unit", opts.workUnit);
+    if (opts.perKg) params.set("per_kg", "true");
+    if (opts.excludeOutliers === false) params.set("exclude_outliers", "false");
+    const qs = params.toString();
+    return get<AthleteDurability>(`/api/athletes/${athleteId}/durability${qs ? `?${qs}` : ""}`);
   },
   patchRoles: (body: { is_coach?: boolean; is_athlete?: boolean }) =>
     patchJsonBody<import("./auth").UserSummary>("/api/users/me/roles", body),

@@ -33,6 +33,12 @@ describe("timeWindowParams", () => {
       {}
     );
   });
+
+  it("ignores a half-typed year such as 0202", () => {
+    expect(timeWindowParams({ preset: "custom", start: "0202-01-01", end: "2026-03-31" })).toEqual(
+      {}
+    );
+  });
 });
 
 describe("timeWindowLabel", () => {

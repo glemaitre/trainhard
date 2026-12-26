@@ -1,20 +1,18 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, ref } from "vue";
 import DropdownMenu from "./DropdownMenu.vue";
 
 export interface ChartLegendSeries {
   /** CSS colour for the stroke and dates, e.g. `var(--data-brand)`. */
   color: string;
+  /** Optional title such as "This ride" in place of the from–to phrase. */
+  label?: string;
   range: { start: string; end: string };
+  /** Optional note such as an effort level chip. */
+  chip?: string;
 }
 
-const {
-  title,
-  range,
-  suffix,
-  series,
-  scrollable = false,
-} = defineProps<{
+const { title, range, suffix, series } = defineProps<{
   title: string;
   /** Formatted bounds on the title row when there is only one window. */
   range?: { start: string; end: string };
@@ -22,25 +20,29 @@ const {
   suffix?: string;
   /** Extra windows listed under the title, each with its own colour. */
   series?: ChartLegendSeries[];
-  scrollable?: boolean;
 }>();
 
+const root = ref<HTMLElement | null>(null);
+
 const stacked = computed(() => (series?.length ?? 0) > 0);
+
+function focusHeader() {
+  void nextTick(() => root.value?.querySelector<HTMLElement>(".header")?.focus());
+}
 </script>
 
 <template>
-  <div class="chart-legend-select">
+  <div ref="root" class="chart-legend-select">
     <div v-if="$slots.info" class="info">
       <slot name="info" />
     </div>
-    <DropdownMenu align="right" :scrollable="scrollable">
-      <template #trigger="{ open, toggle, triggerAttrs }">
+    <DropdownMenu align="right" in-place :menu="false" @open="focusHeader">
+      <template #trigger="{ open, toggle, triggerAttrs, inPanel }">
         <button
           v-bind="triggerAttrs"
           type="button"
-          class="trigger"
-          :class="{ open, stacked }"
-          :aria-label="title"
+          :class="inPanel ? 'header' : ['trigger', { open, stacked }]"
+          :aria-label="inPanel ? undefined : title"
           @click="toggle"
         >
           <span class="head">
@@ -58,18 +60,25 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
               aria-hidden="true"
             />
           </span>
-          <span v-for="(item, index) in series" :key="index" class="series">
-            <span class="stroke" :style="{ background: item.color }" />
-            <span>from</span>
-            <span class="date" :style="{ color: item.color }">{{ item.range.start }}</span>
-            <span>to</span>
-            <span class="date" :style="{ color: item.color }">{{ item.range.end }}</span>
-          </span>
+          <template v-if="!open">
+            <span v-for="(item, index) in series" :key="index" class="series">
+              <span class="stroke" :style="{ background: item.color }" />
+              <span v-if="item.label">{{ item.label }}</span>
+              <template v-if="item.label && item.range.start === item.range.end">
+                <span class="date" :style="{ color: item.color }">{{ item.range.start }}</span>
+              </template>
+              <template v-else>
+                <span>from</span>
+                <span class="date" :style="{ color: item.color }">{{ item.range.start }}</span>
+                <span>to</span>
+                <span class="date" :style="{ color: item.color }">{{ item.range.end }}</span>
+              </template>
+              <span v-if="item.chip" class="chip">{{ item.chip }}</span>
+            </span>
+          </template>
         </button>
       </template>
-      <template #default="{ close }">
-        <slot :close="close" />
-      </template>
+      <slot />
     </DropdownMenu>
   </div>
 </template>
@@ -92,6 +101,15 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
   align-items: flex-start;
 }
 
+.chart-legend-select :deep(.dropdown-panel) {
+  width: min(25rem, calc(100vw - var(--numbers-32)));
+  font-size: var(--text-size-caption);
+}
+
+.chart-legend-select :deep(.dropdown-body) {
+  border-top: var(--stroke-width-md) solid var(--border-primary);
+}
+
 .trigger {
   display: inline-flex;
   flex-direction: column;
@@ -106,6 +124,27 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
   line-height: inherit;
 }
 
+/* The open panel carries the title instead of showing it twice. */
+.trigger.open {
+  visibility: hidden;
+}
+
+.header {
+  display: flex;
+  width: 100%;
+  min-height: 0;
+  flex-shrink: 0;
+  align-items: center;
+  padding: var(--numbers-8) var(--numbers-12);
+  border: 0;
+  background: transparent;
+  color: var(--content-primary);
+  cursor: pointer;
+  font: inherit;
+  font-weight: var(--font-weight-semibold);
+  text-align: left;
+}
+
 .head,
 .series {
   display: inline-flex;
@@ -114,12 +153,23 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
   gap: var(--numbers-4);
 }
 
-.trigger .date {
+.header .head {
+  width: 100%;
+  flex-wrap: wrap;
+}
+
+.trigger .date,
+.header .date {
   color: var(--color-brand);
 }
 
-.trigger i {
+.trigger i,
+.header i {
   font-size: var(--text-size-tiny);
+}
+
+.header .head i {
+  margin-left: auto;
 }
 
 .stroke {
@@ -130,10 +180,27 @@ const stacked = computed(() => (series?.length ?? 0) > 0);
   background: var(--content-muted);
 }
 
+.chip {
+  padding: 0 var(--numbers-4);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--background-tertiary);
+  color: var(--content-secondary);
+  font-size: var(--text-size-tiny);
+  line-height: var(--line-height-snug);
+  white-space: nowrap;
+}
+
 .trigger:focus-visible {
   border-radius: var(--radius-sm);
   outline: var(--stroke-width-lg) solid var(--border-focus);
   outline-offset: var(--numbers-1);
+}
+
+.header:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: var(--stroke-width-lg) solid var(--border-focus);
+  outline-offset: calc(var(--numbers-1) * -1);
 }
 
 .info {

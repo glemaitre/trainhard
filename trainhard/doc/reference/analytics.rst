@@ -29,6 +29,7 @@ Power curve and thresholds
    trainhard.analytics.compute_map
    trainhard.analytics.compute_ftp
    trainhard.analytics.PowerCurvePoint
+   trainhard.analytics.AfterWorkPowerCurvePoint
    trainhard.analytics.CpTwoParam
    trainhard.analytics.CpThreeParam
    trainhard.analytics.FtpEstimate
@@ -42,9 +43,17 @@ Power curve and thresholds
    trainhard.analytics.aggregate_histograms
    trainhard.analytics.percentiles_from_hist
 
-The module path
+The module paths
 :func:`trainhard.analytics.compute_power_curve <trainhard.compute_power_curve>`
-links to its canonical top-level page.
+and
+:func:`trainhard.analytics.compute_power_curve_after_work <trainhard.compute_power_curve_after_work>`
+link to their canonical top-level pages.
+
+.. py:data:: trainhard.analytics.WORK_STEP_KJ
+   :value: 100
+
+   Work step in kilojoules for after-work power curves. This is a storage
+   contract: changing it invalidates stored ``ride_power_curve_after_work`` rows.
 
 .. py:data:: trainhard.analytics.DURATIONS_S
 

@@ -27,6 +27,16 @@ describe("LapTable", () => {
     expect(wrapper.find(".pagination").exists()).toBe(false);
   });
 
+  it("formats lap power with the ride-day weight", () => {
+    const wrapper = mount(LapTable, {
+      props: { laps: makeLaps(1), perKg: true, weightKg: 50 },
+    });
+
+    expect(wrapper.text()).toContain("4.00 W/kg");
+    expect(wrapper.text()).toContain("4.20 W/kg");
+    expect(wrapper.text()).toContain("6.00 W/kg");
+  });
+
   it("pages after ten laps", async () => {
     const wrapper = mount(LapTable, {
       props: { laps: makeLaps(11), heading: "Detected intervals" },

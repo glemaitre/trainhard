@@ -55,6 +55,32 @@ describe("MetricChart", () => {
     expect(datasets[1].data.map((point: { y: number | null }) => point.y)).toEqual(baseProps.ys);
   });
 
+  it("scales the ride, selection, overlay, axis, and tooltip by the ride-day weight", () => {
+    const wrapper = mount(MetricChart, {
+      props: {
+        ...baseProps,
+        range: { start: 1350, end: 2700 },
+        perKg: true,
+        weightKg: 50,
+        overlayXs: [30, 90],
+        overlayYs: [200, 200],
+      },
+    });
+    const line = wrapper.findComponent({ name: "Line" });
+    const datasets = line.props("data").datasets;
+
+    expect(datasets[0].data.map((point: { y: number }) => point.y)).toEqual([3.5, 4, 3.5]);
+    expect(datasets[1].data.map((point: { y: number }) => point.y)).toEqual([2, 3, 4, 3.5, 2.5]);
+    expect(datasets[2].data.map((point: { y: number }) => point.y)).toEqual([4, 4]);
+    expect(line.props("options").scales.y.title.text).toBe("W/kg");
+    expect(
+      line.props("options").plugins.tooltip.callbacks.label({
+        datasetIndex: 1,
+        parsed: { y: 3.456 },
+      })
+    ).toBe("Power: 3.46 W/kg");
+  });
+
   it("leaves the area unfilled while the whole ride is shown", () => {
     const wrapper = mount(MetricChart, { props: baseProps });
 
@@ -94,11 +120,12 @@ describe("MetricChart", () => {
     expect(trigger.get("i").classes()).toContain("fa-chevron-down");
     await trigger.trigger("click");
 
-    const options = wrapper.findAll('[role="menuitemcheckbox"]');
+    const options = wrapper.findAll(".option");
     expect(options.map((option) => option.text())).toEqual([
       "Measured power",
       "Planned block layout (r = 0.92)",
     ]);
+    expect(options[0].attributes("aria-pressed")).toBe("true");
     expect(options[0].get(".swatch").attributes("style")).toContain("var(--data-brand)");
     expect(options[1].get(".swatch").attributes("style")).toContain("var(--content-primary)");
     expect(options[1].get(".swatch").classes()).toContain("dashed");
@@ -146,7 +173,7 @@ describe("MetricChart", () => {
     });
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    await wrapper.findAll('[role="menuitemradio"]')[1].trigger("click");
+    await wrapper.findAll(".option")[1].trigger("click");
 
     const overlay = wrapper.findComponent({ name: "Line" }).props("data").datasets[2].data;
     expect(overlay).toEqual([
@@ -175,7 +202,7 @@ describe("MetricChart", () => {
     });
     stubOverlayWidth(wrapper);
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    await wrapper.findAll('[role="menuitemradio"]')[1].trigger("click");
+    await wrapper.findAll(".option")[1].trigger("click");
 
     await wrapper.findAll(".x-cursor")[0].trigger("mousedown");
     window.dispatchEvent(new MouseEvent("mousemove", { clientX: 50 }));

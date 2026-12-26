@@ -30,9 +30,16 @@ import {
   windowIdentity,
   type PowerCurveWindow,
 } from "../lib/powerCurveWindows";
-import { formatIsoDay, timeWindowParams, todayIso } from "../lib/timeWindow";
+import { formatIsoDay, timeWindowParams, timeWindowRangeLabels, todayIso } from "../lib/timeWindow";
+import {
+  afterWorkToLevel,
+  clampAfterWorkToMax,
+  effortQueryParams,
+  snapAfterWork,
+  type EffortQueryParams,
+} from "../lib/effort";
 import { currentPmcPoint } from "../lib/pmc";
-import { fmtActivityWhen } from "../lib/format";
+import { fmtActivityWhen, fmtPowerWithWeight, hasPositiveWeight } from "../lib/format";
 import { workoutOverviewStats } from "../lib/workoutOverviewStats";
 import { METRIC_SPECS, fmtChartTime } from "../lib/metrics";
 import { heartRateZoneRowsFromMax, powerZoneRowsFromMap } from "../lib/zones";
@@ -51,6 +58,7 @@ import PowerZoneDistributionTable from "../components/PowerZoneDistributionTable
 import ExpandableCard from "../components/ExpandableCard.vue";
 import RangeSelectionBadge from "../components/RangeSelectionBadge.vue";
 import RideOverviewStats from "../components/RideOverviewStats.vue";
+import PowerUnitToggle from "../components/PowerUnitToggle.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
 import BlockLayoutEditor from "../components/BlockLayoutEditor.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
@@ -58,6 +66,7 @@ import WorkoutOverviewNotes from "../components/WorkoutOverviewNotes.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import { clearCrumb, setCrumb } from "../composables/useBreadcrumb";
+import { usePowerUnit } from "../composables/usePowerUnit";
 import { currentUser, resolveViewMode, viewMode } from "../lib/auth";
 
 const props = defineProps<{
@@ -84,6 +93,7 @@ const emit = defineEmits<{
 }>();
 
 const router = useRouter();
+const { perKg: storedPowerPerKg } = usePowerUnit();
 const tt = useTrack(() => Number(props.workoutId));
 
 const workout = ref<WorkoutDetail | null>(null);
@@ -121,10 +131,15 @@ const heartRateXDomain = ref<ChartXDomain>("distance");
 const cadenceXDomain = ref<ChartXDomain>("distance");
 const activeCard = ref<string | null>(null);
 const ridePc = ref<RidePowerCurve | null>(null);
+/** Total work of the ride, normalized to canonical kJ. */
+const rideTotalWorkKj = ref<number | null>(null);
+const rideAfterWork = ref(0);
 const pcLoading = ref(false);
 const pcError = ref<string | null>(null);
+const rideLoading = ref(false);
 let loadToken = 0;
 let pcToken = 0;
+let rideToken = 0;
 
 const cards = ref<HTMLElement | null>(null);
 type CardRef = InstanceType<typeof ExpandableCard> | null;
@@ -164,6 +179,8 @@ type ComparisonSeries = PowerCurveWindow & {
   error: string | null;
 };
 
+type CurveQuery = ReturnType<typeof timeWindowParams> & { perKg?: boolean } & EffortQueryParams;
+
 function defaultComparisonSeries(): ComparisonSeries[] {
   return defaultPowerCurveWindows().map((item) => ({
     ...item,
@@ -193,6 +210,12 @@ const activityWhenLabel = computed(() =>
 );
 
 const m = computed(() => (workout.value ? workoutOverviewStats(workout.value) : null));
+const ridePowerPerKg = computed(
+  () => storedPowerPerKg.value && hasPositiveWeight(workout.value?.weight_kg)
+);
+const workspacePowerPerKg = computed(
+  () => storedPowerPerKg.value && hasPositiveWeight(athleteDetail.value?.weight_kg)
+);
 
 const deviceLaps = computed(() => workout.value?.ride?.laps ?? []);
 const detectedLaps = computed(() => {
@@ -353,6 +376,55 @@ function rideCurveRange(range: TrackRange): { start: string; end: string } {
 const powerRideCurveRange = computed(() => rideCurveRange(powerRange.value));
 const heartRateRideCurveRange = computed(() => rideCurveRange(heartRateRange.value));
 
+const powerCurveError = computed<string | null>(() => {
+  const parts: string[] = [];
+  if (!powerRange.value && pcError.value) parts.push(`This ride: ${pcError.value}`);
+  if (powerComparisonError.value) parts.push(powerComparisonError.value);
+  return parts.length > 0 ? parts.join(" · ") : null;
+});
+
+const powerCurveHasPoints = computed(
+  () =>
+    (powerRideCurve.value?.points.length ?? 0) > 0 ||
+    powerChartComparisonSeries.value.some((series) => series.points.length > 0)
+);
+
+const powerCurvePlaceholder = computed<string | null>(() => {
+  if (powerCurveHasPoints.value) return null;
+  if (!powerRange.value && (pcLoading.value || tt.loading.value)) return "Loading power curves…";
+  if (powerCurveError.value) return powerCurveError.value;
+  return "No power samples for a mean-max curve.";
+});
+
+const hrCurveHasPoints = computed(
+  () =>
+    (rideHrCurve.value?.points.length ?? 0) > 0 ||
+    hrChartComparisonSeries.value.some((series) => series.points.length > 0)
+);
+
+const hrCurvePlaceholder = computed<string | null>(() => {
+  if (hrCurveHasPoints.value) return null;
+  return hrComparisonError.value ?? "No heart-rate samples for a mean-max curve.";
+});
+
+const rideTotalWorkCurrent = computed(() => {
+  const kj = rideTotalWorkKj.value;
+  if (kj == null) return null;
+  const weight = workout.value?.weight_kg;
+  return ridePowerPerKg.value && hasPositiveWeight(weight) ? kj / weight : kj;
+});
+
+const rideEffortMaxWork = computed(() => {
+  const history = powerComparisonSeries.value.find((item) => item.data?.history_max_work != null)
+    ?.data?.history_max_work;
+  return history ?? rideTotalWorkCurrent.value ?? null;
+});
+
+function onRideAfterWork(afterWork: number) {
+  rideAfterWork.value = afterWork;
+  void loadRidePowerCurve();
+}
+
 function mapAthleteHrCurve(curve: AthleteHrCurve): AthletePowerCurve {
   return {
     athlete_id: curve.athlete_id,
@@ -379,23 +451,30 @@ function mapAthleteHrCurve(curve: AthleteHrCurve): AthletePowerCurve {
 function comparisonWindowsModel(target: Ref<ComparisonSeries[]>, loadSeries: (id: string) => void) {
   return computed({
     get: (): PowerCurveWindow[] =>
-      target.value.map(({ id, window, color }) => ({ id, window, color })),
+      target.value.map(({ id, window, color, afterWork }) => ({ id, window, color, afterWork })),
     set: (next: PowerCurveWindow[]) => {
       const previous = new Map(target.value.map((item) => [item.id, item]));
       target.value = next.map((item) => {
         const existing = previous.get(item.id);
         const unchanged =
-          existing != null && windowIdentity(existing.window) === windowIdentity(item.window);
+          existing != null &&
+          windowIdentity(existing.window, existing.afterWork) ===
+            windowIdentity(item.window, item.afterWork);
         return {
           ...item,
-          data: unchanged ? existing.data : null,
+          // Keep the previous curve on screen until the new one arrives.
+          data: existing?.data ?? null,
           loading: unchanged ? existing.loading : false,
           error: unchanged ? existing.error : null,
         };
       });
       for (const item of next) {
         const existing = previous.get(item.id);
-        if (!existing || windowIdentity(existing.window) !== windowIdentity(item.window)) {
+        if (
+          !existing ||
+          windowIdentity(existing.window, existing.afterWork) !==
+            windowIdentity(item.window, item.afterWork)
+        ) {
           loadSeries(item.id);
         }
       }
@@ -409,9 +488,26 @@ function chartComparisonSeries(series: Ref<ComparisonSeries[]>) {
       id: item.id,
       color: item.color,
       points: item.data?.points ?? [],
-      rideCount: item.data?.ride_count ?? null,
+      rideCount: item.loading ? null : (item.data?.ride_count ?? null),
+      maxWork: item.loading ? null : (item.data?.max_work ?? null),
     }))
   );
+}
+
+function comparisonLoadingIds(series: ComparisonSeries[]): string[] {
+  return series.filter((item) => item.loading).map((item) => item.id);
+}
+
+/** Failed comparison curves are named by their dates, like the profile curves. */
+function comparisonError(series: ComparisonSeries[]): string | null {
+  const failed = series.filter((item) => item.error != null);
+  if (failed.length === 0) return null;
+  return failed
+    .map((item) => {
+      const { start, end } = timeWindowRangeLabels(item.window);
+      return `from ${start} to ${end}: ${item.error}`;
+    })
+    .join(" · ");
 }
 
 const powerComparisonWindows = comparisonWindowsModel(powerComparisonSeries, (id) => {
@@ -422,6 +518,10 @@ const hrComparisonWindows = comparisonWindowsModel(hrComparisonSeries, (id) => {
 });
 const powerChartComparisonSeries = chartComparisonSeries(powerComparisonSeries);
 const hrChartComparisonSeries = chartComparisonSeries(hrComparisonSeries);
+const powerLoadingIds = computed(() => comparisonLoadingIds(powerComparisonSeries.value));
+const hrLoadingIds = computed(() => comparisonLoadingIds(hrComparisonSeries.value));
+const powerComparisonError = computed(() => comparisonError(powerComparisonSeries.value));
+const hrComparisonError = computed(() => comparisonError(hrComparisonSeries.value));
 
 const rideTypeEditable = computed(() => workout.value?.planned_workout_id == null);
 /** The layout the ride was aligned against: its own override, else the plan's
@@ -525,7 +625,7 @@ const powerDistributionThreshold = computed(() => {
   if (!threshold || threshold.value == null) return null;
   return {
     label: "MAP",
-    value: `${Math.round(threshold.value)} W`,
+    value: fmtPowerWithWeight(threshold.value, workout.value?.weight_kg, ridePowerPerKg.value),
     date: formatIsoDay(threshold.effective_on),
   };
 });
@@ -541,7 +641,12 @@ const heartRateDistributionThreshold = computed(() => {
 });
 
 const powerZoneTimeDistribution = computed(() =>
-  computePowerZoneTimes(powerPoints.value, powerZonesRows.value)
+  computePowerZoneTimes(
+    powerPoints.value,
+    powerZonesRows.value,
+    ridePowerPerKg.value,
+    workout.value?.weight_kg ?? null
+  )
 );
 const hrZoneTimeDistribution = computed(() =>
   computeHrZoneTimes(heartRatePoints.value, hrZonesRows.value)
@@ -641,10 +746,10 @@ const shellProps = computed<Record<string, unknown>>(() =>
 async function loadComparisonSeries(
   target: Ref<ComparisonSeries[]>,
   id: string,
-  fetchCurve: (
-    athleteId: string,
-    params: ReturnType<typeof timeWindowParams>
-  ) => Promise<AthletePowerCurve>
+  fetchCurve: (athleteId: string, params: CurveQuery) => Promise<AthletePowerCurve>,
+  paramsFor: (series: ComparisonSeries) => CurveQuery = (series) => timeWindowParams(series.window),
+  isCurrent: () => boolean = () => true,
+  reload?: (id: string) => void
 ) {
   const w = workout.value;
   if (!w) return;
@@ -652,24 +757,41 @@ async function loadComparisonSeries(
   const index = target.value.findIndex((item) => item.id === id);
   if (index < 0) return;
   const series = target.value[index];
-  const params = timeWindowParams(series.window);
+  const identity = windowIdentity(series.window, series.afterWork);
+  const params = paramsFor(series);
   if (series.window.preset === "custom" && params.start == null) {
-    target.value[index] = { ...series, data: null, loading: false, error: null };
+    target.value[index] = { ...series, loading: false, error: null };
     return;
   }
   target.value[index] = { ...series, loading: true, error: null };
   try {
     const data = await fetchCurve(w.athlete_id, params);
-    if (token !== pcToken) return;
+    if (token !== pcToken || !isCurrent()) return;
     const current = target.value.findIndex((item) => item.id === id);
     if (current < 0) return;
-    target.value[current] = { ...target.value[current], data, loading: false, error: null };
+    const currentItem = target.value[current];
+    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
+    const perKg = params.perKg ?? false;
+    const clamped = clampAfterWorkToMax(
+      currentItem.afterWork,
+      data.max_work,
+      perKg,
+      workout.value?.weight_kg
+    );
+    if (clamped != null) {
+      target.value[current] = { ...currentItem, afterWork: clamped };
+      reload?.(id);
+      return;
+    }
+    target.value[current] = { ...currentItem, data, loading: false, error: null };
   } catch (e) {
-    if (token !== pcToken) return;
+    if (token !== pcToken || !isCurrent()) return;
     const current = target.value.findIndex((item) => item.id === id);
     if (current < 0) return;
+    const currentItem = target.value[current];
+    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
     target.value[current] = {
-      ...target.value[current],
+      ...currentItem,
       data: null,
       loading: false,
       error: (e as Error).message,
@@ -677,14 +799,80 @@ async function loadComparisonSeries(
   }
 }
 
-async function loadPowerComparisonSeries(id: string) {
-  await loadComparisonSeries(powerComparisonSeries, id, api.athletePowerCurve);
+function loadPowerComparisonSeries(id: string) {
+  const perKg = ridePowerPerKg.value;
+  const weightKg = workout.value?.weight_kg ?? null;
+  return loadComparisonSeries(
+    powerComparisonSeries,
+    id,
+    (athleteId, params) => api.athletePowerCurve(athleteId, params),
+    (series) => {
+      const level = afterWorkToLevel(series.afterWork, perKg, weightKg);
+      return {
+        ...timeWindowParams(series.window),
+        ...(perKg ? { perKg: true } : {}),
+        ...effortQueryParams(level, perKg),
+      };
+    },
+    () => perKg === ridePowerPerKg.value,
+    (seriesId) => void loadPowerComparisonSeries(seriesId)
+  );
 }
 
 async function loadHrComparisonSeries(id: string) {
   await loadComparisonSeries(hrComparisonSeries, id, async (athleteId, params) =>
     mapAthleteHrCurve(await api.athleteHrCurve(athleteId, params))
   );
+}
+
+function rideEffortParams(): EffortQueryParams {
+  const perKg = ridePowerPerKg.value;
+  const level = afterWorkToLevel(rideAfterWork.value, perKg, workout.value?.weight_kg);
+  return effortQueryParams(level, perKg);
+}
+
+function normalizeRideTotalWork(
+  totalWork: number | null | undefined,
+  params: EffortQueryParams,
+  weightKg: number | null | undefined
+): number | null {
+  if (totalWork == null) return null;
+  if (params.afterKjPerKg != null) {
+    return hasPositiveWeight(weightKg) ? totalWork * weightKg : null;
+  }
+  return totalWork;
+}
+
+async function loadRidePowerCurve() {
+  const w = workout.value;
+  if (!w) return;
+  const token = ++rideToken;
+  const params = rideEffortParams();
+  rideLoading.value = true;
+  try {
+    const ride = await api.ridePowerCurve(w.workout_id, params);
+    if (token !== rideToken) return;
+    rideTotalWorkKj.value = normalizeRideTotalWork(ride.total_work, params, w.weight_kg);
+    const clamped = clampAfterWorkToMax(
+      rideAfterWork.value,
+      ride.total_work,
+      ridePowerPerKg.value,
+      w.weight_kg
+    );
+    if (clamped != null) {
+      rideAfterWork.value = clamped;
+      void loadRidePowerCurve();
+      return;
+    }
+    ridePc.value = ride;
+    pcError.value = null;
+  } catch (e) {
+    if (token !== rideToken) return;
+    ridePc.value = null;
+    pcError.value = (e as Error).message;
+  } finally {
+    if (token === rideToken) rideLoading.value = false;
+  }
 }
 
 async function loadPowerCurves() {
@@ -697,16 +885,8 @@ async function loadPowerCurves() {
     ...powerComparisonSeries.value.map((item) => loadPowerComparisonSeries(item.id)),
     ...hrComparisonSeries.value.map((item) => loadHrComparisonSeries(item.id)),
   ]);
-  try {
-    const ride = await api.ridePowerCurve(w.workout_id);
-    if (token !== pcToken) return;
-    ridePc.value = ride;
-  } catch (e) {
-    if (token !== pcToken) return;
-    pcError.value = (e as Error).message;
-  } finally {
-    if (token === pcToken) pcLoading.value = false;
-  }
+  await loadRidePowerCurve();
+  if (token === pcToken) pcLoading.value = false;
 }
 
 function calendarPath(athleteId: string): string {
@@ -910,6 +1090,7 @@ function onEditToggle() {
 async function load() {
   const token = ++loadToken;
   pcToken += 1;
+  rideToken += 1;
   loading.value = true;
   error.value = null;
   workout.value = null;
@@ -918,6 +1099,9 @@ async function load() {
   currentThresholds.value = null;
   effectiveThresholds.value = null;
   ridePc.value = null;
+  rideLoading.value = false;
+  rideTotalWorkKj.value = null;
+  rideAfterWork.value = 0;
   editing.value = false;
   notesError.value = null;
   cancelLayoutAutosave();
@@ -1006,6 +1190,21 @@ watch(
   }
 );
 watch(() => props.workoutId, load);
+watch(ridePowerPerKg, (next) => {
+  if (!workout.value) return;
+  const weightKg = workout.value.weight_kg;
+  rideAfterWork.value = snapAfterWork(rideAfterWork.value, next, weightKg);
+  powerComparisonSeries.value = powerComparisonSeries.value.map((item) => ({
+    ...item,
+    afterWork: snapAfterWork(item.afterWork, next, weightKg),
+    data: null,
+    loading: false,
+    error: null,
+  }));
+  if (tt.loading.value || (!tt.track.value && !tt.error.value)) return;
+  void Promise.all(powerComparisonSeries.value.map((item) => loadPowerComparisonSeries(item.id)));
+  if (rideAfterWork.value > 0) void loadRidePowerCurve();
+});
 watch([workout, athleteDetail, headline, viewMode], updateCrumb);
 watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
 watch(editing, (value) => emit("update:editing", value));
@@ -1032,6 +1231,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
       <WorkspaceStatsPane
         :map-watts="athleteDetail.map_watts"
         :ftp-watts="athleteDetail.ftp_watts"
+        :per-kg="workspacePowerPerKg"
+        :weight-kg="athleteDetail.weight_kg"
         :hr-max-bpm="athleteDetail.hr_max_bpm"
         :ctl="glancePmc?.ctl ?? null"
         :atl="glancePmc?.atl ?? null"
@@ -1089,7 +1290,12 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               <p v-if="notesError" class="notes-error" role="alert">{{ notesError }}</p>
             </div>
 
-            <RideOverviewStats v-if="m" :stats="m" />
+            <RideOverviewStats
+              v-if="m"
+              :stats="m"
+              :per-kg="ridePowerPerKg"
+              :weight-kg="workout.weight_kg"
+            />
           </div>
 
           <template #expandableContent>
@@ -1115,6 +1321,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   :group="activeTemplateGroup"
                   :ftp-watts="effectiveThresholds?.ftp?.value"
                   :map-watts="effectiveThresholds?.map?.value"
+                  :per-kg="ridePowerPerKg"
+                  :weight-kg="workout.weight_kg"
                   editable
                   :editing-metrics="editing"
                   :measurement-points="fullTrackPoints"
@@ -1155,43 +1363,50 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             />
           </template>
           <template #actions>
-            <div class="segmented" role="tablist" aria-label="Power view">
-              <button
-                id="power-view-ride"
-                type="button"
-                class="segmented-btn"
-                :class="{ active: powerView === 'ride' }"
-                role="tab"
-                :aria-selected="powerView === 'ride'"
-                aria-controls="power-panel-ride"
-                @click="powerView = 'ride'"
-              >
-                Ride curve
-              </button>
-              <button
-                id="power-view-distribution"
-                type="button"
-                class="segmented-btn"
-                :class="{ active: powerView === 'distribution' }"
-                role="tab"
-                :aria-selected="powerView === 'distribution'"
-                aria-controls="power-panel-distribution"
-                @click="powerView = 'distribution'"
-              >
-                Distribution
-              </button>
-              <button
-                id="power-view-meanmax"
-                type="button"
-                class="segmented-btn"
-                :class="{ active: powerView === 'meanmax' }"
-                role="tab"
-                :aria-selected="powerView === 'meanmax'"
-                aria-controls="power-panel-meanmax"
-                @click="powerView = 'meanmax'"
-              >
-                Mean max
-              </button>
+            <div class="power-actions">
+              <PowerUnitToggle
+                :per-kg="ridePowerPerKg"
+                :weight-kg="workout.weight_kg"
+                @update:per-kg="storedPowerPerKg = $event"
+              />
+              <div class="segmented" role="tablist" aria-label="Power view">
+                <button
+                  id="power-view-ride"
+                  type="button"
+                  class="segmented-btn"
+                  :class="{ active: powerView === 'ride' }"
+                  role="tab"
+                  :aria-selected="powerView === 'ride'"
+                  aria-controls="power-panel-ride"
+                  @click="powerView = 'ride'"
+                >
+                  Ride curve
+                </button>
+                <button
+                  id="power-view-distribution"
+                  type="button"
+                  class="segmented-btn"
+                  :class="{ active: powerView === 'distribution' }"
+                  role="tab"
+                  :aria-selected="powerView === 'distribution'"
+                  aria-controls="power-panel-distribution"
+                  @click="powerView = 'distribution'"
+                >
+                  Distribution
+                </button>
+                <button
+                  id="power-view-meanmax"
+                  type="button"
+                  class="segmented-btn"
+                  :class="{ active: powerView === 'meanmax' }"
+                  role="tab"
+                  :aria-selected="powerView === 'meanmax'"
+                  aria-controls="power-panel-meanmax"
+                  @click="powerView = 'meanmax'"
+                >
+                  Mean max
+                </button>
+              </div>
             </div>
           </template>
 
@@ -1215,6 +1430,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   :color-token="powerSpec.colorToken"
                   :fill-color-token="powerSpec.fillToken"
                   :unit="powerSpec.unit"
+                  :per-kg="ridePowerPerKg"
+                  :weight-kg="workout.weight_kg"
                   :xs="analysisXs"
                   :distance-xs="analysisDistanceXs"
                   :ys="powerYs"
@@ -1253,27 +1470,33 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             />
           </div>
           <div v-else id="power-panel-meanmax" role="tabpanel" aria-labelledby="power-view-meanmax">
-            <p v-if="!powerRange && (pcLoading || tt.loading.value)" class="empty">
-              Loading power curves…
-            </p>
-            <p v-else-if="!powerRange && pcError" class="empty error">{{ pcError }}</p>
             <ResizablePlot
-              v-else-if="powerRideCurve"
               storage-key="workout-power-mean-max"
               label="Resize mean max power height"
             >
               <WorkoutMeanMaxChart
                 title="Mean Max Power"
-                unit="W"
+                :per-kg="ridePowerPerKg"
+                :weight-kg="workout.weight_kg"
                 :ride="powerRideCurve"
                 :ride-range="powerRideCurveRange"
+                :ride-after-work="rideAfterWork"
+                :ride-total-work="rideTotalWorkCurrent"
+                :effort-max-work="rideEffortMaxWork"
+                :ride-effort-disabled="powerRange != null"
+                ride-effort-hint="Clear the selected range to set an effort level"
                 :windows="powerComparisonWindows"
                 :series="powerChartComparisonSeries"
+                :placeholder="powerCurvePlaceholder"
+                :placeholder-error="Boolean(powerCurveError)"
+                :error="powerCurveError"
+                :loading-ids="powerLoadingIds"
+                :fixed-loading="rideLoading"
                 allow-comparisons
                 @update:windows="powerComparisonWindows = $event"
+                @update:ride-after-work="onRideAfterWork"
               />
             </ResizablePlot>
-            <p v-else class="empty text-muted">No power samples for a mean-max curve.</p>
           </div>
 
           <template #expandableContent>
@@ -1295,6 +1518,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 :x-domain="powerXDomain"
                 :ys="powerYs"
                 :unit="powerSpec.unit"
+                :per-kg="ridePowerPerKg"
+                :weight-kg="workout.weight_kg"
                 metric="Power"
                 show-normalized-power
                 :full-normalized-power="m?.np ?? null"
@@ -1395,23 +1620,27 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               empty-message="No heart-rate samples with timing in this track window."
             />
           </template>
-          <ResizablePlot
-            v-else-if="rideHrCurve"
-            storage-key="workout-heart-rate-mean-max"
-            label="Resize mean max heart-rate height"
-          >
-            <WorkoutMeanMaxChart
-              title="Mean Max Heart Rate"
-              unit="bpm"
-              :ride="rideHrCurve"
-              :ride-range="heartRateRideCurveRange"
-              :windows="hrComparisonWindows"
-              :series="hrChartComparisonSeries"
-              allow-comparisons
-              @update:windows="hrComparisonWindows = $event"
-            />
-          </ResizablePlot>
-          <p v-else class="empty text-muted">No heart-rate samples for a mean-max curve.</p>
+          <template v-else>
+            <ResizablePlot
+              storage-key="workout-heart-rate-mean-max"
+              label="Resize mean max heart-rate height"
+            >
+              <WorkoutMeanMaxChart
+                title="Mean Max Heart Rate"
+                unit="bpm"
+                :ride="rideHrCurve"
+                :ride-range="heartRateRideCurveRange"
+                :windows="hrComparisonWindows"
+                :series="hrChartComparisonSeries"
+                :placeholder="hrCurvePlaceholder"
+                :placeholder-error="Boolean(hrComparisonError)"
+                :error="hrComparisonError"
+                :loading-ids="hrLoadingIds"
+                allow-comparisons
+                @update:windows="hrComparisonWindows = $event"
+              />
+            </ResizablePlot>
+          </template>
 
           <template #expandableContent>
             <section id="block-heart-rate-analysis" class="overview-section">
@@ -1580,7 +1809,12 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               </button>
             </div>
           </template>
-          <LapTable :laps="visibleLaps" embedded />
+          <LapTable
+            :laps="visibleLaps"
+            :per-kg="ridePowerPerKg"
+            :weight-kg="workout.weight_kg"
+            embedded
+          />
         </ExpandableCard>
       </div>
     </div>
@@ -1718,6 +1952,14 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
   justify-content: center;
   margin: 0;
   background: var(--background-tertiary);
+}
+
+.power-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--numbers-8);
 }
 
 .segmented {

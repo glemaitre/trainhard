@@ -33,7 +33,7 @@ const selectedLabel = computed(
 </script>
 
 <template>
-  <label class="menu-select">
+  <div class="menu-select">
     <span v-if="label" class="caption">{{ label }}</span>
     <DropdownMenu :align="align">
       <template #trigger="{ open, toggle, triggerAttrs }">
@@ -69,7 +69,7 @@ const selectedLabel = computed(
         </button>
       </template>
     </DropdownMenu>
-  </label>
+  </div>
 </template>
 
 <style scoped>

@@ -24,8 +24,8 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   `create_user_with_roles`, `create_workspace`, `user_summary`,
   `accessible_athlete_ids`, `require_athlete_access`,
   `coach_can_manage_workspace`, `resolve_tp_cookie`.
-- **`domain/identity/api_keys.py`:** `generate_api_key`, `create_api_key`,
-  `list_api_keys`, `revoke_api_key`.
+- **`domain/identity/api_keys.py`:** `hash_api_key_secret`, `generate_api_key`,
+  `create_api_key`, `list_api_keys`, `revoke_api_key`.
 - **`domain/invitations/service.py`:** `create_invitation` (`generate_invite_token`,
   `hash_invite_token`) and `accept_invitation`.
 - **`infrastructure/crypto.py`:** `encrypt` / `decrypt` (Fernet) and
@@ -67,9 +67,13 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
    and the next authorization request asks for credentials; then both cookies are
    cleared. The POST needs the refresh cookie: without it nothing ends the SSO
    session, because there is no service account and no `id_token_hint`.
-6. **API keys** are `base64(uuid):base64(64 random bytes)`; only an argon2 hash is
-   stored and the cleartext is shown once. `verify_api_key` skips revoked and
-   expired keys and stamps `last_used_at` on success. Revocation is a soft delete.
+6. **API keys** are `base64(uuid):base64(64 random bytes)`; new keys store only
+   the SHA-256 hex digest of the secret and the cleartext is shown once.
+   `verify_api_key` looks up that digest together with the user id, excluding
+   revoked and expired rows. If no current-format row matches, it verifies the
+   user's remaining argon2 rows and replaces the first matching hash with the
+   SHA-256 digest in the same transaction. It stamps `last_used_at` only when
+   the value is NULL or more than one minute old. Revocation is a soft delete.
 7. **Authorization** is `require_athlete_access`: owner, or a `coach_athletes` link.
    `coach_can_manage_workspace` additionally lets any coach claim an *unclaimed*
    workspace, which is how a coach takes over an athlete they synced. There is no
@@ -163,6 +167,9 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   ([ADR 0008](../adr/2026-12-21-keycloak-oidc-and-api-keys.md)):** one server owns
   identities, reset and lockout, and per-request introspection makes revocation
   immediate instead of waiting for expiry.
+- **Plain SHA-256 instead of argon2 for API key secrets:** the secret is 64 random bytes,
+  so a slow hash adds no protection against brute force; neither HMAC nor a key-id prefix
+  is needed because the user id and digest already identify the row.
 - **Realm import, not Admin REST `POST /users`, preserves a supplied user `id`:**
   import honours the id; the Admin REST call ignores it, so existing ids must be
   imported rather than created through that endpoint.

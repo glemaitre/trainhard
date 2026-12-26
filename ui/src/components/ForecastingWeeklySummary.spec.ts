@@ -115,14 +115,13 @@ describe("ForecastingWeeklySummary", () => {
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
 
-    expect(wrapper.findAll('[role="menu"] h3').map((heading) => heading.text())).toEqual([
-      "Time of interest",
+    expect(wrapper.get(".dropdown-panel").attributes("role")).toBe("group");
+    expect(wrapper.findAll(".dropdown-panel h3").map((heading) => heading.text())).toEqual([
+      "Date",
       "Curves",
     ]);
 
-    const fatigue = wrapper
-      .findAll('[role="menuitemcheckbox"]')
-      .find((item) => item.text().includes("Fatigue"))!;
+    const fatigue = wrapper.findAll(".option").find((item) => item.text().includes("Fatigue"))!;
     await fatigue.trigger("click");
 
     expect(wrapper.getComponent({ name: "PmcChart" }).props("series")).toEqual([
@@ -181,11 +180,81 @@ describe("ForecastingWeeklySummary", () => {
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
     await wrapper.get('input[aria-label="From"]').setValue("2026-06-01");
     await wrapper.get('input[aria-label="To"]').setValue("2026-09-30");
-    await wrapper.get("button.apply").trigger("click");
     await flushPromises();
 
+    expect(wrapper.find(".dropdown-panel").exists()).toBe(true);
     expect(store.get(STORAGE_KEY)).toBe('{"start":"2026-06-01","end":"2026-09-30"}');
     const loadPmc = wrapper.props("loadPmc") as ReturnType<typeof vi.fn>;
     expect(loadPmc).toHaveBeenLastCalledWith("2026-06-01", "2026-09-30");
+  });
+
+  it("does nothing when unedited or restored forecast dates are left", async () => {
+    const wrapper = mountSummary();
+    await flushPromises();
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    const loadPmc = wrapper.props("loadPmc") as ReturnType<typeof vi.fn>;
+    loadPmc.mockClear();
+    const from = wrapper.get('input[aria-label="From"]');
+    const original = (from.element as HTMLInputElement).value;
+
+    await from.trigger("blur");
+    await from.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(loadPmc).not.toHaveBeenCalled();
+    expect(store.has(STORAGE_KEY)).toBe(false);
+
+    await from.trigger("keydown", { key: "2" });
+    await from.setValue("2026-06-01");
+    await from.setValue(original);
+    await from.trigger("blur");
+    await flushPromises();
+    expect(loadPmc).not.toHaveBeenCalled();
+    expect(store.has(STORAGE_KEY)).toBe(false);
+  });
+
+  it("waits for Enter or blur before applying a typed forecast date", async () => {
+    const wrapper = mountSummary();
+    await flushPromises();
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    const loadPmc = wrapper.props("loadPmc") as ReturnType<typeof vi.fn>;
+    loadPmc.mockClear();
+    const from = wrapper.get('input[aria-label="From"]');
+
+    await from.trigger("keydown", { key: "2" });
+    await from.setValue("2026-06-01");
+    await flushPromises();
+    expect(loadPmc).not.toHaveBeenCalled();
+
+    await from.trigger("blur");
+    await flushPromises();
+    expect(loadPmc).toHaveBeenCalledWith("2026-06-01", "2026-08-30");
+  });
+
+  it("does not reset typed dates when an in-flight forecast answer returns", async () => {
+    const wrapper = mountSummary();
+    await flushPromises();
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    const loadPmc = wrapper.props("loadPmc") as ReturnType<typeof vi.fn>;
+    let resolvePmc!: (value: unknown) => void;
+    const pending = new Promise((resolve) => {
+      resolvePmc = resolve;
+    });
+    loadPmc.mockReturnValueOnce(pending);
+
+    const from = wrapper.get('input[aria-label="From"]');
+    await from.trigger("keydown", { key: "2" });
+    await from.setValue("2026-06-01");
+    await from.trigger("keydown", { key: "Enter" });
+    await flushPromises();
+    expect(loadPmc).toHaveBeenCalledWith("2026-06-01", "2026-08-30");
+
+    await from.trigger("keydown", { key: "0" });
+    await from.setValue("0202-06-01");
+    resolvePmc(pmc);
+    await flushPromises();
+
+    expect((from.element as HTMLInputElement).value).toBe("0202-06-01");
+    await from.trigger("blur");
+    expect((from.element as HTMLInputElement).value).toBe("0202-06-01");
   });
 });
