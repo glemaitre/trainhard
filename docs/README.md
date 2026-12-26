@@ -312,9 +312,9 @@ weekly and, when updates exist, opens one grouped pull request, which the user m
 - **A backup now covers two stores: Postgres and the bucket.** `pg_dump` no
   longer contains the activity files, and dropping the Postgres volume leaves the
   objects in place. A restore needs both, and the two must be kept consistent.
-- **Bump the curve contract carefully.** `DURATIONS_S` and the power/HR bin edges
-  are baked into stored `histogram` columns; changing them invalidates existing
-  rows and needs a backfill.
+- **Bump the curve contract carefully.** `DURATIONS_S`, the power/HR bin edges,
+  and `WORK_STEP_KJ` are baked into stored curve columns; changing them
+  invalidates existing rows and needs a backfill.
 - **Disable is not a session kill in Keycloak.** Introspection returns `active:
   false` for a disabled user, but re-enabling the user makes their old, unexpired
   tokens active again; the sessions are not deleted by the disable.

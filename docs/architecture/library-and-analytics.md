@@ -6,18 +6,20 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
 ## Owns
 
 - **`trainhard/src/trainhard/__init__.py`:** the public surface (`parse_activity`,
-  `parse_activity_from_bytes`, `compute_power_curve`, `compute_hr_curve`,
-  `compute_pmc`, `align_series`, `align_elastic_segments`, `summarize_windows`),
-  `__all__`, and `__version__` from the installed metadata with a `VERSION.txt` fallback.
+  `parse_activity_from_bytes`, `compute_power_curve`,
+  `compute_power_curve_after_work`, `compute_hr_curve`, `compute_pmc`,
+  `align_series`, `align_elastic_segments`, `summarize_windows`), `__all__`, and
+  `__version__` from the installed metadata with a `VERSION.txt` fallback.
 - **`io/`:** `_activity.py` — `parse_activity_from_bytes` (the one entry point), the
   `parse_activity` alias, `parse_activity_track_from_bytes`. `_fit.py` —
   `ParsedFit`, `ParsedRide`, `ParsedTrack`, `is_fit_bytes`, `decompress_if_gzip`,
   `parse_fit*`, `track_from_parsed`. `_gpx.py` — `parse_gpx_full_from_bytes`.
-- **`analytics/_power_curve.py`:** `DURATIONS_S` and the power bin constants,
-  `build_1hz_power_series`, `compute_power_curve`, `has_power_data`, `compute_ftp`,
-  `compute_map`, the 2- and 3-parameter CP fits, `hampel_filter`, `outlier_fences`,
-  `outlier_rides`, `percentiles_from_hist`, `aggregate_histograms`,
-  `enforce_monotonic_decreasing`.
+- **`analytics/_power_curve.py`:** `DURATIONS_S`, `WORK_STEP_KJ`, and the power
+  bin constants, `build_1hz_power_series`, `compute_power_curve`,
+  `compute_power_curve_after_work`, `AfterWorkPowerCurvePoint`, `has_power_data`,
+  `compute_ftp`, `compute_map`, the 2- and 3-parameter CP fits, `hampel_filter`,
+  `outlier_fences`, `outlier_rides`, `percentiles_from_hist`,
+  `aggregate_histograms`, `enforce_monotonic_decreasing`.
 - **`analytics/_hr_curve.py`:** the HR bin constants, `build_1hz_hr_series`,
   `compute_hr_curve`, `has_hr_data`.
 - **`analytics/_align.py`, `_elastic.py`:** `align_series` plus
@@ -41,7 +43,12 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
    `DURATIONS_S` (1 s → 4 h) a power curve keeps `max_power` (the MMP) plus the
    binned rolling means: 200 bins of 10 W over 0–2000 W. HR does the same with
    1 bpm bins. Percentiles fall out of the summed CDF, so a date range aggregates
-   by adding bin counts.
+   by adding bin counts. `compute_power_curve_after_work` instead returns one
+   `max_power_by_step` list per duration: the suffix maximum of the rolling mean
+   indexed at each 100 kJ work step, starting only at windows whose start is at
+   or after that level. Index 0 equals `compute_power_curve`'s `max_power`,
+   lists stop at the first step with no fitting window, and power never rises
+   with the step index.
 4. **Threshold estimation returns fits, not prescriptions:** `compute_ftp`
    (20-min × 0.95, 60-min direct, 2-parameter CP, 3-parameter CP) and
    `compute_map` (Pinot & Grappe 2014), each reporting the window it fitted. For
@@ -67,8 +74,8 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
 - **Modules with a leading `_` are private.** Public names are re-exported from the
   package `__init__.py` files and listed in `__all__`; `tests/test_public_api.py`
   asserts the top-level ones.
-- **Bin edges and `DURATIONS_S` are a storage contract.** Changing either
-  invalidates every stored `histogram` column
+- **Bin edges, `DURATIONS_S`, and `WORK_STEP_KJ` are storage contracts.**
+  Changing any of them invalidates the stored curve rows and needs a backfill
   ([ADR 0003](../adr/2026-12-21-per-ride-histogram-curves.md)).
 - **Curve helpers are pure functions of the rows you pass them.** Athlete scope,
   date range, and Tukey fences over history are the hub's decision, never the library's.

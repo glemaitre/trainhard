@@ -19,6 +19,7 @@ from trainhard_hub.infrastructure.database.models import (
     Backfill,
     RideHrCurve,
     RidePowerCurve,
+    RidePowerCurveAfterWork,
     Workout,
 )
 from trainhard_hub.infrastructure.database.session import (
@@ -75,6 +76,7 @@ def _seed_ride_without_curves() -> int:
         )
         assert ride is not None
         ride.power_curve.clear()
+        ride.power_curve_after_work.clear()
         ride.hr_curve.clear()
         session.flush()
         return ride.id
@@ -112,7 +114,7 @@ def test_post_deploy_runs_registered_backfills_once(post_deploy_db: None) -> Non
     first = runner.invoke(cli_app.app, ["db", "post-deploy"])
 
     assert first.exit_code == 0, first.output
-    assert "completed=power-curve,hr-curve" in first.output
+    assert "completed=power-curve,hr-curve,power-curve-after-work" in first.output
     with session_scope() as session:
         power_curve_id = session.scalar(
             select(RidePowerCurve.id).where(RidePowerCurve.ride_id == ride_id).limit(1)
@@ -120,10 +122,16 @@ def test_post_deploy_runs_registered_backfills_once(post_deploy_db: None) -> Non
         hr_curve_id = session.scalar(
             select(RideHrCurve.id).where(RideHrCurve.ride_id == ride_id).limit(1)
         )
+        after_work_id = session.scalar(
+            select(RidePowerCurveAfterWork.id)
+            .where(RidePowerCurveAfterWork.ride_id == ride_id)
+            .limit(1)
+        )
     assert power_curve_id is not None
     assert hr_curve_id is not None
+    assert after_work_id is not None
     rows = _completed_backfills()
-    assert {row.name for row in rows} == {"power-curve", "hr-curve"}
+    assert {row.name for row in rows} == {"power-curve", "hr-curve", "power-curve-after-work"}
     assert all(row.completed_at is not None for row in rows)
     completed_at = {row.name: row.completed_at for row in rows}
 

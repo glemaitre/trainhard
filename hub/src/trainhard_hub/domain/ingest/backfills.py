@@ -10,12 +10,17 @@ from sqlalchemy.exc import DBAPIError
 from trainhard_hub.infrastructure.database.models import Backfill
 from trainhard_hub.infrastructure.database.session import session_scope
 
-from .sync import backfill_hr_curves, backfill_power_curves
+from .sync import (
+    backfill_hr_curves,
+    backfill_power_curves,
+    backfill_power_curves_after_work,
+)
 
 # Names are persistent identifiers; never rename a released entry.
 BACKFILLS: tuple[tuple[str, Callable[[], object]], ...] = (
     ("power-curve", backfill_power_curves),
     ("hr-curve", backfill_hr_curves),
+    ("power-curve-after-work", backfill_power_curves_after_work),
 )
 
 

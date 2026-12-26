@@ -340,6 +340,8 @@ class RidePowerCurveOut(BaseModel):
     workout_id: int
     athlete_id: uuid.UUID
     points: list[RidePowerCurvePoint]
+    # Present only when an effort level (after_kj / after_kj_per_kg) is requested.
+    total_work: float | None = None
 
 
 class PowerCurvePoint(BaseModel):
@@ -365,6 +367,65 @@ class PowerCurveOut(BaseModel):
     exclude_outliers: bool
     per_kg: bool = False
     points: list[PowerCurvePoint]
+    # Present only when an effort level is requested; in that work unit.
+    max_work: float | None = None
+    history_max_work: float | None = None
+
+
+class DurabilityPoint(BaseModel):
+    duration_s: int
+    max_power: float
+    best_day: date | None
+
+
+class DurabilityFtp(BaseModel):
+    fit_points: list[FtpFitPoint]
+    ftp_20min: float | None
+    ftp_60min: float | None
+    cp2: CpTwoParamOut | None
+    ftp_cp2: float | None
+    cp3: CpThreeParamOut | None
+    ftp_cp3: float | None
+    fit_min_s: int
+    fit_max_s: int
+    cp_to_ftp_ratio: float
+
+
+class DurabilityMap(BaseModel):
+    slope: float
+    intercept: float
+    r_squared: float
+    residual_sd: float
+    fit_points: list[MapFitPoint]
+    candidates: list[MapCandidatePoint]
+    map_power: float | None
+    map_duration_s: int | None
+    fit_min_s: int
+    fit_max_s: int
+    candidate_min_s: int
+    candidate_max_s: int
+
+
+class DurabilityLevel(BaseModel):
+    after: float
+    ride_count: int
+    points: list[DurabilityPoint]
+    ftp: DurabilityFtp
+    map: DurabilityMap | None
+
+
+class DurabilityOut(BaseModel):
+    athlete_id: uuid.UUID
+    start: date | None
+    end: date | None
+    period: str | None
+    work_unit: Literal["kj", "kj_per_kg"]
+    per_kg: bool = False
+    exclude_outliers: bool = True
+    excluded_outliers: int
+    ride_count: int
+    max_work: float
+    levels: list[DurabilityLevel]
 
 
 class MapFitPoint(BaseModel):
