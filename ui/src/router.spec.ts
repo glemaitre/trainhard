@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { authReady, currentUser } from "./lib/auth";
+import {
+  authReady,
+  currentUser,
+  defaultRouteForUser,
+  setViewMode,
+  type UserSummary,
+} from "./lib/auth";
 import { router } from "./router";
 
 describe("workspace routes", () => {
@@ -90,48 +96,129 @@ describe("authentication guard", () => {
   });
 });
 
-describe("role onboarding", () => {
+describe("role onboarding and route guard", () => {
+  const baseUser: UserSummary = {
+    id: "user-1",
+    email: "dev@trainhard.local",
+    first_name: null,
+    last_name: null,
+    email_verified: false,
+    is_coach: false,
+    is_athlete: false,
+    owned_athlete_id: null,
+    coach_athlete_ids: [],
+  };
+
+  const roleless: UserSummary = baseUser;
+  const athlete: UserSummary = {
+    ...baseUser,
+    is_athlete: true,
+    owned_athlete_id: "athlete-7",
+  };
+  const athleteWithoutWorkspace: UserSummary = {
+    ...baseUser,
+    is_athlete: true,
+    owned_athlete_id: null,
+  };
+  const coach: UserSummary = { ...baseUser, is_coach: true };
+  const bothRoles: UserSummary = {
+    ...baseUser,
+    is_coach: true,
+    is_athlete: true,
+    owned_athlete_id: "athlete-7",
+  };
+
+  async function visit(path: string) {
+    await router.push("/register");
+    await router.push(path);
+    return router.currentRoute.value;
+  }
+
+  beforeEach(() => {
+    authReady.value = true;
+    currentUser.value = null;
+    setViewMode("coach");
+  });
+
   afterEach(() => {
     currentUser.value = null;
     authReady.value = false;
   });
 
-  it("sends an account without a role to the profile page", async () => {
-    authReady.value = true;
-    currentUser.value = {
-      id: "user-1",
-      email: "dev@trainhard.local",
-      first_name: null,
-      last_name: null,
-      email_verified: false,
-      is_coach: false,
-      is_athlete: false,
-      owned_athlete_id: null,
-      coach_athlete_ids: [],
-    };
+  it("sends a user without a role to /welcome from every route", async () => {
+    currentUser.value = roleless;
 
-    await router.push("/athletes");
-
-    expect(router.currentRoute.value.name).toBe("coach-profile");
+    expect(defaultRouteForUser(roleless)).toBe("/welcome");
+    for (const path of [
+      "/",
+      "/welcome",
+      "/coach/profile",
+      "/account",
+      "/athletes",
+      "/athletes/athlete-7",
+    ]) {
+      const route = await visit(path);
+      expect(route.name).toBe("welcome");
+      expect(route.path).toBe("/welcome");
+    }
   });
 
-  it("sends a roleless user on / to the profile page", async () => {
-    authReady.value = true;
-    currentUser.value = {
-      id: "user-1",
-      email: "dev@trainhard.local",
-      first_name: null,
-      last_name: null,
-      email_verified: false,
-      is_coach: false,
-      is_athlete: false,
-      owned_athlete_id: null,
-      coach_athlete_ids: [],
-    };
+  it("keeps a coach on /athletes and lets them open /welcome, /account, and a workspace", async () => {
+    currentUser.value = coach;
 
-    await router.push("/");
+    expect(defaultRouteForUser(coach)).toBe("/athletes");
+    expect((await visit("/")).path).toBe("/athletes");
+    expect((await visit("/welcome")).name).toBe("welcome");
+    expect((await visit("/coach/profile")).name).toBe("coach-profile");
+    expect((await visit("/account")).name).toBe("account");
+    expect((await visit("/athletes")).name).toBe("athletes");
+    expect((await visit("/athletes/athlete-7")).path).toBe("/athletes/athlete-7");
+  });
 
-    expect(router.currentRoute.value.name).toBe("coach-profile");
+  it("sends an athlete to their own workspace and keeps them off the coach profile", async () => {
+    currentUser.value = athlete;
+
+    expect(defaultRouteForUser(athlete)).toBe("/athletes/athlete-7");
+    expect((await visit("/")).path).toBe("/athletes/athlete-7");
+    expect((await visit("/welcome")).name).toBe("welcome");
+    expect((await visit("/coach/profile")).path).toBe("/athletes/athlete-7");
+    expect((await visit("/account")).name).toBe("account");
+    expect((await visit("/athletes")).path).toBe("/athletes/athlete-7");
+    expect((await visit("/athletes/athlete-7")).path).toBe("/athletes/athlete-7");
+    expect((await visit("/athletes/someone-else")).path).toBe("/athletes/athlete-7");
+  });
+
+  it("sends an athlete without a workspace to /welcome instead of looping on the coach profile", async () => {
+    currentUser.value = athleteWithoutWorkspace;
+
+    expect(defaultRouteForUser(athleteWithoutWorkspace)).toBe("/welcome");
+    expect((await visit("/")).name).toBe("welcome");
+    expect((await visit("/welcome")).name).toBe("welcome");
+    expect((await visit("/coach/profile")).name).toBe("welcome");
+    expect((await visit("/account")).name).toBe("account");
+    expect((await visit("/athletes")).name).toBe("welcome");
+  });
+
+  it("lets a user with both roles open every guarded page and route defaults by view mode", async () => {
+    currentUser.value = bothRoles;
+
+    setViewMode("coach");
+    expect(defaultRouteForUser(bothRoles)).toBe("/athletes");
+    expect((await visit("/")).path).toBe("/athletes");
+    expect((await visit("/welcome")).name).toBe("welcome");
+    expect((await visit("/coach/profile")).name).toBe("coach-profile");
+    expect((await visit("/account")).name).toBe("account");
+    expect((await visit("/athletes")).name).toBe("athletes");
+    expect((await visit("/athletes/athlete-7")).path).toBe("/athletes/athlete-7");
+
+    setViewMode("athlete");
+    expect(defaultRouteForUser(bothRoles)).toBe("/athletes/athlete-7");
+    expect((await visit("/")).path).toBe("/athletes/athlete-7");
+    expect((await visit("/welcome")).name).toBe("welcome");
+    expect((await visit("/coach/profile")).name).toBe("coach-profile");
+    expect((await visit("/account")).name).toBe("account");
+    expect((await visit("/athletes")).path).toBe("/athletes/athlete-7");
+    expect((await visit("/athletes/athlete-7")).path).toBe("/athletes/athlete-7");
   });
 });
 

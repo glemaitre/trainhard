@@ -15,7 +15,7 @@ describe("SyncProgressLog", () => {
     });
 
     expect(wrapper.text()).toContain("TrainingPeaks");
-    expect(wrapper.text()).toContain("2 / 5 workouts");
+    expect(wrapper.text()).toContain("2 of 5 workouts. You can leave this page.");
     expect(wrapper.find(".fill").attributes("style")).toContain("40%");
   });
 

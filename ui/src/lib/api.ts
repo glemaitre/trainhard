@@ -717,10 +717,31 @@ export interface WorkoutDetail {
   ride: Ride | null;
 }
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function errorFromResponse(resp: Response, method: string, path: string): Promise<ApiError> {
+  let msg = `${method} ${path} -> HTTP ${resp.status}`;
+  try {
+    const j = (await resp.json()) as { detail?: unknown };
+    if (typeof j.detail === "string") msg = j.detail;
+  } catch {
+    /* ignore parse errors */
+  }
+  return new ApiError(msg, resp.status);
+}
+
 async function get<T>(path: string): Promise<T> {
   const resp = await fetchAuthed(path);
   if (!resp.ok) {
-    throw new Error(`GET ${path} -> HTTP ${resp.status}`);
+    throw await errorFromResponse(resp, "GET", path);
   }
   return (await resp.json()) as T;
 }
@@ -728,14 +749,7 @@ async function get<T>(path: string): Promise<T> {
 async function postJson<T>(path: string): Promise<T> {
   const resp = await fetchAuthed(path, { method: "POST" });
   if (!resp.ok) {
-    let msg = `POST ${path} -> HTTP ${resp.status}`;
-    try {
-      const j = (await resp.json()) as { detail?: unknown };
-      if (typeof j.detail === "string") msg = j.detail;
-    } catch {
-      /* ignore parse errors */
-    }
-    throw new Error(msg);
+    throw await errorFromResponse(resp, "POST", path);
   }
   return (await resp.json()) as T;
 }
@@ -747,14 +761,7 @@ async function postJsonBody<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   if (!resp.ok) {
-    let msg = `POST ${path} -> HTTP ${resp.status}`;
-    try {
-      const j = (await resp.json()) as { detail?: unknown };
-      if (typeof j.detail === "string") msg = j.detail;
-    } catch {
-      /* ignore parse errors */
-    }
-    throw new Error(msg);
+    throw await errorFromResponse(resp, "POST", path);
   }
   return (await resp.json()) as T;
 }
@@ -766,28 +773,14 @@ async function postNoContent(path: string, body: unknown): Promise<void> {
     body: JSON.stringify(body),
   });
   if (!resp.ok) {
-    let msg = `POST ${path} -> HTTP ${resp.status}`;
-    try {
-      const j = (await resp.json()) as { detail?: unknown };
-      if (typeof j.detail === "string") msg = j.detail;
-    } catch {
-      /* ignore parse errors */
-    }
-    throw new Error(msg);
+    throw await errorFromResponse(resp, "POST", path);
   }
 }
 
 async function deleteRequest(path: string): Promise<void> {
   const resp = await fetchAuthed(path, { method: "DELETE" });
   if (!resp.ok) {
-    let msg = `DELETE ${path} -> HTTP ${resp.status}`;
-    try {
-      const j = (await resp.json()) as { detail?: unknown };
-      if (typeof j.detail === "string") msg = j.detail;
-    } catch {
-      /* ignore */
-    }
-    throw new Error(msg);
+    throw await errorFromResponse(resp, "DELETE", path);
   }
 }
 
@@ -798,14 +791,7 @@ async function patchJsonBody<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   if (!resp.ok) {
-    let msg = `PATCH ${path} -> HTTP ${resp.status}`;
-    try {
-      const j = (await resp.json()) as { detail?: unknown };
-      if (typeof j.detail === "string") msg = j.detail;
-    } catch {
-      /* ignore */
-    }
-    throw new Error(msg);
+    throw await errorFromResponse(resp, "PATCH", path);
   }
   return (await resp.json()) as T;
 }
@@ -817,14 +803,7 @@ async function putJsonBody<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   if (!resp.ok) {
-    let msg = `PUT ${path} -> HTTP ${resp.status}`;
-    try {
-      const j = (await resp.json()) as { detail?: unknown };
-      if (typeof j.detail === "string") msg = j.detail;
-    } catch {
-      /* ignore */
-    }
-    throw new Error(msg);
+    throw await errorFromResponse(resp, "PUT", path);
   }
   return (await resp.json()) as T;
 }
@@ -844,6 +823,61 @@ export interface CoachTpAthlete {
   email: string | null;
   workspace_id: string | null;
   coached_by_me: boolean;
+}
+
+export type InvitationKind = "coach_invites_athlete" | "athlete_invites_coach";
+
+export interface InvitationCreated {
+  invitation_id: string;
+  accept_url: string;
+  raw_token: string;
+  expires_at: string;
+}
+
+export interface InvitationSummary {
+  id: string;
+  kind: InvitationKind;
+  athlete_id: string | null;
+  invitee_email: string | null;
+  expires_at: string;
+  accepted_at: string | null;
+  declined_at: string | null;
+  can_manage_integrations: boolean;
+  accept_url?: string | null;
+}
+
+export interface ReceivedInvitation {
+  id: string;
+  kind: InvitationKind;
+  inviter_name: string | null;
+  inviter_email: string | null;
+  athlete_display: string | null;
+  expires_at: string;
+  can_manage_integrations: boolean;
+}
+
+export interface InvitationPeek {
+  kind: InvitationKind;
+  inviter_name: string | null;
+  inviter_email: string | null;
+  athlete_display: string | null;
+  invitee_email: string | null;
+  expires_at: string;
+  accepted_at: string | null;
+  declined_at: string | null;
+  can_manage_integrations: boolean;
+}
+
+export interface ApiKeySummary {
+  id: number;
+  name: string | null;
+  created_at: string;
+  last_used_at: string | null;
+  expires_at: string | null;
+}
+
+export interface ApiKeyCreated extends ApiKeySummary {
+  api_key: string;
 }
 
 export type SyncStats = Record<string, number>;
@@ -1204,79 +1238,24 @@ export const api = {
   importCoachTpAthlete: (tpId: number) =>
     postJson<AthleteDetail>(`/api/users/me/tp-athletes/${tpId}/import`),
   peekInvitation: (token: string) =>
-    get<{
-      kind: string;
-      inviter_name: string | null;
-      inviter_email: string | null;
-      athlete_display: string | null;
-      invitee_email: string | null;
-      expires_at: string;
-      accepted_at: string | null;
-      declined_at: string | null;
-      can_manage_integrations: boolean;
-    }>(`/api/invitations/peek/${encodeURIComponent(token)}`),
+    get<InvitationPeek>(`/api/invitations/peek/${encodeURIComponent(token)}`),
   acceptInvitation: (body: { raw_token: string; can_manage_integrations?: boolean }) =>
     postJsonBody<{
       user: import("./auth").UserSummary;
     }>("/api/invitations/accept", body),
   declineInvitation: (body: { raw_token: string }) =>
     postNoContent("/api/invitations/decline", body),
-  listInvitations: () =>
-    get<
-      Array<{
-        id: string;
-        kind: string;
-        athlete_id: string | null;
-        invitee_email: string | null;
-        expires_at: string;
-        accepted_at: string | null;
-        declined_at: string | null;
-        can_manage_integrations: boolean;
-      }>
-    >("/api/invitations"),
-  listReceivedInvitations: () =>
-    get<
-      Array<{
-        id: string;
-        kind: string;
-        inviter_name: string | null;
-        inviter_email: string | null;
-        athlete_display: string | null;
-        expires_at: string;
-        can_manage_integrations: boolean;
-      }>
-    >("/api/invitations/received"),
+  listInvitations: () => get<InvitationSummary[]>("/api/invitations"),
+  listReceivedInvitations: () => get<ReceivedInvitation[]>("/api/invitations/received"),
   createInvitation: (body: {
-    kind: "coach_invites_athlete" | "athlete_invites_coach";
+    kind: InvitationKind;
     athlete_id?: string;
     invitee_email?: string;
     expires_in_days?: number;
     can_manage_integrations?: boolean;
-  }) =>
-    postJsonBody<{
-      invitation_id: string;
-      accept_url: string;
-      raw_token: string;
-      expires_at: string;
-    }>("/api/invitations", body),
-  listApiKeys: () =>
-    get<
-      Array<{
-        id: number;
-        name: string | null;
-        created_at: string;
-        last_used_at: string | null;
-        expires_at: string | null;
-      }>
-    >("/api/users/me/api-keys"),
+  }) => postJsonBody<InvitationCreated>("/api/invitations", body),
+  listApiKeys: () => get<ApiKeySummary[]>("/api/users/me/api-keys"),
   createApiKey: (body: { name?: string | null; expires_at?: string | null }) =>
-    postJsonBody<{
-      id: number;
-      name: string | null;
-      created_at: string;
-      last_used_at: string | null;
-      expires_at: string | null;
-      api_key: string;
-    }>("/api/users/me/api-keys", body),
+    postJsonBody<ApiKeyCreated>("/api/users/me/api-keys", body),
   revokeApiKey: (keyId: number) => deleteRequest(`/api/users/me/api-keys/${keyId}`),
 };

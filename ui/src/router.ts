@@ -15,6 +15,8 @@ import WorkoutView from "./views/WorkoutView.vue";
 import RegisterView from "./views/RegisterView.vue";
 import AcceptInviteView from "./views/AcceptInviteView.vue";
 import CoachProfileView from "./views/CoachProfileView.vue";
+import WelcomeView from "./views/WelcomeView.vue";
+import AccountView from "./views/AccountView.vue";
 import PlannedSessionView from "./views/PlannedSessionView.vue";
 
 const publicRouteNames = new Set(["register", "invite", "components"]);
@@ -37,6 +39,8 @@ export const router = createRouter({
     { path: "/", name: "landing", component: LandingView },
     { path: "/register", name: "register", component: RegisterView },
     { path: "/invite/:token", name: "invite", component: AcceptInviteView, props: true },
+    { path: "/welcome", name: "welcome", component: WelcomeView },
+    { path: "/account", name: "account", component: AccountView },
     { path: "/coach/profile", name: "coach-profile", component: CoachProfileView },
     { path: "/athletes", name: "athletes", component: AthletesView },
     {
@@ -93,10 +97,8 @@ router.beforeEach(async (to) => {
     if (to.name === "landing") {
       return defaultRouteForUser(user);
     }
-    // A freshly provisioned account has no role yet, and the roles card on the
-    // profile page is the only way to pick one.
     if (!user.is_coach && !user.is_athlete) {
-      return to.name === "coach-profile" ? true : { name: "coach-profile" };
+      return to.name === "welcome" ? true : { name: "welcome" };
     }
     if (to.name === "coach-profile" && !user.is_coach) {
       return defaultRouteForUser(user);

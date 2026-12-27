@@ -2,7 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AcceptInviteView from "./AcceptInviteView.vue";
-import { api } from "../lib/api";
+import { api, type InvitationPeek } from "../lib/api";
 import { currentUser, type UserSummary } from "../lib/auth";
 
 vi.mock("../lib/auth", async (importOriginal) => {
@@ -26,17 +26,7 @@ const athlete: UserSummary = {
   coach_athlete_ids: [],
 };
 
-const pendingPeek: {
-  kind: string;
-  inviter_name: string | null;
-  inviter_email: string | null;
-  athlete_display: string | null;
-  invitee_email: string | null;
-  expires_at: string;
-  accepted_at: string | null;
-  declined_at: string | null;
-  can_manage_integrations: boolean;
-} = {
+const pendingPeek: InvitationPeek = {
   kind: "coach_invites_athlete",
   inviter_name: "Coach Name",
   inviter_email: "coach@example.com",

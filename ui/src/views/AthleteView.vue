@@ -12,6 +12,7 @@ import {
   type AthletePmc,
   type AthletePowerCurve,
   type EffectiveThresholds,
+  type InvitationCreated,
   type FtpSource,
   type HrSource,
   type MapSource,
@@ -27,7 +28,6 @@ import {
 } from "../lib/api";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
 import AthleteSettings from "../components/AthleteSettings.vue";
-import RolesCard from "../components/RolesCard.vue";
 import SentInvitationsCard from "../components/SentInvitationsCard.vue";
 import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "../components/PmcChart.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
@@ -42,6 +42,7 @@ import FloatingTooltip from "../components/FloatingTooltip.vue";
 import ChartSeriesToggle from "../components/ChartSeriesToggle.vue";
 import TimeWindowSelect from "../components/TimeWindowSelect.vue";
 import SyncProgressLog from "../components/SyncProgressLog.vue";
+import AthleteHomeEmpty from "../components/AthleteHomeEmpty.vue";
 import FitnessWeeklySummary from "../components/FitnessWeeklySummary.vue";
 import ForecastingCalendar from "../components/ForecastingCalendar.vue";
 import ForecastingWeeklySummary from "../components/ForecastingWeeklySummary.vue";
@@ -77,7 +78,7 @@ import type { PlannedRoute } from "../lib/plannedRoute";
 import { fetchRouteElevations, fetchRouteLeg } from "../lib/routeServices";
 import { clearCrumb, setCrumb, workspaceCrumbSelects } from "../composables/useBreadcrumb";
 import { usePowerUnit } from "../composables/usePowerUnit";
-import { getViewMode, resolveViewMode, currentUser, viewMode, patchRoles } from "../lib/auth";
+import { getViewMode, resolveViewMode, currentUser, viewMode } from "../lib/auth";
 import type { ActivityDescriptor } from "../lib/activity";
 import ActivityDetailDrawer from "./activities/ActivityDetailDrawer.vue";
 
@@ -103,7 +104,10 @@ const forecastingCalendar = ref<InstanceType<typeof ForecastingCalendar> | null>
 const routeRecordsCard = ref<InstanceType<typeof RouteRecordsCard> | null>(null);
 const selectedActivity = ref<ActivityDescriptor | null>(null);
 const drawerActivities = ref<ActivityDescriptor[]>([]);
-
+const hasTpCookie = ref(false);
+const inviteCoachSubmitting = ref(false);
+const inviteCoachError = ref<string | null>(null);
+const inviteCoachResult = ref<InvitationCreated | null>(null);
 const TOP_SECTIONS = new Set(["profile", "planning", "settings"]);
 const LEGACY_SUBITEM_TO_SECTION: Record<string, string> = {
   overview: "profile",
@@ -998,6 +1002,7 @@ async function load() {
       loadProfilePmc(),
       loadCurrentThresholds(),
       loadGlanceRecovery(),
+      loadTpCookieState(),
     ]);
     if (isOwnProfile.value) await loadInvites();
   } catch (e) {
@@ -1045,6 +1050,20 @@ async function editAthlete(body: AthleteEditPayload) {
 async function listTpAthletes() {
   return api.getCoachTpAthletes();
 }
+async function loadTpCookieState() {
+  try {
+    hasTpCookie.value = (await api.getCoachTpCredentials()).connected;
+  } catch {
+    hasTpCookie.value = false;
+  }
+}
+async function saveTpCookie(cookie: string) {
+  if (cookie.length < 10) {
+    throw new Error("Paste your Production_tpAuth cookie value.");
+  }
+  await api.setCoachTpCredentials(cookie);
+  hasTpCookie.value = true;
+}
 async function connectTp(tpAthleteId: number) {
   await api.connectAthleteTrainingPeaks(props.athleteId, tpAthleteId);
 }
@@ -1069,6 +1088,7 @@ function loadRecovery(start: string, end: string) {
 }
 
 const syncing = ref(false);
+const syncChecked = ref(false);
 const syncError = ref<string | null>(null);
 const syncLogOpen = ref(false);
 const syncLogRunning = ref(false);
@@ -1076,6 +1096,16 @@ const syncLogIntegration = ref("TrainingPeaks");
 const syncLogCurrent = ref(0);
 const syncLogTotal = ref(0);
 let syncLogCloseTimer: ReturnType<typeof setTimeout> | null = null;
+
+const showEmptyHome = computed(
+  () =>
+    isOwnProfile.value &&
+    athlete.value !== null &&
+    athlete.value.workout_count === 0 &&
+    syncChecked.value &&
+    !syncing.value &&
+    !syncLogRunning.value
+);
 
 const syncAction = computed(() => {
   if (athlete.value?.tp_athlete_id == null && athlete.value?.polar_user_id == null) {
@@ -1152,6 +1182,7 @@ async function syncActivities() {
   }
 }
 async function restoreSync() {
+  syncChecked.value = false;
   try {
     const status = await api.syncStatus(props.athleteId);
     if (status.status === "running") {
@@ -1161,6 +1192,8 @@ async function restoreSync() {
     }
   } catch {
     // The workspace still loads when no sync status is available.
+  } finally {
+    syncChecked.value = true;
   }
 }
 
@@ -1169,8 +1202,28 @@ async function initialize() {
   await restoreSync();
 }
 
-async function saveRoles(body: { is_coach: boolean; is_athlete: boolean }) {
-  await patchRoles(body);
+async function submitCoachInvitation(payload: { email: string; canManageIntegrations: boolean }) {
+  inviteCoachSubmitting.value = true;
+  inviteCoachError.value = null;
+  try {
+    inviteCoachResult.value = await api.createInvitation({
+      kind: "athlete_invites_coach",
+      invitee_email: payload.email,
+      can_manage_integrations: payload.canManageIntegrations,
+    });
+  } catch (e) {
+    inviteCoachError.value = (e as Error).message;
+  } finally {
+    inviteCoachSubmitting.value = false;
+  }
+}
+
+function goConnectRides() {
+  void onSelect("integrations");
+}
+
+function goPlanWorkout() {
+  void onSelect("planning");
 }
 
 const matchAmbiguities = ref<MatchAmbiguity[]>([]);
@@ -1428,20 +1481,12 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
     },
   ];
   if (isOwnProfile.value) {
-    items.push(
-      {
-        key: "roles",
-        label: "Roles",
-        parentKey: "profile",
-        icon: "fa-solid fa-id-badge",
-      },
-      {
-        key: "sent-invitations",
-        label: "Sent invitations",
-        parentKey: "profile",
-        icon: "fa-solid fa-envelope",
-      }
-    );
+    items.push({
+      key: "sent-invitations",
+      label: "Sent invitations",
+      parentKey: "profile",
+      icon: "fa-solid fa-envelope",
+    });
   }
   items.push(
     {
@@ -1562,6 +1607,15 @@ async function onSelect(key: string) {
     />
     <div class="athlete-content">
       <template v-if="activeSection === 'profile'">
+        <AthleteHomeEmpty
+          v-if="showEmptyHome"
+          :invitation-result="inviteCoachResult"
+          :invitation-submitting="inviteCoachSubmitting"
+          :invitation-error="inviteCoachError"
+          @connect-rides="goConnectRides"
+          @plan-workout="goPlanWorkout"
+          @submit-invitation="submitCoachInvitation"
+        />
         <ExpandableCard
           id="block-fitness-status"
           ref="fitnessCard"
@@ -1745,9 +1799,6 @@ async function onSelect(key: string) {
           />
         </div>
         <template v-if="isOwnProfile">
-          <div id="block-roles" data-block-key="roles" class="block">
-            <RolesCard :user="currentUser" :save-roles="saveRoles" />
-          </div>
           <div id="block-sent-invitations" data-block-key="sent-invitations" class="block">
             <SentInvitationsCard
               :invites="invites"
@@ -1848,6 +1899,8 @@ async function onSelect(key: string) {
           :sync-activities-fn="syncActivitiesFn"
           :connect-polar-fn="connectPolar"
           :disconnect-polar-fn="disconnectPolar"
+          :has-tp-cookie="hasTpCookie"
+          :save-tp-cookie-fn="saveTpCookie"
           @updated="load"
         />
       </template>

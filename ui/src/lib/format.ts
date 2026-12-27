@@ -147,3 +147,13 @@ export function sportIcon(sport: string | null | undefined): string {
   if (!sport) return SPORT_ICON_FALLBACK;
   return SPORT_ICON[sport] ?? SPORT_ICON_FALLBACK;
 }
+
+/** Display name of a TrainingPeaks roster entry. */
+export function tpAthleteName(entry: {
+  tp_athlete_id: number;
+  first_name: string | null;
+  last_name: string | null;
+}): string {
+  const parts = [entry.first_name, entry.last_name].filter(Boolean);
+  return parts.length ? parts.join(" ") : `Athlete #${entry.tp_athlete_id}`;
+}
