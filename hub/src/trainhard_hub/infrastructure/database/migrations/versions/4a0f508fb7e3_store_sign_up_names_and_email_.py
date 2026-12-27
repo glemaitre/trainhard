@@ -19,8 +19,8 @@ depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
-    op.add_column("users", sa.Column("first_name", sa.String(length=120)))
-    op.add_column("users", sa.Column("last_name", sa.String(length=120)))
+    op.add_column("users", sa.Column("first_name", sa.String(length=255)))
+    op.add_column("users", sa.Column("last_name", sa.String(length=255)))
     op.add_column(
         "users",
         sa.Column("email_verified", sa.Boolean(), server_default="false", nullable=False),

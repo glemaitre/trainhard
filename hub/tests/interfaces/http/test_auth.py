@@ -684,3 +684,32 @@ def test_callback_without_profile_claims_still_logs_in(
     user = session.get(User, user_id)
     assert user is not None
     assert (user.first_name, user.last_name, user.email_verified) == (None, None, False)
+
+
+def test_callback_accepts_keycloak_maximum_length_names(
+    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard_hub.infrastructure.database.models import User
+
+    user_id = uuid.uuid4()
+    email = f"long-names-{uuid.uuid4().hex[:8]}@example.com"
+    first_name = "A" * 255
+    last_name = "B" * 255
+    _stub_idp(
+        monkeypatch,
+        userinfo_payload={
+            "sub": str(user_id),
+            "email": email,
+            "given_name": first_name,
+            "family_name": last_name,
+            "email_verified": True,
+        },
+    )
+
+    resp = _callback_with_state(client, session)
+
+    assert resp.status_code == 302
+    session.expire_all()
+    user = session.get(User, user_id)
+    assert user is not None
+    assert (user.first_name, user.last_name) == (first_name, last_name)

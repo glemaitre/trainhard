@@ -258,7 +258,7 @@ def test_users_profile_migration_downgrades_and_upgrades(
 
     assert profile_columns <= user_columns()
 
-    command.downgrade(_migration_config(), "-1")
+    command.downgrade(_migration_config(), "66d23314dc47")
     assert profile_columns.isdisjoint(user_columns())
 
     command.upgrade(_migration_config(), "head")
