@@ -18,7 +18,6 @@ def save_oauth_state(
     state: str,
     code_verifier: str,
     success_uri: str | None,
-    invitation_token_hash: str | None,
 ) -> None:
     purge_expired_oauth_states(session)
     session.merge(
@@ -26,7 +25,6 @@ def save_oauth_state(
             state=state,
             code_verifier=code_verifier,
             success_uri=success_uri,
-            invitation_token_hash=invitation_token_hash,
             expires_at=datetime.now(UTC) + _TTL,
         )
     )

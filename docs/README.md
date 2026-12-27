@@ -324,8 +324,11 @@ weekly and, when updates exist, opens one grouped pull request, which the user m
 - **Disable is not a session kill in Keycloak.** Introspection returns `active:
   false` for a disabled user, but re-enabling the user makes their old, unexpired
   tokens active again; the sessions are not deleted by the disable.
-- **`email_verified` is not checked.** Email-bound invitations authorize on email
-  equality even when the address is unverified; this is a pre-existing gap.
+- **`email_verified` gates in-app invitations only.** The received list
+  (`GET /api/invitations/received`) returns nothing and in-app accept or decline
+  by id answers 404 until the invitee's email is verified. Accepting or declining
+  by copied link still matches on email equality even when the address is
+  unverified, by design.
 - **The realm client secret is inline in `docker/keycloak/trainhard-realm.json`.**
   Whether realm import supports environment placeholders for secrets is untested.
 - **Partial realm import is unverified.** Only full import was tested for preserving

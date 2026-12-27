@@ -263,3 +263,77 @@ def test_users_profile_migration_downgrades_and_upgrades(
 
     command.upgrade(_migration_config(), "head")
     assert profile_columns <= user_columns()
+
+
+def test_invitations_consent_migration_downgrades_and_upgrades(
+    temporary_database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from trainhard_hub.infrastructure.database.models import Athlete, Invitation, User
+    from trainhard_hub.infrastructure.database.session import session_scope
+
+    _use_database(monkeypatch, temporary_database, "test")
+    init_schema()
+
+    def columns(table: str) -> dict[str, str]:
+        with get_engine().connect() as connection:
+            rows = connection.execute(
+                text(
+                    "SELECT column_name, is_nullable FROM information_schema.columns "
+                    "WHERE table_name = :table"
+                ),
+                {"table": table},
+            ).all()
+            return {name: nullable for name, nullable in rows}
+
+    assert columns("invitations")["declined_at"] == "YES"
+    assert columns("invitations")["athlete_id"] == "YES"
+    assert "invitation_token_hash" not in columns("auth_oauth_states")
+
+    inviter_id = uuid.uuid4()
+    workspace_id = uuid.uuid4()
+    request_id = uuid.uuid4()
+    claim_id = uuid.uuid4()
+    expires_at = datetime.now(UTC) + timedelta(days=1)
+    with session_scope() as session:
+        session.add(User(id=inviter_id, email=f"migration-{inviter_id.hex[:8]}@example.com"))
+        session.flush()
+        session.add(Athlete(id=workspace_id))
+        session.flush()
+        session.add(
+            Invitation(
+                id=request_id,
+                token_hash=uuid.uuid4().hex,
+                kind="coach_invites_athlete",
+                inviter_user_id=inviter_id,
+                athlete_id=None,
+                expires_at=expires_at,
+            )
+        )
+        session.add(
+            Invitation(
+                id=claim_id,
+                token_hash=uuid.uuid4().hex,
+                kind="coach_invites_athlete",
+                inviter_user_id=inviter_id,
+                athlete_id=workspace_id,
+                expires_at=expires_at,
+            )
+        )
+
+    command.downgrade(_migration_config(), "4a0f508fb7e3")
+    assert "declined_at" not in columns("invitations")
+    assert columns("invitations")["athlete_id"] == "NO"
+    assert "invitation_token_hash" in columns("auth_oauth_states")
+    with get_engine().connect() as connection:
+        remaining = {
+            str(row) for row in connection.scalars(text("SELECT id FROM invitations")).all()
+        }
+    assert str(request_id) not in remaining
+    assert str(claim_id) in remaining
+
+    command.upgrade(_migration_config(), "head")
+    assert columns("invitations")["declined_at"] == "YES"
+    assert columns("invitations")["athlete_id"] == "YES"
+    assert "invitation_token_hash" not in columns("auth_oauth_states")

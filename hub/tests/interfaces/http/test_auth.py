@@ -134,7 +134,6 @@ def test_callback_rejects_a_state_without_a_verifier(
         AuthOauthState(
             state=state,
             success_uri=None,
-            invitation_token_hash=None,
             expires_at=datetime.now(UTC) + timedelta(minutes=5),
         )
     )
@@ -177,7 +176,6 @@ def test_callback_rejects_an_expired_state(
             state=state,
             code_verifier="verifier-1",
             success_uri=None,
-            invitation_token_hash=None,
             expires_at=datetime.now(UTC) - timedelta(minutes=1),
         )
     )
@@ -255,7 +253,6 @@ def test_login_purges_expired_states(
         AuthOauthState(
             state=expired,
             success_uri=None,
-            invitation_token_hash=None,
             expires_at=datetime.now(UTC) - timedelta(minutes=1),
         )
     )
@@ -421,7 +418,6 @@ def _callback_with_state(client: TestClient, session: Session) -> httpx.Response
             state=state,
             code_verifier="verifier-1",
             success_uri=None,
-            invitation_token_hash=None,
             expires_at=datetime.now(UTC) + timedelta(minutes=5),
         )
     )
@@ -713,3 +709,68 @@ def test_callback_accepts_keycloak_maximum_length_names(
     user = session.get(User, user_id)
     assert user is not None
     assert (user.first_name, user.last_name) == (first_name, last_name)
+
+
+def test_callback_no_longer_accepts_an_invitation(
+    client: TestClient,
+    session: Session,
+    make_user: Callable[..., dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from sqlalchemy import func, select
+    from trainhard_hub.infrastructure.database.models import CoachAthlete, Invitation, User
+
+    coach = make_user(role="coach")
+    invitee_email = f"invitee-{uuid.uuid4().hex[:8]}@example.com"
+    created = client.post(
+        "/api/invitations",
+        headers={"Authorization": f"Bearer {coach['token']}"},
+        json={
+            "kind": "coach_invites_athlete",
+            "invitee_email": invitee_email,
+            "expires_in_days": 7,
+        },
+    )
+    assert created.status_code == 200, created.text
+    invitation_id = uuid.UUID(created.json()["invitation_id"])
+    raw = created.json()["raw_token"]
+
+    user_id = uuid.uuid4()
+    _stub_idp(
+        monkeypatch,
+        userinfo_payload={
+            "sub": str(user_id),
+            "email": invitee_email,
+            "email_verified": True,
+        },
+    )
+    login = client.get(
+        "/api/auth/login",
+        params={"success_uri": f"http://localhost:5173/invite/{raw}", "invitation": raw},
+        follow_redirects=False,
+    )
+    assert login.status_code == 302
+    state = parse_qs(urlparse(login.headers["location"]).query)["state"][0]
+
+    callback = client.get(
+        "/api/auth/callback",
+        params={"code": "the-code", "state": state},
+        follow_redirects=False,
+    )
+
+    assert callback.status_code == 302
+    assert callback.headers["location"] == f"http://localhost:5173/invite/{raw}"
+    session.expire_all()
+    invitation = session.get(Invitation, invitation_id)
+    assert invitation is not None
+    assert invitation.accepted_at is None
+    assert invitation.declined_at is None
+    user = session.get(User, user_id)
+    assert user is not None
+    assert user.is_athlete is False
+    links = session.scalar(
+        select(func.count())
+        .select_from(CoachAthlete)
+        .where(CoachAthlete.coach_user_id == uuid.UUID(coach["id"]))
+    )
+    assert links == 0

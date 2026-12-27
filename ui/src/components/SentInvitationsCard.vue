@@ -5,10 +5,11 @@ defineProps<{
   invites: Array<{
     id: string;
     kind: string;
-    athlete_id: string;
+    athlete_id: string | null;
     invitee_email: string | null;
     expires_at: string;
     accepted_at: string | null;
+    declined_at: string | null;
   }>;
   loading: boolean;
   error: string | null;

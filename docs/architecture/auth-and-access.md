@@ -15,8 +15,7 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   `token_is_active` (discovery introspection), `end_idp_session`
   (server-to-server logout), `fetch_user_info`.
 - **`infrastructure/auth/oauth_state.py`:** `save_oauth_state` (state, PKCE
-  verifier, success URI, invitation hash), `pop_oauth_state`,
-  `purge_expired_oauth_states`.
+  verifier, success URI), `pop_oauth_state`, `purge_expired_oauth_states`.
 - **`infrastructure/auth/token_handlers.py`:** `resolve_request_user_id`,
   `looks_like_api_key`, `bearer_token`, `presented_credential`,
   `decode_oidc_token`, `verify_api_key`.
@@ -27,12 +26,14 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
 - **`domain/identity/api_keys.py`:** `hash_api_key_secret`, `generate_api_key`,
   `create_api_key`, `list_api_keys`, `revoke_api_key`.
 - **`domain/invitations/service.py`:** `create_invitation` (`generate_invite_token`,
-  `hash_invite_token`) and `accept_invitation`.
+  `hash_invite_token`), `accept_invitation`, `decline_invitation`,
+  `replace_invitation_link`, `list_received_invitations`, `remove_coach_link`,
+  and `peek_invitation`.
 - **`infrastructure/crypto.py`:** `encrypt` / `decrypt` (Fernet) and
   `SecretCryptoError`.
-- **`interfaces/http/routers/{auth,users,api_keys,invitations}.py`:** the
-  `/api/auth/*` login flow, `/api/users/me*`, `/api/users/me/api-keys`, and
-  `/api/invitations*`.
+- **`interfaces/http/routers/{auth,users,api_keys,invitations,athletes}.py`:**
+  the `/api/auth/*` login flow, `/api/users/me*`, `/api/users/me/api-keys`,
+  `/api/invitations*`, and `DELETE /api/athletes/{athlete_id}/coaches/{coach_user_id}`.
 
 ## How it works today
 
@@ -46,8 +47,7 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
    stores the verifier on the single-use `auth_oauth_states` row, and returns a
    redirect (or the URL as JSON). `GET /api/auth/callback` consumes that row, refuses
    a state with no verifier, replays the verifier at the token endpoint, provisions
-   the user, accepts a carried invitation if there is one, sets the cookies, and
-   redirects to a validated in-app URI
+   the user, sets the cookies, and redirects to a validated in-app URI
    ([ADR 0008](../adr/2026-12-21-keycloak-oidc-and-api-keys.md)).
 2. **The OIDC `sub` is the local `users.id`** (a UUID). `provision_user_from_oidc`
    creates the row on first login and enforces email uniqueness by raising rather
@@ -80,12 +80,32 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
    Inviting an athlete to an existing workspace needs a coach link. Importing a
    TrainingPeaks athlete links the caller only when the workspace has no owner and
    no other coach, or the caller is already linked; otherwise the import returns
-   409. There is no admin role and no cross-workspace read.
+   409. `DELETE /api/athletes/{athlete_id}/coaches/{coach_user_id}` removes only
+   the link, keeping rides and plans: the owner may remove any link on the
+   workspace, a linked coach only their own, and anyone else gets 403 (404 when the
+   workspace is missing or the caller has no access at all). There is no admin role
+   and no cross-workspace read.
 8. **Invitations** store only the SHA-256 of a 32-byte token, expire (seven days by
-   default), can be bound to an email, and are single-use. `athlete_invites_coach`
-   adds a coach link and sets `is_coach`; `coach_invites_athlete` claims the
-   workspace as owner and sets `is_athlete`, refusing when it already has an owner
-   or when the invitee owns a different workspace.
+   default), can be bound to an email, and are single-use. Access starts only on
+   acceptance; no coach link exists before it. `athlete_invites_coach` adds a coach
+   link and sets `is_coach` on acceptance. `coach_invites_athlete` has two forms: a
+   **coaching request** (`athlete_id` null) creates no workspace at creation, and on
+   acceptance links the coach to the athlete's own workspace (created if missing),
+   sets `is_athlete`, and stores that workspace id; a **claim** (`athlete_id` set)
+   needs a coach link to the existing workspace and, on acceptance, claims it as
+   owner and sets `is_athlete`, refusing when it already has an owner or when the
+   invitee owns a different workspace. Acceptance locks the invitation row and
+   refuses declined, expired, already-accepted, or self invitations. An invitation
+   can be declined (`declined_at`) by token, or in the app by id, and a declined or
+   expired one cannot be declined again. The inviter may replace the token of an
+   unaccepted, undeclined invitation (expired is allowed), which resets `expires_at`
+   and stops the old token from working. `GET /api/invitations/received` lists
+   pending invitations addressed to the caller's email only when
+   `users.email_verified` is true; in-app accept and decline by id apply the same
+   check and return 404 otherwise. Accepting or declining by copied link matches on
+   email equality even when the email is unverified, by design. Login never accepts
+   an invitation; the callback returns to `/invite/:token` where the person
+   decides.
 
 ## Invariants & protected boundaries
 

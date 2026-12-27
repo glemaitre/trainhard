@@ -2,12 +2,52 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from trainhard_hub.domain.identity.service import create_workspace
-from trainhard_hub.infrastructure.database.models import CoachAthlete, Invitation
+from trainhard_hub.infrastructure.database.models import (
+    Athlete,
+    CoachAthlete,
+    Invitation,
+    User,
+    Workout,
+)
 from trainhard_hub.infrastructure.database.session import session_scope
+
+
+def _headers(user: dict[str, str]) -> dict[str, str]:
+    return {"Authorization": f"Bearer {user['token']}"}
+
+
+def _verify_email(user_id: str, verified: bool = True) -> None:
+    with session_scope() as session:
+        user = session.get(User, uuid.UUID(user_id))
+        assert user is not None
+        user.email_verified = verified
+
+
+def _set_user_name(user_id: str, first_name: str, last_name: str) -> None:
+    with session_scope() as session:
+        user = session.get(User, uuid.UUID(user_id))
+        assert user is not None
+        user.first_name = first_name
+        user.last_name = last_name
+
+
+def _set_workspace_name(workspace_id: str, first_name: str, last_name: str) -> None:
+    with session_scope() as session:
+        workspace = session.get(Athlete, uuid.UUID(workspace_id))
+        assert workspace is not None
+        workspace.first_name = first_name
+        workspace.last_name = last_name
+
+
+def _invite(client: TestClient, inviter: dict[str, str], **payload: object) -> dict:
+    created = client.post("/api/invitations", headers=_headers(inviter), json=payload)
+    assert created.status_code == 200, created.text
+    return created.json()
 
 
 def test_create_and_accept_invitation(
@@ -83,3 +123,625 @@ def test_unlinked_coach_cannot_invite_to_workspace(
             )
             == 0
         )
+
+
+def test_coaching_request_links_only_after_acceptance(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+
+    created = _invite(
+        client,
+        coach,
+        kind="coach_invites_athlete",
+        invitee_email=athlete["email"],
+        expires_in_days=7,
+    )
+    invitation_id = uuid.UUID(created["invitation_id"])
+
+    with session_scope() as session:
+        assert session.get(CoachAthlete, (uuid.UUID(coach["id"]), workspace_id)) is None
+        invitation = session.get(Invitation, invitation_id)
+        assert invitation is not None
+        assert invitation.athlete_id is None
+
+    blocked = client.get(f"/api/athletes/{workspace_id}", headers=_headers(coach))
+    assert blocked.status_code == 403
+
+    accepted = client.post(
+        "/api/invitations/accept",
+        headers=_headers(athlete),
+        json={"raw_token": created["raw_token"]},
+    )
+    assert accepted.status_code == 200, accepted.text
+    user = accepted.json()["user"]
+    assert user["is_athlete"] is True
+    assert user["owned_athlete_id"] == athlete["owned_athlete_id"]
+
+    with session_scope() as session:
+        assert session.get(CoachAthlete, (uuid.UUID(coach["id"]), workspace_id)) is not None
+        invitation = session.get(Invitation, invitation_id)
+        assert invitation is not None
+        assert invitation.athlete_id == workspace_id
+        assert invitation.accepted_at is not None
+        assert invitation.accepted_by_user_id == uuid.UUID(athlete["id"])
+        owned = session.scalar(
+            select(func.count())
+            .select_from(Athlete)
+            .where(Athlete.owner_user_id == uuid.UUID(athlete["id"]))
+        )
+        assert owned == 1
+
+    allowed = client.get(f"/api/athletes/{workspace_id}", headers=_headers(coach))
+    assert allowed.status_code == 200, allowed.text
+
+
+def test_coaching_request_creates_workspace_for_user_without_one(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete", provision_workspace=False)
+    coach = make_user(role="coach")
+    assert athlete["owned_athlete_id"] == ""
+
+    created = _invite(
+        client,
+        coach,
+        kind="coach_invites_athlete",
+        invitee_email=athlete["email"],
+        expires_in_days=7,
+    )
+    accepted = client.post(
+        "/api/invitations/accept",
+        headers=_headers(athlete),
+        json={"raw_token": created["raw_token"]},
+    )
+    assert accepted.status_code == 200, accepted.text
+    user = accepted.json()["user"]
+    assert user["is_athlete"] is True
+    assert user["owned_athlete_id"]
+    new_workspace_id = uuid.UUID(user["owned_athlete_id"])
+
+    with session_scope() as session:
+        workspace = session.get(Athlete, new_workspace_id)
+        assert workspace is not None
+        assert workspace.owner_user_id == uuid.UUID(athlete["id"])
+        assert session.get(CoachAthlete, (uuid.UUID(coach["id"]), new_workspace_id)) is not None
+
+
+def test_athlete_invites_coach_links_only_after_acceptance(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+
+    created = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        invitee_email=coach["email"],
+        expires_in_days=7,
+    )
+    with session_scope() as session:
+        assert session.get(CoachAthlete, (uuid.UUID(coach["id"]), workspace_id)) is None
+
+    blocked = client.get(f"/api/athletes/{workspace_id}", headers=_headers(coach))
+    assert blocked.status_code == 403
+
+    accepted = client.post(
+        "/api/invitations/accept",
+        headers=_headers(coach),
+        json={"raw_token": created["raw_token"]},
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["user"]["is_coach"] is True
+    with session_scope() as session:
+        assert session.get(CoachAthlete, (uuid.UUID(coach["id"]), workspace_id)) is not None
+
+    allowed = client.get(f"/api/athletes/{workspace_id}", headers=_headers(coach))
+    assert allowed.status_code == 200, allowed.text
+
+
+def test_unverified_invitee_gets_no_in_app_invitation_but_can_accept_by_link(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    assert athlete["owned_athlete_id"]
+    created = _invite(
+        client,
+        coach,
+        kind="coach_invites_athlete",
+        invitee_email=athlete["email"],
+        expires_in_days=7,
+    )
+    invitation_id = created["invitation_id"]
+
+    received = client.get("/api/invitations/received", headers=_headers(athlete))
+    assert received.status_code == 200
+    assert received.json() == []
+    assert (
+        client.post(
+            f"/api/invitations/{invitation_id}/accept", headers=_headers(athlete)
+        ).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"/api/invitations/{invitation_id}/decline", headers=_headers(athlete)
+        ).status_code
+        == 404
+    )
+
+    accepted = client.post(
+        "/api/invitations/accept",
+        headers=_headers(athlete),
+        json={"raw_token": created["raw_token"]},
+    )
+    assert accepted.status_code == 200, accepted.text
+    with session_scope() as session:
+        assert (
+            session.get(
+                CoachAthlete,
+                (uuid.UUID(coach["id"]), uuid.UUID(athlete["owned_athlete_id"])),
+            )
+            is not None
+        )
+
+
+def test_verified_invitee_sees_and_accepts_invitation_in_app(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    invitee = make_user(role="coach")
+    _verify_email(invitee["id"])
+    _set_user_name(athlete["id"], "Jane", "Roe")
+    _set_workspace_name(athlete["owned_athlete_id"], "Jane", "Roe")
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+
+    created = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        invitee_email=invitee["email"],
+        expires_in_days=7,
+    )
+    received = client.get("/api/invitations/received", headers=_headers(invitee))
+    assert received.status_code == 200
+    items = received.json()
+    assert len(items) == 1
+    item = items[0]
+    assert item["id"] == created["invitation_id"]
+    assert item["kind"] == "athlete_invites_coach"
+    assert item["inviter_name"] == "Jane Roe"
+    assert item["inviter_email"] == athlete["email"]
+    assert item["athlete_display"] == "Jane Roe"
+    assert item["expires_at"] == created["expires_at"]
+
+    accepted = client.post(
+        f"/api/invitations/{created['invitation_id']}/accept",
+        headers=_headers(invitee),
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["user"]["is_coach"] is True
+    with session_scope() as session:
+        assert session.get(CoachAthlete, (uuid.UUID(invitee["id"]), workspace_id)) is not None
+    received_after = client.get("/api/invitations/received", headers=_headers(invitee))
+    assert received_after.json() == []
+
+
+def test_declined_invitation_cannot_be_accepted_or_declined_again(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    _verify_email(coach["id"])
+    created = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        invitee_email=coach["email"],
+        expires_in_days=7,
+    )
+    invitation_id = created["invitation_id"]
+    raw = created["raw_token"]
+
+    declined = client.post(
+        "/api/invitations/decline",
+        headers=_headers(coach),
+        json={"raw_token": raw},
+    )
+    assert declined.status_code == 204, declined.text
+    with session_scope() as session:
+        invitation = session.get(Invitation, uuid.UUID(invitation_id))
+        assert invitation is not None
+        assert invitation.declined_at is not None
+
+    sent = client.get("/api/invitations", headers=_headers(athlete))
+    assert sent.status_code == 200
+    row = next(item for item in sent.json() if item["id"] == invitation_id)
+    assert row["declined_at"] is not None
+
+    assert (
+        client.post(
+            "/api/invitations/accept", headers=_headers(coach), json={"raw_token": raw}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(f"/api/invitations/{invitation_id}/accept", headers=_headers(coach)).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/invitations/decline", headers=_headers(coach), json={"raw_token": raw}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            f"/api/invitations/{invitation_id}/decline", headers=_headers(coach)
+        ).status_code
+        == 400
+    )
+
+
+def test_expired_invitation_cannot_be_accepted_or_declined(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    _verify_email(coach["id"])
+    created = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        invitee_email=coach["email"],
+        expires_in_days=7,
+    )
+    invitation_id = created["invitation_id"]
+    raw = created["raw_token"]
+    with session_scope() as session:
+        invitation = session.get(Invitation, uuid.UUID(invitation_id))
+        assert invitation is not None
+        invitation.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+
+    received = client.get("/api/invitations/received", headers=_headers(coach))
+    assert received.json() == []
+    assert (
+        client.post(
+            "/api/invitations/accept", headers=_headers(coach), json={"raw_token": raw}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(f"/api/invitations/{invitation_id}/accept", headers=_headers(coach)).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/invitations/decline", headers=_headers(coach), json={"raw_token": raw}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            f"/api/invitations/{invitation_id}/decline", headers=_headers(coach)
+        ).status_code
+        == 400
+    )
+
+
+def test_used_invitation_cannot_be_accepted_again(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    _verify_email(coach["id"])
+    created = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        invitee_email=coach["email"],
+        expires_in_days=7,
+    )
+    invitation_id = created["invitation_id"]
+    raw = created["raw_token"]
+    used = client.post("/api/invitations/accept", headers=_headers(coach), json={"raw_token": raw})
+    assert used.status_code == 200, used.text
+
+    assert (
+        client.post(
+            "/api/invitations/accept", headers=_headers(coach), json={"raw_token": raw}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(f"/api/invitations/{invitation_id}/accept", headers=_headers(coach)).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/invitations/decline", headers=_headers(coach), json={"raw_token": raw}
+        ).status_code
+        == 400
+    )
+
+
+def test_inviter_cannot_accept_their_own_invitation(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    coach = make_user(role="coach")
+    _verify_email(coach["id"])
+    created = _invite(
+        client,
+        coach,
+        kind="coach_invites_athlete",
+        invitee_email=coach["email"],
+        expires_in_days=7,
+    )
+    raw = created["raw_token"]
+    invitation_id = created["invitation_id"]
+
+    by_token = client.post(
+        "/api/invitations/accept", headers=_headers(coach), json={"raw_token": raw}
+    )
+    assert by_token.status_code == 400
+    by_id = client.post(f"/api/invitations/{invitation_id}/accept", headers=_headers(coach))
+    assert by_id.status_code == 400
+    with session_scope() as session:
+        invitation = session.get(Invitation, uuid.UUID(invitation_id))
+        assert invitation is not None
+        assert invitation.accepted_at is None
+
+
+def test_replace_link_invalidates_old_token_and_resets_expiry(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    created = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        invitee_email=coach["email"],
+        expires_in_days=7,
+    )
+    invitation_id = created["invitation_id"]
+    old_raw = created["raw_token"]
+    old_expires_at = created["expires_at"]
+
+    replaced = client.post(
+        f"/api/invitations/{invitation_id}/link",
+        headers=_headers(athlete),
+        json={"expires_in_days": 3},
+    )
+    assert replaced.status_code == 200, replaced.text
+    body = replaced.json()
+    new_raw = body["raw_token"]
+    assert new_raw != old_raw
+    assert body["accept_url"] == f"/invite/{new_raw}"
+    assert body["expires_at"] != old_expires_at
+    assert datetime.fromisoformat(body["expires_at"]) > datetime.now(UTC)
+
+    assert client.get(f"/api/invitations/peek/{old_raw}").status_code == 404
+    old_accept = client.post(
+        "/api/invitations/accept", headers=_headers(coach), json={"raw_token": old_raw}
+    )
+    assert old_accept.status_code == 404
+    assert client.get(f"/api/invitations/peek/{new_raw}").status_code == 200
+
+    accepted = client.post(
+        "/api/invitations/accept", headers=_headers(coach), json={"raw_token": new_raw}
+    )
+    assert accepted.status_code == 200, accepted.text
+
+    for days in (0, 31):
+        invalid = client.post(
+            f"/api/invitations/{invitation_id}/link",
+            headers=_headers(athlete),
+            json={"expires_in_days": days},
+        )
+        assert invalid.status_code == 422
+
+
+def test_replace_link_rules(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    stranger = make_user(role="coach")
+
+    created = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        invitee_email=coach["email"],
+        expires_in_days=7,
+    )
+    invitation_id = created["invitation_id"]
+    not_inviter = client.post(
+        f"/api/invitations/{invitation_id}/link",
+        headers=_headers(stranger),
+        json={"expires_in_days": 7},
+    )
+    assert not_inviter.status_code == 404
+    missing = client.post(
+        f"/api/invitations/{uuid.uuid4()}/link",
+        headers=_headers(athlete),
+        json={"expires_in_days": 7},
+    )
+    assert missing.status_code == 404
+
+    accepted = client.post(
+        "/api/invitations/accept",
+        headers=_headers(coach),
+        json={"raw_token": created["raw_token"]},
+    )
+    assert accepted.status_code == 200, accepted.text
+    after_accept = client.post(
+        f"/api/invitations/{invitation_id}/link",
+        headers=_headers(athlete),
+        json={"expires_in_days": 7},
+    )
+    assert after_accept.status_code == 400
+
+    coach_two = make_user(role="coach")
+    declined_invite = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        invitee_email=coach_two["email"],
+        expires_in_days=7,
+    )
+    declined = client.post(
+        "/api/invitations/decline",
+        headers=_headers(coach_two),
+        json={"raw_token": declined_invite["raw_token"]},
+    )
+    assert declined.status_code == 204, declined.text
+    after_decline = client.post(
+        f"/api/invitations/{declined_invite['invitation_id']}/link",
+        headers=_headers(athlete),
+        json={"expires_in_days": 7},
+    )
+    assert after_decline.status_code == 400
+
+    coach_three = make_user(role="coach")
+    expired_invite = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        invitee_email=coach_three["email"],
+        expires_in_days=7,
+    )
+    with session_scope() as session:
+        invitation = session.get(Invitation, uuid.UUID(expired_invite["invitation_id"]))
+        assert invitation is not None
+        invitation.expires_at = datetime.now(UTC) - timedelta(minutes=1)
+    renewed = client.post(
+        f"/api/invitations/{expired_invite['invitation_id']}/link",
+        headers=_headers(athlete),
+        json={"expires_in_days": 7},
+    )
+    assert renewed.status_code == 200, renewed.text
+    accepted_renewed = client.post(
+        "/api/invitations/accept",
+        headers=_headers(coach_three),
+        json={"raw_token": renewed.json()["raw_token"]},
+    )
+    assert accepted_renewed.status_code == 200, accepted_renewed.text
+
+
+def test_owner_removes_coach_link_keeping_workspace_data(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    owner = make_user(role="athlete")
+    coach = make_user(role="coach")
+    workspace_id = uuid.UUID(owner["owned_athlete_id"])
+    workout_id = uuid.uuid4().int % 10**12
+    with session_scope() as session:
+        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
+        session.add(
+            Workout(
+                workout_id=workout_id,
+                athlete_id=workspace_id,
+                title="Kept workout",
+            )
+        )
+    assert client.get(f"/api/athletes/{workspace_id}", headers=_headers(coach)).status_code == 200
+
+    removed = client.delete(
+        f"/api/athletes/{workspace_id}/coaches/{coach['id']}",
+        headers=_headers(owner),
+    )
+    assert removed.status_code == 204, removed.text
+    with session_scope() as session:
+        assert session.get(CoachAthlete, (uuid.UUID(coach["id"]), workspace_id)) is None
+        assert session.get(Workout, workout_id) is not None
+
+    assert client.get(f"/api/athletes/{workspace_id}", headers=_headers(coach)).status_code == 403
+    workouts = client.get(f"/api/athletes/{workspace_id}/workouts", headers=_headers(owner))
+    assert workouts.status_code == 200
+    assert any(row["workout_id"] == workout_id for row in workouts.json())
+
+    missing = client.delete(
+        f"/api/athletes/{workspace_id}/coaches/{coach['id']}",
+        headers=_headers(owner),
+    )
+    assert missing.status_code == 404
+
+
+def test_coach_can_remove_only_their_own_link(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    owner = make_user(role="athlete")
+    coach_one = make_user(role="coach")
+    coach_two = make_user(role="coach")
+    workspace_id = uuid.UUID(owner["owned_athlete_id"])
+    with session_scope() as session:
+        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach_one["id"]), athlete_id=workspace_id))
+        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach_two["id"]), athlete_id=workspace_id))
+
+    forbidden = client.delete(
+        f"/api/athletes/{workspace_id}/coaches/{coach_two['id']}",
+        headers=_headers(coach_one),
+    )
+    assert forbidden.status_code == 403
+    with session_scope() as session:
+        assert session.get(CoachAthlete, (uuid.UUID(coach_one["id"]), workspace_id)) is not None
+        assert session.get(CoachAthlete, (uuid.UUID(coach_two["id"]), workspace_id)) is not None
+
+    own = client.delete(
+        f"/api/athletes/{workspace_id}/coaches/{coach_one['id']}",
+        headers=_headers(coach_one),
+    )
+    assert own.status_code == 204, own.text
+    with session_scope() as session:
+        assert session.get(CoachAthlete, (uuid.UUID(coach_one["id"]), workspace_id)) is None
+        assert session.get(CoachAthlete, (uuid.UUID(coach_two["id"]), workspace_id)) is not None
+
+
+def test_remove_coach_link_access_control(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    owner = make_user(role="athlete")
+    coach = make_user(role="coach")
+    stranger = make_user(role="coach")
+    workspace_id = uuid.UUID(owner["owned_athlete_id"])
+    with session_scope() as session:
+        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
+
+    stranger_attempt = client.delete(
+        f"/api/athletes/{workspace_id}/coaches/{coach['id']}",
+        headers=_headers(stranger),
+    )
+    assert stranger_attempt.status_code == 404
+
+    no_workspace = client.delete(
+        f"/api/athletes/{uuid.uuid4()}/coaches/{coach['id']}",
+        headers=_headers(owner),
+    )
+    assert no_workspace.status_code == 404
+
+    no_link = client.delete(
+        f"/api/athletes/{workspace_id}/coaches/{uuid.uuid4()}",
+        headers=_headers(owner),
+    )
+    assert no_link.status_code == 404

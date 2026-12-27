@@ -10,11 +10,13 @@ const token = computed(() => String(route.params.token ?? ""));
 
 const peek = ref<{
   kind: string;
-  inviter_display: string | null;
+  inviter_name: string | null;
+  inviter_email: string | null;
   athlete_display: string | null;
   invitee_email: string | null;
   expires_at: string;
   accepted_at: string | null;
+  declined_at: string | null;
 } | null>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -54,7 +56,7 @@ async function acceptLoggedIn() {
 
 function continueWithIdp() {
   const success = `${window.location.origin}/invite/${token.value}`;
-  startLogin(success, token.value);
+  startLogin(success);
 }
 </script>
 
@@ -70,7 +72,7 @@ function continueWithIdp() {
           <p class="text-muted">{{ kindLabel }}</p>
           <dl class="peek-dl">
             <dt>From</dt>
-            <dd>{{ peek.inviter_display ?? "Unknown" }}</dd>
+            <dd>{{ peek.inviter_name ?? peek.inviter_email ?? "Unknown" }}</dd>
             <dt>Workspace</dt>
             <dd>{{ peek.athlete_display ?? "Unnamed workspace" }}</dd>
             <dt>Expires</dt>

@@ -23,6 +23,7 @@ from trainhard_hub.domain.identity.service import (
     accessible_athlete_ids,
     require_athlete_access,
 )
+from trainhard_hub.domain.invitations.service import remove_coach_link
 from trainhard_hub.domain.planning.resolve import resolved_template_id
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
@@ -316,6 +317,25 @@ def remove_threshold_event(
         raise HTTPException(status_code=404, detail="Threshold event not found")
     delete_threshold_event(session, athlete, event)
     session.flush()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/api/athletes/{athlete_id}/coaches/{coach_user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_coach_link(
+    athlete_id: uuid.UUID,
+    coach_user_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> Response:
+    remove_coach_link(
+        session,
+        athlete_id=athlete_id,
+        coach_user_id=coach_user_id,
+        user=current_user,
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

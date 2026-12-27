@@ -103,7 +103,6 @@ class AuthOauthState(Base):
     state: Mapped[str] = mapped_column(String(128), primary_key=True)
     code_verifier: Mapped[str | None] = mapped_column(String(128))
     success_uri: Mapped[str | None] = mapped_column(Text)
-    invitation_token_hash: Mapped[str | None] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
@@ -324,7 +323,7 @@ class Invitation(Base):
     inviter_user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
-    athlete_id: Mapped[uuid.UUID] = mapped_column(
+    athlete_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("athletes.id", ondelete="CASCADE"), index=True
     )
     invitee_email: Mapped[str | None] = mapped_column(String(255))
@@ -333,6 +332,7 @@ class Invitation(Base):
     accepted_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
+    declined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     inviter: Mapped[User] = relationship(
         back_populates="sent_invitations",
