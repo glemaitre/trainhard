@@ -4,21 +4,24 @@ import { RouterLink } from "vue-router";
 import {
   api,
   type Athlete,
+  type CoachTpAthlete,
   type InvitationCreated,
   type InvitationSummary,
   type ReceivedInvitation,
 } from "../lib/api";
 import { currentUser } from "../lib/auth";
+import { invitationStatus } from "../lib/invitations";
 import { clearCrumb } from "../composables/useBreadcrumb";
+import CoachInviteCard from "../components/CoachInviteCard.vue";
 import CopyLink from "../components/CopyLink.vue";
-import InvitationForm from "../components/InvitationForm.vue";
+import WelcomeInviteAthletesStep from "../components/WelcomeInviteAthletesStep.vue";
+import { withBusyAction } from "./useCoaching";
 
 const athletes = ref<Athlete[]>([]);
 const invitations = ref<InvitationSummary[]>([]);
 const received = ref<ReceivedInvitation[]>([]);
 const loading = ref(true);
 const error = ref<string | null>(null);
-const invitesError = ref<string | null>(null);
 const inviteOpen = ref(false);
 const inviteSubmitting = ref(false);
 const inviteError = ref<string | null>(null);
@@ -27,6 +30,13 @@ const inviteRecipient = ref("");
 const actionError = ref<string | null>(null);
 const busyId = ref<string | null>(null);
 const replacedLinks = ref<Record<string, string>>({});
+const roster = ref<CoachTpAthlete[]>([]);
+const rosterLoading = ref(false);
+const rosterError = ref<string | null>(null);
+const rosterInvitingTpId = ref<number | null>(null);
+const rosterInviteError = ref<string | null>(null);
+const rosterLinks = ref<Array<InvitationCreated & { recipient?: string | null }>>([]);
+const invitedTpIds = ref<number[]>([]);
 
 const waitingInvites = computed(() =>
   invitations.value.filter(
@@ -69,12 +79,31 @@ function requestName(request: ReceivedInvitation): string {
   return request.athlete_display ?? request.inviter_name ?? request.inviter_email ?? "The athlete";
 }
 
-function inviteStatus(invite: InvitationSummary): string {
-  if (invite.declined_at) return "Declined";
-  const remaining = new Date(invite.expires_at).getTime() - Date.now();
-  if (remaining <= 0) return "Expired";
-  const days = Math.max(1, Math.ceil(remaining / 86_400_000));
-  return `Expires in ${days} ${days === 1 ? "day" : "days"}`;
+async function loadRoster() {
+  rosterLoading.value = true;
+  rosterError.value = null;
+  try {
+    const credentials = await api.getCoachTpCredentials();
+    if (!credentials.connected) {
+      roster.value = [];
+      return;
+    }
+    roster.value = await api.getCoachTpAthletes();
+  } catch (e) {
+    roster.value = [];
+    rosterError.value = (e as Error).message;
+  } finally {
+    rosterLoading.value = false;
+  }
+}
+
+async function toggleInvite() {
+  if (inviteResult.value) {
+    inviteResult.value = null;
+    inviteRecipient.value = "";
+  }
+  inviteOpen.value = !inviteOpen.value;
+  if (inviteOpen.value) await loadRoster();
 }
 
 async function submitInvitation(payload: { email: string; canManageIntegrations: boolean }) {
@@ -101,75 +130,110 @@ function doneInvitation() {
   inviteRecipient.value = "";
 }
 
-async function withBusy(id: string, action: () => Promise<void>) {
-  if (busyId.value === id) return;
-  busyId.value = id;
-  actionError.value = null;
+async function inviteRosterEntry(entry: CoachTpAthlete) {
+  if (rosterInvitingTpId.value !== null) return;
+  rosterInviteError.value = null;
+  rosterInvitingTpId.value = entry.tp_athlete_id;
   try {
-    await action();
+    const body = entry.email
+      ? { kind: "coach_invites_athlete" as const, invitee_email: entry.email }
+      : { kind: "coach_invites_athlete" as const };
+    const created = await api.createInvitation(body);
+    rosterLinks.value = [...rosterLinks.value, { ...created, recipient: entry.email ?? null }];
+    if (entry.email) invitations.value = await api.listInvitations();
+    else invitedTpIds.value = [...invitedTpIds.value, entry.tp_athlete_id];
   } catch (e) {
-    actionError.value = (e as Error).message;
+    rosterInviteError.value = (e as Error).message;
   } finally {
-    if (busyId.value === id) busyId.value = null;
+    rosterInvitingTpId.value = null;
   }
 }
 
+function doneRosterInvite() {
+  rosterLinks.value = [];
+  void api
+    .listInvitations()
+    .then((rows) => {
+      invitations.value = rows;
+    })
+    .catch(() => undefined);
+}
+
 async function newLink(invite: InvitationSummary) {
-  await withBusy(invite.id, async () => {
-    const created = await api.replaceInvitationLink(invite.id);
-    replacedLinks.value = { ...replacedLinks.value, [invite.id]: created.accept_url };
-    invitations.value = invitations.value.map((row) =>
-      row.id === invite.id ? { ...row, expires_at: created.expires_at } : row
-    );
-  });
+  await withBusyAction(
+    busyId,
+    invite.id,
+    (message) => {
+      actionError.value = message;
+    },
+    async () => {
+      const created = await api.replaceInvitationLink(invite.id);
+      replacedLinks.value = { ...replacedLinks.value, [invite.id]: created.accept_url };
+      invitations.value = invitations.value.map((row) =>
+        row.id === invite.id ? { ...row, expires_at: created.expires_at } : row
+      );
+    }
+  );
 }
 
 async function removeInvitation(invite: InvitationSummary) {
-  await withBusy(invite.id, async () => {
-    await api.deleteInvitation(invite.id);
-    invitations.value = invitations.value.filter((row) => row.id !== invite.id);
-  });
+  await withBusyAction(
+    busyId,
+    invite.id,
+    (message) => {
+      actionError.value = message;
+    },
+    async () => {
+      await api.deleteInvitation(invite.id);
+      invitations.value = invitations.value.filter((row) => row.id !== invite.id);
+    }
+  );
 }
 
 async function acceptRequest(request: ReceivedInvitation) {
-  await withBusy(request.id, async () => {
-    const resp = await api.acceptInvitationById(request.id, false);
-    currentUser.value = resp.user;
-    received.value = received.value.filter((row) => row.id !== request.id);
-    athletes.value = await api.athletes();
-  });
+  await withBusyAction(
+    busyId,
+    request.id,
+    (message) => {
+      actionError.value = message;
+    },
+    async () => {
+      const resp = await api.acceptInvitationById(request.id, false);
+      currentUser.value = resp.user;
+      received.value = received.value.filter((row) => row.id !== request.id);
+      athletes.value = await api.athletes();
+    }
+  );
 }
 
 async function declineRequest(request: ReceivedInvitation) {
-  await withBusy(request.id, async () => {
-    await api.declineInvitationById(request.id);
-    received.value = received.value.filter((row) => row.id !== request.id);
-  });
+  await withBusyAction(
+    busyId,
+    request.id,
+    (message) => {
+      actionError.value = message;
+    },
+    async () => {
+      await api.declineInvitationById(request.id);
+      received.value = received.value.filter((row) => row.id !== request.id);
+    }
+  );
 }
 </script>
 
 <template>
-  <div class="container athletes-home">
-    <header class="page-header">
-      <h1>Your athletes</h1>
-    </header>
-
+  <div class="athletes-home">
     <p v-if="loading" class="text-muted">Loading…</p>
     <p v-else-if="error" class="error">{{ error }}</p>
 
     <template v-else>
       <section class="athletes-section">
-        <div class="section-header">
-          <h2>Your athletes</h2>
-          <button
-            type="button"
-            class="btn-brand"
-            :aria-expanded="inviteOpen"
-            @click="inviteOpen = !inviteOpen"
-          >
+        <header class="page-header">
+          <h1>Your athletes</h1>
+          <button type="button" class="btn-brand" :aria-expanded="inviteOpen" @click="toggleInvite">
             Invite athlete
           </button>
-        </div>
+        </header>
 
         <p v-if="athletes.length === 0" class="text-muted">No athletes yet.</p>
         <ul v-else class="athlete-list">
@@ -190,11 +254,23 @@ async function declineRequest(request: ReceivedInvitation) {
         </ul>
 
         <div v-if="inviteOpen && !inviteResult" class="invite-panel">
-          <InvitationForm
-            kind="coach_invites_athlete"
+          <WelcomeInviteAthletesStep
+            :roster="roster"
+            :roster-loading="rosterLoading"
+            :roster-error="rosterError"
+            :sent-invites="invitations"
+            :invited-tp-ids="invitedTpIds"
+            :inviting-tp-id="rosterInvitingTpId"
+            :links="rosterLinks"
+            :result="null"
             :submitting="inviteSubmitting"
             :error="inviteError"
+            :roster-invite-error="rosterInviteError"
+            :show-skip="false"
             @submit="submitInvitation"
+            @invite="inviteRosterEntry"
+            @done="doneRosterInvite"
+            @skip="inviteOpen = false"
           />
         </div>
 
@@ -213,13 +289,12 @@ async function declineRequest(request: ReceivedInvitation) {
 
       <section class="athletes-section">
         <h2>Waiting for an answer</h2>
-        <p v-if="invitesError" class="error">{{ invitesError }}</p>
-        <p v-else-if="waitingInvites.length === 0" class="text-muted">No pending invitations.</p>
+        <p v-if="waitingInvites.length === 0" class="text-muted">No pending invitations.</p>
         <ul v-else class="waiting-list">
           <li v-for="invite in waitingInvites" :key="invite.id" class="waiting-row">
             <div class="waiting-main">
               <span class="name">{{ invite.invitee_email ?? "Open invitation" }}</span>
-              <span class="sub text-muted">{{ inviteStatus(invite) }}</span>
+              <span class="sub text-muted">{{ invitationStatus(invite) }}</span>
             </div>
             <div v-if="!invite.declined_at" class="row-actions">
               <button
@@ -258,34 +333,30 @@ async function declineRequest(request: ReceivedInvitation) {
         <h2>Requests</h2>
         <ul class="request-list">
           <li v-for="request in coachRequests" :key="request.id" class="request-card">
-            <h3>{{ requestName(request) }} wants you as a coach</h3>
-            <p class="request-email" v-if="request.inviter_email && request.inviter_name">
-              {{ request.inviter_email }}
-            </p>
-            <p>You will be able to:</p>
-            <ul class="abilities">
-              <li>See rides, fitness, and recovery</li>
-              <li>Plan workouts and edit thresholds</li>
-              <li v-if="request.can_manage_integrations">Manage integrations</li>
-            </ul>
-            <div class="row-actions">
-              <button
-                type="button"
-                class="btn-ghost btn-lg"
-                :disabled="busyId === request.id"
-                @click="declineRequest(request)"
-              >
-                Decline
-              </button>
-              <button
-                type="button"
-                class="btn-brand"
-                :disabled="busyId === request.id"
-                @click="acceptRequest(request)"
-              >
-                Accept
-              </button>
-            </div>
+            <CoachInviteCard
+              :athlete-name="requestName(request)"
+              :can-manage-integrations="request.can_manage_integrations"
+              heading-tag="h3"
+            >
+              <div class="row-actions">
+                <button
+                  type="button"
+                  class="btn-ghost btn-lg"
+                  :disabled="busyId === request.id"
+                  @click="declineRequest(request)"
+                >
+                  Decline
+                </button>
+                <button
+                  type="button"
+                  class="btn-brand"
+                  :disabled="busyId === request.id"
+                  @click="acceptRequest(request)"
+                >
+                  Accept
+                </button>
+              </div>
+            </CoachInviteCard>
           </li>
         </ul>
       </section>
@@ -297,36 +368,38 @@ async function declineRequest(request: ReceivedInvitation) {
 .athletes-home {
   display: flex;
   flex-direction: column;
+  padding: 0 var(--numbers-16) var(--numbers-32);
+  margin: 0 auto;
   gap: var(--numbers-24);
+
+  h2 {
+    margin: 0;
+    font-size: var(--text-size-section-title);
+  }
+
+  h3 {
+    margin: 0;
+    font-size: var(--text-size-workout-title);
+  }
 }
 
-.page-header h1 {
-  margin: 0;
-  font-size: var(--text-size-page-title);
-  letter-spacing: var(--tracking-tight);
+.page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--numbers-12);
+
+  h1 {
+    margin: 0;
+    font-size: var(--text-size-page-title);
+    letter-spacing: var(--tracking-tight);
+  }
 }
 
 .athletes-section {
   display: flex;
   flex-direction: column;
   gap: var(--numbers-12);
-}
-
-.section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--numbers-12);
-}
-
-h2 {
-  margin: 0;
-  font-size: var(--text-size-section-title);
-}
-
-h3 {
-  margin: 0;
-  font-size: var(--text-size-workout-title);
 }
 
 .athlete-list,
@@ -434,32 +507,10 @@ h3 {
 }
 
 .request-card {
-  display: flex;
-  flex-direction: column;
   padding: var(--numbers-16);
   border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
-  gap: var(--numbers-8);
-}
-
-.request-card p {
-  margin: 0;
-  color: var(--content-secondary);
-}
-
-.request-email {
-  color: var(--content-tertiary);
-  font-size: var(--text-size-supporting);
-}
-
-.abilities {
-  display: flex;
-  flex-direction: column;
-  padding-left: var(--numbers-20);
-  margin: 0;
-  color: var(--content-secondary);
-  gap: var(--numbers-2);
 }
 
 .error {

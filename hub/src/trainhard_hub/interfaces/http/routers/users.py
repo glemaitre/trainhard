@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -170,7 +171,6 @@ def _tp_athlete_out(
 async def _fetch_tp_athletes(
     cookie: str,
     *,
-    session: Session | None = None,
     user: User | None = None,
 ) -> list[dict[str, Any]]:
     try:
@@ -178,7 +178,7 @@ async def _fetch_tp_athletes(
             return await fetch_tp_roster(client)
     except TPAuthError as exc:
         if user is not None:
-            mark_tp_cookie_rejected_by_id(user.id)
+            await asyncio.to_thread(mark_tp_cookie_rejected_by_id, user.id)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(
@@ -309,7 +309,7 @@ async def list_tp_athletes(
 ) -> list[TpAthleteOut]:
     cookie = _load_tp_cookie(session, current_user)
     db_user = session.get(User, current_user.id)
-    coached = await _fetch_tp_athletes(cookie, session=session, user=db_user)
+    coached = await _fetch_tp_athletes(cookie, user=db_user)
     if db_user is not None:
         mark_tp_cookie_used(session, db_user)
     return [

@@ -136,4 +136,45 @@ describe("CoachProfileView", () => {
     });
     expect(wrapper.text()).toContain("Invited");
   });
+
+  it("shows E1 with Reconnect when the coach's own cookie was rejected", async () => {
+    currentUser.value = coach;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(coach),
+      } as Response)
+    );
+    vi.spyOn(api, "getCoachTpCredentials").mockResolvedValue({
+      connected: true,
+      set_at: null,
+      last_used_at: null,
+      tp_user_id: null,
+      tp_user_email: null,
+      needs_reconnect: true,
+    });
+    vi.spyOn(api, "getCoachTpAthletes").mockResolvedValue([]);
+    vi.spyOn(api, "listInvitations").mockResolvedValue([]);
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: "/coach/profile", name: "coach-profile", component: CoachProfileView },
+        { path: "/athletes/:athleteId", name: "athlete", component: { template: "<div />" } },
+      ],
+    });
+    await router.push("/coach/profile");
+    await router.isReady();
+    const wrapper = mount(CoachProfileView, { global: { plugins: [router] } });
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("TrainingPeaks needs a new cookie");
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Reconnect")!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Production_tpAuth cookie");
+  });
 });

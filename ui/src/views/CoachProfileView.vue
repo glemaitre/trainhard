@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { RouterLink } from "vue-router";
 import {
   api,
   type CoachTpAthlete,
@@ -9,20 +8,24 @@ import {
   type InvitationSummary,
 } from "../lib/api";
 import { currentUser, loadCurrentUser } from "../lib/auth";
-import { tpAthleteName as formatTpAthleteName } from "../lib/format";
-import CopyLink from "../components/CopyLink.vue";
 import SentInvitationsCard from "../components/SentInvitationsCard.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
 import TpCookieHelp from "../components/TpCookieHelp.vue";
+import TpReconnectCard from "../components/TpReconnectCard.vue";
+import WelcomeInviteAthletesStep from "../components/WelcomeInviteAthletesStep.vue";
 const loading = ref(true);
 const error = ref<string | null>(null);
 const tpCreds = ref<CoachTpCredentials | null>(null);
 const tpAthletes = ref<CoachTpAthlete[]>([]);
 const tpAthletesLoading = ref(false);
 const tpAthletesError = ref<string | null>(null);
-const invitingTpId = ref<number | null>(null);
+const rosterInvitingTpId = ref<number | null>(null);
 const rosterInviteError = ref<string | null>(null);
 const rosterLinks = ref<Array<InvitationCreated & { recipient: string | null }>>([]);
+const rosterFormResult = ref<InvitationCreated | null>(null);
+const rosterSubmitting = ref(false);
+const rosterError = ref<string | null>(null);
+const invitedTpIds = ref<number[]>([]);
 const invites = ref<InvitationSummary[]>([]);
 const invitesLoading = ref(false);
 const invitesError = ref<string | null>(null);
@@ -64,15 +67,6 @@ function formatTimestamp(iso: string | null | undefined): string {
     hour: "numeric",
     minute: "2-digit",
   });
-}
-
-function tpAthleteStatus(a: CoachTpAthlete): {
-  label: string;
-  class: "connected" | "disconnected";
-} {
-  if (a.coached_by_me) return { label: "Linked", class: "connected" };
-  if (a.workspace_id) return { label: "Managed by another coach", class: "disconnected" };
-  return { label: "Not invited", class: "disconnected" };
 }
 
 async function loadInvites() {
@@ -161,44 +155,48 @@ async function disconnectTp() {
   }
 }
 
-const invitedEmails = computed(() => {
-  const now = Date.now();
-  return new Set(
-    invites.value
-      .filter(
-        (invite) =>
-          invite.kind === "coach_invites_athlete" &&
-          !invite.athlete_id &&
-          !invite.accepted_at &&
-          !invite.declined_at &&
-          new Date(invite.expires_at).getTime() > now &&
-          invite.invitee_email
-      )
-      .map((invite) => invite.invitee_email!.toLowerCase())
-  );
-});
-
-function isInvited(entry: CoachTpAthlete): boolean {
-  return entry.email ? invitedEmails.value.has(entry.email.toLowerCase()) : false;
+async function submitRosterInvitation(payload: { email: string; canManageIntegrations: boolean }) {
+  rosterSubmitting.value = true;
+  rosterError.value = null;
+  try {
+    rosterFormResult.value = await api.createInvitation({
+      kind: "coach_invites_athlete",
+      invitee_email: payload.email,
+    });
+    await loadInvites();
+  } catch (e) {
+    rosterError.value = (e as Error).message;
+  } finally {
+    rosterSubmitting.value = false;
+  }
 }
 
 async function inviteRosterEntry(entry: CoachTpAthlete) {
-  if (invitingTpId.value !== null) return;
+  if (rosterInvitingTpId.value !== null) return;
   rosterInviteError.value = null;
-  invitingTpId.value = entry.tp_athlete_id;
+  rosterInvitingTpId.value = entry.tp_athlete_id;
   try {
     const body = entry.email
       ? { kind: "coach_invites_athlete" as const, invitee_email: entry.email }
       : { kind: "coach_invites_athlete" as const };
     const created = await api.createInvitation(body);
     rosterLinks.value = [...rosterLinks.value, { ...created, recipient: entry.email ?? null }];
-    await loadInvites();
+    if (entry.email) await loadInvites();
+    else invitedTpIds.value = [...invitedTpIds.value, entry.tp_athlete_id];
   } catch (e) {
     rosterInviteError.value = (e as Error).message;
   } finally {
-    invitingTpId.value = null;
+    rosterInvitingTpId.value = null;
   }
 }
+
+function doneRosterInvite() {
+  rosterLinks.value = [];
+  rosterFormResult.value = null;
+  void loadInvites();
+}
+
+onMounted(load);
 
 watch(tpConnected, (connected) => {
   if (connected) {
@@ -207,8 +205,6 @@ watch(tpConnected, (connected) => {
     tpAthletes.value = [];
   }
 });
-
-onMounted(load);
 </script>
 
 <template>
@@ -247,7 +243,43 @@ onMounted(load);
             </span>
           </div>
 
-          <template v-if="tpConnected && tpCreds">
+          <TpReconnectCard
+            v-if="tpCreds?.needs_reconnect"
+            :is-caller="true"
+            @reconnect="tpConnectOpen = true"
+          />
+
+          <form v-if="tpConnectOpen" class="connect-form" @submit.prevent="connectTp">
+            <label>
+              Production_tpAuth cookie
+              <textarea
+                v-model="tpCookieDraft"
+                rows="4"
+                required
+                placeholder="Paste cookie value…"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </label>
+            <div class="card-actions">
+              <button type="submit" class="action-btn primary" :disabled="tpConnectSaving">
+                {{ tpConnectSaving ? "Connecting…" : "Connect" }}
+              </button>
+              <button
+                type="button"
+                class="action-btn"
+                :disabled="tpConnectSaving"
+                @click="
+                  tpConnectOpen = false;
+                  tpCookieDraft = '';
+                "
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+
+          <template v-else-if="tpConnected && tpCreds">
             <dl class="info-grid compact">
               <div v-if="tpCreds.tp_user_email" class="row">
                 <dt>TP account</dt>
@@ -284,43 +316,9 @@ onMounted(load);
             </p>
             <TpCookieHelp />
 
-            <button
-              v-if="!tpConnectOpen"
-              type="button"
-              class="action-btn primary"
-              @click="tpConnectOpen = true"
-            >
+            <button type="button" class="action-btn primary" @click="tpConnectOpen = true">
               Connect to TrainingPeaks
             </button>
-            <form v-else class="connect-form" @submit.prevent="connectTp">
-              <label>
-                Production_tpAuth cookie
-                <textarea
-                  v-model="tpCookieDraft"
-                  rows="4"
-                  required
-                  placeholder="Paste cookie value…"
-                  autocomplete="off"
-                  spellcheck="false"
-                />
-              </label>
-              <div class="card-actions">
-                <button type="submit" class="action-btn primary" :disabled="tpConnectSaving">
-                  {{ tpConnectSaving ? "Connecting…" : "Connect" }}
-                </button>
-                <button
-                  type="button"
-                  class="action-btn"
-                  :disabled="tpConnectSaving"
-                  @click="
-                    tpConnectOpen = false;
-                    tpCookieDraft = '';
-                  "
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
           </template>
         </div>
         <p v-if="integrationError" class="action-error">{{ integrationError }}</p>
@@ -337,50 +335,24 @@ onMounted(load);
             {{ tpAthletesLoading ? "Refreshing…" : "Refresh" }}
           </button>
         </template>
-        <p v-if="tpAthletesLoading && tpAthletes.length === 0" class="empty">
-          Loading athletes from TrainingPeaks…
-        </p>
-        <p v-else-if="tpAthletesError" class="action-error">{{ tpAthletesError }}</p>
-        <p v-else-if="tpAthletes.length === 0" class="empty">
-          No coached athletes returned from TrainingPeaks.
-        </p>
-        <ul v-else class="tp-athlete-list">
-          <li v-for="a in tpAthletes" :key="a.tp_athlete_id" class="tp-athlete-row">
-            <div class="tp-athlete-main">
-              <span class="tp-athlete-name">{{ formatTpAthleteName(a) }}</span>
-              <span v-if="a.email" class="tp-athlete-email">{{ a.email }}</span>
-              <span class="status-badge" :class="tpAthleteStatus(a).class">
-                {{ tpAthleteStatus(a).label }}
-              </span>
-            </div>
-            <div class="tp-athlete-actions">
-              <RouterLink
-                v-if="a.coached_by_me && a.workspace_id"
-                :to="{ name: 'athlete', params: { athleteId: a.workspace_id } }"
-                class="action-btn primary"
-              >
-                Open
-              </RouterLink>
-              <span v-else-if="isInvited(a)" class="invited-badge">Invited</span>
-              <button
-                v-else
-                type="button"
-                class="action-btn primary"
-                :disabled="invitingTpId === a.tp_athlete_id"
-                @click="inviteRosterEntry(a)"
-              >
-                {{ invitingTpId === a.tp_athlete_id ? "Inviting…" : "Invite" }}
-              </button>
-            </div>
-          </li>
-        </ul>
-        <p v-if="rosterInviteError" class="action-error">{{ rosterInviteError }}</p>
-        <div v-if="rosterLinks.length" class="roster-links">
-          <div v-for="link in rosterLinks" :key="link.invitation_id" class="link-row">
-            <span v-if="link.recipient" class="link-recipient">{{ link.recipient }}</span>
-            <CopyLink :url="link.accept_url" />
-          </div>
-        </div>
+        <WelcomeInviteAthletesStep
+          :roster="tpAthletes"
+          :roster-loading="tpAthletesLoading"
+          :roster-error="tpAthletesError"
+          :sent-invites="invites"
+          :invited-tp-ids="invitedTpIds"
+          :inviting-tp-id="rosterInvitingTpId"
+          :links="rosterLinks"
+          :result="rosterFormResult"
+          :submitting="rosterSubmitting"
+          :error="rosterError"
+          :roster-invite-error="rosterInviteError"
+          :show-skip="false"
+          @submit="submitRosterInvitation"
+          @invite="inviteRosterEntry"
+          @done="doneRosterInvite"
+          @skip="doneRosterInvite"
+        />
       </ExpandableCard>
 
       <SentInvitationsCard :invites="invites" :loading="invitesLoading" :error="invitesError" />
@@ -587,81 +559,5 @@ onMounted(load);
   font-family: var(--font-family-mono);
   font-size: var(--text-size-caption);
   resize: vertical;
-}
-
-.tp-athlete-list {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  margin: 0;
-  gap: var(--numbers-10);
-  list-style: none;
-}
-
-.tp-athlete-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--numbers-10) 0;
-  border-bottom: var(--stroke-width-md) solid var(--border-muted);
-  gap: var(--numbers-12);
-}
-
-.tp-athlete-row:last-child {
-  border-bottom: none;
-}
-
-.tp-athlete-main {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--numbers-4);
-}
-
-.tp-athlete-name {
-  font-size: var(--text-size-chart-title);
-  font-weight: var(--font-weight-semibold);
-}
-
-.tp-athlete-email {
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
-}
-
-.tp-athlete-actions {
-  display: flex;
-  flex-shrink: 0;
-}
-
-.invited-badge {
-  padding: var(--numbers-1) var(--numbers-8);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: 999px;
-  background: var(--background-tertiary);
-  color: var(--content-tertiary);
-  font-size: var(--text-size-overline);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: var(--tracking-overline);
-  text-transform: uppercase;
-}
-
-.roster-links {
-  display: flex;
-  flex-direction: column;
-  margin-top: var(--numbers-10);
-  gap: var(--numbers-8);
-}
-
-.link-row {
-  display: flex;
-  flex-direction: column;
-  gap: var(--numbers-4);
-}
-
-.link-recipient {
-  color: var(--content-secondary);
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-semibold);
 }
 </style>

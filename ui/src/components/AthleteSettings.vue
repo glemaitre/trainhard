@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import type { AthleteDetail, AthleteEditPayload, CoachTpAthlete } from "../lib/api";
 import ExpandableCard from "./ExpandableCard.vue";
 import NumericInput from "./NumericInput.vue";
+import TpReconnectCard from "./TpReconnectCard.vue";
 import TpRosterPicker from "./TpRosterPicker.vue";
 import WelcomeTpConnectStep from "./WelcomeTpConnectStep.vue";
 
@@ -29,29 +30,60 @@ const emit = defineEmits<{
   updated: [];
 }>();
 
+const personalEditing = ref(false);
+const personalSaving = ref(false);
+const personalError = ref<string | null>(null);
+const draftFirstName = ref("");
+const draftLastName = ref("");
+const draftEmail = ref("");
+const draftAge = ref<number | null>(null);
+const draftGender = ref("");
+const draftTimeZone = ref("");
+const draftUnits = ref("");
+const tpConnectStage = ref<"cookie" | "roster" | null>(null);
+const tpConnectId = ref<number | null>(null);
+const tpRoster = ref<CoachTpAthlete[]>([]);
+const tpRosterLoading = ref(false);
+const tpRosterError = ref<string | null>(null);
+const tpCookieSaving = ref(false);
+const tpCookieError = ref<string | null>(null);
+const tpConnectSaving = ref(false);
+const tpDisconnectSaving = ref(false);
+const polarConnectSaving = ref(false);
+const polarDisconnectSaving = ref(false);
+const syncActivitiesLoading = ref(false);
+const integrationError = ref<string | null>(null);
+const tpReconnectStage = ref(false);
+const askingPermission = ref(false);
+
 const settings = computed(() => props.athlete.settings ?? null);
 const tpConnected = computed(() => props.athlete.tp_athlete_id != null);
 const polarConnected = computed(() => props.athlete.polar_user_id != null);
 const polarAvailable = computed(() => props.athlete.polar_configured);
 const viewOnly = computed(() => props.athlete.can_manage_integrations === false);
 const tpNeedsReconnect = computed(() => props.athlete.tp_connected_by?.needs_reconnect === true);
-const tpConnectorName = computed(
-  () => props.athlete.tp_connected_by?.display_name ?? "The coach who connected it"
-);
 const ownerLabel = computed(() => {
   const a = props.athlete;
   return a.first_name || fullName(a);
 });
-const askedLabel = computed(() => {
+const askedToday = computed(() => {
   const iso = props.athlete.integrations_requested_at;
-  if (!iso) return "Ask for permission";
+  if (!iso) return false;
   const asked = new Date(iso);
-  if (Number.isNaN(asked.getTime())) return "Ask for permission";
-  const today = new Date();
-  if (asked.toDateString() === today.toDateString()) return "Asked today";
+  if (Number.isNaN(asked.getTime())) return false;
+  return asked.toDateString() === new Date().toDateString();
+});
+const askedOnLabel = computed(() => {
+  const iso = props.athlete.integrations_requested_at;
+  if (!iso) return "";
+  const asked = new Date(iso);
+  if (Number.isNaN(asked.getTime())) return "";
   return `Asked on ${asked.toLocaleDateString(undefined, { day: "numeric", month: "long" })}`;
 });
-const askingPermission = ref(false);
+const askButtonLabel = computed(() => {
+  if (!props.athlete.integrations_requested_at) return "Ask for permission";
+  return askedToday.value ? "Asked today" : "Ask again";
+});
 
 function fullName(a: AthleteDetail): string {
   const parts = [a.first_name, a.last_name].filter(Boolean);
@@ -70,17 +102,6 @@ function formatTimestamp(iso: string | null | undefined): string {
     minute: "2-digit",
   });
 }
-
-const personalEditing = ref(false);
-const personalSaving = ref(false);
-const personalError = ref<string | null>(null);
-const draftFirstName = ref("");
-const draftLastName = ref("");
-const draftEmail = ref("");
-const draftAge = ref<number | null>(null);
-const draftGender = ref("");
-const draftTimeZone = ref("");
-const draftUnits = ref("");
 
 function startPersonalEdit() {
   personalError.value = null;
@@ -128,34 +149,6 @@ async function savePersonal() {
   }
 }
 
-const tpConnectStage = ref<"cookie" | "roster" | null>(null);
-const tpConnectId = ref<number | null>(null);
-const tpRoster = ref<CoachTpAthlete[]>([]);
-const tpRosterLoading = ref(false);
-const tpRosterError = ref<string | null>(null);
-const tpCookieSaving = ref(false);
-const tpCookieError = ref<string | null>(null);
-const tpConnectSaving = ref(false);
-const tpDisconnectSaving = ref(false);
-const polarConnectSaving = ref(false);
-const polarDisconnectSaving = ref(false);
-const syncActivitiesLoading = ref(false);
-const integrationError = ref<string | null>(null);
-const tpReconnectStage = ref(false);
-
-watch(
-  () => props.athlete.athlete_id,
-  () => {
-    tpConnectStage.value = null;
-    tpConnectId.value = null;
-    tpRoster.value = [];
-    tpRosterError.value = null;
-    tpCookieError.value = null;
-    integrationError.value = null;
-  },
-  { immediate: true }
-);
-
 async function loadTpRoster() {
   if (!props.listTpAthletesFn) return;
   tpRoster.value = [];
@@ -191,6 +184,7 @@ async function saveTpCookie(cookie: string) {
     await props.saveTpCookieFn(cookie);
     if (tpReconnectStage.value) {
       tpReconnectStage.value = false;
+      tpConnectStage.value = null;
       emit("updated");
       return;
     }
@@ -278,11 +272,11 @@ async function syncActivities() {
   syncActivitiesLoading.value = true;
   try {
     await props.syncActivitiesFn();
-    emit("updated");
   } catch (e) {
     integrationError.value = (e as Error).message;
   } finally {
     syncActivitiesLoading.value = false;
+    emit("updated");
   }
 }
 
@@ -304,6 +298,19 @@ function openTpReconnect() {
   tpConnectStage.value = "cookie";
   tpCookieError.value = null;
 }
+
+watch(
+  () => props.athlete.athlete_id,
+  () => {
+    tpConnectStage.value = null;
+    tpConnectId.value = null;
+    tpRoster.value = [];
+    tpRosterError.value = null;
+    tpCookieError.value = null;
+    integrationError.value = null;
+  },
+  { immediate: true }
+);
 
 watch(
   () => props.reconnectRequest,
@@ -435,33 +442,21 @@ watch(
               <dt>Activities synced</dt>
               <dd>{{ formatTimestamp(athlete.last_workout_synced_at) }}</dd>
             </div>
-            <div v-if="athlete.tp_connected_by" class="row">
-              <dt>Connector</dt>
-              <dd>
-                {{
-                  athlete.tp_connected_by.is_caller
-                    ? "Connected by you"
-                    : `Connected by ${athlete.tp_connected_by.display_name ?? "someone else"}`
-                }}
-              </dd>
-            </div>
           </dl>
+          <p v-if="athlete.tp_connected_by" class="connector-line">
+            {{
+              athlete.tp_connected_by.is_caller
+                ? "Connected by you"
+                : `Connected by ${athlete.tp_connected_by.display_name ?? "someone else"}`
+            }}
+          </p>
 
-          <div v-if="tpNeedsReconnect" class="reconnect-notice">
-            <template v-if="athlete.tp_connected_by?.is_caller">
-              <p class="notice-title">TrainingPeaks needs a new cookie</p>
-              <p class="notice-copy">The last sync stopped. Your rides are safe.</p>
-              <button
-                v-if="!tpConnectStage"
-                type="button"
-                class="action-btn primary"
-                @click="openTpReconnect"
-              >
-                Reconnect
-              </button>
-            </template>
-            <p v-else class="notice-copy">{{ tpConnectorName }} must reconnect TrainingPeaks.</p>
-          </div>
+          <TpReconnectCard
+            v-if="tpNeedsReconnect && tpConnectStage !== 'cookie'"
+            :is-caller="athlete.tp_connected_by?.is_caller ?? false"
+            :connector-name="athlete.tp_connected_by?.display_name"
+            @reconnect="openTpReconnect"
+          />
           <WelcomeTpConnectStep
             v-if="tpConnectStage === 'cookie'"
             :heading-level="2"
@@ -501,7 +496,9 @@ watch(
         </template>
 
         <template v-else>
-          <p class="empty">Link this workspace to a TrainingPeaks athlete to sync rides.</p>
+          <p v-if="!viewOnly" class="empty">
+            Link this workspace to a TrainingPeaks athlete to sync rides.
+          </p>
           <button
             v-if="!tpConnectStage && !viewOnly"
             type="button"
@@ -555,7 +552,7 @@ watch(
           <span class="status-badge" :class="polarConnected ? 'connected' : 'disconnected'">
             {{ polarConnected ? "Connected" : "Not connected" }}
           </span>
-          <span v-if="viewOnly" class="status-badge view-only">View only</span>
+          <span v-if="viewOnly && polarAvailable" class="status-badge view-only">View only</span>
         </div>
 
         <template v-if="polarConnected">
@@ -607,14 +604,19 @@ watch(
       </div>
       <div v-if="viewOnly" class="permission-request">
         <p class="empty">Only {{ ownerLabel }} can change these connections.</p>
-        <button
-          type="button"
-          class="action-btn primary"
-          :disabled="askingPermission || athlete.integrations_requested_at != null"
-          @click="askPermission"
-        >
-          {{ askedLabel }}
-        </button>
+        <div class="ask-action">
+          <p v-if="athlete.integrations_requested_at && !askedToday" class="ask-note">
+            {{ askedOnLabel }}
+          </p>
+          <button
+            type="button"
+            class="action-btn primary"
+            :disabled="askingPermission || askedToday"
+            @click="askPermission"
+          >
+            {{ askButtonLabel }}
+          </button>
+        </div>
       </div>
       <p v-if="integrationError" class="action-error">{{ integrationError }}</p>
     </ExpandableCard>
@@ -823,29 +825,6 @@ watch(
   color: var(--content-tertiary);
 }
 
-.reconnect-notice {
-  display: flex;
-  flex-direction: column;
-  padding: var(--numbers-12);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  background: var(--background-tertiary);
-  gap: var(--numbers-6);
-}
-
-.notice-title {
-  margin: 0;
-  color: var(--content-primary);
-  font-size: var(--text-size-control);
-  font-weight: var(--font-weight-semibold);
-}
-
-.notice-copy {
-  margin: 0;
-  color: var(--content-secondary);
-  font-size: var(--text-size-supporting);
-}
-
 .permission-request {
   display: flex;
   flex-wrap: wrap;
@@ -854,5 +833,23 @@ watch(
   padding-top: var(--numbers-16);
   border-top: var(--stroke-width-md) solid var(--border-muted);
   gap: var(--numbers-10);
+}
+
+.ask-action {
+  display: flex;
+  align-items: center;
+  gap: var(--numbers-10);
+}
+
+.ask-note {
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-supporting);
+}
+
+.connector-line {
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-supporting);
 }
 </style>

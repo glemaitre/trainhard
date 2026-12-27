@@ -2,8 +2,10 @@
 import { ref } from "vue";
 import type { CoachLink, InvitationSummary, ReceivedInvitation } from "../../lib/api";
 import AthleteRequests from "../../components/AthleteRequests.vue";
+import CoachInviteCard from "../../components/CoachInviteCard.vue";
 import CoachesCard from "../../components/CoachesCard.vue";
 import ToggleField from "../../components/ToggleField.vue";
+import TpReconnectCard from "../../components/TpReconnectCard.vue";
 
 const toggleDemo = ref(false);
 
@@ -75,6 +77,12 @@ const permissionRequests: CoachLink[] = [
 
     <h2>Athlete requests</h2>
     <AthleteRequests :requests="requests" :permission-requests="permissionRequests" />
+
+    <h2>Coach invite card (S2)</h2>
+    <CoachInviteCard athlete-name="Léa Martin" :can-manage-integrations="true" />
+
+    <h2>TrainingPeaks reconnect (E1)</h2>
+    <TpReconnectCard :is-caller="true" />
 
     <h2>Toggle field</h2>
     <ToggleField

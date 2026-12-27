@@ -884,7 +884,7 @@ export interface ApiKeyCreated extends ApiKeySummary {
   api_key: string;
 }
 
-export type SyncStats = Record<string, number>;
+export type SyncStats = Record<string, number | string>;
 
 export type SyncProgressKind = "start" | "listed" | "item" | "done" | "error";
 

@@ -18,7 +18,7 @@ break without warning, and are kept behind one client class each.
   `list_activities`.
 - **`domain/ingest/sync.py`:** `sync_athlete_window`, the `SyncProgress` event
   shape and `OnProgress` callback, the workspace advisory lock, serial workout
-  pipeline, `upsert_athlete`, `_ensure_workout_stub`, `store_activity_file` (one
+  pipeline, `_ensure_workout_stub`, `store_activity_file` (one
   file → `WorkoutFile` row, stored bytes, optional parsed ride with laps/curves/
   track/intervals and workout metrics), `store_parsed_ride`, `backfill_tracks`,
   `backfill_power_curves`, `backfill_power_curves_after_work`, and
@@ -65,10 +65,11 @@ break without warning, and are kept behind one client class each.
    when Polar is linked too, Polar still syncs and the response reports who must
    reconnect. Connect sets the connector; removing that coach clears it. Disconnect
    clears `tp_athlete_id` and the connector and deletes no data. When TrainingPeaks
-   rejects the connector's cookie with `TPAuthError` during a sync, a roster listing,
-   or a connect, the hub records `users.tp_cookie_rejected_at`. Storing a new cookie
-   clears it. `GET /api/users/me/tp-credentials` and the athlete detail's
-   `tp_connected_by` expose it as `needs_reconnect`.
+   rejects a stored cookie with `TPAuthError`, the hub records
+   `users.tp_cookie_rejected_at`: a sync flags the connector's cookie, while a roster
+   listing or connect flags the caller's stored cookie. Storing a new cookie clears
+   it. `GET /api/users/me/tp-credentials` and the athlete detail's `tp_connected_by`
+   expose it as `needs_reconnect`.
 2. **Throttle and download retries.** Serial requests stay at least
    `MIN_REQUEST_INTERVAL` (150 ms) apart. A download gets at most four attempts;
    `429`, `5xx`, and transport failures are retried with exponential backoff.

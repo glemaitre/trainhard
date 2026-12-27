@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from "vue";
 import type { CoachLink, InvitationCreated, InvitationSummary } from "../lib/api";
+import { invitationStatus } from "../lib/invitations";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import CopyLink from "./CopyLink.vue";
 import ExpandableCard from "./ExpandableCard.vue";
@@ -77,14 +78,6 @@ function formatSince(iso: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "Since —";
   return `Since ${date.toLocaleDateString(undefined, { day: "numeric", month: "long" })}`;
-}
-
-function inviteStatus(invite: InvitationSummary): string {
-  if (invite.declined_at) return "Declined";
-  const remaining = new Date(invite.expires_at).getTime() - Date.now();
-  if (remaining <= 0) return "Invited, expired";
-  const days = Math.max(1, Math.ceil(remaining / 86_400_000));
-  return `Invited, expires in ${days} ${days === 1 ? "day" : "days"}`;
 }
 
 function isPermissionChecked(coach: CoachLink): boolean {
@@ -173,7 +166,7 @@ function confirmRemove() {
             <div class="invite-header">
               <div class="invite-main">
                 <span class="invite-email">{{ invite.invitee_email ?? "Open invitation" }}</span>
-                <span class="invite-status">{{ inviteStatus(invite) }}</span>
+                <span class="invite-status">{{ invitationStatus(invite, "Invited, ") }}</span>
               </div>
               <div class="invite-actions">
                 <template v-if="!invite.declined_at">

@@ -117,6 +117,15 @@ beforeEach(() => {
     expires_at: futureExpiry,
   });
   vi.spyOn(api, "deleteInvitation").mockResolvedValue(undefined);
+  vi.spyOn(api, "getCoachTpCredentials").mockResolvedValue({
+    connected: false,
+    set_at: null,
+    last_used_at: null,
+    tp_user_id: null,
+    tp_user_email: null,
+    needs_reconnect: false,
+  });
+  vi.spyOn(api, "getCoachTpAthletes").mockResolvedValue([]);
   vi.spyOn(api, "acceptInvitationById").mockResolvedValue({
     user: { ...coach, is_athlete: true, coach_athlete_ids: [athlete.athlete_id] },
   } as never);
@@ -214,5 +223,23 @@ describe("AthletesView", () => {
     await button(wrapper, "Done").trigger("click");
     await flushPromises();
     expect(wrapper.text()).not.toContain("Invitation for new@example.com");
+  });
+
+  it("replaces and cancels an expired invitation", async () => {
+    const wrapper = await mountView();
+
+    const expiredRow = wrapper
+      .findAll(".waiting-row")
+      .find((row) => row.text().includes("old@example.com"))!;
+    const newLink = expiredRow.findAll("button").find((b) => b.text() === "New link")!;
+    await newLink.trigger("click");
+    await flushPromises();
+    expect(api.replaceInvitationLink).toHaveBeenCalledWith(expired.id);
+
+    const cancel = expiredRow.findAll("button").find((b) => b.text() === "Cancel")!;
+    await cancel.trigger("click");
+    await flushPromises();
+    expect(api.deleteInvitation).toHaveBeenCalledWith(expired.id);
+    expect(wrapper.text()).not.toContain("old@example.com");
   });
 });

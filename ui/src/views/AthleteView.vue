@@ -27,6 +27,7 @@ import {
 } from "../lib/api";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
 import AthleteSettings from "../components/AthleteSettings.vue";
+import TpReconnectCard from "../components/TpReconnectCard.vue";
 import AthleteRequests from "../components/AthleteRequests.vue";
 import CoachesCard from "../components/CoachesCard.vue";
 import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "../components/PmcChart.vue";
@@ -1072,11 +1073,9 @@ async function disconnectTp() {
   await api.disconnectAthleteTrainingPeaks(props.athleteId);
 }
 async function syncActivitiesFn() {
-  const stats = (await api.syncAthlete(props.athleteId)) as unknown as Record<string, unknown>;
-  if (typeof stats.trainingpeaks_error === "string") {
-    syncNotice.value = stats.trainingpeaks_error;
-  }
-  await load();
+  const stats = await api.syncAthlete(props.athleteId);
+  syncNotice.value =
+    typeof stats.trainingpeaks_error === "string" ? stats.trainingpeaks_error : null;
 }
 
 async function requestIntegrationAccessFn() {
@@ -1174,9 +1173,11 @@ async function syncActivities() {
   syncLogCurrent.value = 0;
   syncLogTotal.value = 0;
   let sawDone = false;
+  let sawTpError = false;
   try {
     await api.syncAthleteStream(props.athleteId, (event) => {
       applySyncProgress(event);
+      if (event.trainingpeaks_error) sawTpError = true;
       if (event.kind === "done") sawDone = true;
       if (event.kind === "error") {
         syncError.value = event.message;
@@ -1184,9 +1185,14 @@ async function syncActivities() {
     });
     if (!sawDone && !syncError.value) {
       syncError.value = "Lost the sync progress; reload to see its status.";
+      await load();
       return;
     }
-    if (syncError.value) return;
+    if (syncError.value) {
+      await load();
+      return;
+    }
+    if (!sawTpError) syncNotice.value = null;
     await load();
     syncLogCloseTimer = setTimeout(() => {
       syncLogOpen.value = false;
@@ -1194,6 +1200,7 @@ async function syncActivities() {
     }, 2500);
   } catch (e) {
     syncError.value = (e as Error).message;
+    await load();
   } finally {
     syncLogRunning.value = false;
     syncing.value = false;
@@ -1625,17 +1632,12 @@ async function onSelect(key: string) {
           @allow="setCoachPermission($event, true, 'home')"
           @dismiss="dismissIntegrationRequest"
         />
-        <aside v-if="athlete.tp_connected_by?.needs_reconnect" class="tp-reconnect-card">
-          <template v-if="athlete.tp_connected_by.is_caller">
-            <h2>TrainingPeaks needs a new cookie</h2>
-            <p>The last sync stopped. Your rides are safe.</p>
-            <button type="button" class="btn-brand" @click="openTpReconnect">Reconnect</button>
-          </template>
-          <p v-else>
-            {{ athlete.tp_connected_by.display_name ?? "The connector" }} must reconnect
-            TrainingPeaks.
-          </p>
-        </aside>
+        <TpReconnectCard
+          v-if="athlete.tp_connected_by?.needs_reconnect"
+          :is-caller="athlete.tp_connected_by.is_caller"
+          :connector-name="athlete.tp_connected_by.display_name"
+          @reconnect="openTpReconnect"
+        />
         <AthleteHomeEmpty
           v-if="showEmptyHome"
           :invitation-result="homeInviteResult"
@@ -2148,29 +2150,6 @@ async function onSelect(key: string) {
 .model-info-button:focus-visible {
   color: var(--color-brand);
   outline: none;
-}
-
-.tp-reconnect-card {
-  display: flex;
-  flex-direction: column;
-  padding: var(--numbers-16);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-lg);
-  margin-bottom: var(--numbers-16);
-  background: var(--background-tertiary);
-  color: var(--content-primary);
-  gap: var(--numbers-10);
-}
-
-.tp-reconnect-card h2 {
-  margin: 0;
-  font-size: var(--text-size-section-title);
-}
-
-.tp-reconnect-card p {
-  margin: 0;
-  color: var(--content-secondary);
-  font-size: var(--text-size-body);
 }
 
 .sync-notice {

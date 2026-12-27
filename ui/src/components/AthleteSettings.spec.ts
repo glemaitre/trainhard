@@ -249,3 +249,29 @@ describe("AthleteSettings connector and coach wording", () => {
     expect(wrapper.text()).not.toContain("Choose Léa in your own TrainingPeaks roster");
   });
 });
+
+describe("AthleteSettings permission request date", () => {
+  it("shows Ask again on a later day after the request", async () => {
+    const askedAt = new Date(Date.now() - 86_400_000).toISOString();
+    const requestIntegrationAccessFn = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mount(AthleteSettings, {
+      props: {
+        athlete: {
+          ...athlete,
+          can_manage_integrations: false,
+          integrations_requested_at: askedAt,
+        },
+        editAthlete: vi.fn(),
+        syncActivitiesFn: vi.fn(),
+        requestIntegrationAccessFn,
+      },
+    });
+    expect(wrapper.text()).toContain("Asked on");
+    const again = wrapper.findAll("button").find((b) => b.text() === "Ask again");
+    expect(again).toBeTruthy();
+    expect(again!.attributes("disabled")).toBeUndefined();
+    await again!.trigger("click");
+    await flushPromises();
+    expect(requestIntegrationAccessFn).toHaveBeenCalled();
+  });
+});

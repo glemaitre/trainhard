@@ -185,8 +185,9 @@ presentation, chart series, and route guards — no domain logic beyond that.
     profile, not on the athlete profile. `AcceptInviteView` renders the invitee's
     decision from `peek`: S2 for `athlete_invites_coach` (access list, Manage
     integrations only when the invitation carries it; accept sends no
-    `can_manage_integrations`), S3 for a `coach_invites_athlete` request with
-    `is_claim` false (integration toggle sent in the accept body), and an E3
+    `can_manage_integrations`), S3 for any `coach_invites_athlete` invitation today
+    (the view does not read `is_claim`; #158 adds the claim branch; integration
+    toggle sent in the accept body), and an E3
     wrong-account screen when the signed-in email differs from `invitee_email` (Ask
     for a new one, Switch account signs out with `logout` and returns through
     `startLogin`). Expired, declined, accepted, and cancelled (peek 404) links use the
@@ -197,24 +198,26 @@ presentation, chart series, and route guards — no domain logic beyond that.
 
 19. **The coach home and the view-only integration state are view-fed.** The coach
     home (`AthletesView`, `/athletes`) lists `GET /api/athletes` with an Open button,
-    the shared `InvitationForm` (`coach_invites_athlete`, no integration toggle)
-    whose success shows C3 with `CopyLink` and Done, sent coaching requests from
-    `GET /api/invitations` (claims and accepted rows hidden) with New link, Cancel,
-    or Remove on declined rows, and received `athlete_invites_coach` requests from
-    `GET /api/invitations/received` with the S2 wording, Accept, and Decline. The
-    coach profile (`CoachProfileView`) has no Import button: its TrainingPeaks
-    roster offers Invite through `POST /api/invitations` and shows Invited or a
-    copyable link. `AthleteSettings` and the workspace sync action treat
-    `can_manage_integrations === false` as view-only: the status badges carry a
-    View only tag, Connect, Disconnect, and Sync disappear, and the owner-only
+    the shared `WelcomeInviteAthletesStep` (`coach_invites_athlete`, no integration
+    toggle) whose email form success shows C3 with `CopyLink` and Done and whose
+    TrainingPeaks roster invites through `POST /api/invitations`, sent coaching
+    requests from `GET /api/invitations` (claims and accepted rows hidden) with New
+    link, Cancel, or Remove on declined rows, and received `athlete_invites_coach`
+    requests from `GET /api/invitations/received` with the shared S2 card, Accept,
+    and Decline. The coach profile (`CoachProfileView`) has no Import button: it
+    uses the same `WelcomeInviteAthletesStep` and shows E1 with Reconnect when the
+    coach's own cookie was rejected. `AthleteSettings` and the workspace sync action
+    treat `can_manage_integrations === false` as view-only: the status badges carry
+    a View only tag, Connect, Disconnect, and Sync disappear, and the owner-only
     message offers **Ask for permission** (`POST .../integrations-request`), which
-    then reads Asked today or Asked on <date> while disabled. A coach sees the S6
-    roster picker wording ("Choose <athlete> in your own TrainingPeaks roster. Syncs
-    will use your account.") and the Settings connector line ("Connected by you" or
-    "Connected by <name>"). When the athlete detail's `tp_connected_by.needs_reconnect`
-    is true, the athlete home and Settings show E1: the connector gets **Reconnect**
-    (opening the existing cookie step and clearing the flag on save), and any other
-    viewer sees "<name> must reconnect TrainingPeaks" without a button. An SSE item
+    reads Asked today while disabled that day and Asked on <date> with **Ask again**
+    later. A coach sees the S6 roster picker wording ("Choose <athlete> in your own
+    TrainingPeaks roster. Syncs will use your account.") and the Settings connector
+    line ("Connected by you" or "Connected by <name>"). When the athlete detail's
+    `tp_connected_by.needs_reconnect` is true, the athlete home and Settings show
+    the shared E1 card: the connector gets a compact **Reconnect** (opening the
+    existing cookie step and clearing the flag on save), and any other viewer sees
+    "<name> must reconnect TrainingPeaks" without a button. An SSE item
     or sync result carrying `trainingpeaks_error` is shown as a notice.
 
 ## Invariants & protected boundaries

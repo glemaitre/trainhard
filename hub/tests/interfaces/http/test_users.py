@@ -1,6 +1,12 @@
 from __future__ import annotations
 
+import uuid
+
 from fastapi.testclient import TestClient
+from sqlalchemy import text
+from trainhard_hub.infrastructure.database.models import Athlete
+from trainhard_hub.infrastructure.database.session import session_scope
+from trainhard_hub.infrastructure.trainingpeaks.client import TPAuthError
 
 
 def test_users_me_and_roles(client: TestClient, registered_user: dict[str, str]) -> None:
@@ -63,8 +69,6 @@ def test_athlete_can_store_list_and_clear_tp_credentials(
 
 
 def _raise_tp_auth(self):
-    from trainhard_hub.infrastructure.trainingpeaks.client import TPAuthError
-
     raise TPAuthError("Cookie rejected. Paste a fresh Production_tpAuth value.")
 
 
@@ -88,11 +92,6 @@ def test_tp_credential_rejection_is_recorded_and_exposed(
 
     creds = client.get("/api/users/me/tp-credentials", headers=headers)
     assert creds.json()["needs_reconnect"] is True
-
-    import uuid
-
-    from trainhard_hub.infrastructure.database.models import Athlete
-    from trainhard_hub.infrastructure.database.session import session_scope
 
     with session_scope() as session:
         row = session.get(Athlete, uuid.UUID(athlete["owned_athlete_id"]))
@@ -118,17 +117,10 @@ def test_tp_credential_rejection_is_recorded_and_exposed(
 def test_tp_credential_rejection_is_recorded_on_connect_and_sync(
     client: TestClient, make_user, fake_tp: type, monkeypatch, test_config
 ) -> None:
-    import uuid
-
-    from trainhard_hub.infrastructure.database.models import Athlete
-    from trainhard_hub.infrastructure.database.session import session_scope
-
     owner = make_user(role="athlete")
     workspace_id = uuid.UUID(owner["owned_athlete_id"])
     with session_scope() as session:
-        session.execute(
-            __import__("sqlalchemy").text("DELETE FROM athletes WHERE tp_athlete_id = 4242")
-        )
+        session.execute(text("DELETE FROM athletes WHERE tp_athlete_id = 4242"))
     headers = {"Authorization": f"Bearer {owner['token']}"}
     saved = client.put(
         "/api/users/me/tp-credentials",
@@ -163,4 +155,30 @@ def test_tp_credential_rejection_is_recorded_on_connect_and_sync(
     monkeypatch.setattr(fake_tp, "get_user", _raise_tp_auth)
     synced = client.post(f"/api/athletes/{workspace_id}/sync", headers=headers)
     assert synced.status_code == 400, synced.text
+    assert client.get("/api/users/me/tp-credentials", headers=headers).json()["needs_reconnect"]
+
+
+def test_tp_credential_rejection_is_recorded_on_stream_sync(
+    client: TestClient, make_user, fake_tp: type, monkeypatch
+) -> None:
+    owner = make_user(role="athlete")
+    workspace_id = uuid.UUID(owner["owned_athlete_id"])
+    with session_scope() as session:
+        session.execute(text("DELETE FROM athletes WHERE tp_athlete_id = 4242"))
+    headers = {"Authorization": f"Bearer {owner['token']}"}
+    saved = client.put(
+        "/api/users/me/tp-credentials",
+        headers=headers,
+        json={"cookie": "athlete-cookie-value"},
+    )
+    assert saved.status_code == 200, saved.text
+    with session_scope() as session:
+        row = session.get(Athlete, workspace_id)
+        assert row is not None
+        row.tp_athlete_id = 4242
+        row.tp_connected_by_user_id = uuid.UUID(owner["id"])
+
+    monkeypatch.setattr(fake_tp, "get_user", _raise_tp_auth)
+    streamed = client.post(f"/api/athletes/{workspace_id}/sync/stream", headers=headers)
+    assert streamed.status_code == 200, streamed.text
     assert client.get("/api/users/me/tp-credentials", headers=headers).json()["needs_reconnect"]

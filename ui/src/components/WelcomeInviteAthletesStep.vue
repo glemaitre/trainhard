@@ -5,19 +5,23 @@ import { tpAthleteName } from "../lib/format";
 import CopyLink from "./CopyLink.vue";
 import InvitationForm from "./InvitationForm.vue";
 
-const props = defineProps<{
-  roster: CoachTpAthlete[];
-  rosterLoading?: boolean;
-  rosterError?: string | null;
-  sentInvites: InvitationSummary[];
-  invitedTpIds?: number[];
-  invitingTpId?: number | null;
-  links?: Array<InvitationCreated & { recipient?: string | null }>;
-  result?: InvitationCreated | null;
-  submitting?: boolean;
-  error?: string | null;
-  rosterInviteError?: string | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    roster: CoachTpAthlete[];
+    rosterLoading?: boolean;
+    rosterError?: string | null;
+    sentInvites: InvitationSummary[];
+    invitedTpIds?: number[];
+    invitingTpId?: number | null;
+    links?: Array<InvitationCreated & { recipient?: string | null }>;
+    result?: InvitationCreated | null;
+    submitting?: boolean;
+    error?: string | null;
+    rosterInviteError?: string | null;
+    showSkip?: boolean;
+  }>(),
+  { showSkip: true }
+);
 
 const emit = defineEmits<{
   submit: [{ email: string; canManageIntegrations: boolean }];
@@ -98,7 +102,12 @@ function isInvited(entry: CoachTpAthlete): boolean {
       >
         Done
       </button>
-      <button v-else type="button" class="btn-ghost btn-lg" @click="emit('skip')">
+      <button
+        v-else-if="showSkip !== false"
+        type="button"
+        class="btn-ghost btn-lg"
+        @click="emit('skip')"
+      >
         Skip for now
       </button>
     </div>

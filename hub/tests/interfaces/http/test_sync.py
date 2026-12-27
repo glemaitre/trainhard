@@ -79,6 +79,20 @@ def test_tp_credentials_list(
     assert rows[0]["coached_by_me"] is False
 
 
+def test_tp_credentials_list_reports_linked_workspace(
+    client: TestClient, registered_user: dict[str, str], fake_tp: type
+) -> None:
+    _ = fake_tp
+    workspace_id = _import_workspace(client, registered_user)
+
+    listed = client.get("/api/users/me/tp-athletes", headers=_headers(registered_user))
+    assert listed.status_code == 200, listed.text
+    rows = listed.json()
+    assert len(rows) == 1
+    assert rows[0]["coached_by_me"] is True
+    assert rows[0]["workspace_id"] == str(workspace_id)
+
+
 def test_import_endpoint_is_gone(
     client: TestClient, registered_user: dict[str, str], fake_tp: type
 ) -> None:

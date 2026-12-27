@@ -143,28 +143,6 @@ def _find_athlete_by_tp_id(session: Session, tp_athlete_id: int) -> Athlete | No
     return session.scalar(select(Athlete).where(Athlete.tp_athlete_id == tp_athlete_id))
 
 
-def upsert_athlete(session: Session, athlete: dict[str, Any]) -> uuid.UUID:
-    """Create a workspace from a TP roster entry, seeding identity once.
-
-    If a row with this ``tp_athlete_id`` already exists, return it unchanged.
-    """
-    tp_id = int(athlete["athleteId"])
-    row = _find_athlete_by_tp_id(session, tp_id)
-    if row is not None:
-        return row.id
-    row = Athlete(
-        tp_athlete_id=tp_id,
-        person_id=athlete.get("personId"),
-        first_name=athlete.get("firstName"),
-        last_name=athlete.get("lastName"),
-        email=athlete.get("email"),
-        coached_by=athlete.get("coachedBy"),
-    )
-    session.add(row)
-    session.flush()
-    return row.id
-
-
 def _ensure_workout_stub(
     session: Session, athlete_id: uuid.UUID, w: dict[str, Any]
 ) -> tuple[int, bool]:

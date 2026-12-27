@@ -274,7 +274,7 @@ async def connect_trainingpeaks(
             detail="Store a TrainingPeaks cookie before connecting an athlete.",
         )
     cookie = _load_tp_cookie(session, db_user)
-    roster = await _fetch_tp_athletes(cookie, session=session, user=db_user)
+    roster = await _fetch_tp_athletes(cookie, user=db_user)
     entry = next(
         (a for a in roster if int(a.get("athleteId", -1)) == body.tp_athlete_id),
         None,

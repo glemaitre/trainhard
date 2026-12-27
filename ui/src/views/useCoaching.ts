@@ -10,6 +10,24 @@ import { currentUser } from "../lib/auth";
 
 export type InviteSurface = "home" | "card";
 
+export async function withBusyAction(
+  busy: Ref<string | null>,
+  id: string,
+  setError: (message: string | null) => void,
+  action: () => Promise<void>
+) {
+  if (busy.value === id) return;
+  busy.value = id;
+  setError(null);
+  try {
+    await action();
+  } catch (e) {
+    setError((e as Error).message);
+  } finally {
+    if (busy.value === id) busy.value = null;
+  }
+}
+
 export function useCoaching(athleteId: () => string) {
   const invites = ref<InvitationSummary[]>([]);
   const invitesLoading = ref(false);
@@ -42,16 +60,14 @@ export function useCoaching(athleteId: () => string) {
   );
 
   async function withBusy(key: string, error: Ref<string | null>, action: () => Promise<void>) {
-    if (coachingActionBusyId.value === key) return;
-    coachingActionBusyId.value = key;
-    error.value = null;
-    try {
-      await action();
-    } catch (e) {
-      error.value = (e as Error).message;
-    } finally {
-      if (coachingActionBusyId.value === key) coachingActionBusyId.value = null;
-    }
+    await withBusyAction(
+      coachingActionBusyId,
+      key,
+      (message) => {
+        error.value = message;
+      },
+      action
+    );
   }
 
   async function loadInvites() {
