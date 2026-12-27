@@ -161,6 +161,32 @@ presentation, chart series, and route guards — no domain logic beyond that.
     `InvitationForm` and creates an `athlete_invites_coach` invitation with a
     copyable link. Coaches and workspaces with workouts do not see it.
 
+18. **The athlete coaching screens are view-fed.** On the athlete's own workspace,
+    `AthleteView` loads `GET /api/athletes/{id}/coaches`, `GET /api/invitations`, and
+    `GET /api/invitations/received`. The profile home shows `AthleteRequests`: a
+    coaching request card per unclaimed `coach_invites_athlete` invitation (Decline,
+    and Accept with the integration toggle off by default sent as
+    `can_manage_integrations` to `POST /api/invitations/{id}/accept`), and one banner
+    per coach with `integrations_requested_at` (Allow clears the request through
+    `PUT /api/athletes/{id}/coaches/{coach_user_id}/integrations`, Not now through
+    `DELETE /api/athletes/{id}/coaches/{coach_user_id}/integrations-request`).
+    Settings shows `CoachesCard` to the owner only: the shared `InvitationForm`
+    (`athlete_invites_coach`), active coaches from `GET .../coaches` with a per-coach
+    integration switch, and a `ConfirmDialog` remove confirmation that names the
+    TrainingPeaks connector when `is_tp_connector` is true and shows the server's
+    409 message. Pending sent coach invitations from `GET /api/invitations` show the
+    email and expiry or Declined; New link replaces the token through
+    `POST /api/invitations/{id}/link`, and Cancel deletes it through
+    `DELETE /api/invitations/{id}`. A coach viewer never loads or sees these cards.
+    `AcceptInviteView` renders the invitee's decision from `peek`: S2 for
+    `athlete_invites_coach` (access list, Manage integrations only when the
+    invitation carries it), S3 for a `coach_invites_athlete` request (integration
+    toggle sent in the accept body), and an E3 wrong-account screen when the signed-in
+    email differs from `invitee_email` (Ask for a new one, Switch account signs out
+    with `logout` and returns through `startLogin`). Expired, declined, accepted, and
+    cancelled (peek 404) links use the same title/copy layout; a signed-out visitor
+    still gets Sign in to accept.
+
 ## Invariants & protected boundaries
 
 - **Smart/dumb is mandatory.** A component importing `api.*` or a store, or a

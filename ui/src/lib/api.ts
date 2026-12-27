@@ -977,6 +977,8 @@ export const api = {
   requestIntegrationAccess: (athleteId: string) =>
     postJsonBody<AthleteDetail>(`/api/athletes/${athleteId}/integrations-request`, {}),
   listCoaches: (athleteId: string) => get<CoachLink[]>(`/api/athletes/${athleteId}/coaches`),
+  removeCoach: (athleteId: string, coachUserId: string) =>
+    deleteRequest(`/api/athletes/${athleteId}/coaches/${coachUserId}`),
   setCoachIntegrationPermission: (athleteId: string, coachUserId: string, allowed: boolean) =>
     putJsonBody<CoachLink>(`/api/athletes/${athleteId}/coaches/${coachUserId}/integrations`, {
       allowed,
@@ -1245,6 +1247,19 @@ export const api = {
     }>("/api/invitations/accept", body),
   declineInvitation: (body: { raw_token: string }) =>
     postNoContent("/api/invitations/decline", body),
+  acceptInvitationById: (invitationId: string, canManageIntegrations = false) =>
+    postJsonBody<{
+      user: import("./auth").UserSummary;
+    }>(`/api/invitations/${invitationId}/accept`, {
+      can_manage_integrations: canManageIntegrations,
+    }),
+  declineInvitationById: (invitationId: string) =>
+    postNoContent(`/api/invitations/${invitationId}/decline`, {}),
+  replaceInvitationLink: (invitationId: string, expiresInDays = 7) =>
+    postJsonBody<InvitationCreated>(`/api/invitations/${invitationId}/link`, {
+      expires_in_days: expiresInDays,
+    }),
+  deleteInvitation: (invitationId: string) => deleteRequest(`/api/invitations/${invitationId}`),
   listInvitations: () => get<InvitationSummary[]>("/api/invitations"),
   listReceivedInvitations: () => get<ReceivedInvitation[]>("/api/invitations/received"),
   createInvitation: (body: {

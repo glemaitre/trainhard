@@ -7,6 +7,7 @@ const props = withDefaults(
     title: string;
     titleIcon?: string;
     message: string;
+    detail?: string | null;
     confirmText?: string;
     cancelText?: string;
   }>(),
@@ -50,7 +51,10 @@ onUnmounted(() => document.removeEventListener("keydown", onKeyDown, true));
             <i class="fa-solid fa-xmark" aria-hidden="true" />
           </button>
         </header>
-        <p id="confirm-message" class="message">{{ message }}</p>
+        <div class="body">
+          <p id="confirm-message" class="message">{{ message }}</p>
+          <p v-if="detail" class="detail">{{ detail }}</p>
+        </div>
         <footer class="actions">
           <button type="button" class="ghost" @click="emit('cancel')">{{ cancelText }}</button>
           <button type="button" class="confirm" @click="emit('confirm')">{{ confirmText }}</button>
@@ -137,10 +141,22 @@ onUnmounted(() => document.removeEventListener("keydown", onKeyDown, true));
   color: var(--content-primary);
 }
 
-.message {
+.body {
+  display: flex;
+  flex-direction: column;
   padding: var(--numbers-16);
+  gap: var(--numbers-8);
+}
+
+.message,
+.detail {
   margin: 0;
   color: var(--content-secondary);
+}
+
+.detail {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-supporting);
 }
 
 .actions {

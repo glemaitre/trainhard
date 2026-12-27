@@ -21,6 +21,7 @@ import ComponentsViewPowerUnit from "./ComponentsViewPowerUnit.vue";
 import ComponentsViewEffortSlider from "./ComponentsViewEffortSlider.vue";
 import ComponentsViewDurability from "./ComponentsViewDurability.vue";
 import ComponentsViewWelcome from "./ComponentsViewWelcome.vue";
+import ComponentsViewCoaching from "./ComponentsViewCoaching.vue";
 
 const catalogItems: WorkspaceNavItem[] = [
   { key: "dropdown", label: "Dropdown", icon: "fa-solid fa-caret-down" },
@@ -42,6 +43,7 @@ const catalogItems: WorkspaceNavItem[] = [
   { key: "durability", label: "Durability", icon: "fa-solid fa-layer-group" },
   { key: "typography", label: "Typography", icon: "fa-solid fa-font" },
   { key: "welcome", label: "Welcome", icon: "fa-solid fa-hand-sparkles" },
+  { key: "coaching", label: "Coaching", icon: "fa-solid fa-user-group" },
 ];
 
 const catalogKeys = new Set(catalogItems.map((item) => item.key));
@@ -88,6 +90,7 @@ function onSelect(key: string) {
       <ComponentsViewDurability v-else-if="activeTab === 'durability'" />
       <ComponentsViewTypography v-else-if="activeTab === 'typography'" />
       <ComponentsViewWelcome v-else-if="activeTab === 'welcome'" />
+      <ComponentsViewCoaching v-else-if="activeTab === 'coaching'" />
     </div>
   </WorkspaceLayout>
 </template>
