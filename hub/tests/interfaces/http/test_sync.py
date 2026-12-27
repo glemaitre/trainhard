@@ -65,7 +65,7 @@ def _save_cookie(
     return cookie
 
 
-def test_tp_credentials_list_and_import(
+def test_tp_credentials_list(
     client: TestClient, registered_user: dict[str, str], fake_tp: type
 ) -> None:
     _ = fake_tp
@@ -78,153 +78,24 @@ def test_tp_credentials_list_and_import(
     assert rows[0]["tp_athlete_id"] == TP_ATHLETE_ID
     assert rows[0]["coached_by_me"] is False
 
-    imported = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
-        headers=_headers(registered_user),
-    )
-    assert imported.status_code == 200, imported.text
-    workspace_id = imported.json()["athlete_id"]
-    assert imported.json()["tp_athlete_id"] == TP_ATHLETE_ID
-    assert imported.json()["first_name"] == "Pat"
 
-    listed_again = client.get("/api/users/me/tp-athletes", headers=_headers(registered_user))
-    assert listed_again.json()[0]["coached_by_me"] is True
-    assert listed_again.json()[0]["workspace_id"] == workspace_id
-
-
-def test_import_of_workspace_linked_to_another_coach_is_conflict(
-    client: TestClient,
-    registered_user: dict[str, str],
-    make_user: Callable[..., dict[str, str]],
-    fake_tp: type,
-) -> None:
-    _ = fake_tp
-    other_coach = make_user(role="coach")
-    _save_cookie(client, registered_user)
-    first = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
-        headers=_headers(registered_user),
-    )
-    assert first.status_code == 200, first.text
-    workspace_id = uuid.UUID(first.json()["athlete_id"])
-
-    _save_cookie(client, other_coach)
-    second = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
-        headers=_headers(other_coach),
-    )
-    assert second.status_code == 409, second.text
-
-    with session_scope() as session:
-        assert session.get(CoachAthlete, (uuid.UUID(other_coach["id"]), workspace_id)) is None
-        assert (
-            session.get(CoachAthlete, (uuid.UUID(registered_user["id"]), workspace_id)) is not None
-        )
-
-
-def test_import_of_owned_workspace_is_conflict(
-    client: TestClient,
-    registered_user: dict[str, str],
-    make_user: Callable[..., dict[str, str]],
-    fake_tp: type,
-) -> None:
-    _ = fake_tp
-    owner = make_user(role="coach")
-    with session_scope() as session:
-        session.add(
-            Athlete(
-                tp_athlete_id=TP_ATHLETE_ID,
-                owner_user_id=uuid.UUID(owner["id"]),
-                first_name="Pat",
-            )
-        )
-
-    _save_cookie(client, registered_user)
-    imported = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
-        headers=_headers(registered_user),
-    )
-    assert imported.status_code == 409, imported.text
-
-    with session_scope() as session:
-        workspace_id = session.scalar(
-            select(Athlete.id).where(Athlete.tp_athlete_id == TP_ATHLETE_ID)
-        )
-        assert workspace_id is not None
-        assert session.get(CoachAthlete, (uuid.UUID(registered_user["id"]), workspace_id)) is None
-
-
-def test_import_links_coach_to_workspace_without_owner_or_coach(
-    client: TestClient, registered_user: dict[str, str], fake_tp: type
-) -> None:
-    _ = fake_tp
-    with session_scope() as session:
-        session.add(Athlete(tp_athlete_id=TP_ATHLETE_ID, first_name="Pat"))
-
-    _save_cookie(client, registered_user)
-    imported = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
-        headers=_headers(registered_user),
-    )
-    assert imported.status_code == 200, imported.text
-    workspace_id = uuid.UUID(imported.json()["athlete_id"])
-
-    with session_scope() as session:
-        count = session.scalar(
-            select(func.count())
-            .select_from(CoachAthlete)
-            .where(
-                CoachAthlete.coach_user_id == uuid.UUID(registered_user["id"]),
-                CoachAthlete.athlete_id == workspace_id,
-            )
-        )
-        assert count == 1
-        link = session.get(CoachAthlete, (uuid.UUID(registered_user["id"]), workspace_id))
-        assert link is not None
-        assert link.can_manage_integrations is True
-
-
-def test_import_links_coach_and_repeat_import_creates_no_duplicate(
+def test_import_endpoint_is_gone(
     client: TestClient, registered_user: dict[str, str], fake_tp: type
 ) -> None:
     _ = fake_tp
     _save_cookie(client, registered_user)
-    first = client.post(
+    response = client.post(
         f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
         headers=_headers(registered_user),
     )
-    assert first.status_code == 200, first.text
-    second = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
-        headers=_headers(registered_user),
-    )
-    assert second.status_code == 200, second.text
-    workspace_id = uuid.UUID(first.json()["athlete_id"])
-    assert uuid.UUID(second.json()["athlete_id"]) == workspace_id
-
-    with session_scope() as session:
-        count = session.scalar(
-            select(func.count())
-            .select_from(CoachAthlete)
-            .where(
-                CoachAthlete.coach_user_id == uuid.UUID(registered_user["id"]),
-                CoachAthlete.athlete_id == workspace_id,
-            )
-        )
-        assert count == 1
+    assert response.status_code in (404, 405)
 
 
 def test_sync_inserts_workout_stub_without_overwriting_athlete(
     client: TestClient, registered_user: dict[str, str], fake_tp: type
 ) -> None:
     _ = fake_tp
-    _save_cookie(client, registered_user)
-    imported = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
-        headers=_headers(registered_user),
-    )
-    athlete_id = imported.json()["athlete_id"]
-    assert imported.json()["first_name"] == "Pat"
+    athlete_id = _import_workspace(client, registered_user)
 
     edited = client.patch(
         f"/api/athletes/{athlete_id}",
@@ -235,15 +106,6 @@ def test_sync_inserts_workout_stub_without_overwriting_athlete(
         },
     )
     assert edited.status_code == 200, edited.text
-
-    again = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
-        headers=_headers(registered_user),
-    )
-    assert again.status_code == 200
-    assert again.json()["first_name"] == "Jules"
-    assert again.json()["settings"]["age"] == 40
-    assert again.json()["settings"]["powerThreshold"] == 200
 
     missing_profile = client.post(
         f"/api/athletes/{athlete_id}/refresh-profile",
@@ -315,12 +177,7 @@ def test_sync_stream_emits_listed_item_and_done(
     client: TestClient, registered_user: dict[str, str], fake_tp: type
 ) -> None:
     _ = fake_tp
-    _save_cookie(client, registered_user)
-    imported = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
-        headers=_headers(registered_user),
-    )
-    athlete_id = imported.json()["athlete_id"]
+    athlete_id = _import_workspace(client, registered_user)
 
     streamed = client.post(
         f"/api/athletes/{athlete_id}/sync/stream",
@@ -346,12 +203,7 @@ def test_sync_reports_plan_match_ambiguities(
     client: TestClient, registered_user: dict[str, str], fake_tp: type
 ) -> None:
     _ = fake_tp
-    _save_cookie(client, registered_user)
-    imported = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
-        headers=_headers(registered_user),
-    )
-    athlete_id = imported.json()["athlete_id"]
+    athlete_id = _import_workspace(client, registered_user)
     templates = client.get("/api/workout-templates", headers=_headers(registered_user))
     template_id = templates.json()[0]["template_id"]
     for _ in range(2):
@@ -422,26 +274,28 @@ def test_resync_does_not_relink_an_unlinked_plan(
     assert after.json()["completed_workout_id"] is None
 
 
-def test_import_unknown_tp_athlete_is_404(
-    client: TestClient, registered_user: dict[str, str], fake_tp: type
-) -> None:
-    _ = fake_tp
-    _save_cookie(client, registered_user)
-    missing = client.post(
-        "/api/users/me/tp-athletes/1/import",
-        headers=_headers(registered_user),
-    )
-    assert missing.status_code == 404
-
-
 def _import_workspace(client: TestClient, user: dict[str, str]) -> uuid.UUID:
+    """Create a linked workspace directly; import no longer exists."""
     _save_cookie(client, user)
-    imported = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
-        headers=_headers(user),
-    )
-    assert imported.status_code == 200, imported.text
-    return uuid.UUID(imported.json()["athlete_id"])
+    workspace_id = uuid.uuid4()
+    with session_scope() as session:
+        session.add(
+            Athlete(
+                id=workspace_id,
+                tp_athlete_id=TP_ATHLETE_ID,
+                tp_connected_by_user_id=uuid.UUID(user["id"]),
+                first_name="Pat",
+            )
+        )
+        session.flush()
+        session.add(
+            CoachAthlete(
+                coach_user_id=uuid.UUID(user["id"]),
+                athlete_id=workspace_id,
+                can_manage_integrations=True,
+            )
+        )
+    return workspace_id
 
 
 def _gpx() -> bytes:
@@ -699,6 +553,7 @@ def test_athlete_without_coach_connects_and_syncs(
     assert detail["tp_connected_by"] == {
         "display_name": athlete["email"],
         "is_caller": True,
+        "needs_reconnect": False,
     }
 
     fake_tp.last_instance = None
@@ -739,6 +594,7 @@ def test_sync_uses_connectors_cookie_whoever_starts_it(
     assert connected.json()["tp_connected_by"] == {
         "display_name": "Sam Coach",
         "is_caller": True,
+        "needs_reconnect": False,
     }
 
     from_athlete = client.get(f"/api/athletes/{workspace_id}", headers=_headers(athlete))
@@ -746,6 +602,7 @@ def test_sync_uses_connectors_cookie_whoever_starts_it(
     assert from_athlete.json()["tp_connected_by"] == {
         "display_name": "Sam Coach",
         "is_caller": False,
+        "needs_reconnect": False,
     }
 
     with session_scope() as session:
@@ -988,51 +845,6 @@ def test_removing_connecting_coach_clears_connector_and_stops_sync(
     assert after.status_code == 503, after.text
     assert "you" in after.json()["detail"].lower()
     assert _workout_count(workspace_id) == 1
-
-
-def test_import_sets_connector_when_creating_a_workspace(
-    client: TestClient,
-    make_user: Callable[..., dict[str, str]],
-    fake_tp: type,
-) -> None:
-    _ = fake_tp
-    coach = make_user(role="coach")
-    _save_cookie(client, coach)
-    imported = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
-        headers=_headers(coach),
-    )
-    assert imported.status_code == 200, imported.text
-    assert imported.json()["tp_connected_by"] == {
-        "display_name": coach["email"],
-        "is_caller": True,
-    }
-    with session_scope() as session:
-        row = session.get(Athlete, uuid.UUID(imported.json()["athlete_id"]))
-        assert row is not None
-        assert row.tp_connected_by_user_id == uuid.UUID(coach["id"])
-
-
-def test_import_sets_connector_when_linking_an_existing_workspace(
-    client: TestClient,
-    make_user: Callable[..., dict[str, str]],
-    fake_tp: type,
-) -> None:
-    _ = fake_tp
-    coach = make_user(role="coach")
-    with session_scope() as session:
-        session.add(Athlete(tp_athlete_id=TP_ATHLETE_ID, first_name="Pat"))
-    _save_cookie(client, coach)
-    imported = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
-        headers=_headers(coach),
-    )
-    assert imported.status_code == 200, imported.text
-    workspace_id = uuid.UUID(imported.json()["athlete_id"])
-    with session_scope() as session:
-        row = session.get(Athlete, workspace_id)
-        assert row is not None
-        assert row.tp_connected_by_user_id == uuid.UUID(coach["id"])
 
 
 @pytest.mark.parametrize("path", ["sync", "sync/stream"])

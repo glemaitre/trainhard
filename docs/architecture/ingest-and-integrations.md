@@ -63,9 +63,12 @@ break without warning, and are kept behind one client class each.
    get 404, an id held by another workspace gets 409 with a claim-link message, and a
    missing connector or connector cookie gets 503 on a TrainingPeaks-only sync;
    when Polar is linked too, Polar still syncs and the response reports who must
-   reconnect. Import sets the connector when it creates a workspace or links one
-   with no connector; removing that coach clears it. Disconnect clears
-   `tp_athlete_id` and the connector and deletes no data.
+   reconnect. Connect sets the connector; removing that coach clears it. Disconnect
+   clears `tp_athlete_id` and the connector and deletes no data. When TrainingPeaks
+   rejects the connector's cookie with `TPAuthError` during a sync, a roster listing,
+   or a connect, the hub records `users.tp_cookie_rejected_at`. Storing a new cookie
+   clears it. `GET /api/users/me/tp-credentials` and the athlete detail's
+   `tp_connected_by` expose it as `needs_reconnect`.
 2. **Throttle and download retries.** Serial requests stay at least
    `MIN_REQUEST_INTERVAL` (150 ms) apart. A download gets at most four attempts;
    `429`, `5xx`, and transport failures are retried with exponential backoff.
@@ -130,8 +133,7 @@ break without warning, and are kept behind one client class each.
   connect, sync, or disconnect TrainingPeaks and Polar. A linked coach without the
   permission gets 403; reading the status stays open to every linked coach. The
   permission starts off for new links; existing links were backfilled to true by the
-  migration so their syncs continue, and TrainingPeaks import and demo seeding create
-  links with it on.
+  migration so their syncs continue, and demo seeding creates links with it on.
 - **The TrainingPeaks cookie is the only long-lived credential** and each user's is
   stored Fernet-encrypted in `users.tp_cookie_encrypted`. An HTTP workspace sync
   uses its connector's cookie, never the caller's; the CLI uses the `--email` or
@@ -142,7 +144,8 @@ break without warning, and are kept behind one client class each.
 - **Upstream failures are surfaced, never silently swallowed.** `TPAuthError` /
   `TPAPIError` / `PolarAuthError` / `PolarAPIError` reach the caller with an
   actionable message. The only retries are the single `401` retry and the logged,
-  bounded download retries described above; an expired cookie still stops the sync.
+  bounded download retries described above; an expired cookie still stops the sync
+  and records `tp_cookie_rejected_at` so the UI offers a Reconnect.
 - **SQLAlchemy sessions stay separate and writes serial.** Sync and request handlers
   never share a session. Download failures are workout-atomic; interruption can lose
   only the current workout, never earlier commits. Request transactions commit before

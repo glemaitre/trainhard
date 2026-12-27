@@ -272,8 +272,9 @@ weekly and, when updates exist, opens one grouped pull request, which the user m
 
 - **TrainingPeaks has no public API.** The cookie→bearer flow is
   reverse-engineered from `trainingpeaks-mcp` and can break without warning. The
-  cookie also expires after roughly a week; when it does, the user must paste a
-  fresh one. There is no refresh path
+  cookie also expires after roughly a week; when it does, the app records
+  `users.tp_cookie_rejected_at` and shows a Reconnect action so the connector must
+  paste a fresh one. There is no refresh path
   ([ADR 0004](adr/2026-12-21-trainingpeaks-cookie-to-bearer-auth.md)).
 - **Polar has no refresh flow either.** An expired access token stops the sync and
   the workspace must reconnect. Activity is only fetched for the last 364 days, in

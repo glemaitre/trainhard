@@ -1,32 +1,29 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { useRouter, RouterLink } from "vue-router";
-import { api, type CoachTpAthlete, type CoachTpCredentials } from "../lib/api";
+import { RouterLink } from "vue-router";
+import {
+  api,
+  type CoachTpAthlete,
+  type CoachTpCredentials,
+  type InvitationCreated,
+  type InvitationSummary,
+} from "../lib/api";
 import { currentUser, loadCurrentUser } from "../lib/auth";
 import { tpAthleteName as formatTpAthleteName } from "../lib/format";
+import CopyLink from "../components/CopyLink.vue";
 import SentInvitationsCard from "../components/SentInvitationsCard.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
 import TpCookieHelp from "../components/TpCookieHelp.vue";
-
-const router = useRouter();
 const loading = ref(true);
 const error = ref<string | null>(null);
 const tpCreds = ref<CoachTpCredentials | null>(null);
 const tpAthletes = ref<CoachTpAthlete[]>([]);
 const tpAthletesLoading = ref(false);
 const tpAthletesError = ref<string | null>(null);
-const importingTpId = ref<number | null>(null);
-const invites = ref<
-  Array<{
-    id: string;
-    kind: string;
-    athlete_id: string | null;
-    invitee_email: string | null;
-    expires_at: string;
-    accepted_at: string | null;
-    declined_at: string | null;
-  }>
->([]);
+const invitingTpId = ref<number | null>(null);
+const rosterInviteError = ref<string | null>(null);
+const rosterLinks = ref<Array<InvitationCreated & { recipient: string | null }>>([]);
+const invites = ref<InvitationSummary[]>([]);
 const invitesLoading = ref(false);
 const invitesError = ref<string | null>(null);
 
@@ -75,7 +72,7 @@ function tpAthleteStatus(a: CoachTpAthlete): {
 } {
   if (a.coached_by_me) return { label: "Linked", class: "connected" };
   if (a.workspace_id) return { label: "Managed by another coach", class: "disconnected" };
-  return { label: "Not imported", class: "disconnected" };
+  return { label: "Not invited", class: "disconnected" };
 }
 
 async function loadInvites() {
@@ -164,17 +161,42 @@ async function disconnectTp() {
   }
 }
 
-async function importTpAthlete(tpId: number) {
-  importingTpId.value = tpId;
-  integrationError.value = null;
+const invitedEmails = computed(() => {
+  const now = Date.now();
+  return new Set(
+    invites.value
+      .filter(
+        (invite) =>
+          invite.kind === "coach_invites_athlete" &&
+          !invite.athlete_id &&
+          !invite.accepted_at &&
+          !invite.declined_at &&
+          new Date(invite.expires_at).getTime() > now &&
+          invite.invitee_email
+      )
+      .map((invite) => invite.invitee_email!.toLowerCase())
+  );
+});
+
+function isInvited(entry: CoachTpAthlete): boolean {
+  return entry.email ? invitedEmails.value.has(entry.email.toLowerCase()) : false;
+}
+
+async function inviteRosterEntry(entry: CoachTpAthlete) {
+  if (invitingTpId.value !== null) return;
+  rosterInviteError.value = null;
+  invitingTpId.value = entry.tp_athlete_id;
   try {
-    const detail = await api.importCoachTpAthlete(tpId);
-    await loadTpAthletes();
-    await router.push({ name: "athlete", params: { athleteId: detail.athlete_id } });
+    const body = entry.email
+      ? { kind: "coach_invites_athlete" as const, invitee_email: entry.email }
+      : { kind: "coach_invites_athlete" as const };
+    const created = await api.createInvitation(body);
+    rosterLinks.value = [...rosterLinks.value, { ...created, recipient: entry.email ?? null }];
+    await loadInvites();
   } catch (e) {
-    integrationError.value = (e as Error).message;
+    rosterInviteError.value = (e as Error).message;
   } finally {
-    importingTpId.value = null;
+    invitingTpId.value = null;
   }
 }
 
@@ -304,11 +326,7 @@ onMounted(load);
         <p v-if="integrationError" class="action-error">{{ integrationError }}</p>
       </ExpandableCard>
 
-      <ExpandableCard
-        v-if="tpConnected"
-        title="TrainingPeaks athletes"
-        icon="fa-solid fa-people-group"
-      >
+      <ExpandableCard v-if="tpConnected" title="Invite athletes" icon="fa-solid fa-people-group">
         <template #actions>
           <button
             type="button"
@@ -343,27 +361,26 @@ onMounted(load);
               >
                 Open
               </RouterLink>
-              <button
-                v-else-if="!a.workspace_id"
-                type="button"
-                class="action-btn primary"
-                :disabled="importingTpId === a.tp_athlete_id"
-                @click="importTpAthlete(a.tp_athlete_id)"
-              >
-                {{ importingTpId === a.tp_athlete_id ? "Importing…" : "Import" }}
-              </button>
+              <span v-else-if="isInvited(a)" class="invited-badge">Invited</span>
               <button
                 v-else
                 type="button"
-                class="action-btn"
-                disabled
-                title="Another coach already manages this workspace"
+                class="action-btn primary"
+                :disabled="invitingTpId === a.tp_athlete_id"
+                @click="inviteRosterEntry(a)"
               >
-                Unavailable
+                {{ invitingTpId === a.tp_athlete_id ? "Inviting…" : "Invite" }}
               </button>
             </div>
           </li>
         </ul>
+        <p v-if="rosterInviteError" class="action-error">{{ rosterInviteError }}</p>
+        <div v-if="rosterLinks.length" class="roster-links">
+          <div v-for="link in rosterLinks" :key="link.invitation_id" class="link-row">
+            <span v-if="link.recipient" class="link-recipient">{{ link.recipient }}</span>
+            <CopyLink :url="link.accept_url" />
+          </div>
+        </div>
       </ExpandableCard>
 
       <SentInvitationsCard :invites="invites" :loading="invitesLoading" :error="invitesError" />
@@ -615,5 +632,36 @@ onMounted(load);
 .tp-athlete-actions {
   display: flex;
   flex-shrink: 0;
+}
+
+.invited-badge {
+  padding: var(--numbers-1) var(--numbers-8);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: 999px;
+  background: var(--background-tertiary);
+  color: var(--content-tertiary);
+  font-size: var(--text-size-overline);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-overline);
+  text-transform: uppercase;
+}
+
+.roster-links {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--numbers-10);
+  gap: var(--numbers-8);
+}
+
+.link-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--numbers-4);
+}
+
+.link-recipient {
+  color: var(--content-secondary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
 }
 </style>

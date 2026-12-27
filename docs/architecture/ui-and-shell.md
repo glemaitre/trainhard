@@ -195,6 +195,28 @@ presentation, chart series, and route guards — no domain logic beyond that.
     Claim links are left for #158. The repeated integration toggle is the shared
     `ToggleField` component.
 
+19. **The coach home and the view-only integration state are view-fed.** The coach
+    home (`AthletesView`, `/athletes`) lists `GET /api/athletes` with an Open button,
+    the shared `InvitationForm` (`coach_invites_athlete`, no integration toggle)
+    whose success shows C3 with `CopyLink` and Done, sent coaching requests from
+    `GET /api/invitations` (claims and accepted rows hidden) with New link, Cancel,
+    or Remove on declined rows, and received `athlete_invites_coach` requests from
+    `GET /api/invitations/received` with the S2 wording, Accept, and Decline. The
+    coach profile (`CoachProfileView`) has no Import button: its TrainingPeaks
+    roster offers Invite through `POST /api/invitations` and shows Invited or a
+    copyable link. `AthleteSettings` and the workspace sync action treat
+    `can_manage_integrations === false` as view-only: the status badges carry a
+    View only tag, Connect, Disconnect, and Sync disappear, and the owner-only
+    message offers **Ask for permission** (`POST .../integrations-request`), which
+    then reads Asked today or Asked on <date> while disabled. A coach sees the S6
+    roster picker wording ("Choose <athlete> in your own TrainingPeaks roster. Syncs
+    will use your account.") and the Settings connector line ("Connected by you" or
+    "Connected by <name>"). When the athlete detail's `tp_connected_by.needs_reconnect`
+    is true, the athlete home and Settings show E1: the connector gets **Reconnect**
+    (opening the existing cookie step and clearing the flag on save), and any other
+    viewer sees "<name> must reconnect TrainingPeaks" without a button. An SSE item
+    or sync result carrying `trainingpeaks_error` is shown as a notice.
+
 ## Invariants & protected boundaries
 
 - **Smart/dumb is mandatory.** A component importing `api.*` or a store, or a

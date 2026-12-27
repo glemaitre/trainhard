@@ -55,6 +55,7 @@ class AthleteOut(BaseModel):
 class TpConnectedByOut(BaseModel):
     display_name: str | None
     is_caller: bool
+    needs_reconnect: bool = False
 
 
 class CoachLinkOut(BaseModel):
@@ -766,6 +767,7 @@ class SyncProgressEvent(BaseModel):
     files: int | None = None
     failed: int | None = None
     ambiguities: list[MatchAmbiguityOut] | None = None
+    trainingpeaks_error: str | None = None
 
 
 class SyncStatusOut(BaseModel):

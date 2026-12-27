@@ -119,9 +119,12 @@ const {
   homeRequestError,
   coachingActionBusyId,
   replacedLinks,
-  inviteResult,
-  inviteError,
-  inviteSubmitting,
+  homeInviteResult,
+  homeInviteError,
+  homeInviteSubmitting,
+  cardInviteResult,
+  cardInviteError,
+  cardInviteSubmitting,
   loadCoaching,
   submitCoachInvitation,
   setCoachPermission,
@@ -1069,7 +1072,20 @@ async function disconnectTp() {
   await api.disconnectAthleteTrainingPeaks(props.athleteId);
 }
 async function syncActivitiesFn() {
-  await api.syncAthlete(props.athleteId);
+  const stats = (await api.syncAthlete(props.athleteId)) as unknown as Record<string, unknown>;
+  if (typeof stats.trainingpeaks_error === "string") {
+    syncNotice.value = stats.trainingpeaks_error;
+  }
+  await load();
+}
+
+async function requestIntegrationAccessFn() {
+  athlete.value = await api.requestIntegrationAccess(props.athleteId);
+}
+
+async function openTpReconnect() {
+  tpReconnectRequest.value += 1;
+  await onSelect("integrations");
 }
 
 async function connectPolar() {
@@ -1088,6 +1104,8 @@ function loadRecovery(start: string, end: string) {
 const syncing = ref(false);
 const syncChecked = ref(false);
 const syncError = ref<string | null>(null);
+const syncNotice = ref<string | null>(null);
+const tpReconnectRequest = ref(0);
 const syncLogOpen = ref(false);
 const syncLogRunning = ref(false);
 const syncLogIntegration = ref("TrainingPeaks");
@@ -1106,6 +1124,7 @@ const showEmptyHome = computed(
 );
 
 const syncAction = computed(() => {
+  if (athlete.value?.can_manage_integrations === false) return undefined;
   if (athlete.value?.tp_athlete_id == null && athlete.value?.polar_user_id == null) {
     return undefined;
   }
@@ -1126,6 +1145,9 @@ const syncAction = computed(() => {
 });
 
 function applySyncProgress(event: SyncProgressEvent) {
+  if (event.trainingpeaks_error) {
+    syncNotice.value = event.trainingpeaks_error;
+  }
   if (event.integrations?.length) {
     syncLogIntegration.value = event.integrations[0];
   } else if (event.integration) {
@@ -1590,6 +1612,7 @@ async function onSelect(key: string) {
       :total="syncLogTotal"
     />
     <div class="athlete-content">
+      <p v-if="syncNotice" class="sync-notice" role="status">{{ syncNotice }}</p>
       <template v-if="activeSection === 'profile'">
         <AthleteRequests
           v-if="isOwnProfile"
@@ -1602,14 +1625,25 @@ async function onSelect(key: string) {
           @allow="setCoachPermission($event, true, 'home')"
           @dismiss="dismissIntegrationRequest"
         />
+        <aside v-if="athlete.tp_connected_by?.needs_reconnect" class="tp-reconnect-card">
+          <template v-if="athlete.tp_connected_by.is_caller">
+            <h2>TrainingPeaks needs a new cookie</h2>
+            <p>The last sync stopped. Your rides are safe.</p>
+            <button type="button" class="btn-brand" @click="openTpReconnect">Reconnect</button>
+          </template>
+          <p v-else>
+            {{ athlete.tp_connected_by.display_name ?? "The connector" }} must reconnect
+            TrainingPeaks.
+          </p>
+        </aside>
         <AthleteHomeEmpty
           v-if="showEmptyHome"
-          :invitation-result="inviteResult"
-          :invitation-submitting="inviteSubmitting"
-          :invitation-error="inviteError"
+          :invitation-result="homeInviteResult"
+          :invitation-submitting="homeInviteSubmitting"
+          :invitation-error="homeInviteError"
           @connect-rides="goConnectRides"
           @plan-workout="goPlanWorkout"
-          @submit-invitation="submitCoachInvitation"
+          @submit-invitation="submitCoachInvitation($event, 'home')"
         />
         <ExpandableCard
           id="block-fitness-status"
@@ -1885,12 +1919,12 @@ async function onSelect(key: string) {
             :invitations-loading="invitesLoading"
             :invitations-error="invitesError"
             :new-links="replacedLinks"
-            :invitation-result="inviteResult"
-            :invitation-submitting="inviteSubmitting"
-            :invitation-error="inviteError"
+            :invitation-result="cardInviteResult"
+            :invitation-submitting="cardInviteSubmitting"
+            :invitation-error="cardInviteError"
             :action-error="coachCardError"
             :busy-coach-id="coachingActionBusyId"
-            @submit-invitation="submitCoachInvitation"
+            @submit-invitation="submitCoachInvitation($event, 'card')"
             @set-permission="setCoachPermission($event.coachUserId, $event.allowed, 'card')"
             @remove-coach="removeCoach"
             @new-link="replaceCoachInviteLink"
@@ -1908,6 +1942,9 @@ async function onSelect(key: string) {
           :disconnect-polar-fn="disconnectPolar"
           :has-tp-cookie="hasTpCookie"
           :save-tp-cookie-fn="saveTpCookie"
+          :is-owner="isOwnProfile"
+          :request-integration-access-fn="requestIntegrationAccessFn"
+          :reconnect-request="tpReconnectRequest"
           @updated="load"
         />
       </template>
@@ -2111,5 +2148,38 @@ async function onSelect(key: string) {
 .model-info-button:focus-visible {
   color: var(--color-brand);
   outline: none;
+}
+
+.tp-reconnect-card {
+  display: flex;
+  flex-direction: column;
+  padding: var(--numbers-16);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-lg);
+  margin-bottom: var(--numbers-16);
+  background: var(--background-tertiary);
+  color: var(--content-primary);
+  gap: var(--numbers-10);
+}
+
+.tp-reconnect-card h2 {
+  margin: 0;
+  font-size: var(--text-size-section-title);
+}
+
+.tp-reconnect-card p {
+  margin: 0;
+  color: var(--content-secondary);
+  font-size: var(--text-size-body);
+}
+
+.sync-notice {
+  padding: var(--numbers-12);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  margin: 0 0 var(--numbers-16);
+  background: var(--background-tertiary);
+  color: var(--content-secondary);
+  font-size: var(--text-size-supporting);
 }
 </style>

@@ -61,6 +61,7 @@ class User(Base):
     tp_cookie_encrypted: Mapped[str | None] = mapped_column(Text)
     tp_cookie_set_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tp_cookie_last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tp_cookie_rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     tp_user_id: Mapped[int | None] = mapped_column(BigInteger)
     tp_user_email: Mapped[str | None] = mapped_column(String(255))
 

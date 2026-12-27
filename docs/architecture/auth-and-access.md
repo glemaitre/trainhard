@@ -123,10 +123,7 @@ passwords and sends no mail of its own — Keycloak owns both.
    keeps any existing connection and its connector cookie; syncing stops for that
    coach but the owner can still sync. `AthleteDetailOut` carries the caller's
    `can_manage_integrations` and `integrations_requested_at`. Inviting an athlete to
-   an existing workspace needs a coach link. Importing a TrainingPeaks athlete links
-   the caller only when the workspace has no owner and no other coach, or the caller
-   is already linked; otherwise the import returns 409, and that imported link gets
-   `can_manage_integrations = true` so imported workspaces keep syncing.
+   an existing workspace needs a coach link.
    `DELETE /api/athletes/{athlete_id}/coaches/{coach_user_id}` removes only the link,
    keeping rides and plans: the owner may remove any link on the workspace, a linked
    coach only their own, and anyone else gets 403 (404 when the workspace is missing
@@ -136,8 +133,8 @@ passwords and sends no mail of its own — Keycloak owns both.
    remaining coach cannot leave: the count runs under a lock on the workspace row and
    returns 409, so the athlete must claim the workspace before its last coach can
    leave. There is no admin role and no cross-workspace read. Both roles may store
-   their own TrainingPeaks cookie and list their own roster; the import endpoint
-   stays coach-only.
+   their own TrainingPeaks cookie and list their own roster. There is no
+   TrainingPeaks import endpoint.
 8. **Invitations** store only the SHA-256 of a 32-byte token, expire (seven days by
    default), can be bound to an email, and are single-use. Access starts only on
    acceptance; no coach link exists before it. `athlete_invites_coach` adds a coach

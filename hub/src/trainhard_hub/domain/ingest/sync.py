@@ -66,6 +66,7 @@ class SyncProgress:
     files: int | None = None
     failed: int | None = None
     ambiguities: tuple[MatchAmbiguity, ...] | None = None
+    trainingpeaks_error: str | None = None
 
 
 OnProgress = Callable[[SyncProgress], Awaitable[None]]

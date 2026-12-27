@@ -18,8 +18,11 @@ const props = withDefaults(
     disconnectPolarFn?: () => Promise<void>;
     hasTpCookie?: boolean;
     saveTpCookieFn?: (cookie: string) => Promise<void>;
+    isOwner?: boolean;
+    requestIntegrationAccessFn?: () => Promise<void>;
+    reconnectRequest?: number;
   }>(),
-  { hasTpCookie: true }
+  { hasTpCookie: true, isOwner: true, reconnectRequest: 0 }
 );
 
 const emit = defineEmits<{
@@ -30,6 +33,25 @@ const settings = computed(() => props.athlete.settings ?? null);
 const tpConnected = computed(() => props.athlete.tp_athlete_id != null);
 const polarConnected = computed(() => props.athlete.polar_user_id != null);
 const polarAvailable = computed(() => props.athlete.polar_configured);
+const viewOnly = computed(() => props.athlete.can_manage_integrations === false);
+const tpNeedsReconnect = computed(() => props.athlete.tp_connected_by?.needs_reconnect === true);
+const tpConnectorName = computed(
+  () => props.athlete.tp_connected_by?.display_name ?? "The coach who connected it"
+);
+const ownerLabel = computed(() => {
+  const a = props.athlete;
+  return a.first_name || fullName(a);
+});
+const askedLabel = computed(() => {
+  const iso = props.athlete.integrations_requested_at;
+  if (!iso) return "Ask for permission";
+  const asked = new Date(iso);
+  if (Number.isNaN(asked.getTime())) return "Ask for permission";
+  const today = new Date();
+  if (asked.toDateString() === today.toDateString()) return "Asked today";
+  return `Asked on ${asked.toLocaleDateString(undefined, { day: "numeric", month: "long" })}`;
+});
+const askingPermission = ref(false);
 
 function fullName(a: AthleteDetail): string {
   const parts = [a.first_name, a.last_name].filter(Boolean);
@@ -119,6 +141,7 @@ const polarConnectSaving = ref(false);
 const polarDisconnectSaving = ref(false);
 const syncActivitiesLoading = ref(false);
 const integrationError = ref<string | null>(null);
+const tpReconnectStage = ref(false);
 
 watch(
   () => props.athlete.athlete_id,
@@ -166,6 +189,11 @@ async function saveTpCookie(cookie: string) {
   tpCookieError.value = null;
   try {
     await props.saveTpCookieFn(cookie);
+    if (tpReconnectStage.value) {
+      tpReconnectStage.value = false;
+      emit("updated");
+      return;
+    }
     tpConnectStage.value = "roster";
     await loadTpRoster();
   } catch (e) {
@@ -180,6 +208,7 @@ function cancelTpConnect() {
   tpConnectId.value = null;
   tpRosterError.value = null;
   tpCookieError.value = null;
+  tpReconnectStage.value = false;
 }
 
 async function connectTp() {
@@ -256,6 +285,33 @@ async function syncActivities() {
     syncActivitiesLoading.value = false;
   }
 }
+
+async function askPermission() {
+  if (!props.requestIntegrationAccessFn || askingPermission.value) return;
+  askingPermission.value = true;
+  integrationError.value = null;
+  try {
+    await props.requestIntegrationAccessFn();
+  } catch (e) {
+    integrationError.value = (e as Error).message;
+  } finally {
+    askingPermission.value = false;
+  }
+}
+
+function openTpReconnect() {
+  tpReconnectStage.value = true;
+  tpConnectStage.value = "cookie";
+  tpCookieError.value = null;
+}
+
+watch(
+  () => props.reconnectRequest,
+  (value) => {
+    if (value > 0) openTpReconnect();
+  },
+  { immediate: true }
+);
 </script>
 
 <template>
@@ -366,6 +422,7 @@ async function syncActivities() {
           <span class="status-badge" :class="tpConnected ? 'connected' : 'disconnected'">
             {{ tpConnected ? "Connected" : "Not connected" }}
           </span>
+          <span v-if="viewOnly" class="status-badge view-only">View only</span>
         </div>
 
         <template v-if="tpConnected">
@@ -378,9 +435,43 @@ async function syncActivities() {
               <dt>Activities synced</dt>
               <dd>{{ formatTimestamp(athlete.last_workout_synced_at) }}</dd>
             </div>
+            <div v-if="athlete.tp_connected_by" class="row">
+              <dt>Connector</dt>
+              <dd>
+                {{
+                  athlete.tp_connected_by.is_caller
+                    ? "Connected by you"
+                    : `Connected by ${athlete.tp_connected_by.display_name ?? "someone else"}`
+                }}
+              </dd>
+            </div>
           </dl>
 
-          <div class="sync-actions">
+          <div v-if="tpNeedsReconnect" class="reconnect-notice">
+            <template v-if="athlete.tp_connected_by?.is_caller">
+              <p class="notice-title">TrainingPeaks needs a new cookie</p>
+              <p class="notice-copy">The last sync stopped. Your rides are safe.</p>
+              <button
+                v-if="!tpConnectStage"
+                type="button"
+                class="action-btn primary"
+                @click="openTpReconnect"
+              >
+                Reconnect
+              </button>
+            </template>
+            <p v-else class="notice-copy">{{ tpConnectorName }} must reconnect TrainingPeaks.</p>
+          </div>
+          <WelcomeTpConnectStep
+            v-if="tpConnectStage === 'cookie'"
+            :heading-level="2"
+            :saving="tpCookieSaving"
+            :error="tpCookieError"
+            @submit="saveTpCookie"
+            @back="cancelTpConnect"
+          />
+
+          <div v-if="!viewOnly" class="sync-actions">
             <button
               type="button"
               class="action-btn primary"
@@ -412,7 +503,7 @@ async function syncActivities() {
         <template v-else>
           <p class="empty">Link this workspace to a TrainingPeaks athlete to sync rides.</p>
           <button
-            v-if="!tpConnectStage"
+            v-if="!tpConnectStage && !viewOnly"
             type="button"
             class="action-btn primary"
             @click="openTpConnect"
@@ -420,17 +511,21 @@ async function syncActivities() {
             Connect to TrainingPeaks
           </button>
           <WelcomeTpConnectStep
-            v-else-if="tpConnectStage === 'cookie'"
+            v-else-if="tpConnectStage === 'cookie' && !viewOnly"
             :heading-level="2"
             :saving="tpCookieSaving"
             :error="tpCookieError"
             @submit="saveTpCookie"
             @back="cancelTpConnect"
           />
-          <form v-else class="connect-form" @submit.prevent="connectTp">
+          <form v-else-if="!viewOnly" class="connect-form" @submit.prevent="connectTp">
             <p v-if="tpRosterLoading" class="empty">Loading your TrainingPeaks roster…</p>
             <p v-else-if="tpRosterError" class="action-error">{{ tpRosterError }}</p>
             <template v-else>
+              <p v-if="!isOwner" class="connect-hint">
+                Choose {{ ownerLabel }} in your own TrainingPeaks roster. Syncs will use your
+                account.
+              </p>
               <p v-if="!tpRoster.length" class="empty">No athletes in your TrainingPeaks roster.</p>
               <TpRosterPicker v-else v-model="tpConnectId" :athletes="tpRoster" />
             </template>
@@ -460,6 +555,7 @@ async function syncActivities() {
           <span class="status-badge" :class="polarConnected ? 'connected' : 'disconnected'">
             {{ polarConnected ? "Connected" : "Not connected" }}
           </span>
+          <span v-if="viewOnly" class="status-badge view-only">View only</span>
         </div>
 
         <template v-if="polarConnected">
@@ -473,7 +569,7 @@ async function syncActivities() {
               <dd>{{ formatTimestamp(athlete.polar_last_synced_at) }}</dd>
             </div>
           </dl>
-          <div class="sync-actions">
+          <div v-if="!viewOnly" class="sync-actions">
             <button
               type="button"
               class="action-btn primary"
@@ -492,7 +588,7 @@ async function syncActivities() {
             </button>
           </div>
         </template>
-        <template v-else-if="polarAvailable">
+        <template v-else-if="polarAvailable && !viewOnly">
           <p class="empty">
             Connect Polar Flow to sync sleep, Nightly Recharge, and daily activity.
           </p>
@@ -505,7 +601,20 @@ async function syncActivities() {
             {{ polarConnectSaving ? "Connecting…" : "Connect Polar" }}
           </button>
         </template>
-        <p v-else class="empty">Polar AccessLink is not configured on this server.</p>
+        <p v-else-if="!polarAvailable" class="empty">
+          Polar AccessLink is not configured on this server.
+        </p>
+      </div>
+      <div v-if="viewOnly" class="permission-request">
+        <p class="empty">Only {{ ownerLabel }} can change these connections.</p>
+        <button
+          type="button"
+          class="action-btn primary"
+          :disabled="askingPermission || athlete.integrations_requested_at != null"
+          @click="askPermission"
+        >
+          {{ askedLabel }}
+        </button>
       </div>
       <p v-if="integrationError" class="action-error">{{ integrationError }}</p>
     </ExpandableCard>
@@ -699,6 +808,51 @@ async function syncActivities() {
   display: flex;
   max-width: 320px;
   flex-direction: column;
+  gap: var(--numbers-10);
+}
+
+.connect-hint {
+  margin: 0;
+  color: var(--content-secondary);
+  font-size: var(--text-size-supporting);
+}
+
+.status-badge.view-only {
+  border: var(--stroke-width-md) solid var(--border-primary);
+  background: var(--background-tertiary);
+  color: var(--content-tertiary);
+}
+
+.reconnect-notice {
+  display: flex;
+  flex-direction: column;
+  padding: var(--numbers-12);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--background-tertiary);
+  gap: var(--numbers-6);
+}
+
+.notice-title {
+  margin: 0;
+  color: var(--content-primary);
+  font-size: var(--text-size-control);
+  font-weight: var(--font-weight-semibold);
+}
+
+.notice-copy {
+  margin: 0;
+  color: var(--content-secondary);
+  font-size: var(--text-size-supporting);
+}
+
+.permission-request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: var(--numbers-16);
+  border-top: var(--stroke-width-md) solid var(--border-muted);
   gap: var(--numbers-10);
 }
 </style>
