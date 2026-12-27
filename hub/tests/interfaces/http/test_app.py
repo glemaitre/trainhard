@@ -236,3 +236,30 @@ def test_lifespan_unexpected_failure_keeps_original_message() -> None:
     assert asyncio.run(run()) == [
         {"type": "lifespan.startup.failed", "message": "Traceback: original"}
     ]
+
+
+def test_users_profile_migration_downgrades_and_upgrades(
+    temporary_database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_database(monkeypatch, temporary_database, "test")
+    init_schema()
+    profile_columns = {"first_name", "last_name", "email_verified"}
+
+    def user_columns() -> set[str]:
+        with get_engine().connect() as connection:
+            return set(
+                connection.scalars(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'users'"
+                    )
+                ).all()
+            )
+
+    assert profile_columns <= user_columns()
+
+    command.downgrade(_migration_config(), "-1")
+    assert profile_columns.isdisjoint(user_columns())
+
+    command.upgrade(_migration_config(), "head")
+    assert profile_columns <= user_columns()

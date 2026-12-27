@@ -6,6 +6,9 @@ import type { UserSummary, ViewMode } from "../../lib/auth";
 const fixtureUser: UserSummary = {
   id: "user-1",
   email: "coach.athlete@example.com",
+  first_name: null,
+  last_name: null,
+  email_verified: false,
   is_coach: true,
   is_athlete: true,
   owned_athlete_id: "athlete-1",

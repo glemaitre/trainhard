@@ -6,6 +6,9 @@ import type { UserSummary } from "../lib/auth";
 const user: UserSummary = {
   id: "00000000-0000-0000-0000-000000000001",
   email: "coach@example.com",
+  first_name: null,
+  last_name: null,
+  email_verified: false,
   is_coach: true,
   is_athlete: true,
   owned_athlete_id: null,

@@ -101,6 +101,9 @@ describe("role onboarding", () => {
     currentUser.value = {
       id: "user-1",
       email: "dev@trainhard.local",
+      first_name: null,
+      last_name: null,
+      email_verified: false,
       is_coach: false,
       is_athlete: false,
       owned_athlete_id: null,
@@ -117,6 +120,9 @@ describe("role onboarding", () => {
     currentUser.value = {
       id: "user-1",
       email: "dev@trainhard.local",
+      first_name: null,
+      last_name: null,
+      email_verified: false,
       is_coach: false,
       is_athlete: false,
       owned_athlete_id: null,
@@ -141,6 +147,9 @@ describe("landing route for signed-in users", () => {
     currentUser.value = {
       id: "user-1",
       email: "dev@trainhard.local",
+      first_name: null,
+      last_name: null,
+      email_verified: false,
       is_coach: true,
       is_athlete: false,
       owned_athlete_id: null,
@@ -157,6 +166,9 @@ describe("landing route for signed-in users", () => {
     currentUser.value = {
       id: "user-1",
       email: "dev@trainhard.local",
+      first_name: null,
+      last_name: null,
+      email_verified: false,
       is_coach: false,
       is_athlete: true,
       owned_athlete_id: "athlete-7",

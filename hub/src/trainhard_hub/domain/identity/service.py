@@ -31,6 +31,9 @@ class UserSummary(BaseModel):
     # The identity provider owns the address; validating it here would turn an
     # unusual-but-valid domain (dev setups use .local) into a 500 on read.
     email: str
+    first_name: str | None
+    last_name: str | None
+    email_verified: bool
     is_coach: bool
     is_athlete: bool
     owned_athlete_id: uuid.UUID | None = None
@@ -76,6 +79,9 @@ def user_summary(session: Session, user: User) -> UserSummary:
     return UserSummary(
         id=user.id,
         email=user.email,
+        first_name=user.first_name,
+        last_name=user.last_name,
+        email_verified=user.email_verified,
         is_coach=user.is_coach,
         is_athlete=user.is_athlete,
         owned_athlete_id=owned,
@@ -88,6 +94,9 @@ def provision_user_from_oidc(
     *,
     user_id: uuid.UUID,
     email: str,
+    first_name: str | None,
+    last_name: str | None,
+    email_verified: bool,
 ) -> User:
     normalized = email.lower().strip()
     existing = get_user_by_id(session, user_id)
@@ -97,11 +106,22 @@ def provision_user_from_oidc(
             if clash is not None and clash.id != existing.id:
                 raise ValueError("Email already registered")
             existing.email = normalized
+        existing.first_name = first_name
+        existing.last_name = last_name
+        existing.email_verified = email_verified
         return existing
     clash = get_user_by_email(session, normalized)
     if clash is not None:
         raise ValueError("Email already registered")
-    user = User(id=user_id, email=normalized, is_coach=False, is_athlete=False)
+    user = User(
+        id=user_id,
+        email=normalized,
+        first_name=first_name,
+        last_name=last_name,
+        email_verified=email_verified,
+        is_coach=False,
+        is_athlete=False,
+    )
     session.add(user)
     session.flush()
     return user

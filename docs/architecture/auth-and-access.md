@@ -39,7 +39,9 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
 1. **Login** is Authorization Code with PKCE (S256) against Keycloak, which owns
    identities, passwords and the login, account and admin pages. Registration opens
    with `prompt=create`; the realm asks for the email, first name and last name, and
-   `provision_user_from_oidc` uses only `sub` and `email`. `GET /api/auth/login`
+   `provision_user_from_oidc` stores `sub`, `email`, `given_name`, `family_name` and
+   `email_verified` from userinfo on every login, because the identity provider is the
+   source of truth. `GET /api/auth/login`
    generates a verifier with `secrets.token_urlsafe(64)`, sends its S256 challenge,
    stores the verifier on the single-use `auth_oauth_states` row, and returns a
    redirect (or the URL as JSON). `GET /api/auth/callback` consumes that row, refuses
