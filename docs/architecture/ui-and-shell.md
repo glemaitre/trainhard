@@ -200,9 +200,10 @@ presentation, chart series, and route guards — no domain logic beyond that.
     home (`AthletesView`, `/athletes`) lists `GET /api/athletes` with an Open button,
     the shared `WelcomeInviteAthletesStep` (`coach_invites_athlete`, no integration
     toggle) whose email form success shows C3 with `CopyLink` and Done and whose
-    TrainingPeaks roster shows Linked/Open, Managed by another coach, or Invite
-    through `POST /api/invitations` (and links to the coach profile when no
-    TrainingPeaks cookie is stored), sent coaching
+    TrainingPeaks roster shows Linked with Open for athletes the coach already
+    coaches, and Invite, or Invited, for every other entry through
+    `POST /api/invitations` (and links to the coach profile when no TrainingPeaks
+    cookie is stored), sent coaching
     requests from `GET /api/invitations` (claims and accepted rows hidden) with New
     link, Cancel, or Remove on declined rows, and received `athlete_invites_coach`
     requests from `GET /api/invitations/received` with the shared S2 card, Accept,
