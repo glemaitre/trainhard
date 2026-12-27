@@ -338,6 +338,74 @@ def test_verified_invitee_sees_and_accepts_invitation_in_app(
     assert received_after.json() == []
 
 
+def test_received_invitations_report_is_claim(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    invitee = make_user(role="athlete", provision_workspace=False)
+    _verify_email(invitee["id"])
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+    with session_scope() as session:
+        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
+
+    request = _invite(
+        client,
+        coach,
+        kind="coach_invites_athlete",
+        invitee_email=invitee["email"],
+        expires_in_days=7,
+    )
+    claim = _invite(
+        client,
+        coach,
+        kind="coach_invites_athlete",
+        athlete_id=athlete["owned_athlete_id"],
+        invitee_email=invitee["email"],
+        expires_in_days=7,
+    )
+    received = client.get("/api/invitations/received", headers=_headers(invitee))
+    assert received.status_code == 200, received.text
+    by_id = {item["id"]: item for item in received.json()}
+    assert by_id[request["invitation_id"]]["is_claim"] is False
+    assert by_id[claim["invitation_id"]]["is_claim"] is True
+
+
+def test_peek_reports_is_claim(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+    with session_scope() as session:
+        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
+
+    request = _invite(
+        client,
+        coach,
+        kind="coach_invites_athlete",
+        invitee_email=athlete["email"],
+        expires_in_days=7,
+    )
+    peek = client.get(f"/api/invitations/peek/{request['raw_token']}")
+    assert peek.status_code == 200, peek.text
+    assert peek.json()["is_claim"] is False
+
+    claim = _invite(
+        client,
+        coach,
+        kind="coach_invites_athlete",
+        athlete_id=athlete["owned_athlete_id"],
+        invitee_email=athlete["email"],
+        expires_in_days=7,
+    )
+    peek = client.get(f"/api/invitations/peek/{claim['raw_token']}")
+    assert peek.status_code == 200, peek.text
+    assert peek.json()["is_claim"] is True
+
+
 def test_declined_invitation_cannot_be_accepted_or_declined_again(
     client: TestClient,
     make_user: Callable[..., dict[str, str]],

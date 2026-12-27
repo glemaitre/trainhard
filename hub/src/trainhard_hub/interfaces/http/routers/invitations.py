@@ -62,6 +62,7 @@ class InvitationPeekOut(BaseModel):
     inviter_name: str | None
     inviter_email: str | None
     athlete_display: str | None
+    is_claim: bool = False
     invitee_email: str | None
     expires_at: datetime
     accepted_at: datetime | None
@@ -75,6 +76,7 @@ class ReceivedInvitationOut(BaseModel):
     inviter_name: str | None
     inviter_email: str | None
     athlete_display: str | None
+    is_claim: bool = False
     expires_at: datetime
     can_manage_integrations: bool = False
 

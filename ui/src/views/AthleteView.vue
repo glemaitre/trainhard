@@ -12,7 +12,6 @@ import {
   type AthletePmc,
   type AthletePowerCurve,
   type EffectiveThresholds,
-  type InvitationCreated,
   type FtpSource,
   type HrSource,
   type MapSource,
@@ -28,7 +27,8 @@ import {
 } from "../lib/api";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
 import AthleteSettings from "../components/AthleteSettings.vue";
-import SentInvitationsCard from "../components/SentInvitationsCard.vue";
+import AthleteRequests from "../components/AthleteRequests.vue";
+import CoachesCard from "../components/CoachesCard.vue";
 import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "../components/PmcChart.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
 import ProfileHrCard from "../components/ProfileHrCard.vue";
@@ -81,6 +81,7 @@ import { usePowerUnit } from "../composables/usePowerUnit";
 import { getViewMode, resolveViewMode, currentUser, viewMode } from "../lib/auth";
 import type { ActivityDescriptor } from "../lib/activity";
 import ActivityDetailDrawer from "./activities/ActivityDetailDrawer.vue";
+import { useCoaching } from "./useCoaching";
 
 const props = defineProps<{ athleteId: string }>();
 
@@ -105,9 +106,32 @@ const routeRecordsCard = ref<InstanceType<typeof RouteRecordsCard> | null>(null)
 const selectedActivity = ref<ActivityDescriptor | null>(null);
 const drawerActivities = ref<ActivityDescriptor[]>([]);
 const hasTpCookie = ref(false);
-const inviteCoachSubmitting = ref(false);
-const inviteCoachError = ref<string | null>(null);
-const inviteCoachResult = ref<InvitationCreated | null>(null);
+const {
+  invitesLoading,
+  invitesError,
+  coaches,
+  coachesLoading,
+  coachesError,
+  coachingRequests,
+  permissionRequests,
+  sentCoachInvites,
+  coachCardError,
+  homeRequestError,
+  coachingActionBusyId,
+  replacedLinks,
+  inviteResult,
+  inviteError,
+  inviteSubmitting,
+  loadCoaching,
+  submitCoachInvitation,
+  setCoachPermission,
+  removeCoach,
+  replaceCoachInviteLink,
+  deleteCoachInvitation,
+  acceptCoachingRequest,
+  declineCoachingRequest,
+  dismissIntegrationRequest,
+} = useCoaching(() => props.athleteId);
 const TOP_SECTIONS = new Set(["profile", "planning", "settings"]);
 const LEGACY_SUBITEM_TO_SECTION: Record<string, string> = {
   overview: "profile",
@@ -1004,7 +1028,7 @@ async function load() {
       loadGlanceRecovery(),
       loadTpCookieState(),
     ]);
-    if (isOwnProfile.value) await loadInvites();
+    if (isOwnProfile.value) await loadCoaching();
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -1017,32 +1041,6 @@ async function load() {
 }
 
 const isOwnProfile = computed(() => currentUser.value?.owned_athlete_id === props.athleteId);
-
-const invites = ref<
-  Array<{
-    id: string;
-    kind: string;
-    athlete_id: string | null;
-    invitee_email: string | null;
-    expires_at: string;
-    accepted_at: string | null;
-    declined_at: string | null;
-  }>
->([]);
-const invitesLoading = ref(false);
-const invitesError = ref<string | null>(null);
-
-async function loadInvites() {
-  invitesLoading.value = true;
-  invitesError.value = null;
-  try {
-    invites.value = await api.listInvitations();
-  } catch (e) {
-    invitesError.value = (e as Error).message;
-  } finally {
-    invitesLoading.value = false;
-  }
-}
 
 async function editAthlete(body: AthleteEditPayload) {
   await api.editAthlete(props.athleteId, body);
@@ -1200,22 +1198,6 @@ async function restoreSync() {
 async function initialize() {
   await load();
   await restoreSync();
-}
-
-async function submitCoachInvitation(payload: { email: string; canManageIntegrations: boolean }) {
-  inviteCoachSubmitting.value = true;
-  inviteCoachError.value = null;
-  try {
-    inviteCoachResult.value = await api.createInvitation({
-      kind: "athlete_invites_coach",
-      invitee_email: payload.email,
-      can_manage_integrations: payload.canManageIntegrations,
-    });
-  } catch (e) {
-    inviteCoachError.value = (e as Error).message;
-  } finally {
-    inviteCoachSubmitting.value = false;
-  }
 }
 
 function goConnectRides() {
@@ -1480,14 +1462,6 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       icon: "fa-solid fa-moon",
     },
   ];
-  if (isOwnProfile.value) {
-    items.push({
-      key: "sent-invitations",
-      label: "Sent invitations",
-      parentKey: "profile",
-      icon: "fa-solid fa-envelope",
-    });
-  }
   items.push(
     {
       key: "planning",
@@ -1523,6 +1497,16 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       parentKey: "route-records",
     },
     { key: "settings", label: "Settings", icon: "fa-solid fa-gear" },
+    ...(isOwnProfile.value
+      ? [
+          {
+            key: "coaches",
+            label: "Coaches",
+            parentKey: "settings",
+            icon: "fa-solid fa-user-group",
+          },
+        ]
+      : []),
     {
       key: "personal-info",
       label: "Personal info",
@@ -1607,11 +1591,22 @@ async function onSelect(key: string) {
     />
     <div class="athlete-content">
       <template v-if="activeSection === 'profile'">
+        <AthleteRequests
+          v-if="isOwnProfile"
+          :requests="coachingRequests"
+          :permission-requests="permissionRequests"
+          :busy-id="coachingActionBusyId"
+          :error="homeRequestError"
+          @accept="acceptCoachingRequest"
+          @decline="declineCoachingRequest"
+          @allow="setCoachPermission($event, true, 'home')"
+          @dismiss="dismissIntegrationRequest"
+        />
         <AthleteHomeEmpty
           v-if="showEmptyHome"
-          :invitation-result="inviteCoachResult"
-          :invitation-submitting="inviteCoachSubmitting"
-          :invitation-error="inviteCoachError"
+          :invitation-result="inviteResult"
+          :invitation-submitting="inviteSubmitting"
+          :invitation-error="inviteError"
           @connect-rides="goConnectRides"
           @plan-workout="goPlanWorkout"
           @submit-invitation="submitCoachInvitation"
@@ -1798,15 +1793,6 @@ async function onSelect(key: string) {
             :error="profileRecoveryError"
           />
         </div>
-        <template v-if="isOwnProfile">
-          <div id="block-sent-invitations" data-block-key="sent-invitations" class="block">
-            <SentInvitationsCard
-              :invites="invites"
-              :loading="invitesLoading"
-              :error="invitesError"
-            />
-          </div>
-        </template>
       </template>
 
       <template v-else-if="activeSection === 'planning'">
@@ -1890,6 +1876,27 @@ async function onSelect(key: string) {
       </template>
 
       <template v-else-if="activeSection === 'settings'">
+        <div v-if="isOwnProfile" id="block-coaches" data-block-key="coaches" class="coaches-block">
+          <CoachesCard
+            :coaches="coaches"
+            :coaches-loading="coachesLoading"
+            :coaches-error="coachesError"
+            :sent-invites="sentCoachInvites"
+            :invitations-loading="invitesLoading"
+            :invitations-error="invitesError"
+            :new-links="replacedLinks"
+            :invitation-result="inviteResult"
+            :invitation-submitting="inviteSubmitting"
+            :invitation-error="inviteError"
+            :action-error="coachCardError"
+            :busy-coach-id="coachingActionBusyId"
+            @submit-invitation="submitCoachInvitation"
+            @set-permission="setCoachPermission($event.coachUserId, $event.allowed, 'card')"
+            @remove-coach="removeCoach"
+            @new-link="replaceCoachInviteLink"
+            @cancel-invitation="deleteCoachInvitation"
+          />
+        </div>
         <AthleteSettings
           :athlete="athlete"
           :edit-athlete="editAthlete"
@@ -1938,6 +1945,10 @@ async function onSelect(key: string) {
 
 .block {
   scroll-margin-top: var(--numbers-16);
+}
+
+.coaches-block {
+  margin-bottom: var(--numbers-20);
 }
 
 .block + .block,

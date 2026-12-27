@@ -1,4 +1,4 @@
-import { flushPromises, shallowMount } from "@vue/test-utils";
+import { DOMWrapper, flushPromises, shallowMount } from "@vue/test-utils";
 import { defineComponent, nextTick } from "vue";
 import { useRoute } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +14,7 @@ import AthleteHomeEmpty from "../components/AthleteHomeEmpty.vue";
 import SyncProgressLog from "../components/SyncProgressLog.vue";
 import InvitationForm from "../components/InvitationForm.vue";
 import AthleteSettings from "../components/AthleteSettings.vue";
+import AthleteRequests from "../components/AthleteRequests.vue";
 import { timeWindowRangeLabels } from "../lib/timeWindow";
 
 const apiMock = vi.hoisted(() => ({
@@ -33,6 +34,15 @@ const apiMock = vi.hoisted(() => ({
   athleteHrDistribution: vi.fn(),
   listInvitations: vi.fn(),
   createInvitation: vi.fn(),
+  listCoaches: vi.fn(),
+  removeCoach: vi.fn(),
+  setCoachIntegrationPermission: vi.fn(),
+  clearIntegrationRequest: vi.fn(),
+  listReceivedInvitations: vi.fn(),
+  acceptInvitationById: vi.fn(),
+  declineInvitationById: vi.fn(),
+  replaceInvitationLink: vi.fn(),
+  deleteInvitation: vi.fn(),
   getCoachTpCredentials: vi.fn(),
   setCoachTpCredentials: vi.fn(),
   getCoachTpAthletes: vi.fn(),
@@ -167,10 +177,36 @@ describe("AthleteView", () => {
       raw_token: "abc123",
       expires_at: "2099-01-01T00:00:00Z",
     });
+    apiMock.listCoaches.mockResolvedValue([]);
+    apiMock.removeCoach.mockResolvedValue(undefined);
+    apiMock.setCoachIntegrationPermission.mockImplementation(
+      (_athleteId: string, coachUserId: string, allowed: boolean) =>
+        Promise.resolve({
+          coach_user_id: coachUserId,
+          name: "Anna Costa",
+          email: "anna@example.com",
+          accepted_at: "2026-03-12T10:00:00Z",
+          can_manage_integrations: allowed,
+          integrations_requested_at: null,
+          is_tp_connector: false,
+        })
+    );
+    apiMock.clearIntegrationRequest.mockResolvedValue(undefined);
+    apiMock.listReceivedInvitations.mockResolvedValue([]);
+    apiMock.acceptInvitationById.mockResolvedValue({ user: owner });
+    apiMock.declineInvitationById.mockResolvedValue(undefined);
+    apiMock.replaceInvitationLink.mockResolvedValue({
+      invitation_id: "invite-1",
+      accept_url: "/invite/newtoken",
+      raw_token: "newtoken",
+      expires_at: "2099-01-01T00:00:00Z",
+    });
+    apiMock.deleteInvitation.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
     currentUser.value = null;
+    document.body.querySelectorAll(".confirm-dialog").forEach((node) => node.remove());
   });
 
   const owner: UserSummary = {
@@ -1248,5 +1284,536 @@ describe("AthleteView", () => {
     expect(wrapper.find("#block-roles").exists()).toBe(false);
     expect(wrapper.text()).not.toContain("Save roles");
     wrapper.unmount();
+  });
+
+  describe("AthleteView coaching screens", () => {
+    const linkedCoach = {
+      coach_user_id: "coach-1",
+      name: "Anna Costa",
+      email: "anna@example.com",
+      accepted_at: "2026-03-12T10:00:00Z",
+      can_manage_integrations: false,
+      integrations_requested_at: null,
+      is_tp_connector: false,
+    };
+
+    const coachingRequest = {
+      id: "request-1",
+      kind: "coach_invites_athlete" as const,
+      inviter_name: "Anna Costa",
+      inviter_email: "anna@example.com",
+      athlete_display: null,
+      is_claim: false,
+      expires_at: "2099-01-01T00:00:00Z",
+      can_manage_integrations: false,
+    };
+
+    const owner: UserSummary = {
+      id: "owner-1",
+      email: "pat@example.com",
+      first_name: "Pat",
+      last_name: "Peak",
+      email_verified: true,
+      is_coach: false,
+      is_athlete: true,
+      owned_athlete_id: athleteId,
+      coach_athlete_ids: [],
+    };
+
+    const coachViewer: UserSummary = {
+      id: "coach-1",
+      email: "anna@example.com",
+      first_name: "Anna",
+      last_name: "Costa",
+      email_verified: true,
+      is_coach: true,
+      is_athlete: false,
+      owned_athlete_id: null,
+      coach_athlete_ids: [athleteId],
+    };
+
+    function mountSettings() {
+      useRoute().query = { section: "settings" };
+      return shallowMount(AthleteView, {
+        props: { athleteId },
+        global: {
+          stubs: {
+            teleport: false,
+            WorkspaceLayout: WorkspaceLayoutStub,
+            CoachesCard: false,
+            ExpandableCard: false,
+            ConfirmDialog: false,
+            InvitationForm: false,
+            CopyLink: false,
+            ToggleField: false,
+            AthleteSettings: true,
+          },
+        },
+      });
+    }
+
+    function mountHome() {
+      return shallowMount(AthleteView, {
+        props: { athleteId },
+        global: {
+          stubs: {
+            WorkspaceLayout: WorkspaceLayoutStub,
+            AthleteRequests: false,
+            AthleteHomeEmpty: false,
+            ToggleField: false,
+          },
+        },
+      });
+    }
+
+    it("invites a coach from the Coaches card with the toggle off by default", async () => {
+      currentUser.value = owner;
+      const wrapper = mountSettings();
+      await vi.waitFor(() => expect(apiMock.listCoaches).toHaveBeenCalled());
+      await flushPromises();
+
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Invite a coach")!
+        .trigger("click");
+      await flushPromises();
+      expect(wrapper.findComponent(InvitationForm).exists()).toBe(true);
+      const checkbox = wrapper.get('.invite-panel input[type="checkbox"]');
+      expect((checkbox.element as HTMLInputElement).checked).toBe(false);
+      await wrapper.get('.invite-panel input[type="email"]').setValue("ben@example.com");
+      await wrapper.get(".invite-panel form").trigger("submit");
+      await flushPromises();
+
+      expect(apiMock.createInvitation).toHaveBeenCalledWith({
+        kind: "athlete_invites_coach",
+        invitee_email: "ben@example.com",
+        can_manage_integrations: false,
+      });
+      expect(wrapper.text()).toContain(`${window.location.origin}/invite/abc123`);
+      expect(apiMock.listInvitations).toHaveBeenCalledTimes(2);
+      wrapper.unmount();
+    });
+
+    it("handles a pending coach invitation with a new link and cancel", async () => {
+      currentUser.value = owner;
+      const expiresAt = new Date(Date.now() + 6 * 86_400_000 - 60_000).toISOString();
+      apiMock.listInvitations.mockResolvedValue([
+        {
+          id: "invite-1",
+          kind: "athlete_invites_coach",
+          athlete_id: athleteId,
+          invitee_email: "ben@example.com",
+          expires_at: expiresAt,
+          accepted_at: null,
+          declined_at: null,
+          can_manage_integrations: false,
+        },
+      ]);
+      const wrapper = mountSettings();
+      await vi.waitFor(() => expect(apiMock.listInvitations).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("ben@example.com");
+      expect(wrapper.text()).toContain("Invited, expires in 6 days");
+
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "New link")!
+        .trigger("click");
+      await flushPromises();
+      expect(apiMock.replaceInvitationLink).toHaveBeenCalledWith("invite-1");
+      expect(wrapper.text()).toContain(`${window.location.origin}/invite/newtoken`);
+
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Cancel")!
+        .trigger("click");
+      await flushPromises();
+      expect(apiMock.deleteInvitation).toHaveBeenCalledWith("invite-1");
+      expect(wrapper.text()).not.toContain("ben@example.com");
+      wrapper.unmount();
+    });
+
+    it("removes a declined sent invitation with its Remove action", async () => {
+      currentUser.value = owner;
+      apiMock.listInvitations.mockResolvedValue([
+        {
+          id: "invite-2",
+          kind: "athlete_invites_coach",
+          athlete_id: athleteId,
+          invitee_email: "tom@example.com",
+          expires_at: "2099-01-01T00:00:00Z",
+          accepted_at: null,
+          declined_at: "2026-03-01T10:00:00Z",
+          can_manage_integrations: false,
+        },
+      ]);
+      const wrapper = mountSettings();
+      await vi.waitFor(() => expect(apiMock.listInvitations).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("tom@example.com");
+      expect(wrapper.text()).toContain("Declined");
+      expect(wrapper.findAll("button").some((b) => b.text() === "New link")).toBe(false);
+      expect(wrapper.findAll("button").some((b) => b.text() === "Cancel")).toBe(false);
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Remove")!
+        .trigger("click");
+      await flushPromises();
+      expect(apiMock.deleteInvitation).toHaveBeenCalledWith("invite-2");
+      expect(wrapper.text()).not.toContain("tom@example.com");
+      wrapper.unmount();
+    });
+
+    it("keeps New link and Cancel on an expired sent invitation", async () => {
+      currentUser.value = owner;
+      apiMock.listInvitations.mockResolvedValue([
+        {
+          id: "invite-expired",
+          kind: "athlete_invites_coach",
+          athlete_id: athleteId,
+          invitee_email: "old@example.com",
+          expires_at: "2000-01-01T00:00:00Z",
+          accepted_at: null,
+          declined_at: null,
+          can_manage_integrations: false,
+        },
+      ]);
+      const wrapper = mountSettings();
+      await vi.waitFor(() => expect(apiMock.listInvitations).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("Invited, expired");
+      expect(wrapper.findAll("button").some((b) => b.text() === "New link")).toBe(true);
+      expect(wrapper.findAll("button").some((b) => b.text() === "Cancel")).toBe(true);
+      wrapper.unmount();
+    });
+
+    it("sends one request and disables New link and Cancel while they run", async () => {
+      currentUser.value = owner;
+      apiMock.listInvitations.mockResolvedValue([
+        {
+          id: "invite-1",
+          kind: "athlete_invites_coach",
+          athlete_id: athleteId,
+          invitee_email: "ben@example.com",
+          expires_at: "2099-01-01T00:00:00Z",
+          accepted_at: null,
+          declined_at: null,
+          can_manage_integrations: false,
+        },
+      ]);
+      const linkRequest = deferred<{
+        invitation_id: string;
+        accept_url: string;
+        raw_token: string;
+        expires_at: string;
+      }>();
+      apiMock.replaceInvitationLink.mockReturnValue(linkRequest.promise);
+      const wrapper = mountSettings();
+      await vi.waitFor(() => expect(apiMock.listInvitations).toHaveBeenCalled());
+      await flushPromises();
+
+      const newLink = () => wrapper.findAll("button").find((b) => b.text() === "New link")!;
+      await newLink().trigger("click");
+      await nextTick();
+      expect(newLink().attributes("disabled")).toBeDefined();
+      await newLink().trigger("click");
+      expect(apiMock.replaceInvitationLink).toHaveBeenCalledTimes(1);
+
+      linkRequest.resolve({
+        invitation_id: "invite-1",
+        accept_url: "/invite/newtoken",
+        raw_token: "newtoken",
+        expires_at: "2099-01-01T00:00:00Z",
+      });
+      await flushPromises();
+
+      const deleteRequest = deferred<void>();
+      apiMock.deleteInvitation.mockReturnValue(deleteRequest.promise);
+      const cancel = () => wrapper.findAll("button").find((b) => b.text() === "Cancel")!;
+      await cancel().trigger("click");
+      await nextTick();
+      expect(cancel().attributes("disabled")).toBeDefined();
+      await cancel().trigger("click");
+      expect(apiMock.deleteInvitation).toHaveBeenCalledTimes(1);
+
+      deleteRequest.resolve();
+      await flushPromises();
+      expect(wrapper.text()).not.toContain("ben@example.com");
+      wrapper.unmount();
+    });
+
+    it("reverts the permission switch when the update fails", async () => {
+      currentUser.value = owner;
+      apiMock.listCoaches.mockResolvedValue([{ ...linkedCoach }]);
+      apiMock.setCoachIntegrationPermission.mockRejectedValue(
+        new Error("Could not update the integration permission")
+      );
+      const wrapper = mountSettings();
+      await vi.waitFor(() => expect(apiMock.listCoaches).toHaveBeenCalled());
+      await flushPromises();
+
+      const checkbox = () => wrapper.get(".coach-permission input[type='checkbox']");
+      expect((checkbox().element as HTMLInputElement).checked).toBe(false);
+      await checkbox().setValue(true);
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("Could not update the integration permission");
+      expect((checkbox().element as HTMLInputElement).checked).toBe(false);
+      wrapper.unmount();
+    });
+
+    it("switches the integration permission on and off and renders the result", async () => {
+      currentUser.value = owner;
+      apiMock.listCoaches.mockResolvedValue([{ ...linkedCoach }]);
+      const wrapper = mountSettings();
+      await vi.waitFor(() => expect(apiMock.listCoaches).toHaveBeenCalled());
+      await flushPromises();
+
+      const checkbox = () => wrapper.get(".coach-permission input[type='checkbox']");
+      expect((checkbox().element as HTMLInputElement).checked).toBe(false);
+
+      await checkbox().setValue(true);
+      await flushPromises();
+      expect(apiMock.setCoachIntegrationPermission).toHaveBeenCalledWith(
+        athleteId,
+        "coach-1",
+        true
+      );
+      expect((checkbox().element as HTMLInputElement).checked).toBe(true);
+
+      await checkbox().setValue(false);
+      await flushPromises();
+      expect(apiMock.setCoachIntegrationPermission).toHaveBeenLastCalledWith(
+        athleteId,
+        "coach-1",
+        false
+      );
+      expect((checkbox().element as HTMLInputElement).checked).toBe(false);
+      wrapper.unmount();
+    });
+
+    it("removes a coach after confirmation and omits the TrainingPeaks warning for a non-connector", async () => {
+      currentUser.value = owner;
+      apiMock.listCoaches.mockResolvedValue([{ ...linkedCoach, is_tp_connector: false }]);
+      const wrapper = mountSettings();
+      await vi.waitFor(() => expect(apiMock.listCoaches).toHaveBeenCalled());
+      await flushPromises();
+
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Remove")!
+        .trigger("click");
+      await flushPromises();
+      expect(document.body.textContent).toContain("Remove Anna Costa as your coach?");
+      expect(document.body.textContent).toContain(
+        "Anna Costa loses access now. Your rides and plans stay."
+      );
+      expect(document.body.textContent).not.toContain("TrainingPeaks syncs through");
+
+      const confirm = Array.from(document.body.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "Remove Anna Costa"
+      );
+      await new DOMWrapper(confirm!).trigger("click");
+      await flushPromises();
+      expect(apiMock.removeCoach).toHaveBeenCalledWith(athleteId, "coach-1");
+      expect(wrapper.text()).not.toContain("Anna Costa");
+      wrapper.unmount();
+    });
+
+    it("warns that TrainingPeaks sync stops when removing the connector", async () => {
+      currentUser.value = owner;
+      apiMock.listCoaches.mockResolvedValue([{ ...linkedCoach, is_tp_connector: true }]);
+      const wrapper = mountSettings();
+      await vi.waitFor(() => expect(apiMock.listCoaches).toHaveBeenCalled());
+      await flushPromises();
+
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Remove")!
+        .trigger("click");
+      await flushPromises();
+      expect(document.body.textContent).toContain(
+        "TrainingPeaks syncs through Anna Costa's account and will stop until you connect your own."
+      );
+
+      const keep = Array.from(document.body.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "Keep Anna Costa"
+      );
+      await new DOMWrapper(keep!).trigger("click");
+      await flushPromises();
+      expect(apiMock.removeCoach).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it("shows the server message when removing a coach returns 409", async () => {
+      currentUser.value = owner;
+      apiMock.listCoaches.mockResolvedValue([{ ...linkedCoach }]);
+      apiMock.removeCoach.mockRejectedValue(
+        new Error("The athlete must claim this workspace before its last coach can leave")
+      );
+      const wrapper = mountSettings();
+      await vi.waitFor(() => expect(apiMock.listCoaches).toHaveBeenCalled());
+      await flushPromises();
+
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Remove")!
+        .trigger("click");
+      await flushPromises();
+      const confirm = Array.from(document.body.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === "Remove Anna Costa"
+      );
+      await new DOMWrapper(confirm!).trigger("click");
+      await flushPromises();
+
+      expect(wrapper.text()).toContain(
+        "The athlete must claim this workspace before its last coach can leave"
+      );
+      wrapper.unmount();
+    });
+
+    it("hides claim invitations from the home request list", async () => {
+      currentUser.value = owner;
+      apiMock.listReceivedInvitations.mockResolvedValue([
+        {
+          ...coachingRequest,
+          id: "claim-1",
+          is_claim: true,
+          athlete_display: null,
+        },
+      ]);
+      const wrapper = mountHome();
+      await vi.waitFor(() => expect(apiMock.listReceivedInvitations).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.text()).not.toContain("wants to coach you");
+      wrapper.unmount();
+    });
+
+    it("accepts a coaching request with the integration toggle on", async () => {
+      currentUser.value = owner;
+      apiMock.listReceivedInvitations.mockResolvedValue([coachingRequest]);
+      apiMock.listCoaches.mockResolvedValueOnce([]).mockResolvedValue([{ ...linkedCoach }]);
+      const wrapper = mountHome();
+      await vi.waitFor(() => expect(apiMock.listReceivedInvitations).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("Anna Costa wants to coach you");
+      expect(wrapper.text()).toContain("anna@example.com");
+      await wrapper.get(".athlete-requests input[type='checkbox']").setValue(true);
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Accept Anna Costa")!
+        .trigger("click");
+      await flushPromises();
+
+      expect(apiMock.acceptInvitationById).toHaveBeenCalledWith("request-1", true);
+      expect(apiMock.listCoaches).toHaveBeenCalledTimes(2);
+      expect(wrapper.text()).not.toContain("wants to coach you");
+      wrapper.unmount();
+    });
+
+    it("declines a coaching request and removes it from the home", async () => {
+      currentUser.value = owner;
+      apiMock.listReceivedInvitations.mockResolvedValue([coachingRequest]);
+      const wrapper = mountHome();
+      await vi.waitFor(() => expect(apiMock.listReceivedInvitations).toHaveBeenCalled());
+      await flushPromises();
+
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Decline")!
+        .trigger("click");
+      await flushPromises();
+      expect(apiMock.declineInvitationById).toHaveBeenCalledWith("request-1");
+      expect(apiMock.listCoaches).toHaveBeenCalledTimes(2);
+      expect(wrapper.text()).not.toContain("wants to coach you");
+      wrapper.unmount();
+    });
+
+    it("allows an integration permission request", async () => {
+      currentUser.value = owner;
+      const requesting = {
+        ...linkedCoach,
+        integrations_requested_at: "2026-03-20T10:00:00Z",
+      };
+      apiMock.listCoaches.mockResolvedValue([requesting]);
+      apiMock.setCoachIntegrationPermission.mockResolvedValue({
+        ...requesting,
+        can_manage_integrations: true,
+        integrations_requested_at: null,
+      });
+      const wrapper = mountHome();
+      await vi.waitFor(() => expect(apiMock.listCoaches).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("Anna Costa wants to manage your integrations");
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Allow")!
+        .trigger("click");
+      await flushPromises();
+      expect(apiMock.setCoachIntegrationPermission).toHaveBeenCalledWith(
+        athleteId,
+        "coach-1",
+        true
+      );
+      expect(wrapper.text()).not.toContain("wants to manage your integrations");
+      wrapper.unmount();
+    });
+
+    it("clears an integration permission request with Not now", async () => {
+      currentUser.value = owner;
+      apiMock.listCoaches.mockResolvedValue([
+        { ...linkedCoach, integrations_requested_at: "2026-03-20T10:00:00Z" },
+      ]);
+      const wrapper = mountHome();
+      await vi.waitFor(() => expect(apiMock.listCoaches).toHaveBeenCalled());
+      await flushPromises();
+
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Not now")!
+        .trigger("click");
+      await flushPromises();
+      expect(apiMock.clearIntegrationRequest).toHaveBeenCalledWith(athleteId, "coach-1");
+      expect(wrapper.text()).not.toContain("wants to manage your integrations");
+      wrapper.unmount();
+    });
+
+    it("hides the Coaches card when a coach opens the athlete's settings", async () => {
+      currentUser.value = coachViewer;
+      const wrapper = mountSettings();
+      await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.find("#block-coaches").exists()).toBe(false);
+      expect(wrapper.text()).not.toContain("Invite a coach");
+      expect(wrapper.text()).not.toContain("Pending invitations");
+      expect(apiMock.listCoaches).not.toHaveBeenCalled();
+      expect(apiMock.listInvitations).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+
+    it("shows no requests on a workspace a coach opens", async () => {
+      currentUser.value = coachViewer;
+      apiMock.listReceivedInvitations.mockResolvedValue([coachingRequest]);
+      apiMock.listCoaches.mockResolvedValue([
+        { ...linkedCoach, integrations_requested_at: "2026-03-20T10:00:00Z" },
+      ]);
+      const wrapper = mountHome();
+      await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.findComponent(AthleteRequests).exists()).toBe(false);
+      expect(wrapper.text()).not.toContain("wants to coach you");
+      expect(wrapper.text()).not.toContain("wants to manage your integrations");
+      expect(apiMock.listReceivedInvitations).not.toHaveBeenCalled();
+      expect(apiMock.listCoaches).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
   });
 });

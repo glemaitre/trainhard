@@ -1,35 +1,24 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
-import { api } from "../lib/api";
-import { currentUser, defaultRouteForUser, loadCurrentUser, startLogin } from "../lib/auth";
+import { api, ApiError, type InvitationPeek } from "../lib/api";
+import { currentUser, defaultRouteForUser, loadCurrentUser, logout, startLogin } from "../lib/auth";
+import ToggleField from "../components/ToggleField.vue";
 
 const route = useRoute();
 const router = useRouter();
 const token = computed(() => String(route.params.token ?? ""));
 
-const peek = ref<{
-  kind: string;
-  inviter_name: string | null;
-  inviter_email: string | null;
-  athlete_display: string | null;
-  invitee_email: string | null;
-  expires_at: string;
-  accepted_at: string | null;
-  declined_at: string | null;
-} | null>(null);
+const peek = ref<InvitationPeek | null>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
+const cancelled = ref(false);
 const submitting = ref(false);
+const canManageIntegrations = ref(false);
+const askOpen = ref(false);
 
-const kindLabel = computed(() => {
-  if (!peek.value) return "";
-  return peek.value.kind === "coach_invites_athlete"
-    ? "Coach invited you to join a workspace"
-    : "Athlete invited you to coach their workspace";
-});
-
-const state = computed<"accepted" | "declined" | "expired" | "pending">(() => {
+const state = computed<"accepted" | "declined" | "expired" | "cancelled" | "pending">(() => {
+  if (cancelled.value) return "cancelled";
   const invite = peek.value;
   if (!invite) return "pending";
   if (invite.accepted_at) return "accepted";
@@ -38,22 +27,84 @@ const state = computed<"accepted" | "declined" | "expired" | "pending">(() => {
   return "pending";
 });
 
+const terminalCopy = computed<{ title: string; sentence: string } | null>(() => {
+  switch (state.value) {
+    case "accepted":
+      return {
+        title: "This invitation was already accepted",
+        sentence: "This link has already been used.",
+      };
+    case "declined":
+      return {
+        title: "This invitation was declined",
+        sentence: "The invitation was declined and can no longer be accepted.",
+      };
+    case "expired":
+      return {
+        title: "This invitation has expired",
+        sentence: "This link is no longer valid. Ask the person who sent it for a new one.",
+      };
+    case "cancelled":
+      return {
+        title: "This invitation was cancelled",
+        sentence: "The person who sent it cancelled this link.",
+      };
+    default:
+      return null;
+  }
+});
+
+const wrongAccount = computed(() => {
+  const invite = peek.value;
+  const user = currentUser.value;
+  return (
+    state.value === "pending" &&
+    user != null &&
+    invite?.invitee_email != null &&
+    invite.invitee_email.toLowerCase() !== user.email.toLowerCase()
+  );
+});
+
+const coachName = computed(
+  () => peek.value?.inviter_name ?? peek.value?.inviter_email ?? "A coach"
+);
+const athleteName = computed(
+  () =>
+    peek.value?.athlete_display ??
+    peek.value?.inviter_name ??
+    peek.value?.inviter_email ??
+    "The athlete"
+);
+const isCoachInvitation = computed(() => peek.value?.kind === "athlete_invites_coach");
+
 onMounted(async () => {
   try {
     peek.value = await api.peekInvitation(token.value);
-    await loadCurrentUser();
   } catch (e) {
-    error.value = (e as Error).message;
-  } finally {
+    if (e instanceof ApiError && e.status === 404) {
+      cancelled.value = true;
+    } else {
+      error.value = (e as Error).message;
+    }
     loading.value = false;
+    return;
   }
+  try {
+    await loadCurrentUser();
+  } catch {
+    /* the page still renders for a signed-out visitor */
+  }
+  loading.value = false;
 });
 
 async function acceptLoggedIn() {
   submitting.value = true;
   error.value = null;
   try {
-    const resp = await api.acceptInvitation({ raw_token: token.value });
+    const body = isCoachInvitation.value
+      ? { raw_token: token.value }
+      : { raw_token: token.value, can_manage_integrations: canManageIntegrations.value };
+    const resp = await api.acceptInvitation(body);
     currentUser.value = resp.user;
     await router.replace(defaultRouteForUser(resp.user));
   } catch (e) {
@@ -78,6 +129,24 @@ async function declineLoggedIn() {
   }
 }
 
+async function switchAccount() {
+  submitting.value = true;
+  error.value = null;
+  try {
+    await logout();
+    startLogin(`${window.location.origin}/invite/${token.value}`);
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    submitting.value = false;
+  }
+}
+
+function goToDefaultPage() {
+  const user = currentUser.value;
+  if (user) void router.replace(defaultRouteForUser(user));
+}
+
 function continueWithIdp() {
   const success = `${window.location.origin}/invite/${token.value}`;
   startLogin(success);
@@ -87,41 +156,91 @@ function continueWithIdp() {
 <template>
   <div class="container auth-page">
     <div class="card auth-card">
-      <h1>Accept invitation</h1>
-      <p v-if="loading" class="text-muted">Loading invitation…</p>
-      <p v-else-if="error && !peek" class="error">{{ error }}</p>
+      <p v-if="loading" class="state-line">Loading invitation…</p>
+      <p v-else-if="error && !peek" class="state-line error">{{ error }}</p>
+      <template v-else-if="terminalCopy">
+        <h1>{{ terminalCopy.title }}</h1>
+        <p class="copy">{{ terminalCopy.sentence }}</p>
+        <p v-if="askOpen" class="explanation">
+          The person who sent this invitation can create a new link. Ask them for a new one.
+        </p>
+        <div v-if="state !== 'accepted' || currentUser" class="actions">
+          <button
+            v-if="state !== 'accepted'"
+            type="button"
+            class="btn-ghost btn-lg"
+            @click="askOpen = true"
+          >
+            Ask for a new one
+          </button>
+          <button v-else type="button" class="btn-brand" @click="goToDefaultPage">
+            Go to Trainhard
+          </button>
+        </div>
+      </template>
+      <template v-else-if="wrongAccount">
+        <h1>This invitation is for another address</h1>
+        <p class="copy">
+          It was sent to {{ peek?.invitee_email }}. You are signed in as {{ currentUser?.email }}.
+        </p>
+        <p v-if="askOpen" class="explanation">
+          The person who sent this invitation can create a new link. Ask them for a new one.
+        </p>
+        <p v-if="error" class="state-line error">{{ error }}</p>
+        <div class="actions">
+          <button type="button" class="btn-ghost btn-lg" @click="askOpen = true">
+            Ask for a new one
+          </button>
+          <button type="button" class="btn-brand" :disabled="submitting" @click="switchAccount">
+            Switch account
+          </button>
+        </div>
+      </template>
       <template v-else-if="peek">
-        <p v-if="state === 'accepted'" class="text-muted">This invitation was already accepted.</p>
-        <p v-else-if="state === 'declined'" class="text-muted">This invitation was declined.</p>
-        <p v-else-if="state === 'expired'" class="text-muted">This invitation has expired.</p>
-        <template v-else>
-          <p class="text-muted">{{ kindLabel }}</p>
-          <dl class="peek-dl">
-            <dt>From</dt>
-            <dd>{{ peek.inviter_name ?? peek.inviter_email ?? "Unknown" }}</dd>
-            <dt>Workspace</dt>
-            <dd>{{ peek.athlete_display ?? "Unnamed workspace" }}</dd>
-            <dt>Expires</dt>
-            <dd>{{ new Date(peek.expires_at).toLocaleString() }}</dd>
-          </dl>
-          <p v-if="error" class="state-line error">{{ error }}</p>
-          <div v-if="currentUser" class="actions">
-            <p>
-              Signed in as <strong>{{ currentUser.email }}</strong>
-            </p>
-            <button type="button" class="btn-brand" :disabled="submitting" @click="acceptLoggedIn">
-              Accept as {{ currentUser.email }}
-            </button>
-            <button type="button" class="btn-ghost" :disabled="submitting" @click="declineLoggedIn">
-              Decline
-            </button>
-          </div>
-          <div v-else class="actions">
-            <button type="button" class="btn-brand" @click="continueWithIdp">
-              Sign in to accept
-            </button>
-          </div>
+        <template v-if="isCoachInvitation">
+          <h1>{{ athleteName }} wants you as a coach</h1>
+          <p class="copy">You will be able to:</p>
+          <ul class="abilities">
+            <li>See rides, fitness, and recovery</li>
+            <li>Plan workouts and edit thresholds</li>
+            <li v-if="peek.can_manage_integrations">Manage integrations</li>
+          </ul>
         </template>
+        <template v-else>
+          <h1>{{ coachName }} wants to coach you</h1>
+          <p v-if="peek.inviter_email && peek.inviter_name" class="email">
+            {{ peek.inviter_email }}
+          </p>
+          <p class="copy">
+            If you accept, {{ coachName }} can see your rides, fitness, and recovery, and plan your
+            workouts.
+          </p>
+          <ToggleField
+            v-if="currentUser"
+            v-model="canManageIntegrations"
+            :title="`Also let ${coachName} manage my integrations`"
+            hint="You can change this later in settings."
+          />
+        </template>
+        <p v-if="error" class="state-line error">{{ error }}</p>
+        <div v-if="currentUser" class="actions">
+          <button
+            type="button"
+            class="btn-ghost btn-lg"
+            :disabled="submitting"
+            @click="declineLoggedIn"
+          >
+            Decline
+          </button>
+          <button type="button" class="btn-brand" :disabled="submitting" @click="acceptLoggedIn">
+            {{ isCoachInvitation ? "Accept" : `Accept ${coachName}` }}
+          </button>
+        </div>
+        <div v-else class="actions">
+          <button type="button" class="btn-brand" @click="continueWithIdp">
+            Sign in to accept
+          </button>
+        </div>
       </template>
     </div>
   </div>
@@ -131,26 +250,67 @@ function continueWithIdp() {
 .auth-page {
   max-width: 480px;
   margin: var(--numbers-48) auto;
-}
 
-.auth-card {
-  padding: var(--numbers-24);
-}
+  .auth-card {
+    display: flex;
+    flex-direction: column;
+    padding: var(--numbers-24);
+    gap: var(--numbers-16);
+  }
 
-.peek-dl {
-  display: grid;
-  margin: var(--numbers-16) 0;
-  gap: var(--numbers-6) var(--numbers-16);
-  grid-template-columns: auto 1fr;
-}
+  h1 {
+    margin: 0;
+    font-size: var(--text-size-page-title);
+    letter-spacing: var(--tracking-tight);
+  }
 
-.peek-dl dt {
-  color: var(--content-tertiary);
-}
+  .copy,
+  .email,
+  .explanation,
+  .state-line {
+    margin: 0;
+  }
 
-.actions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--numbers-12);
+  .copy {
+    color: var(--content-secondary);
+    font-size: var(--text-size-body);
+    line-height: var(--line-height-body);
+  }
+
+  .email,
+  .state-line {
+    color: var(--content-tertiary);
+    font-size: var(--text-size-supporting);
+  }
+
+  .explanation {
+    padding: var(--numbers-12);
+    border: var(--stroke-width-md) solid var(--border-primary);
+    border-radius: var(--radius-sm);
+    background: var(--background-tertiary);
+    color: var(--content-secondary);
+    font-size: var(--text-size-supporting);
+  }
+
+  .state-line.error {
+    color: var(--content-negative);
+  }
+
+  .abilities {
+    display: flex;
+    flex-direction: column;
+    padding-left: var(--numbers-20);
+    margin: 0;
+    color: var(--content-secondary);
+    font-size: var(--text-size-body);
+    gap: var(--numbers-4);
+  }
+
+  .actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--numbers-12);
+  }
 }
 </style>
