@@ -75,8 +75,9 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
    SHA-256 digest in the same transaction. It stamps `last_used_at` only when
    the value is NULL or more than one minute old. Revocation is a soft delete.
 7. **Authorization** is `require_athlete_access`: owner, or a `coach_athletes` link.
-   `coach_can_manage_workspace` additionally lets any coach claim an *unclaimed*
-   workspace, which is how a coach takes over an athlete they synced. There is no
+   Managing a workspace needs ownership or a coach link. Importing a TrainingPeaks
+   athlete links the caller only when the workspace has no owner and no other coach,
+   or the caller is already linked; otherwise the import returns 409. There is no
    admin role and no cross-workspace read.
 8. **Invitations** store only the SHA-256 of a 32-byte token, expire (seven days by
    default), can be bound to an email, and are single-use. `athlete_invites_coach`

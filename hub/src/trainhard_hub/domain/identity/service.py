@@ -169,12 +169,9 @@ def find_athlete_for_user(session: Session, user: User) -> Athlete | None:
 
 
 def coach_can_manage_workspace(session: Session, user: User, athlete_id: uuid.UUID) -> bool:
-    athlete = session.get(Athlete, athlete_id)
-    if athlete is None:
+    if session.get(Athlete, athlete_id) is None:
         return False
-    if session.get(CoachAthlete, (user.id, athlete_id)) is not None:
-        return True
-    return athlete.owner_user_id is None and user.is_coach
+    return session.get(CoachAthlete, (user.id, athlete_id)) is not None
 
 
 def resolve_tp_cookie(user: User, secret_key: str) -> str:

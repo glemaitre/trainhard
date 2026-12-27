@@ -4,6 +4,7 @@ import asyncio
 import json
 import threading
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
@@ -13,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from trainhard_hub.domain.ingest import sync as ingest_sync
-from trainhard_hub.infrastructure.database.models import Workout
+from trainhard_hub.infrastructure.database.models import Athlete, CoachAthlete, Workout
 from trainhard_hub.infrastructure.database.session import session_scope
 from trainhard_hub.interfaces.http.app import create_app
 
@@ -74,6 +75,98 @@ def test_tp_credentials_list_and_import(
     listed_again = client.get("/api/users/me/tp-athletes", headers=_headers(registered_user))
     assert listed_again.json()[0]["coached_by_me"] is True
     assert listed_again.json()[0]["workspace_id"] == workspace_id
+
+
+def test_import_of_workspace_linked_to_another_coach_is_conflict(
+    client: TestClient,
+    registered_user: dict[str, str],
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    _ = fake_tp
+    other_coach = make_user(role="coach")
+    _save_cookie(client, registered_user)
+    first = client.post(
+        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
+        headers=_headers(registered_user),
+    )
+    assert first.status_code == 200, first.text
+    workspace_id = uuid.UUID(first.json()["athlete_id"])
+
+    _save_cookie(client, other_coach)
+    second = client.post(
+        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
+        headers=_headers(other_coach),
+    )
+    assert second.status_code == 409, second.text
+
+    with session_scope() as session:
+        assert session.get(CoachAthlete, (uuid.UUID(other_coach["id"]), workspace_id)) is None
+        assert (
+            session.get(CoachAthlete, (uuid.UUID(registered_user["id"]), workspace_id)) is not None
+        )
+
+
+def test_import_of_owned_workspace_is_conflict(
+    client: TestClient,
+    registered_user: dict[str, str],
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    _ = fake_tp
+    owner = make_user(role="coach")
+    with session_scope() as session:
+        session.add(
+            Athlete(
+                tp_athlete_id=TP_ATHLETE_ID,
+                owner_user_id=uuid.UUID(owner["id"]),
+                first_name="Pat",
+            )
+        )
+
+    _save_cookie(client, registered_user)
+    imported = client.post(
+        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
+        headers=_headers(registered_user),
+    )
+    assert imported.status_code == 409, imported.text
+
+    with session_scope() as session:
+        workspace_id = session.scalar(
+            select(Athlete.id).where(Athlete.tp_athlete_id == TP_ATHLETE_ID)
+        )
+        assert workspace_id is not None
+        assert session.get(CoachAthlete, (uuid.UUID(registered_user["id"]), workspace_id)) is None
+
+
+def test_import_links_coach_and_repeat_import_creates_no_duplicate(
+    client: TestClient, registered_user: dict[str, str], fake_tp: type
+) -> None:
+    _ = fake_tp
+    _save_cookie(client, registered_user)
+    first = client.post(
+        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
+        headers=_headers(registered_user),
+    )
+    assert first.status_code == 200, first.text
+    second = client.post(
+        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
+        headers=_headers(registered_user),
+    )
+    assert second.status_code == 200, second.text
+    workspace_id = uuid.UUID(first.json()["athlete_id"])
+    assert uuid.UUID(second.json()["athlete_id"]) == workspace_id
+
+    with session_scope() as session:
+        count = session.scalar(
+            select(func.count())
+            .select_from(CoachAthlete)
+            .where(
+                CoachAthlete.coach_user_id == uuid.UUID(registered_user["id"]),
+                CoachAthlete.athlete_id == workspace_id,
+            )
+        )
+        assert count == 1
 
 
 def test_sync_inserts_workout_stub_without_overwriting_athlete(
