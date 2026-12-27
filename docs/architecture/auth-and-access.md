@@ -84,8 +84,10 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
    409. `DELETE /api/athletes/{athlete_id}/coaches/{coach_user_id}` removes only
    the link, keeping rides and plans: the owner may remove any link on the
    workspace, a linked coach only their own, and anyone else gets 403 (404 when the
-   workspace is missing or the caller has no access at all). There is no admin role
-   and no cross-workspace read.
+   workspace is missing or the caller has no access at all). While the workspace has
+   no owner, its last remaining coach cannot leave: the count runs under a lock on
+   the workspace row and returns 409, so the athlete must claim the workspace before
+   its last coach can leave. There is no admin role and no cross-workspace read.
 8. **Invitations** store only the SHA-256 of a 32-byte token, expire (seven days by
    default), can be bound to an email, and are single-use. Access starts only on
    acceptance; no coach link exists before it. `athlete_invites_coach` adds a coach

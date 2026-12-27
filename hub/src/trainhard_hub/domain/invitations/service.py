@@ -238,7 +238,12 @@ def remove_coach_link(
     coach_user_id: uuid.UUID,
     user: User,
 ) -> None:
-    athlete = session.get(Athlete, athlete_id)
+    athlete = session.scalar(
+        select(Athlete)
+        .where(Athlete.id == athlete_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
     if athlete is None:
         raise NotFoundError("Workspace not found")
     is_owner = athlete.owner_user_id == user.id
@@ -249,6 +254,16 @@ def remove_coach_link(
     link = session.get(CoachAthlete, (coach_user_id, athlete_id))
     if link is None:
         raise NotFoundError("Coach link not found")
+    if athlete.owner_user_id is None:
+        remaining = session.scalar(
+            select(func.count())
+            .select_from(CoachAthlete)
+            .where(CoachAthlete.athlete_id == athlete_id)
+        )
+        if remaining == 1:
+            raise ConflictError(
+                "The athlete must claim this workspace before its last coach can leave"
+            )
     session.delete(link)
     session.flush()
 

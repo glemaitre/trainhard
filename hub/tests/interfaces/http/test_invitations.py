@@ -917,3 +917,53 @@ def test_accepting_coaching_request_from_demoted_coach_returns_409(
             .where(CoachAthlete.athlete_id == workspace_id)
         )
         assert links == 0
+
+
+def test_last_coach_cannot_leave_unowned_workspace(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    coach = make_user(role="coach")
+    with session_scope() as session:
+        workspace_id = create_workspace(session, owner_user_id=None).id
+        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
+
+    response = client.delete(
+        f"/api/athletes/{workspace_id}/coaches/{coach['id']}",
+        headers=_headers(coach),
+    )
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"] == (
+        "The athlete must claim this workspace before its last coach can leave"
+    )
+    with session_scope() as session:
+        assert session.get(CoachAthlete, (uuid.UUID(coach["id"]), workspace_id)) is not None
+
+
+def test_unowned_workspace_last_coach_cannot_leave_after_another_leaves(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    coach_one = make_user(role="coach")
+    coach_two = make_user(role="coach")
+    with session_scope() as session:
+        workspace_id = create_workspace(session, owner_user_id=None).id
+        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach_one["id"]), athlete_id=workspace_id))
+        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach_two["id"]), athlete_id=workspace_id))
+
+    first = client.delete(
+        f"/api/athletes/{workspace_id}/coaches/{coach_one['id']}",
+        headers=_headers(coach_one),
+    )
+    assert first.status_code == 204, first.text
+    with session_scope() as session:
+        assert session.get(CoachAthlete, (uuid.UUID(coach_one["id"]), workspace_id)) is None
+        assert session.get(CoachAthlete, (uuid.UUID(coach_two["id"]), workspace_id)) is not None
+
+    second = client.delete(
+        f"/api/athletes/{workspace_id}/coaches/{coach_two['id']}",
+        headers=_headers(coach_two),
+    )
+    assert second.status_code == 409, second.text
+    with session_scope() as session:
+        assert session.get(CoachAthlete, (uuid.UUID(coach_two["id"]), workspace_id)) is not None
