@@ -1,7 +1,11 @@
 <script setup lang="ts">
+import { ref } from "vue";
 import type { CoachLink, InvitationSummary, ReceivedInvitation } from "../../lib/api";
 import AthleteRequests from "../../components/AthleteRequests.vue";
 import CoachesCard from "../../components/CoachesCard.vue";
+import ToggleField from "../../components/ToggleField.vue";
+
+const toggleDemo = ref(false);
 
 const coaches: CoachLink[] = [
   {
@@ -45,6 +49,7 @@ const requests: ReceivedInvitation[] = [
     inviter_name: "Anna Costa",
     inviter_email: "anna@example.com",
     athlete_display: null,
+    is_claim: false,
     expires_at: "2099-01-01T00:00:00Z",
     can_manage_integrations: false,
   },
@@ -70,6 +75,13 @@ const permissionRequests: CoachLink[] = [
 
     <h2>Athlete requests</h2>
     <AthleteRequests :requests="requests" :permission-requests="permissionRequests" />
+
+    <h2>Toggle field</h2>
+    <ToggleField
+      v-model="toggleDemo"
+      title="Let my coach manage my integrations"
+      hint="Connect, sync, and disconnect sources for you."
+    />
   </section>
 </template>
 

@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, reactive, ref, watch } from "vue";
 import type { CoachLink, InvitationCreated, InvitationSummary } from "../lib/api";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import CopyLink from "./CopyLink.vue";
 import ExpandableCard from "./ExpandableCard.vue";
 import InvitationForm from "./InvitationForm.vue";
+import ToggleField from "./ToggleField.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -35,10 +36,27 @@ const emit = defineEmits<{
 const inviteOpen = ref(false);
 const pendingRemoval = ref<CoachLink | null>(null);
 
-const visibleInvites = computed(() =>
-  props.sentInvites.filter(
-    (invite) => invite.kind === "athlete_invites_coach" && !invite.accepted_at
-  )
+const localPermissions = reactive<Record<string, boolean>>({});
+const visibleInvites = computed(() => props.sentInvites.filter((invite) => !invite.accepted_at));
+
+watch(
+  () => props.coaches,
+  (coaches) => {
+    for (const id of Object.keys(localPermissions)) {
+      const coach = coaches.find((item) => item.coach_user_id === id);
+      if (!coach || coach.can_manage_integrations === localPermissions[id]) {
+        delete localPermissions[id];
+      }
+    }
+  }
+);
+
+watch(
+  () => props.actionError,
+  (error) => {
+    if (!error) return;
+    for (const id of Object.keys(localPermissions)) delete localPermissions[id];
+  }
 );
 
 const removalName = computed(() => coachName(pendingRemoval.value));
@@ -69,10 +87,15 @@ function inviteStatus(invite: InvitationSummary): string {
   return `Invited, expires in ${days} ${days === 1 ? "day" : "days"}`;
 }
 
-function onPermissionChange(coach: CoachLink, event: Event) {
+function isPermissionChecked(coach: CoachLink): boolean {
+  return localPermissions[coach.coach_user_id] ?? coach.can_manage_integrations;
+}
+
+function onPermissionChange(coach: CoachLink, allowed: boolean) {
+  localPermissions[coach.coach_user_id] = allowed;
   emit("set-permission", {
     coachUserId: coach.coach_user_id,
-    allowed: (event.target as HTMLInputElement).checked,
+    allowed,
   });
 }
 
@@ -129,18 +152,14 @@ function confirmRemove() {
               Remove
             </button>
           </div>
-          <label class="permission-toggle coach-permission">
-            <input
-              type="checkbox"
-              :checked="coach.can_manage_integrations"
-              :disabled="busyCoachId === coach.coach_user_id"
-              @change="onPermissionChange(coach, $event)"
-            />
-            <span class="toggle-text">
-              <span class="toggle-title">{{ coachName(coach) }} can manage integrations</span>
-              <span class="toggle-hint">Connect, sync, and disconnect sources.</span>
-            </span>
-          </label>
+          <ToggleField
+            class="coach-permission"
+            :model-value="isPermissionChecked(coach)"
+            :title="`${coachName(coach)} can manage integrations`"
+            hint="Connect, sync, and disconnect sources."
+            :disabled="busyCoachId === coach.coach_user_id"
+            @update:model-value="onPermissionChange(coach, $event)"
+          />
         </li>
       </ul>
 
@@ -156,16 +175,33 @@ function confirmRemove() {
                 <span class="invite-email">{{ invite.invitee_email ?? "Open invitation" }}</span>
                 <span class="invite-status">{{ inviteStatus(invite) }}</span>
               </div>
-              <div v-if="!invite.declined_at" class="invite-actions">
-                <button type="button" class="btn-ghost" @click="emit('new-link', invite.id)">
-                  New link
-                </button>
+              <div class="invite-actions">
+                <template v-if="!invite.declined_at">
+                  <button
+                    type="button"
+                    class="btn-ghost"
+                    :disabled="busyCoachId === invite.id"
+                    @click="emit('new-link', invite.id)"
+                  >
+                    New link
+                  </button>
+                  <button
+                    type="button"
+                    class="btn-ghost"
+                    :disabled="busyCoachId === invite.id"
+                    @click="emit('cancel-invitation', invite.id)"
+                  >
+                    Cancel
+                  </button>
+                </template>
                 <button
+                  v-else
                   type="button"
                   class="btn-ghost"
+                  :disabled="busyCoachId === invite.id"
                   @click="emit('cancel-invitation', invite.id)"
                 >
-                  Cancel
+                  Remove
                 </button>
               </div>
             </div>
@@ -259,37 +295,6 @@ function confirmRemove() {
 
   .remove-btn {
     flex-shrink: 0;
-  }
-
-  .permission-toggle {
-    display: flex;
-    align-items: flex-start;
-    padding: var(--numbers-12);
-    border: var(--stroke-width-md) solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    background: var(--background-tertiary);
-    gap: var(--numbers-10);
-  }
-
-  .permission-toggle input {
-    margin-top: var(--numbers-2);
-  }
-
-  .toggle-text {
-    display: flex;
-    flex-direction: column;
-    gap: var(--numbers-2);
-  }
-
-  .toggle-title {
-    color: var(--content-primary);
-    font-size: var(--text-size-supporting);
-    font-weight: var(--font-weight-semibold);
-  }
-
-  .toggle-hint {
-    color: var(--content-tertiary);
-    font-size: var(--text-size-caption);
   }
 
   .pending-section {

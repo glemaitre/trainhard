@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api, ApiError, type InvitationPeek } from "../lib/api";
 import { currentUser, defaultRouteForUser, loadCurrentUser, logout, startLogin } from "../lib/auth";
+import ToggleField from "../components/ToggleField.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -134,9 +135,16 @@ async function switchAccount() {
   try {
     await logout();
     startLogin(`${window.location.origin}/invite/${token.value}`);
+  } catch (e) {
+    error.value = (e as Error).message;
   } finally {
     submitting.value = false;
   }
+}
+
+function goToDefaultPage() {
+  const user = currentUser.value;
+  if (user) void router.replace(defaultRouteForUser(user));
 }
 
 function continueWithIdp() {
@@ -156,9 +164,17 @@ function continueWithIdp() {
         <p v-if="askOpen" class="explanation">
           The person who sent this invitation can create a new link. Ask them for a new one.
         </p>
-        <div v-if="state !== 'accepted'" class="actions">
-          <button type="button" class="btn-ghost btn-lg" @click="askOpen = true">
+        <div v-if="state !== 'accepted' || currentUser" class="actions">
+          <button
+            v-if="state !== 'accepted'"
+            type="button"
+            class="btn-ghost btn-lg"
+            @click="askOpen = true"
+          >
             Ask for a new one
+          </button>
+          <button v-else type="button" class="btn-brand" @click="goToDefaultPage">
+            Go to Trainhard
           </button>
         </div>
       </template>
@@ -199,13 +215,12 @@ function continueWithIdp() {
             If you accept, {{ coachName }} can see your rides, fitness, and recovery, and plan your
             workouts.
           </p>
-          <label v-if="currentUser" class="toggle-field">
-            <input v-model="canManageIntegrations" type="checkbox" />
-            <span class="toggle-text">
-              <span class="toggle-title">Also let {{ coachName }} manage my integrations</span>
-              <span class="toggle-hint">You can change this later in settings.</span>
-            </span>
-          </label>
+          <ToggleField
+            v-if="currentUser"
+            v-model="canManageIntegrations"
+            :title="`Also let ${coachName} manage my integrations`"
+            hint="You can change this later in settings."
+          />
         </template>
         <p v-if="error" class="state-line error">{{ error }}</p>
         <div v-if="currentUser" class="actions">
@@ -289,37 +304,6 @@ function continueWithIdp() {
     color: var(--content-secondary);
     font-size: var(--text-size-body);
     gap: var(--numbers-4);
-  }
-
-  .toggle-field {
-    display: flex;
-    align-items: flex-start;
-    padding: var(--numbers-12);
-    border: var(--stroke-width-md) solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    background: var(--background-tertiary);
-    gap: var(--numbers-10);
-  }
-
-  .toggle-field input {
-    margin-top: var(--numbers-2);
-  }
-
-  .toggle-text {
-    display: flex;
-    flex-direction: column;
-    gap: var(--numbers-2);
-  }
-
-  .toggle-title {
-    color: var(--content-primary);
-    font-size: var(--text-size-supporting);
-    font-weight: var(--font-weight-semibold);
-  }
-
-  .toggle-hint {
-    color: var(--content-tertiary);
-    font-size: var(--text-size-caption);
   }
 
   .actions {

@@ -241,6 +241,8 @@ def list_received_invitations(session: Session, *, user: User) -> list[dict]:
                 "inviter_name": user_display_name(inviter),
                 "inviter_email": inviter.email if inviter else None,
                 "athlete_display": athlete_display_name(athlete),
+                "is_claim": invitation.kind == "coach_invites_athlete"
+                and invitation.athlete_id is not None,
                 "expires_at": invitation.expires_at,
                 "can_manage_integrations": invitation.can_manage_integrations,
             }
@@ -397,6 +399,8 @@ def peek_invitation(session: Session, raw_token: str) -> dict:
         "inviter_name": user_display_name(inviter),
         "inviter_email": inviter.email if inviter else None,
         "athlete_display": athlete_display_name(athlete),
+        "is_claim": invitation.kind == "coach_invites_athlete"
+        and invitation.athlete_id is not None,
         "invitee_email": invitation.invitee_email,
         "expires_at": invitation.expires_at,
         "accepted_at": invitation.accepted_at,

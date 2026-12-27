@@ -852,6 +852,7 @@ export interface ReceivedInvitation {
   inviter_name: string | null;
   inviter_email: string | null;
   athlete_display: string | null;
+  is_claim: boolean;
   expires_at: string;
   can_manage_integrations: boolean;
 }
@@ -861,6 +862,7 @@ export interface InvitationPeek {
   inviter_name: string | null;
   inviter_email: string | null;
   athlete_display: string | null;
+  is_claim: boolean;
   invitee_email: string | null;
   expires_at: string;
   accepted_at: string | null;

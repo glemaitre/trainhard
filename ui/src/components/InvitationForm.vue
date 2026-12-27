@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import type { InvitationCreated, InvitationKind } from "../lib/api";
 import CopyLink from "./CopyLink.vue";
+import ToggleField from "./ToggleField.vue";
 
 const props = defineProps<{
   kind: InvitationKind;
@@ -67,13 +68,12 @@ watch(
       <span class="field-label">{{ emailLabel }}</span>
       <input v-model="email" type="email" required :placeholder="placeholder" autocomplete="off" />
     </label>
-    <label v-if="kind === 'athlete_invites_coach'" class="toggle-field">
-      <input v-model="canManageIntegrations" type="checkbox" />
-      <span class="toggle-text">
-        <span class="toggle-title">Let my coach manage my integrations</span>
-        <span class="toggle-hint">Connect, sync, and disconnect sources for you.</span>
-      </span>
-    </label>
+    <ToggleField
+      v-if="kind === 'athlete_invites_coach'"
+      v-model="canManageIntegrations"
+      title="Let my coach manage my integrations"
+      hint="Connect, sync, and disconnect sources for you."
+    />
     <p v-if="displayError" class="form-error">{{ displayError }}</p>
     <div v-if="result" class="result">
       <p class="result-hint">Share this link with them:</p>
@@ -110,37 +110,6 @@ watch(
     background: var(--background-primary);
     color: var(--content-primary);
     font: inherit;
-  }
-
-  .toggle-field {
-    display: flex;
-    align-items: flex-start;
-    padding: var(--numbers-12);
-    border: var(--stroke-width-md) solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    background: var(--background-tertiary);
-    gap: var(--numbers-10);
-  }
-
-  .toggle-field input {
-    margin-top: var(--numbers-2);
-  }
-
-  .toggle-text {
-    display: flex;
-    flex-direction: column;
-    gap: var(--numbers-2);
-  }
-
-  .toggle-title {
-    color: var(--content-primary);
-    font-size: var(--text-size-supporting);
-    font-weight: var(--font-weight-semibold);
-  }
-
-  .toggle-hint {
-    color: var(--content-tertiary);
-    font-size: var(--text-size-caption);
   }
 
   .form-error {

@@ -44,6 +44,7 @@ const pendingRequest: InvitationPeek = {
   inviter_name: "Coach Name",
   inviter_email: "coach@example.com",
   athlete_display: null,
+  is_claim: false,
   invitee_email: athlete.email,
   expires_at: "2099-01-01T00:00:00Z",
   accepted_at: null,
@@ -56,6 +57,7 @@ const pendingCoachInvite: InvitationPeek = {
   inviter_name: "Léa Martin",
   inviter_email: "lea@example.com",
   athlete_display: "Léa Martin",
+  is_claim: false,
   invitee_email: coach.email,
   expires_at: "2099-01-01T00:00:00Z",
   accepted_at: null,
@@ -123,6 +125,21 @@ describe("AcceptInviteView invitation content", () => {
     });
 
     expect(wrapper.text()).toContain("Manage integrations");
+  });
+
+  it("accepts an athlete invitation without can_manage_integrations in the body", async () => {
+    currentUser.value = coach;
+    const accept = vi.spyOn(api, "acceptInvitation").mockResolvedValue({ user: coach });
+    const { wrapper } = await mountView(pendingCoachInvite);
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Accept")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(accept).toHaveBeenCalledWith({ raw_token: "token-abc" });
+    expect("can_manage_integrations" in accept.mock.calls[0][0]).toBe(false);
   });
 
   it("accepts a coach request by link with the toggle value in the body", async () => {
@@ -196,6 +213,23 @@ describe("AcceptInviteView wrong account and end states", () => {
     expect(startLogin).toHaveBeenCalledWith(`${window.location.origin}/invite/token-abc`);
   });
 
+  it("shows the error when switching account fails", async () => {
+    const { wrapper } = await mountView({
+      ...pendingRequest,
+      invitee_email: "other@example.com",
+    });
+    const { logout } = await import("../lib/auth");
+    vi.mocked(logout).mockRejectedValueOnce(new Error("Could not sign out"));
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Switch account")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Could not sign out");
+  });
+
   it("shows the expired state", async () => {
     const { wrapper } = await mountView({
       ...pendingRequest,
@@ -226,7 +260,24 @@ describe("AcceptInviteView wrong account and end states", () => {
     expect(buttonTexts(wrapper)).toEqual(["Ask for a new one"]);
   });
 
-  it("shows the accepted state without buttons", async () => {
+  it("shows the accepted state with a button back to the user's default page", async () => {
+    const { wrapper, router } = await mountView({
+      ...pendingRequest,
+      accepted_at: "2026-01-01T00:00:00Z",
+    });
+
+    expect(wrapper.text()).toContain("This invitation was already accepted");
+    expect(buttonTexts(wrapper)).toEqual(["Go to Trainhard"]);
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Go to Trainhard")!
+      .trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/athletes/workspace-1");
+  });
+
+  it("shows no button on the accepted state when signed out", async () => {
+    currentUser.value = null;
     const { wrapper } = await mountView({
       ...pendingRequest,
       accepted_at: "2026-01-01T00:00:00Z",

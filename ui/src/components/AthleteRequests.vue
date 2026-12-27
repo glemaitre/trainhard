@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { reactive } from "vue";
 import type { CoachLink, ReceivedInvitation } from "../lib/api";
+import ToggleField from "./ToggleField.vue";
 
 defineProps<{
   requests: ReceivedInvitation[];
@@ -39,15 +40,11 @@ function permissionName(coach: CoachLink): string {
         If you accept, {{ requestName(request) }} can see your rides, fitness, and recovery, and
         plan your workouts.
       </p>
-      <label class="toggle-field">
-        <input v-model="manageChoice[request.id]" type="checkbox" />
-        <span class="toggle-text">
-          <span class="toggle-title">
-            Also let {{ requestName(request) }} manage my integrations
-          </span>
-          <span class="toggle-hint">You can change this later in settings.</span>
-        </span>
-      </label>
+      <ToggleField
+        v-model="manageChoice[request.id]"
+        :title="`Also let ${requestName(request)} manage my integrations`"
+        hint="You can change this later in settings."
+      />
       <div class="actions">
         <button
           type="button"
@@ -139,37 +136,6 @@ function permissionName(coach: CoachLink): string {
     color: var(--content-secondary);
     font-size: var(--text-size-body);
     line-height: var(--line-height-body);
-  }
-
-  .toggle-field {
-    display: flex;
-    align-items: flex-start;
-    padding: var(--numbers-12);
-    border: var(--stroke-width-md) solid var(--border-primary);
-    border-radius: var(--radius-sm);
-    background: var(--background-tertiary);
-    gap: var(--numbers-10);
-  }
-
-  .toggle-field input {
-    margin-top: var(--numbers-2);
-  }
-
-  .toggle-text {
-    display: flex;
-    flex-direction: column;
-    gap: var(--numbers-2);
-  }
-
-  .toggle-title {
-    color: var(--content-primary);
-    font-size: var(--text-size-supporting);
-    font-weight: var(--font-weight-semibold);
-  }
-
-  .toggle-hint {
-    color: var(--content-tertiary);
-    font-size: var(--text-size-caption);
   }
 
   .actions {

@@ -11,16 +11,12 @@ import {
   type AthleteMap,
   type AthletePmc,
   type AthletePowerCurve,
-  type CoachLink,
   type EffectiveThresholds,
-  type InvitationCreated,
-  type InvitationSummary,
   type FtpSource,
   type HrSource,
   type MapSource,
   type MatchAmbiguity,
   type PlannedWorkoutCreate,
-  type ReceivedInvitation,
   type RecoveryDay,
   type SyncProgressEvent,
   type ThresholdEvent,
@@ -33,7 +29,6 @@ import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceL
 import AthleteSettings from "../components/AthleteSettings.vue";
 import AthleteRequests from "../components/AthleteRequests.vue";
 import CoachesCard from "../components/CoachesCard.vue";
-import SentInvitationsCard from "../components/SentInvitationsCard.vue";
 import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "../components/PmcChart.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
 import ProfileHrCard from "../components/ProfileHrCard.vue";
@@ -86,6 +81,7 @@ import { usePowerUnit } from "../composables/usePowerUnit";
 import { getViewMode, resolveViewMode, currentUser, viewMode } from "../lib/auth";
 import type { ActivityDescriptor } from "../lib/activity";
 import ActivityDetailDrawer from "./activities/ActivityDetailDrawer.vue";
+import { useCoaching } from "./useCoaching";
 
 const props = defineProps<{ athleteId: string }>();
 
@@ -110,20 +106,32 @@ const routeRecordsCard = ref<InstanceType<typeof RouteRecordsCard> | null>(null)
 const selectedActivity = ref<ActivityDescriptor | null>(null);
 const drawerActivities = ref<ActivityDescriptor[]>([]);
 const hasTpCookie = ref(false);
-const inviteCoachSubmitting = ref(false);
-const inviteCoachError = ref<string | null>(null);
-const inviteCoachResult = ref<InvitationCreated | null>(null);
-const settingsInviteSubmitting = ref(false);
-const settingsInviteError = ref<string | null>(null);
-const settingsInviteResult = ref<InvitationCreated | null>(null);
-const coaches = ref<CoachLink[]>([]);
-const coachesLoading = ref(false);
-const coachesError = ref<string | null>(null);
-const receivedInvitations = ref<ReceivedInvitation[]>([]);
-const coachCardError = ref<string | null>(null);
-const homeRequestError = ref<string | null>(null);
-const coachingActionBusyId = ref<string | null>(null);
-const replacedLinks = ref<Record<string, string>>({});
+const {
+  invitesLoading,
+  invitesError,
+  coaches,
+  coachesLoading,
+  coachesError,
+  coachingRequests,
+  permissionRequests,
+  sentCoachInvites,
+  coachCardError,
+  homeRequestError,
+  coachingActionBusyId,
+  replacedLinks,
+  inviteResult,
+  inviteError,
+  inviteSubmitting,
+  loadCoaching,
+  submitCoachInvitation,
+  setCoachPermission,
+  removeCoach,
+  replaceCoachInviteLink,
+  deleteCoachInvitation,
+  acceptCoachingRequest,
+  declineCoachingRequest,
+  dismissIntegrationRequest,
+} = useCoaching(() => props.athleteId);
 const TOP_SECTIONS = new Set(["profile", "planning", "settings"]);
 const LEGACY_SUBITEM_TO_SECTION: Record<string, string> = {
   overview: "profile",
@@ -1020,9 +1028,7 @@ async function load() {
       loadGlanceRecovery(),
       loadTpCookieState(),
     ]);
-    if (isOwnProfile.value) {
-      await Promise.all([loadInvites(), loadCoaches(), loadReceivedInvitations()]);
-    }
+    if (isOwnProfile.value) await loadCoaching();
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -1035,199 +1041,6 @@ async function load() {
 }
 
 const isOwnProfile = computed(() => currentUser.value?.owned_athlete_id === props.athleteId);
-
-const invites = ref<InvitationSummary[]>([]);
-const invitesLoading = ref(false);
-const invitesError = ref<string | null>(null);
-
-async function loadInvites() {
-  invitesLoading.value = true;
-  invitesError.value = null;
-  try {
-    invites.value = await api.listInvitations();
-  } catch (e) {
-    invitesError.value = (e as Error).message;
-  } finally {
-    invitesLoading.value = false;
-  }
-}
-
-const coachingRequests = computed(() =>
-  receivedInvitations.value.filter(
-    (invite) => invite.kind === "coach_invites_athlete" && !invite.athlete_display
-  )
-);
-const permissionRequests = computed(() =>
-  coaches.value.filter((coach) => coach.integrations_requested_at != null)
-);
-const sentCoachInvites = computed(() =>
-  invites.value.filter((invite) => invite.kind === "athlete_invites_coach")
-);
-
-async function loadCoaches() {
-  coachesLoading.value = true;
-  coachesError.value = null;
-  try {
-    coaches.value = await api.listCoaches(props.athleteId);
-  } catch (e) {
-    coaches.value = [];
-    coachesError.value = (e as Error).message;
-  } finally {
-    coachesLoading.value = false;
-  }
-}
-
-async function loadReceivedInvitations() {
-  try {
-    receivedInvitations.value = await api.listReceivedInvitations();
-  } catch {
-    receivedInvitations.value = [];
-  }
-}
-
-async function submitSettingsCoachInvitation(payload: {
-  email: string;
-  canManageIntegrations: boolean;
-}) {
-  settingsInviteSubmitting.value = true;
-  settingsInviteError.value = null;
-  try {
-    settingsInviteResult.value = await api.createInvitation({
-      kind: "athlete_invites_coach",
-      invitee_email: payload.email,
-      can_manage_integrations: payload.canManageIntegrations,
-    });
-    await loadInvites();
-  } catch (e) {
-    settingsInviteError.value = (e as Error).message;
-  } finally {
-    settingsInviteSubmitting.value = false;
-  }
-}
-
-async function setCoachPermission(coachUserId: string, allowed: boolean) {
-  coachingActionBusyId.value = coachUserId;
-  coachCardError.value = null;
-  try {
-    const updated = await api.setCoachIntegrationPermission(props.athleteId, coachUserId, allowed);
-    coaches.value = coaches.value.map((coach) =>
-      coach.coach_user_id === coachUserId ? updated : coach
-    );
-  } catch (e) {
-    coachCardError.value = (e as Error).message;
-  } finally {
-    coachingActionBusyId.value = null;
-  }
-}
-
-function onSetCoachPermission(payload: { coachUserId: string; allowed: boolean }) {
-  void setCoachPermission(payload.coachUserId, payload.allowed);
-}
-
-async function removeCoach(coachUserId: string) {
-  coachingActionBusyId.value = coachUserId;
-  coachCardError.value = null;
-  try {
-    await api.removeCoach(props.athleteId, coachUserId);
-    coaches.value = coaches.value.filter((coach) => coach.coach_user_id !== coachUserId);
-  } catch (e) {
-    coachCardError.value = (e as Error).message;
-  } finally {
-    coachingActionBusyId.value = null;
-  }
-}
-
-async function replaceCoachInviteLink(invitationId: string) {
-  coachingActionBusyId.value = invitationId;
-  coachCardError.value = null;
-  try {
-    const created = await api.replaceInvitationLink(invitationId);
-    replacedLinks.value = { ...replacedLinks.value, [invitationId]: created.accept_url };
-    invites.value = invites.value.map((invite) =>
-      invite.id === invitationId ? { ...invite, expires_at: created.expires_at } : invite
-    );
-  } catch (e) {
-    coachCardError.value = (e as Error).message;
-  } finally {
-    coachingActionBusyId.value = null;
-  }
-}
-
-async function cancelCoachInvitation(invitationId: string) {
-  coachingActionBusyId.value = invitationId;
-  coachCardError.value = null;
-  try {
-    await api.deleteInvitation(invitationId);
-    invites.value = invites.value.filter((invite) => invite.id !== invitationId);
-  } catch (e) {
-    coachCardError.value = (e as Error).message;
-  } finally {
-    coachingActionBusyId.value = null;
-  }
-}
-
-async function acceptCoachingRequest(payload: { id: string; canManageIntegrations: boolean }) {
-  coachingActionBusyId.value = payload.id;
-  homeRequestError.value = null;
-  try {
-    const resp = await api.acceptInvitationById(payload.id, payload.canManageIntegrations);
-    currentUser.value = resp.user;
-    receivedInvitations.value = receivedInvitations.value.filter(
-      (invite) => invite.id !== payload.id
-    );
-    await loadCoaches();
-  } catch (e) {
-    homeRequestError.value = (e as Error).message;
-  } finally {
-    coachingActionBusyId.value = null;
-  }
-}
-
-async function declineCoachingRequest(invitationId: string) {
-  coachingActionBusyId.value = invitationId;
-  homeRequestError.value = null;
-  try {
-    await api.declineInvitationById(invitationId);
-    receivedInvitations.value = receivedInvitations.value.filter(
-      (invite) => invite.id !== invitationId
-    );
-    await loadCoaches();
-  } catch (e) {
-    homeRequestError.value = (e as Error).message;
-  } finally {
-    coachingActionBusyId.value = null;
-  }
-}
-
-async function allowIntegrations(coachUserId: string) {
-  coachingActionBusyId.value = coachUserId;
-  homeRequestError.value = null;
-  try {
-    const updated = await api.setCoachIntegrationPermission(props.athleteId, coachUserId, true);
-    coaches.value = coaches.value.map((coach) =>
-      coach.coach_user_id === coachUserId ? updated : coach
-    );
-  } catch (e) {
-    homeRequestError.value = (e as Error).message;
-  } finally {
-    coachingActionBusyId.value = null;
-  }
-}
-
-async function dismissIntegrationRequest(coachUserId: string) {
-  coachingActionBusyId.value = coachUserId;
-  homeRequestError.value = null;
-  try {
-    await api.clearIntegrationRequest(props.athleteId, coachUserId);
-    coaches.value = coaches.value.map((coach) =>
-      coach.coach_user_id === coachUserId ? { ...coach, integrations_requested_at: null } : coach
-    );
-  } catch (e) {
-    homeRequestError.value = (e as Error).message;
-  } finally {
-    coachingActionBusyId.value = null;
-  }
-}
 
 async function editAthlete(body: AthleteEditPayload) {
   await api.editAthlete(props.athleteId, body);
@@ -1385,23 +1198,6 @@ async function restoreSync() {
 async function initialize() {
   await load();
   await restoreSync();
-}
-
-async function submitCoachInvitation(payload: { email: string; canManageIntegrations: boolean }) {
-  inviteCoachSubmitting.value = true;
-  inviteCoachError.value = null;
-  try {
-    inviteCoachResult.value = await api.createInvitation({
-      kind: "athlete_invites_coach",
-      invitee_email: payload.email,
-      can_manage_integrations: payload.canManageIntegrations,
-    });
-    await loadInvites();
-  } catch (e) {
-    inviteCoachError.value = (e as Error).message;
-  } finally {
-    inviteCoachSubmitting.value = false;
-  }
 }
 
 function goConnectRides() {
@@ -1666,14 +1462,6 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       icon: "fa-solid fa-moon",
     },
   ];
-  if (isOwnProfile.value) {
-    items.push({
-      key: "sent-invitations",
-      label: "Sent invitations",
-      parentKey: "profile",
-      icon: "fa-solid fa-envelope",
-    });
-  }
   items.push(
     {
       key: "planning",
@@ -1709,6 +1497,16 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       parentKey: "route-records",
     },
     { key: "settings", label: "Settings", icon: "fa-solid fa-gear" },
+    ...(isOwnProfile.value
+      ? [
+          {
+            key: "coaches",
+            label: "Coaches",
+            parentKey: "settings",
+            icon: "fa-solid fa-user-group",
+          },
+        ]
+      : []),
     {
       key: "personal-info",
       label: "Personal info",
@@ -1801,14 +1599,14 @@ async function onSelect(key: string) {
           :error="homeRequestError"
           @accept="acceptCoachingRequest"
           @decline="declineCoachingRequest"
-          @allow="allowIntegrations"
+          @allow="setCoachPermission($event, true, 'home')"
           @dismiss="dismissIntegrationRequest"
         />
         <AthleteHomeEmpty
           v-if="showEmptyHome"
-          :invitation-result="inviteCoachResult"
-          :invitation-submitting="inviteCoachSubmitting"
-          :invitation-error="inviteCoachError"
+          :invitation-result="inviteResult"
+          :invitation-submitting="inviteSubmitting"
+          :invitation-error="inviteError"
           @connect-rides="goConnectRides"
           @plan-workout="goPlanWorkout"
           @submit-invitation="submitCoachInvitation"
@@ -1995,15 +1793,6 @@ async function onSelect(key: string) {
             :error="profileRecoveryError"
           />
         </div>
-        <template v-if="isOwnProfile">
-          <div id="block-sent-invitations" data-block-key="sent-invitations" class="block">
-            <SentInvitationsCard
-              :invites="invites"
-              :loading="invitesLoading"
-              :error="invitesError"
-            />
-          </div>
-        </template>
       </template>
 
       <template v-else-if="activeSection === 'planning'">
@@ -2087,7 +1876,7 @@ async function onSelect(key: string) {
       </template>
 
       <template v-else-if="activeSection === 'settings'">
-        <div v-if="isOwnProfile" class="coaches-block">
+        <div v-if="isOwnProfile" id="block-coaches" data-block-key="coaches" class="coaches-block">
           <CoachesCard
             :coaches="coaches"
             :coaches-loading="coachesLoading"
@@ -2096,16 +1885,16 @@ async function onSelect(key: string) {
             :invitations-loading="invitesLoading"
             :invitations-error="invitesError"
             :new-links="replacedLinks"
-            :invitation-result="settingsInviteResult"
-            :invitation-submitting="settingsInviteSubmitting"
-            :invitation-error="settingsInviteError"
+            :invitation-result="inviteResult"
+            :invitation-submitting="inviteSubmitting"
+            :invitation-error="inviteError"
             :action-error="coachCardError"
             :busy-coach-id="coachingActionBusyId"
-            @submit-invitation="submitSettingsCoachInvitation"
-            @set-permission="onSetCoachPermission"
+            @submit-invitation="submitCoachInvitation"
+            @set-permission="setCoachPermission($event.coachUserId, $event.allowed, 'card')"
             @remove-coach="removeCoach"
             @new-link="replaceCoachInviteLink"
-            @cancel-invitation="cancelCoachInvitation"
+            @cancel-invitation="deleteCoachInvitation"
           />
         </div>
         <AthleteSettings
