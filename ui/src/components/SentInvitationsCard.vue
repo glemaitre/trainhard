@@ -5,14 +5,21 @@ defineProps<{
   invites: Array<{
     id: string;
     kind: string;
-    athlete_id: string;
+    athlete_id: string | null;
     invitee_email: string | null;
     expires_at: string;
     accepted_at: string | null;
+    declined_at: string | null;
   }>;
   loading: boolean;
   error: string | null;
 }>();
+
+function statusLabel(invite: { accepted_at: string | null; declined_at: string | null }): string {
+  if (invite.accepted_at) return "accepted";
+  if (invite.declined_at) return "declined";
+  return "pending";
+}
 </script>
 
 <template>
@@ -24,7 +31,7 @@ defineProps<{
       <li v-for="inv in invites" :key="inv.id">
         <strong>{{ inv.kind }}</strong>
         — {{ inv.invitee_email ?? "open invite" }}
-        <span class="text-muted">({{ inv.accepted_at ? "accepted" : "pending" }})</span>
+        <span class="text-muted">({{ statusLabel(inv) }})</span>
       </li>
     </ul>
   </ExpandableCard>

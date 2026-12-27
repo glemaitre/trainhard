@@ -184,6 +184,13 @@ def athlete_display_name(ath: Athlete | None) -> str | None:
     return " ".join(parts) if parts else None
 
 
+def user_display_name(user: User | None) -> str | None:
+    if user is None:
+        return None
+    parts = [p for p in (user.first_name, user.last_name) if p]
+    return " ".join(parts) if parts else None
+
+
 def find_athlete_for_user(session: Session, user: User) -> Athlete | None:
     return session.scalar(select(Athlete).where(Athlete.owner_user_id == user.id))
 

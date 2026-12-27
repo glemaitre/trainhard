@@ -27,13 +27,22 @@ fixes that: pick the word these tables give you, and never use a bare
   mean the row that scopes data. The API field is `athlete_id` either way.
 - **user**: a local account (`users`), created by the first OIDC login (or by a
   test/admin helper), never by accepting an invitation — acceptance only sets
-  flags and links. Carries `is_coach` and `is_athlete` role flags, never a role list.
+  flags, creates or claims a workspace, and adds links. Carries `is_coach` and
+  `is_athlete` role flags, never a role list.
 - **coach**: a user who may read and write the workspaces they are linked to.
 - **coach link**: the `coach_athletes` row that grants one coach access to one
   workspace. Access is "owner or linked coach", nothing else.
 - **invitation**: a single-use token that grants a coach link or a workspace on
   acceptance (`invitations`). Two kinds: `coach_invites_athlete` and
-  `athlete_invites_coach`.
+  `athlete_invites_coach`. It stores only the token hash, expires (seven days by
+  default), records `accepted_at` or `declined_at`, and no access exists before
+  acceptance. In-app listing and acceptance by id need a verified email; link
+  acceptance matches on email only.
+- **coaching request**: a `coach_invites_athlete` invitation with `athlete_id`
+  null. It creates no workspace or coach link; accepting it links the inviter to
+  the accepting athlete's own workspace, created if missing.
+- **claim**: a `coach_invites_athlete` invitation with `athlete_id` set. It needs
+  a coach link to that workspace and accepting it makes the invitee the owner.
 - **workout**: what TrainingPeaks reports for one date — planned and actual
   summary numbers, comments, `workout_id` primary key (`workouts`).
 - **ride**: one parsed FIT `session` message belonging to a workout (`rides`).
@@ -199,8 +208,7 @@ fixes that: pick the word these tables give you, and never use a bare
   `X-API-Key` or `Authorization: Bearer`. New keys store only a SHA-256 hash;
   a legacy argon2 hash is replaced with that digest after one successful verification.
 - **OAuth state**: a single-use `auth_oauth_states` row that carries the
-  post-login redirect, an optional invitation token, and the PKCE verifier through
-  the IDP round trip.
+  post-login redirect and the PKCE verifier through the IDP round trip.
 
 ## UI
 

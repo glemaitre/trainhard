@@ -10,17 +10,11 @@ from urllib.parse import urlparse
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trainhard_hub.common.config import Settings
-from trainhard_hub.domain.identity.service import (
-    hash_invite_token,
-    provision_user_from_oidc,
-)
-from trainhard_hub.domain.invitations.service import accept_invitation
+from trainhard_hub.domain.identity.service import provision_user_from_oidc
 from trainhard_hub.infrastructure.auth.oauth_state import pop_oauth_state, save_oauth_state
-from trainhard_hub.infrastructure.database.models import Invitation
 from trainhard_hub.infrastructure.oidc.idp_service import (
     TokenExchangeError,
     end_idp_session,
@@ -110,7 +104,6 @@ def oauth_login(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
     success_uri: str | None = None,
-    invitation: str | None = None,
     display_registration: bool = False,
 ) -> Response:
     redirect_uri = f"{settings.api_url.rstrip('/')}/api/auth/callback"
@@ -128,7 +121,6 @@ def oauth_login(
         state=state,
         code_verifier=code_verifier,
         success_uri=_safe_success_uri(settings, success_uri),
-        invitation_token_hash=hash_invite_token(invitation) if invitation else None,
     )
     accept = request.headers.get("accept", "")
     if "application/json" in accept:
@@ -159,7 +151,7 @@ def oauth_callback(
             settings, code=code, redirect_uri=redirect_uri, code_verifier=stored.code_verifier
         )
         info = fetch_user_info(settings, access_token=token.access_token)
-        user = provision_user_from_oidc(
+        provision_user_from_oidc(
             session,
             user_id=uuid.UUID(info.sub),
             email=info.email,
@@ -167,12 +159,6 @@ def oauth_callback(
             last_name=info.last_name,
             email_verified=info.email_verified,
         )
-        if stored.invitation_token_hash:
-            invitation = session.scalar(
-                select(Invitation).where(Invitation.token_hash == stored.invitation_token_hash)
-            )
-            if invitation is not None:
-                accept_invitation(session, invitation=invitation, user=user)
     except TokenExchangeError as exc:
         return _token_failure(exc)
     except ValueError as exc:

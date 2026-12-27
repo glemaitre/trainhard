@@ -19,7 +19,10 @@ from trainhard_hub.domain.identity.service import (
 from trainhard_hub.domain.invitations.service import (
     accept_invitation,
     create_invitation,
+    decline_invitation,
+    list_received_invitations,
     peek_invitation,
+    replace_invitation_link,
 )
 from trainhard_hub.infrastructure.database.models import Invitation, User
 from trainhard_hub.interfaces.http.deps import get_current_active_user, get_session
@@ -44,24 +47,44 @@ class InvitationCreatedOut(BaseModel):
 class InvitationOut(BaseModel):
     id: uuid.UUID
     kind: InvitationKind
-    athlete_id: uuid.UUID
+    athlete_id: uuid.UUID | None
     invitee_email: str | None
     expires_at: datetime
     accepted_at: datetime | None
+    declined_at: datetime | None
     accept_url: str | None = None
 
 
 class InvitationPeekOut(BaseModel):
     kind: InvitationKind
-    inviter_display: str | None
+    inviter_name: str | None
+    inviter_email: str | None
     athlete_display: str | None
     invitee_email: str | None
     expires_at: datetime
     accepted_at: datetime | None
+    declined_at: datetime | None
+
+
+class ReceivedInvitationOut(BaseModel):
+    id: uuid.UUID
+    kind: InvitationKind
+    inviter_name: str | None
+    inviter_email: str | None
+    athlete_display: str | None
+    expires_at: datetime
 
 
 class AcceptIn(BaseModel):
     raw_token: str
+
+
+class DeclineIn(BaseModel):
+    raw_token: str
+
+
+class ReplaceLinkIn(BaseModel):
+    expires_in_days: int = Field(default=7, ge=1, le=30)
 
 
 class AcceptOut(BaseModel):
@@ -70,6 +93,18 @@ class AcceptOut(BaseModel):
 
 def _accept_url(raw_token: str) -> str:
     return f"/invite/{raw_token}"
+
+
+def _require_in_app_invitee(session: Session, invitation_id: uuid.UUID, user: User) -> Invitation:
+    invitation = session.get(Invitation, invitation_id)
+    if (
+        not user.email_verified
+        or invitation is None
+        or invitation.invitee_email is None
+        or invitation.invitee_email.lower() != user.email.lower()
+    ):
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    return invitation
 
 
 @router.post("", response_model=InvitationCreatedOut)
@@ -115,9 +150,37 @@ def list_invitations(
             invitee_email=row.invitee_email,
             expires_at=row.expires_at,
             accepted_at=row.accepted_at,
+            declined_at=row.declined_at,
         )
         for row in rows
     ]
+
+
+@router.get("/received", response_model=list[ReceivedInvitationOut])
+def list_received(
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> list[ReceivedInvitationOut]:
+    user = session.get(User, current_user.id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    return [ReceivedInvitationOut(**item) for item in list_received_invitations(session, user=user)]
+
+
+@router.post("/decline", status_code=204)
+def decline_by_token(
+    body: DeclineIn,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> None:
+    token_hash = hash_invite_token(body.raw_token)
+    invitation = session.scalar(select(Invitation).where(Invitation.token_hash == token_hash))
+    if invitation is None:
+        raise HTTPException(status_code=404, detail="Invitation not found")
+    user = session.get(User, current_user.id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    decline_invitation(session, invitation=invitation, user=user)
 
 
 @router.delete("/{invitation_id}", status_code=204)
@@ -132,6 +195,57 @@ def revoke_invitation(
     if row.accepted_at is not None:
         raise HTTPException(status_code=400, detail="Cannot revoke accepted invite")
     session.delete(row)
+
+
+@router.post("/{invitation_id}/accept", response_model=AcceptOut)
+def accept_invitation_by_id(
+    invitation_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> AcceptOut:
+    user = session.get(User, current_user.id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    invitation = _require_in_app_invitee(session, invitation_id, user)
+    summary = accept_invitation(session, invitation=invitation, user=user)
+    return AcceptOut(user=summary)
+
+
+@router.post("/{invitation_id}/decline", status_code=204)
+def decline_invitation_by_id(
+    invitation_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> None:
+    user = session.get(User, current_user.id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    invitation = _require_in_app_invitee(session, invitation_id, user)
+    decline_invitation(session, invitation=invitation, user=user)
+
+
+@router.post("/{invitation_id}/link", response_model=InvitationCreatedOut)
+def replace_invitation_link_route(
+    invitation_id: uuid.UUID,
+    body: ReplaceLinkIn,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> InvitationCreatedOut:
+    user = session.get(User, current_user.id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    invitation, raw_token = replace_invitation_link(
+        session,
+        invitation_id=invitation_id,
+        inviter=user,
+        expires_in_days=body.expires_in_days,
+    )
+    return InvitationCreatedOut(
+        invitation_id=invitation.id,
+        accept_url=_accept_url(raw_token),
+        raw_token=raw_token,
+        expires_at=invitation.expires_at,
+    )
 
 
 @router.get("/peek/{raw_token}", response_model=InvitationPeekOut)

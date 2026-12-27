@@ -10,11 +10,13 @@ const token = computed(() => String(route.params.token ?? ""));
 
 const peek = ref<{
   kind: string;
-  inviter_display: string | null;
+  inviter_name: string | null;
+  inviter_email: string | null;
   athlete_display: string | null;
   invitee_email: string | null;
   expires_at: string;
   accepted_at: string | null;
+  declined_at: string | null;
 } | null>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
@@ -25,6 +27,15 @@ const kindLabel = computed(() => {
   return peek.value.kind === "coach_invites_athlete"
     ? "Coach invited you to join a workspace"
     : "Athlete invited you to coach their workspace";
+});
+
+const state = computed<"accepted" | "declined" | "expired" | "pending">(() => {
+  const invite = peek.value;
+  if (!invite) return "pending";
+  if (invite.accepted_at) return "accepted";
+  if (invite.declined_at) return "declined";
+  if (new Date(invite.expires_at).getTime() < Date.now()) return "expired";
+  return "pending";
 });
 
 onMounted(async () => {
@@ -52,9 +63,24 @@ async function acceptLoggedIn() {
   }
 }
 
+async function declineLoggedIn() {
+  submitting.value = true;
+  error.value = null;
+  try {
+    await api.declineInvitation({ raw_token: token.value });
+    if (peek.value) {
+      peek.value = { ...peek.value, declined_at: new Date().toISOString() };
+    }
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    submitting.value = false;
+  }
+}
+
 function continueWithIdp() {
   const success = `${window.location.origin}/invite/${token.value}`;
-  startLogin(success, token.value);
+  startLogin(success);
 }
 </script>
 
@@ -65,33 +91,33 @@ function continueWithIdp() {
       <p v-if="loading" class="text-muted">Loading invitation…</p>
       <p v-else-if="error && !peek" class="error">{{ error }}</p>
       <template v-else-if="peek">
-        <p v-if="peek.accepted_at" class="text-muted">This invitation was already accepted.</p>
+        <p v-if="state === 'accepted'" class="text-muted">This invitation was already accepted.</p>
+        <p v-else-if="state === 'declined'" class="text-muted">This invitation was declined.</p>
+        <p v-else-if="state === 'expired'" class="text-muted">This invitation has expired.</p>
         <template v-else>
           <p class="text-muted">{{ kindLabel }}</p>
           <dl class="peek-dl">
             <dt>From</dt>
-            <dd>{{ peek.inviter_display ?? "Unknown" }}</dd>
+            <dd>{{ peek.inviter_name ?? peek.inviter_email ?? "Unknown" }}</dd>
             <dt>Workspace</dt>
             <dd>{{ peek.athlete_display ?? "Unnamed workspace" }}</dd>
             <dt>Expires</dt>
             <dd>{{ new Date(peek.expires_at).toLocaleString() }}</dd>
           </dl>
-          <p v-if="error" class="error">{{ error }}</p>
+          <p v-if="error" class="state-line error">{{ error }}</p>
           <div v-if="currentUser" class="actions">
             <p>
               Signed in as <strong>{{ currentUser.email }}</strong>
             </p>
-            <button
-              type="button"
-              class="btn primary"
-              :disabled="submitting"
-              @click="acceptLoggedIn"
-            >
+            <button type="button" class="btn-brand" :disabled="submitting" @click="acceptLoggedIn">
               Accept as {{ currentUser.email }}
+            </button>
+            <button type="button" class="btn-ghost" :disabled="submitting" @click="declineLoggedIn">
+              Decline
             </button>
           </div>
           <div v-else class="actions">
-            <button type="button" class="btn primary" @click="continueWithIdp">
+            <button type="button" class="btn-brand" @click="continueWithIdp">
               Sign in to accept
             </button>
           </div>

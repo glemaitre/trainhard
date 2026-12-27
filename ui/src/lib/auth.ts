@@ -143,10 +143,9 @@ export async function loadCurrentUser(): Promise<UserSummary | null> {
   return user;
 }
 
-export function startLogin(successUri?: string, invitation?: string): void {
+export function startLogin(successUri?: string): void {
   const params = new URLSearchParams();
   params.set("success_uri", successUri ?? `${window.location.origin}/`);
-  if (invitation) params.set("invitation", invitation);
   markLoginAttempt();
   window.location.assign(apiUrl(`/api/auth/login?${params.toString()}`));
 }
