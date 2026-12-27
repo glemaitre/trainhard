@@ -421,6 +421,7 @@ async function syncActivities() {
           </button>
           <WelcomeTpConnectStep
             v-else-if="tpConnectStage === 'cookie'"
+            :heading-level="2"
             :saving="tpCookieSaving"
             :error="tpCookieError"
             @submit="saveTpCookie"

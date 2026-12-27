@@ -127,6 +127,13 @@ function deferred<T>() {
 
 beforeEach(() => {
   currentUser.value = null;
+  vi.spyOn(api, "getCoachTpCredentials").mockResolvedValue({
+    connected: true,
+    set_at: null,
+    last_used_at: null,
+    tp_user_id: null,
+    tp_user_email: null,
+  });
 });
 
 afterEach(() => {
@@ -405,12 +412,14 @@ describe("WelcomeView coach step and invitations", () => {
   });
 
   it("skips the coach TrainingPeaks question and lands on /athletes", async () => {
-    vi.spyOn(api, "getCoachTpAthletes").mockRejectedValue(
-      new ApiError(
-        "No TrainingPeaks credentials. Store your TrainingPeaks cookie in settings.",
-        503
-      )
-    );
+    vi.mocked(api.getCoachTpCredentials).mockResolvedValue({
+      connected: false,
+      set_at: null,
+      last_used_at: null,
+      tp_user_id: null,
+      tp_user_email: null,
+    });
+    const listRoster = vi.spyOn(api, "getCoachTpAthletes");
     vi.spyOn(api, "listInvitations").mockResolvedValue([]);
     const { wrapper, router } = await mountView(coach);
 
@@ -421,13 +430,14 @@ describe("WelcomeView coach step and invitations", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("Invite your athletes");
     expect(wrapper.find(".form-error").exists()).toBe(false);
+    expect(listRoster).not.toHaveBeenCalled();
     await button(wrapper, "Skip for now").trigger("click");
     await flushPromises();
 
     expect(router.currentRoute.value.path).toBe("/athletes");
   });
 
-  it("shows non-cookie 503 errors when loading the coach roster", async () => {
+  it("shows errors when loading the coach roster", async () => {
     vi.spyOn(api, "getCoachTpAthletes").mockRejectedValue(
       new ApiError("TRAINHARD__ENCRYPTION__KEY is not configured.", 503)
     );

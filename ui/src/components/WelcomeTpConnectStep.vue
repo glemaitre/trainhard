@@ -2,10 +2,14 @@
 import { ref } from "vue";
 import TpCookieHelp from "./TpCookieHelp.vue";
 
-defineProps<{
-  saving?: boolean;
-  error?: string | null;
-}>();
+withDefaults(
+  defineProps<{
+    saving?: boolean;
+    error?: string | null;
+    headingLevel?: 1 | 2;
+  }>(),
+  { headingLevel: 1 }
+);
 
 const emit = defineEmits<{
   submit: [cookie: string];
@@ -21,7 +25,7 @@ function submit() {
 
 <template>
   <section class="welcome-tp-connect-step">
-    <h1>Connect TrainingPeaks</h1>
+    <component :is="`h${headingLevel}`" class="title">Connect TrainingPeaks</component>
     <p class="copy">
       TrainingPeaks has no official connection for apps, so you copy one cookie from your browser.
       It lasts about a week.
@@ -41,7 +45,7 @@ function submit() {
       </label>
       <p v-if="error" class="form-error">{{ error }}</p>
       <div class="actions">
-        <button type="button" class="btn-ghost" @click="emit('back')">Back</button>
+        <button type="button" class="btn-ghost btn-lg" @click="emit('back')">Back</button>
         <button type="submit" class="btn-brand" :disabled="saving">
           {{ saving ? "Connecting…" : "Connect" }}
         </button>
@@ -56,10 +60,15 @@ function submit() {
   flex-direction: column;
   gap: var(--numbers-16);
 
-  h1 {
+  .title {
     margin: 0;
     font-size: var(--text-size-page-title);
     letter-spacing: var(--tracking-tight);
+  }
+
+  h2.title {
+    font-size: var(--text-size-card-title);
+    font-weight: var(--font-weight-semibold);
   }
 
   .copy {

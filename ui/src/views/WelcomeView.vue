@@ -179,16 +179,14 @@ async function loadCoachRoster() {
   c2RosterLoading.value = true;
   c2RosterError.value = null;
   try {
+    const credentials = await api.getCoachTpCredentials();
+    if (!credentials.connected) {
+      c2Roster.value = [];
+      return;
+    }
     c2Roster.value = await api.getCoachTpAthletes();
   } catch (e) {
     c2Roster.value = [];
-    if (
-      e instanceof ApiError &&
-      e.status === 503 &&
-      e.message === "No TrainingPeaks credentials. Store your TrainingPeaks cookie in settings."
-    ) {
-      return;
-    }
     c2RosterError.value = (e as Error).message;
   } finally {
     c2RosterLoading.value = false;
@@ -325,7 +323,7 @@ onMounted(async () => {
           </div>
         </div>
         <div class="step-actions end">
-          <button type="button" class="btn-ghost" @click="step = 'invite-coach'">
+          <button type="button" class="btn-ghost btn-lg" @click="step = 'invite-coach'">
             Skip for now
           </button>
         </div>
@@ -336,7 +334,9 @@ onMounted(async () => {
           Connect your coach account to pick athletes from your roster. Nothing is imported.
         </p>
         <div class="step-actions end">
-          <button type="button" class="btn-ghost" @click="enterInviteAthletes">Skip for now</button>
+          <button type="button" class="btn-ghost btn-lg" @click="enterInviteAthletes">
+            Skip for now
+          </button>
           <button type="button" class="btn-brand" @click="step = 'coach-tp-connect'">
             Connect TrainingPeaks
           </button>
@@ -381,7 +381,9 @@ onMounted(async () => {
           copy.
         </p>
         <div class="step-actions between">
-          <button type="button" class="btn-ghost" @click="step = conflictBackStep">Back</button>
+          <button type="button" class="btn-ghost btn-lg" @click="step = conflictBackStep">
+            Back
+          </button>
           <button type="button" class="btn-brand" @click="step = 'invite-coach'">
             Continue without rides
           </button>
@@ -401,7 +403,12 @@ onMounted(async () => {
           Optional. The permission starts off. After this step you get a link to copy.
         </p>
         <div class="step-actions end">
-          <button v-if="!inviteResult" type="button" class="btn-ghost" @click="goAthleteHome">
+          <button
+            v-if="!inviteResult"
+            type="button"
+            class="btn-ghost btn-lg"
+            @click="goAthleteHome"
+          >
             Skip for now
           </button>
           <button v-else type="button" class="btn-brand" @click="goAthleteHome">Done</button>

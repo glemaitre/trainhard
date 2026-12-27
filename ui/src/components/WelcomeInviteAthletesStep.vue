@@ -74,7 +74,7 @@ function isInvited(entry: CoachTpAthlete): boolean {
         <button
           v-else
           type="button"
-          class="btn-ghost"
+          class="btn-ghost btn-lg"
           :disabled="invitingTpId === entry.tp_athlete_id"
           @click="emit('invite', entry)"
         >
@@ -98,7 +98,9 @@ function isInvited(entry: CoachTpAthlete): boolean {
       >
         Done
       </button>
-      <button v-else type="button" class="btn-ghost" @click="emit('skip')">Skip for now</button>
+      <button v-else type="button" class="btn-ghost btn-lg" @click="emit('skip')">
+        Skip for now
+      </button>
     </div>
   </section>
 </template>

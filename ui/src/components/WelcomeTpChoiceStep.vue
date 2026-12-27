@@ -27,7 +27,7 @@ function choose() {
     <TpRosterPicker v-model="selected" :athletes="athletes" />
     <p v-if="error" class="form-error">{{ error }}</p>
     <div class="actions">
-      <button type="button" class="btn-ghost" @click="emit('back')">Back</button>
+      <button type="button" class="btn-ghost btn-lg" @click="emit('back')">Back</button>
       <button
         type="button"
         class="btn-brand"

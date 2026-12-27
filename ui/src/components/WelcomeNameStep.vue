@@ -94,5 +94,9 @@ function save() {
     color: var(--content-negative);
     font-size: var(--text-size-supporting);
   }
+
+  .name-form .btn-brand {
+    align-self: flex-start;
+  }
 }
 </style>

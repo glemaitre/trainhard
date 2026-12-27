@@ -439,7 +439,12 @@ button {
   transition: background 0.15s ease;
 }
 
-.btn-brand:hover {
+.btn-brand:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.btn-brand:hover:not(:disabled) {
   background: var(--background-brand-hover);
 }
 
@@ -451,14 +456,17 @@ button {
   color: var(--content-secondary);
 }
 
-.btn-ghost:hover {
-  background: var(--background-hover);
-}
-
-.btn-brand:disabled,
 .btn-ghost:disabled {
   cursor: not-allowed;
   opacity: 0.55;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--background-hover);
+}
+
+.btn-ghost.btn-lg {
+  padding: calc(var(--numbers-8) - var(--stroke-width-md)) var(--numbers-14);
 }
 
 /* Icon-only action button: table row actions and card header actions. */

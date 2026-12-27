@@ -24,13 +24,15 @@ const inviteOpen = ref(false);
     <p class="copy">Connect a source to fill your calendar. You can already plan workouts.</p>
     <div class="actions">
       <button type="button" class="btn-brand" @click="emit('connect-rides')">Connect rides</button>
-      <button type="button" class="btn-ghost" @click="emit('plan-workout')">Plan a workout</button>
+      <button type="button" class="btn-ghost btn-lg" @click="emit('plan-workout')">
+        Plan a workout
+      </button>
     </div>
     <div class="coach-row">
       <span class="coach-prompt">Working with a coach?</span>
       <button
         type="button"
-        class="btn-ghost"
+        class="btn-ghost btn-lg"
         :aria-expanded="inviteOpen"
         @click="inviteOpen = !inviteOpen"
       >
