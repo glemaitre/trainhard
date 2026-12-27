@@ -43,6 +43,9 @@ class OAuthToken:
 class UserInfo:
     sub: str
     email: str
+    first_name: str | None = None
+    last_name: str | None = None
+    email_verified: bool = False
 
 
 def _basic_auth_headers(settings: Settings) -> dict[str, str]:
@@ -234,4 +237,12 @@ def fetch_user_info(settings: Settings, *, access_token: str) -> UserInfo:
     email = payload.get("email")
     if not sub or not email:
         raise TokenExchangeError("Userinfo response missing sub or email", retryable=False)
-    return UserInfo(sub=str(sub), email=str(email).lower())
+    given_name = payload.get("given_name")
+    family_name = payload.get("family_name")
+    return UserInfo(
+        sub=str(sub),
+        email=str(email).lower(),
+        first_name=str(given_name) if given_name else None,
+        last_name=str(family_name) if family_name else None,
+        email_verified=payload.get("email_verified") is True,
+    )

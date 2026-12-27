@@ -595,3 +595,121 @@ def test_callback_treats_a_rejected_code_as_a_dead_session(
 
     assert resp.status_code == 401
     assert resp.json() == {"detail": "Session expired or authorization invalid"}
+
+
+def test_callback_stores_sign_up_names_and_verified_email(
+    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard_hub.domain.identity.api_keys import create_api_key
+    from trainhard_hub.infrastructure.database.models import User
+
+    user_id = uuid.uuid4()
+    email = f"names-{uuid.uuid4().hex[:8]}@example.com"
+    _stub_idp(
+        monkeypatch,
+        userinfo_payload={
+            "sub": str(user_id),
+            "email": email,
+            "given_name": "Ada",
+            "family_name": "Lovelace",
+            "email_verified": True,
+        },
+    )
+
+    resp = _callback_with_state(client, session)
+
+    assert resp.status_code == 302
+    session.expire_all()
+    user = session.get(User, user_id)
+    assert user is not None
+    assert (user.first_name, user.last_name, user.email_verified) == ("Ada", "Lovelace", True)
+    _row, cleartext = create_api_key(session, user, name="test")
+    session.commit()
+    me = client.get(
+        "/api/users/me",
+        headers={"Authorization": f"Bearer {cleartext}"},
+    )
+    assert me.status_code == 200
+    body = me.json()
+    assert body["first_name"] == "Ada"
+    assert body["last_name"] == "Lovelace"
+    assert body["email_verified"] is True
+
+
+def test_a_later_login_refreshes_stored_profile_claims(
+    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard_hub.infrastructure.database.models import User
+
+    user_id = uuid.uuid4()
+    email = f"refresh-{uuid.uuid4().hex[:8]}@example.com"
+    payload: dict[str, object] = {
+        "sub": str(user_id),
+        "email": email,
+        "given_name": "Ada",
+        "family_name": "Byron",
+        "email_verified": False,
+    }
+    _stub_idp(monkeypatch, userinfo_payload=payload)
+    assert _callback_with_state(client, session).status_code == 302
+    session.expire_all()
+    user = session.get(User, user_id)
+    assert user is not None
+    assert (user.first_name, user.last_name, user.email_verified) == ("Ada", "Byron", False)
+
+    payload["family_name"] = "Lovelace"
+    payload["email_verified"] = True
+    assert _callback_with_state(client, session).status_code == 302
+
+    session.expire_all()
+    user = session.get(User, user_id)
+    assert user is not None
+    assert (user.first_name, user.last_name, user.email_verified) == ("Ada", "Lovelace", True)
+
+
+def test_callback_without_profile_claims_still_logs_in(
+    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard_hub.infrastructure.database.models import User
+
+    user_id = uuid.uuid4()
+    email = f"missing-claims-{uuid.uuid4().hex[:8]}@example.com"
+    _stub_idp(monkeypatch, userinfo_payload={"sub": str(user_id), "email": email})
+
+    resp = _callback_with_state(client, session)
+
+    assert resp.status_code == 302
+    assert resp.cookies.get("access_token") == "access-1"
+    session.expire_all()
+    user = session.get(User, user_id)
+    assert user is not None
+    assert (user.first_name, user.last_name, user.email_verified) == (None, None, False)
+
+
+def test_callback_accepts_keycloak_maximum_length_names(
+    client: TestClient, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trainhard_hub.infrastructure.database.models import User
+
+    user_id = uuid.uuid4()
+    email = f"long-names-{uuid.uuid4().hex[:8]}@example.com"
+    first_name = "A" * 255
+    last_name = "B" * 255
+    _stub_idp(
+        monkeypatch,
+        userinfo_payload={
+            "sub": str(user_id),
+            "email": email,
+            "given_name": first_name,
+            "family_name": last_name,
+            "email_verified": True,
+        },
+    )
+
+    resp = _callback_with_state(client, session)
+
+    assert resp.status_code == 302
+    session.expire_all()
+    user = session.get(User, user_id)
+    assert user is not None
+    assert (user.first_name, user.last_name) == (first_name, last_name)

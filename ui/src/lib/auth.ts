@@ -7,6 +7,9 @@ const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined) ?? ""
 export interface UserSummary {
   id: string;
   email: string;
+  first_name: string | null;
+  last_name: string | null;
+  email_verified: boolean;
   is_coach: boolean;
   is_athlete: boolean;
   owned_athlete_id: string | null;

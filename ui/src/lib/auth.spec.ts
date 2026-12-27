@@ -5,6 +5,9 @@ import { authReady, currentUser, fetchAuthed, loadCurrentUser, type UserSummary 
 const user: UserSummary = {
   id: "user-1",
   email: "dev@trainhard.local",
+  first_name: null,
+  last_name: null,
+  email_verified: false,
   is_coach: true,
   is_athlete: false,
   owned_athlete_id: null,
