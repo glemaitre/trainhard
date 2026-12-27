@@ -1,7 +1,7 @@
 import { flushPromises, shallowMount } from "@vue/test-utils";
 import { defineComponent, nextTick } from "vue";
 import { useRoute } from "vue-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AthleteView from "./AthleteView.vue";
 import { usePowerUnit } from "../composables/usePowerUnit";
 import ProfileHrCard from "../components/ProfileHrCard.vue";
@@ -9,6 +9,10 @@ import TimeWindowSelect from "../components/TimeWindowSelect.vue";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import type { SyncProgressEvent } from "../lib/api";
+import { currentUser, type UserSummary } from "../lib/auth";
+import AthleteHomeEmpty from "../components/AthleteHomeEmpty.vue";
+import SyncProgressLog from "../components/SyncProgressLog.vue";
+import InvitationForm from "../components/InvitationForm.vue";
 import { timeWindowRangeLabels } from "../lib/timeWindow";
 
 const apiMock = vi.hoisted(() => ({
@@ -26,6 +30,8 @@ const apiMock = vi.hoisted(() => ({
   athleteDurability: vi.fn(),
   athleteHrMax: vi.fn(),
   athleteHrDistribution: vi.fn(),
+  listInvitations: vi.fn(),
+  createInvitation: vi.fn(),
 }));
 
 vi.mock("../lib/api", () => ({ api: apiMock }));
@@ -65,10 +71,14 @@ vi.mock("vue-router", async () => {
 });
 
 const WorkspaceLayoutStub = defineComponent({
-  props: { action: { type: Object, default: null } },
+  props: {
+    action: { type: Object, default: null },
+    activeTab: { type: String, default: "" },
+  },
   emits: ["action"],
   template: `
     <div>
+      <span data-testid="active-tab">{{ activeTab }}</span>
       <button data-testid="sync-action" @click="$emit('action')">{{ action?.label }}</button>
       <slot name="panel-stats" :collapsed="false" />
       <slot />
@@ -91,6 +101,7 @@ function deferred<T>() {
 describe("AthleteView", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    currentUser.value = null;
     useRoute().query = {};
     useRoute().hash = "";
     usePowerUnit().perKg.value = false;
@@ -104,6 +115,10 @@ describe("AthleteView", () => {
       workout_count: 0,
       settings: null,
       hr_source: null,
+      ftp_watts: null,
+      map_watts: null,
+      hr_max_bpm: null,
+      thresholds_updated_at: null,
       weight_kg: 72.4,
       weight_source: "manual",
     });
@@ -124,7 +139,42 @@ describe("AthleteView", () => {
     apiMock.athleteDurability.mockResolvedValue({ levels: [], ride_count: 0 });
     apiMock.athleteHrMax.mockResolvedValue({ observed: null, periods: {} });
     apiMock.athleteHrDistribution.mockResolvedValue({ seconds_per_bpm: [], periods: [] });
+    apiMock.listInvitations.mockResolvedValue([]);
+    apiMock.createInvitation.mockResolvedValue({
+      invitation_id: "invite-1",
+      accept_url: "/invite/abc123",
+      raw_token: "abc123",
+      expires_at: "2099-01-01T00:00:00Z",
+    });
   });
+
+  afterEach(() => {
+    currentUser.value = null;
+  });
+
+  const owner: UserSummary = {
+    id: "owner-1",
+    email: "pat@example.com",
+    first_name: "Pat",
+    last_name: "Peak",
+    email_verified: true,
+    is_coach: false,
+    is_athlete: true,
+    owned_athlete_id: athleteId,
+    coach_athlete_ids: [],
+  };
+
+  const coachViewer: UserSummary = {
+    id: "coach-1",
+    email: "coach@example.com",
+    first_name: "Coach",
+    last_name: "One",
+    email_verified: true,
+    is_coach: true,
+    is_athlete: false,
+    owned_athlete_id: null,
+    coach_athlete_ids: [athleteId],
+  };
 
   it("shows an incomplete button and does not reload after a cut stream", async () => {
     apiMock.syncAthleteStream.mockImplementation(
@@ -855,6 +905,201 @@ describe("AthleteView", () => {
     await vi.waitFor(() =>
       expect(wrapper.getComponent(ProfilePowerCard).props("durabilityData")?.ride_count).toBe(9)
     );
+    wrapper.unmount();
+  });
+
+  it("shows A8 to the owner when the workspace has no workouts", async () => {
+    currentUser.value = owner;
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: {
+        stubs: { WorkspaceLayout: WorkspaceLayoutStub, AthleteHomeEmpty: false },
+      },
+    });
+    await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+    await flushPromises();
+
+    expect(wrapper.findComponent(AthleteHomeEmpty).exists()).toBe(true);
+    expect(wrapper.text()).toContain("No rides yet");
+    wrapper.unmount();
+  });
+
+  it("hides A8 when the workspace has workouts or when a coach opens it", async () => {
+    currentUser.value = owner;
+    apiMock.athlete.mockResolvedValue({
+      athlete_id: athleteId,
+      tp_athlete_id: null,
+      polar_user_id: null,
+      first_name: "Pat",
+      last_name: "Peak",
+      email: "pat@example.com",
+      workout_count: 3,
+      settings: null,
+      hr_source: null,
+      ftp_watts: null,
+      map_watts: null,
+      hr_max_bpm: null,
+      thresholds_updated_at: null,
+      weight_kg: 72.4,
+      weight_source: "manual",
+    });
+    const withWorkouts = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+    await flushPromises();
+    expect(withWorkouts.findComponent(AthleteHomeEmpty).exists()).toBe(false);
+    withWorkouts.unmount();
+
+    apiMock.athlete.mockResolvedValue({
+      athlete_id: athleteId,
+      tp_athlete_id: null,
+      polar_user_id: null,
+      first_name: "Pat",
+      last_name: "Peak",
+      email: "pat@example.com",
+      workout_count: 0,
+      settings: null,
+      hr_source: null,
+      ftp_watts: null,
+      map_watts: null,
+      hr_max_bpm: null,
+      thresholds_updated_at: null,
+      weight_kg: 72.4,
+      weight_source: "manual",
+    });
+    currentUser.value = coachViewer;
+    const coachOpened = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+    await flushPromises();
+    expect(coachOpened.findComponent(AthleteHomeEmpty).exists()).toBe(false);
+    coachOpened.unmount();
+  });
+
+  it("shows A7 and hides A8 while a sync runs", async () => {
+    currentUser.value = owner;
+    apiMock.syncStatus.mockResolvedValue({
+      status: "running",
+      message: "Syncing",
+      current: 214,
+      total: 562,
+    });
+    apiMock.syncAthleteStream.mockImplementation(
+      (_id: string, onEvent: (event: SyncProgressEvent) => void) => {
+        onEvent({
+          kind: "item",
+          message: "One workout",
+          integration: "TrainingPeaks",
+          current: 214,
+          total: 562,
+        });
+        return new Promise<void>(() => {});
+      }
+    );
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: {
+        stubs: {
+          WorkspaceLayout: WorkspaceLayoutStub,
+          AthleteHomeEmpty: false,
+          SyncProgressLog: false,
+        },
+      },
+    });
+    await vi.waitFor(() =>
+      expect(wrapper.findComponent(SyncProgressLog).props("current")).toBe(214)
+    );
+    await flushPromises();
+
+    const log = wrapper.findComponent(SyncProgressLog);
+    expect(log.props("open")).toBe(true);
+    expect(log.props("running")).toBe(true);
+    expect(log.props("total")).toBe(562);
+    expect(wrapper.text()).toContain("214 of 562 workouts. You can leave this page.");
+    expect(wrapper.findComponent(AthleteHomeEmpty).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("sends Connect rides to the TrainingPeaks connect in settings", async () => {
+    currentUser.value = owner;
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: {
+        stubs: { WorkspaceLayout: WorkspaceLayoutStub, AthleteHomeEmpty: false },
+      },
+    });
+    await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+    await flushPromises();
+
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Connect rides")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get('[data-testid="active-tab"]').text()).toBe("settings");
+    expect(useRoute().query.section).toBe("settings");
+    wrapper.unmount();
+  });
+
+  it("sends Plan a workout to the planning calendar", async () => {
+    currentUser.value = owner;
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: {
+        stubs: { WorkspaceLayout: WorkspaceLayoutStub, AthleteHomeEmpty: false },
+      },
+    });
+    await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+    await flushPromises();
+
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Plan a workout")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(wrapper.get('[data-testid="active-tab"]').text()).toBe("planning");
+    expect(useRoute().query.section).toBe("planning");
+    wrapper.unmount();
+  });
+
+  it("opens InvitationForm from A8 and shows the created link", async () => {
+    currentUser.value = owner;
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: {
+        stubs: {
+          WorkspaceLayout: WorkspaceLayoutStub,
+          AthleteHomeEmpty: false,
+          InvitationForm: false,
+          CopyLink: false,
+        },
+      },
+    });
+    await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+    await flushPromises();
+
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Invite a coach")!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.findComponent(InvitationForm).exists()).toBe(true);
+    await wrapper.get('input[type="email"]').setValue("coach@example.com");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+
+    expect(apiMock.createInvitation).toHaveBeenCalledWith({
+      kind: "athlete_invites_coach",
+      invitee_email: "coach@example.com",
+      can_manage_integrations: false,
+    });
+    expect(wrapper.text()).toContain(`${window.location.origin}/invite/abc123`);
     wrapper.unmount();
   });
 });

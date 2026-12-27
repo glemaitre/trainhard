@@ -150,6 +150,15 @@ presentation, chart series, and route guards — no domain logic beyond that.
     and #157 reuses it on the Coaches card and coach home. `AccountView` hosts the
     roles and API keys cards for both roles, linked from `UserMenu`.
 
+17. **The athlete home has empty and first-sync states.** `AthleteView` checks
+    `GET /api/athletes/{id}/sync/status` on mount; a running sync is rejoined
+    through the existing SSE stream and shown in `SyncProgressLog` (A7). The
+    owner alone sees `AthleteHomeEmpty` (A8) when the workspace has no workouts
+    and no sync is running: **Connect rides** opens the integrations in
+    Settings, **Plan a workout** opens Planning, and **Invite a coach** opens the
+    shared `InvitationForm` and creates an `athlete_invites_coach` invitation
+    with a copyable link. Coaches and workspaces with workouts do not see it.
+
 ## Invariants & protected boundaries
 
 - **Smart/dumb is mandatory.** A component importing `api.*` or a store, or a

@@ -10,7 +10,9 @@ const props = defineProps<{
 }>();
 
 const progressLabel = computed(() => {
-  if (props.total > 0) return `${props.current} / ${props.total} workouts`;
+  if (props.total > 0) {
+    return `${props.current} of ${props.total} workouts. You can leave this page.`;
+  }
   return props.running ? "Listing workouts…" : "No workouts";
 });
 

@@ -10,6 +10,7 @@ import WelcomeTpChoiceStep from "../../components/WelcomeTpChoiceStep.vue";
 import WelcomeTpConflictStep from "../../components/WelcomeTpConflictStep.vue";
 import WelcomeInviteCoachStep from "../../components/WelcomeInviteCoachStep.vue";
 import WelcomeInviteAthletesStep from "../../components/WelcomeInviteAthletesStep.vue";
+import AthleteHomeEmpty from "../../components/AthleteHomeEmpty.vue";
 
 const created: InvitationCreated = {
   invitation_id: "invite-1",
@@ -37,7 +38,7 @@ const roster: CoachTpAthlete[] = [
   },
   {
     tp_athlete_id: 3,
-    first_name: "Ines",
+    first_name: "Lines",
     last_name: "Roy",
     email: null,
     workspace_id: null,
@@ -87,6 +88,9 @@ const sentInvites: InvitationSummary[] = [
 
     <h2>Invite coach step</h2>
     <WelcomeInviteCoachStep :result="created" />
+
+    <h2>Empty athlete home</h2>
+    <AthleteHomeEmpty />
 
     <h2>Invite athletes step</h2>
     <WelcomeInviteAthletesStep

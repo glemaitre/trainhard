@@ -12,6 +12,7 @@ import {
   type AthletePmc,
   type AthletePowerCurve,
   type EffectiveThresholds,
+  type InvitationCreated,
   type FtpSource,
   type HrSource,
   type MapSource,
@@ -42,6 +43,7 @@ import FloatingTooltip from "../components/FloatingTooltip.vue";
 import ChartSeriesToggle from "../components/ChartSeriesToggle.vue";
 import TimeWindowSelect from "../components/TimeWindowSelect.vue";
 import SyncProgressLog from "../components/SyncProgressLog.vue";
+import AthleteHomeEmpty from "../components/AthleteHomeEmpty.vue";
 import FitnessWeeklySummary from "../components/FitnessWeeklySummary.vue";
 import ForecastingCalendar from "../components/ForecastingCalendar.vue";
 import ForecastingWeeklySummary from "../components/ForecastingWeeklySummary.vue";
@@ -1069,6 +1071,7 @@ function loadRecovery(start: string, end: string) {
 }
 
 const syncing = ref(false);
+const syncChecked = ref(false);
 const syncError = ref<string | null>(null);
 const syncLogOpen = ref(false);
 const syncLogRunning = ref(false);
@@ -1076,6 +1079,16 @@ const syncLogIntegration = ref("TrainingPeaks");
 const syncLogCurrent = ref(0);
 const syncLogTotal = ref(0);
 let syncLogCloseTimer: ReturnType<typeof setTimeout> | null = null;
+
+const showEmptyHome = computed(
+  () =>
+    isOwnProfile.value &&
+    athlete.value !== null &&
+    athlete.value.workout_count === 0 &&
+    syncChecked.value &&
+    !syncing.value &&
+    !syncLogRunning.value
+);
 
 const syncAction = computed(() => {
   if (athlete.value?.tp_athlete_id == null && athlete.value?.polar_user_id == null) {
@@ -1152,6 +1165,7 @@ async function syncActivities() {
   }
 }
 async function restoreSync() {
+  syncChecked.value = false;
   try {
     const status = await api.syncStatus(props.athleteId);
     if (status.status === "running") {
@@ -1161,6 +1175,8 @@ async function restoreSync() {
     }
   } catch {
     // The workspace still loads when no sync status is available.
+  } finally {
+    syncChecked.value = true;
   }
 }
 
@@ -1171,6 +1187,34 @@ async function initialize() {
 
 async function saveRoles(body: { is_coach: boolean; is_athlete: boolean }) {
   await patchRoles(body);
+}
+
+const inviteCoachSubmitting = ref(false);
+const inviteCoachError = ref<string | null>(null);
+const inviteCoachResult = ref<InvitationCreated | null>(null);
+
+async function submitCoachInvitation(payload: { email: string; canManageIntegrations: boolean }) {
+  inviteCoachSubmitting.value = true;
+  inviteCoachError.value = null;
+  try {
+    inviteCoachResult.value = await api.createInvitation({
+      kind: "athlete_invites_coach",
+      invitee_email: payload.email,
+      can_manage_integrations: payload.canManageIntegrations,
+    });
+  } catch (e) {
+    inviteCoachError.value = (e as Error).message;
+  } finally {
+    inviteCoachSubmitting.value = false;
+  }
+}
+
+function goConnectRides() {
+  void onSelect("integrations");
+}
+
+function goPlanWorkout() {
+  void onSelect("planning");
 }
 
 const matchAmbiguities = ref<MatchAmbiguity[]>([]);
@@ -1562,6 +1606,15 @@ async function onSelect(key: string) {
     />
     <div class="athlete-content">
       <template v-if="activeSection === 'profile'">
+        <AthleteHomeEmpty
+          v-if="showEmptyHome"
+          :invitation-result="inviteCoachResult"
+          :invitation-submitting="inviteCoachSubmitting"
+          :invitation-error="inviteCoachError"
+          @connect-rides="goConnectRides"
+          @plan-workout="goPlanWorkout"
+          @submit-invitation="submitCoachInvitation"
+        />
         <ExpandableCard
           id="block-fitness-status"
           ref="fitnessCard"
