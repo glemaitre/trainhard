@@ -13,6 +13,7 @@ import { currentUser, type UserSummary } from "../lib/auth";
 import AthleteHomeEmpty from "../components/AthleteHomeEmpty.vue";
 import SyncProgressLog from "../components/SyncProgressLog.vue";
 import InvitationForm from "../components/InvitationForm.vue";
+import AthleteSettings from "../components/AthleteSettings.vue";
 import { timeWindowRangeLabels } from "../lib/timeWindow";
 
 const apiMock = vi.hoisted(() => ({
@@ -32,6 +33,10 @@ const apiMock = vi.hoisted(() => ({
   athleteHrDistribution: vi.fn(),
   listInvitations: vi.fn(),
   createInvitation: vi.fn(),
+  getCoachTpCredentials: vi.fn(),
+  setCoachTpCredentials: vi.fn(),
+  getCoachTpAthletes: vi.fn(),
+  connectAthleteTrainingPeaks: vi.fn(),
 }));
 
 vi.mock("../lib/api", () => ({ api: apiMock }));
@@ -140,6 +145,22 @@ describe("AthleteView", () => {
     apiMock.athleteHrMax.mockResolvedValue({ observed: null, periods: {} });
     apiMock.athleteHrDistribution.mockResolvedValue({ seconds_per_bpm: [], periods: [] });
     apiMock.listInvitations.mockResolvedValue([]);
+    apiMock.getCoachTpCredentials.mockResolvedValue({
+      connected: true,
+      set_at: null,
+      last_used_at: null,
+      tp_user_id: null,
+      tp_user_email: null,
+    });
+    apiMock.setCoachTpCredentials.mockResolvedValue({
+      connected: true,
+      set_at: null,
+      last_used_at: null,
+      tp_user_id: null,
+      tp_user_email: null,
+    });
+    apiMock.getCoachTpAthletes.mockResolvedValue([]);
+    apiMock.connectAthleteTrainingPeaks.mockResolvedValue({});
     apiMock.createInvitation.mockResolvedValue({
       invitation_id: "invite-1",
       accept_url: "/invite/abc123",
@@ -1100,6 +1121,130 @@ describe("AthleteView", () => {
       can_manage_integrations: false,
     });
     expect(wrapper.text()).toContain(`${window.location.origin}/invite/abc123`);
+    wrapper.unmount();
+  });
+  it("connects TrainingPeaks from A8 for an athlete with no stored cookie", async () => {
+    currentUser.value = owner;
+    const baseAthlete = {
+      athlete_id: athleteId,
+      tp_athlete_id: null,
+      tp_connected_by: null,
+      polar_user_id: null,
+      polar_configured: false,
+      polar_connected_at: null,
+      polar_last_synced_at: null,
+      first_name: "Pat",
+      last_name: "Peak",
+      email: "pat@example.com",
+      workout_count: 0,
+      settings: null,
+      settings_synced_at: null,
+      last_workout_synced_at: null,
+      ftp_watts: null,
+      map_watts: null,
+      ftp_source: null,
+      map_source: null,
+      hr_max_bpm: null,
+      hr_source: null,
+      weight_kg: 72.4,
+      weight_source: "manual",
+      thresholds_updated_at: null,
+      can_manage_integrations: true,
+      integrations_requested_at: null,
+    };
+    const connectedAthlete = {
+      ...baseAthlete,
+      tp_athlete_id: 5151,
+      tp_connected_by: { display_name: "Sam Spin", is_caller: true },
+    };
+    apiMock.athlete.mockReset();
+    apiMock.athlete.mockResolvedValueOnce(baseAthlete).mockResolvedValue(connectedAthlete);
+    apiMock.getCoachTpCredentials.mockResolvedValue({
+      connected: false,
+      set_at: null,
+      last_used_at: null,
+      tp_user_id: null,
+      tp_user_email: null,
+    });
+    apiMock.getCoachTpAthletes.mockResolvedValue([
+      {
+        tp_athlete_id: 4242,
+        first_name: "Pat",
+        last_name: "Peak",
+        email: "pat@tp.test",
+        workspace_id: null,
+        coached_by_me: false,
+      },
+      {
+        tp_athlete_id: 5151,
+        first_name: "Sam",
+        last_name: "Spin",
+        email: "sam@tp.test",
+        workspace_id: null,
+        coached_by_me: false,
+      },
+    ]);
+    apiMock.connectAthleteTrainingPeaks.mockResolvedValue(connectedAthlete);
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: {
+        stubs: {
+          WorkspaceLayout: WorkspaceLayoutStub,
+          AthleteHomeEmpty: false,
+          AthleteSettings: false,
+          ExpandableCard: false,
+          WelcomeTpConnectStep: false,
+          TpRosterPicker: false,
+        },
+      },
+    });
+    await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+    await flushPromises();
+
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Connect rides")!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.findComponent(AthleteSettings).exists()).toBe(true);
+    expect(wrapper.findComponent(AthleteSettings).props("hasTpCookie")).toBe(false);
+
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Connect to TrainingPeaks")!
+      .trigger("click");
+    await flushPromises();
+    expect(apiMock.getCoachTpAthletes).not.toHaveBeenCalled();
+    expect(wrapper.text()).toContain("Production_tpAuth cookie");
+
+    await wrapper.get('input[type="text"]').setValue("abcdefghijkl");
+    await wrapper.get(".cookie-form").trigger("submit");
+    await flushPromises();
+    expect(apiMock.setCoachTpCredentials).toHaveBeenCalledWith("abcdefghijkl");
+    expect(apiMock.getCoachTpAthletes).toHaveBeenCalledTimes(1);
+    expect(wrapper.text()).toContain("Pat Peak");
+    expect(wrapper.text()).toContain("Sam Spin");
+
+    await wrapper.findAll('input[type="radio"]')[1].setValue(true);
+    await wrapper.get(".connect-form").trigger("submit");
+    await flushPromises();
+    expect(apiMock.connectAthleteTrainingPeaks).toHaveBeenCalledWith(athleteId, 5151);
+    await vi.waitFor(() => expect(wrapper.text()).toContain("Connected"));
+    expect(wrapper.text()).toContain("Disconnect");
+    wrapper.unmount();
+  });
+
+  it("does not show the roles card on the athlete profile", async () => {
+    currentUser.value = owner;
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+    await flushPromises();
+
+    expect(wrapper.find("#block-roles").exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Save roles");
     wrapper.unmount();
   });
 });

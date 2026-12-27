@@ -143,21 +143,23 @@ presentation, chart series, and route guards — no domain logic beyond that.
     `GET /api/users/me/tp-athletes`, `POST /api/athletes/{own id}/trainingpeaks`),
     and invitations (`POST /api/invitations`). A 409 on connect shows the claim-link
     message (E2); a successful connect starts the first sync through the sync API so
-    it keeps running after the view closes. The welcome steps are dumb components
-    under `components/`. `InvitationForm` owns the email field, the optional
-    integration toggle (only for `athlete_invites_coach`), the submit button, and
-    the copyable link result; `WelcomeView` uses it in the athlete and coach flows,
-    and #157 reuses it on the Coaches card and coach home. `AccountView` hosts the
-    roles and API keys cards for both roles, linked from `UserMenu`.
+    it keeps running after the view closes. Reusable welcome steps and the roster
+    picker are dumb components under `components/`; static steps live in
+    `WelcomeView`. `InvitationForm` owns the email field, the optional integration
+    toggle (only for `athlete_invites_coach`), the submit button, and the copyable
+    link result; `WelcomeView` uses it in the athlete and coach flows.
+    `AccountView` hosts the roles and API keys cards for both roles, linked from
+    `UserMenu`; roles live only on `/account`.
 
 17. **The athlete home has empty and first-sync states.** `AthleteView` checks
     `GET /api/athletes/{id}/sync/status` on mount; a running sync is rejoined
     through the existing SSE stream and shown in `SyncProgressLog` (A7). The
     owner alone sees `AthleteHomeEmpty` (A8) when the workspace has no workouts
     and no sync is running: **Connect rides** opens the integrations in
-    Settings, **Plan a workout** opens Planning, and **Invite a coach** opens the
-    shared `InvitationForm` and creates an `athlete_invites_coach` invitation
-    with a copyable link. Coaches and workspaces with workouts do not see it.
+    Settings (which asks for a TrainingPeaks cookie first when none is stored),
+    **Plan a workout** opens Planning, and **Invite a coach** opens the shared
+    `InvitationForm` and creates an `athlete_invites_coach` invitation with a
+    copyable link. Coaches and workspaces with workouts do not see it.
 
 ## Invariants & protected boundaries
 

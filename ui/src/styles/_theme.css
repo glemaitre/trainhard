@@ -455,6 +455,12 @@ button {
   background: var(--background-hover);
 }
 
+.btn-brand:disabled,
+.btn-ghost:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 /* Icon-only action button: table row actions and card header actions. */
 .btn-icon {
   display: inline-flex;

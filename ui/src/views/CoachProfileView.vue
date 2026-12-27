@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useRouter, RouterLink } from "vue-router";
 import { api, type CoachTpAthlete, type CoachTpCredentials } from "../lib/api";
 import { currentUser, loadCurrentUser } from "../lib/auth";
+import { tpAthleteName as formatTpAthleteName } from "../lib/format";
 import SentInvitationsCard from "../components/SentInvitationsCard.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
 import TpCookieHelp from "../components/TpCookieHelp.vue";
@@ -66,11 +67,6 @@ function formatTimestamp(iso: string | null | undefined): string {
     hour: "numeric",
     minute: "2-digit",
   });
-}
-
-function tpAthleteName(a: CoachTpAthlete): string {
-  const parts = [a.first_name, a.last_name].filter(Boolean);
-  return parts.length ? parts.join(" ") : `Athlete #${a.tp_athlete_id}`;
 }
 
 function tpAthleteStatus(a: CoachTpAthlete): {
@@ -333,7 +329,7 @@ onMounted(load);
         <ul v-else class="tp-athlete-list">
           <li v-for="a in tpAthletes" :key="a.tp_athlete_id" class="tp-athlete-row">
             <div class="tp-athlete-main">
-              <span class="tp-athlete-name">{{ tpAthleteName(a) }}</span>
+              <span class="tp-athlete-name">{{ formatTpAthleteName(a) }}</span>
               <span v-if="a.email" class="tp-athlete-email">{{ a.email }}</span>
               <span class="status-badge" :class="tpAthleteStatus(a).class">
                 {{ tpAthleteStatus(a).label }}

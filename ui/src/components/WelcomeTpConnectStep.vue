@@ -41,8 +41,8 @@ function submit() {
       </label>
       <p v-if="error" class="form-error">{{ error }}</p>
       <div class="actions">
-        <button type="button" class="secondary-btn" @click="emit('back')">Back</button>
-        <button type="submit" class="primary-btn" :disabled="saving">
+        <button type="button" class="btn-ghost" @click="emit('back')">Back</button>
+        <button type="submit" class="btn-brand" :disabled="saving">
           {{ saving ? "Connecting…" : "Connect" }}
         </button>
       </div>
@@ -107,33 +107,6 @@ function submit() {
     align-items: center;
     justify-content: space-between;
     gap: var(--numbers-12);
-  }
-
-  .primary-btn {
-    padding: var(--numbers-8) var(--numbers-14);
-    border: none;
-    border-radius: var(--radius-sm);
-    background: var(--background-brand);
-    color: var(--content-inverse);
-    cursor: pointer;
-    font: inherit;
-    font-weight: var(--font-weight-medium);
-  }
-
-  .primary-btn:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-  }
-
-  .secondary-btn {
-    padding: var(--numbers-8) var(--numbers-14);
-    border: var(--stroke-width-md) solid var(--border-secondary);
-    border-radius: var(--radius-sm);
-    background: var(--background-primary);
-    color: var(--content-secondary);
-    cursor: pointer;
-    font: inherit;
-    font-weight: var(--font-weight-medium);
   }
 }
 </style>

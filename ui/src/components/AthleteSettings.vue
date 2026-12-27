@@ -3,17 +3,24 @@ import { computed, ref, watch } from "vue";
 import type { AthleteDetail, AthleteEditPayload, CoachTpAthlete } from "../lib/api";
 import ExpandableCard from "./ExpandableCard.vue";
 import NumericInput from "./NumericInput.vue";
+import TpRosterPicker from "./TpRosterPicker.vue";
+import WelcomeTpConnectStep from "./WelcomeTpConnectStep.vue";
 
-const props = defineProps<{
-  athlete: AthleteDetail;
-  editAthlete: (body: AthleteEditPayload) => Promise<void>;
-  syncActivitiesFn: () => Promise<void>;
-  listTpAthletesFn?: () => Promise<CoachTpAthlete[]>;
-  connectTpFn?: (tpAthleteId: number) => Promise<void>;
-  disconnectTpFn?: () => Promise<void>;
-  connectPolarFn?: () => Promise<void>;
-  disconnectPolarFn?: () => Promise<void>;
-}>();
+const props = withDefaults(
+  defineProps<{
+    athlete: AthleteDetail;
+    editAthlete: (body: AthleteEditPayload) => Promise<void>;
+    syncActivitiesFn: () => Promise<void>;
+    listTpAthletesFn?: () => Promise<CoachTpAthlete[]>;
+    connectTpFn?: (tpAthleteId: number) => Promise<void>;
+    disconnectTpFn?: () => Promise<void>;
+    connectPolarFn?: () => Promise<void>;
+    disconnectPolarFn?: () => Promise<void>;
+    hasTpCookie?: boolean;
+    saveTpCookieFn?: (cookie: string) => Promise<void>;
+  }>(),
+  { hasTpCookie: true }
+);
 
 const emit = defineEmits<{
   updated: [];
@@ -99,11 +106,13 @@ async function savePersonal() {
   }
 }
 
-const tpConnectOpen = ref(false);
+const tpConnectStage = ref<"cookie" | "roster" | null>(null);
 const tpConnectId = ref<number | null>(null);
 const tpRoster = ref<CoachTpAthlete[]>([]);
 const tpRosterLoading = ref(false);
 const tpRosterError = ref<string | null>(null);
+const tpCookieSaving = ref(false);
+const tpCookieError = ref<string | null>(null);
 const tpConnectSaving = ref(false);
 const tpDisconnectSaving = ref(false);
 const polarConnectSaving = ref(false);
@@ -114,27 +123,21 @@ const integrationError = ref<string | null>(null);
 watch(
   () => props.athlete.athlete_id,
   () => {
-    tpConnectOpen.value = false;
+    tpConnectStage.value = null;
     tpConnectId.value = null;
     tpRoster.value = [];
     tpRosterError.value = null;
+    tpCookieError.value = null;
     integrationError.value = null;
   },
   { immediate: true }
 );
 
-function tpRosterName(entry: CoachTpAthlete): string {
-  const parts = [entry.first_name, entry.last_name].filter(Boolean);
-  return parts.length ? parts.join(" ") : `Athlete #${entry.tp_athlete_id}`;
-}
-
-async function openTpConnect() {
-  tpConnectOpen.value = true;
-  tpConnectId.value = null;
-  tpRosterError.value = null;
-  tpRoster.value = [];
+async function loadTpRoster() {
   if (!props.listTpAthletesFn) return;
+  tpRoster.value = [];
   tpRosterLoading.value = true;
+  tpRosterError.value = null;
   try {
     tpRoster.value = await props.listTpAthletesFn();
   } catch (e) {
@@ -144,10 +147,39 @@ async function openTpConnect() {
   }
 }
 
-function cancelTpConnect() {
-  tpConnectOpen.value = false;
+async function openTpConnect() {
   tpConnectId.value = null;
   tpRosterError.value = null;
+  integrationError.value = null;
+  if (props.hasTpCookie === false) {
+    tpCookieError.value = null;
+    tpConnectStage.value = "cookie";
+    return;
+  }
+  tpConnectStage.value = "roster";
+  await loadTpRoster();
+}
+
+async function saveTpCookie(cookie: string) {
+  if (!props.saveTpCookieFn) return;
+  tpCookieSaving.value = true;
+  tpCookieError.value = null;
+  try {
+    await props.saveTpCookieFn(cookie);
+    tpConnectStage.value = "roster";
+    await loadTpRoster();
+  } catch (e) {
+    tpCookieError.value = (e as Error).message;
+  } finally {
+    tpCookieSaving.value = false;
+  }
+}
+
+function cancelTpConnect() {
+  tpConnectStage.value = null;
+  tpConnectId.value = null;
+  tpRosterError.value = null;
+  tpCookieError.value = null;
 }
 
 async function connectTp() {
@@ -161,7 +193,7 @@ async function connectTp() {
   integrationError.value = null;
   try {
     await props.connectTpFn(id);
-    tpConnectOpen.value = false;
+    tpConnectStage.value = null;
     tpConnectId.value = null;
     emit("updated");
   } catch (e) {
@@ -380,34 +412,26 @@ async function syncActivities() {
         <template v-else>
           <p class="empty">Link this workspace to a TrainingPeaks athlete to sync rides.</p>
           <button
-            v-if="!tpConnectOpen"
+            v-if="!tpConnectStage"
             type="button"
             class="action-btn primary"
             @click="openTpConnect"
           >
             Connect to TrainingPeaks
           </button>
+          <WelcomeTpConnectStep
+            v-else-if="tpConnectStage === 'cookie'"
+            :saving="tpCookieSaving"
+            :error="tpCookieError"
+            @submit="saveTpCookie"
+            @back="cancelTpConnect"
+          />
           <form v-else class="connect-form" @submit.prevent="connectTp">
             <p v-if="tpRosterLoading" class="empty">Loading your TrainingPeaks roster…</p>
             <p v-else-if="tpRosterError" class="action-error">{{ tpRosterError }}</p>
             <template v-else>
               <p v-if="!tpRoster.length" class="empty">No athletes in your TrainingPeaks roster.</p>
-              <div v-else class="tp-roster" role="radiogroup" aria-label="TrainingPeaks athlete">
-                <label
-                  v-for="entry in tpRoster"
-                  :key="entry.tp_athlete_id"
-                  class="tp-roster-option"
-                >
-                  <input
-                    v-model="tpConnectId"
-                    type="radio"
-                    name="tp-athlete"
-                    :value="entry.tp_athlete_id"
-                  />
-                  <span class="tp-roster-name">{{ tpRosterName(entry) }}</span>
-                  <span v-if="entry.email" class="tp-roster-email">{{ entry.email }}</span>
-                </label>
-              </div>
+              <TpRosterPicker v-else v-model="tpConnectId" :athletes="tpRoster" />
             </template>
             <div class="card-actions">
               <button
@@ -597,8 +621,7 @@ async function syncActivities() {
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
 }
 
-.edit-form label,
-.connect-form label {
+.edit-form label {
   display: flex;
   flex-direction: column;
   color: var(--content-secondary);
@@ -606,8 +629,7 @@ async function syncActivities() {
   gap: var(--numbers-4);
 }
 
-.edit-form :deep(input),
-.connect-form :deep(input) {
+.edit-form :deep(input) {
   padding: var(--input-padding-y) var(--input-padding-x);
   border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
@@ -677,38 +699,5 @@ async function syncActivities() {
   max-width: 320px;
   flex-direction: column;
   gap: var(--numbers-10);
-}
-
-.tp-roster {
-  display: flex;
-  flex-direction: column;
-  gap: var(--numbers-8);
-}
-
-.tp-roster-option {
-  display: grid;
-  align-items: center;
-  padding: var(--numbers-8) var(--numbers-10);
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--radius-sm);
-  background: var(--background-primary);
-  color: var(--content-primary);
-  cursor: pointer;
-  gap: var(--numbers-4);
-  grid-template-columns: auto 1fr;
-}
-
-.tp-roster-option input {
-  margin: 0;
-  grid-row: span 2;
-}
-
-.tp-roster-name {
-  font-weight: var(--font-weight-semibold);
-}
-
-.tp-roster-email {
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
 }
 </style>

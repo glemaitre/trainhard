@@ -30,8 +30,8 @@ const open = ref(false);
           <a href="https://app.trainingpeaks.com/" target="_blank" rel="noopener"
             >app.trainingpeaks.com</a
           >
-          and confirm you are logged in (you should see your coach dashboard, not the login screen).
-          Use a regular browser window, not Incognito/Private.
+          and confirm you are logged in (you should see your TrainingPeaks home page, not the login
+          screen). Use a regular browser window, not Incognito/Private.
         </li>
         <li>
           Open DevTools (<code>Cmd+Opt+I</code> on macOS, <code>F12</code> on Windows/Linux) and

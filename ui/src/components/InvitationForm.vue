@@ -79,7 +79,7 @@ watch(
       <p class="result-hint">Share this link with them:</p>
       <CopyLink :url="result.accept_url" />
     </div>
-    <button type="submit" class="submit-btn" :disabled="submitting">
+    <button type="submit" class="btn-brand submit-btn" :disabled="submitting">
       {{ submitting ? "Creating…" : submitLabel }}
     </button>
   </form>
@@ -163,19 +163,6 @@ watch(
 
   .submit-btn {
     align-self: flex-start;
-    padding: var(--numbers-8) var(--numbers-14);
-    border: none;
-    border-radius: var(--radius-sm);
-    background: var(--background-brand);
-    color: var(--content-inverse);
-    cursor: pointer;
-    font: inherit;
-    font-weight: var(--font-weight-medium);
-  }
-
-  .submit-btn:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
   }
 }
 </style>

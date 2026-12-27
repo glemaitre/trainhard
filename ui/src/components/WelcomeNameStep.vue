@@ -37,7 +37,7 @@ function save() {
       </label>
       <p class="hint">Your coach will see this name.</p>
       <p v-if="error" class="form-error">{{ error }}</p>
-      <button type="submit" class="primary-btn" :disabled="saving">
+      <button type="submit" class="btn-brand" :disabled="saving">
         {{ saving ? "Saving…" : "Continue" }}
       </button>
     </form>
@@ -93,23 +93,6 @@ function save() {
     margin: 0;
     color: var(--content-negative);
     font-size: var(--text-size-supporting);
-  }
-
-  .primary-btn {
-    align-self: flex-start;
-    padding: var(--numbers-8) var(--numbers-14);
-    border: none;
-    border-radius: var(--radius-sm);
-    background: var(--background-brand);
-    color: var(--content-inverse);
-    cursor: pointer;
-    font: inherit;
-    font-weight: var(--font-weight-medium);
-  }
-
-  .primary-btn:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
   }
 }
 </style>

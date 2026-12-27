@@ -50,7 +50,7 @@ function choose() {
     <p v-if="error" class="form-error">{{ error }}</p>
     <div class="actions">
       <span class="note">You can add the other role later.</span>
-      <button type="button" class="primary-btn" :disabled="!selected || saving" @click="choose">
+      <button type="button" class="btn-brand" :disabled="!selected || saving" @click="choose">
         {{ saving ? "Saving…" : "Continue" }}
       </button>
     </div>
@@ -120,22 +120,6 @@ function choose() {
   .note {
     color: var(--content-tertiary);
     font-size: var(--text-size-supporting);
-  }
-
-  .primary-btn {
-    padding: var(--numbers-8) var(--numbers-14);
-    border: none;
-    border-radius: var(--radius-sm);
-    background: var(--background-brand);
-    color: var(--content-inverse);
-    cursor: pointer;
-    font: inherit;
-    font-weight: var(--font-weight-medium);
-  }
-
-  .primary-btn:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
   }
 }
 </style>

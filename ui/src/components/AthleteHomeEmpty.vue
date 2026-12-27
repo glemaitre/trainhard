@@ -23,18 +23,14 @@ const inviteOpen = ref(false);
     <h2>No rides yet</h2>
     <p class="copy">Connect a source to fill your calendar. You can already plan workouts.</p>
     <div class="actions">
-      <button type="button" class="primary-btn" @click="emit('connect-rides')">
-        Connect rides
-      </button>
-      <button type="button" class="secondary-btn" @click="emit('plan-workout')">
-        Plan a workout
-      </button>
+      <button type="button" class="btn-brand" @click="emit('connect-rides')">Connect rides</button>
+      <button type="button" class="btn-ghost" @click="emit('plan-workout')">Plan a workout</button>
     </div>
     <div class="coach-row">
       <span class="coach-prompt">Working with a coach?</span>
       <button
         type="button"
-        class="secondary-btn"
+        class="btn-ghost"
         :aria-expanded="inviteOpen"
         @click="inviteOpen = !inviteOpen"
       >
@@ -104,28 +100,6 @@ const inviteOpen = ref(false);
     border: var(--stroke-width-md) solid var(--border-primary);
     border-radius: var(--radius-md);
     background: var(--background-tertiary);
-  }
-
-  .primary-btn {
-    padding: var(--numbers-8) var(--numbers-14);
-    border: none;
-    border-radius: var(--radius-sm);
-    background: var(--background-brand);
-    color: var(--content-inverse);
-    cursor: pointer;
-    font: inherit;
-    font-weight: var(--font-weight-medium);
-  }
-
-  .secondary-btn {
-    padding: var(--numbers-8) var(--numbers-14);
-    border: var(--stroke-width-md) solid var(--border-secondary);
-    border-radius: var(--radius-sm);
-    background: var(--background-primary);
-    color: var(--content-secondary);
-    cursor: pointer;
-    font: inherit;
-    font-weight: var(--font-weight-medium);
   }
 }
 </style>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { CoachTpAthlete, InvitationCreated, InvitationSummary } from "../lib/api";
+import { tpAthleteName } from "../lib/format";
 import CopyLink from "./CopyLink.vue";
 import InvitationForm from "./InvitationForm.vue";
 
@@ -10,7 +11,9 @@ const props = defineProps<{
   rosterError?: string | null;
   sentInvites: InvitationSummary[];
   invitedTpIds?: number[];
+  invitingTpId?: number | null;
   links?: Array<InvitationCreated & { recipient?: string | null }>;
+  result?: InvitationCreated | null;
   submitting?: boolean;
   error?: string | null;
   rosterInviteError?: string | null;
@@ -43,11 +46,6 @@ function isInvited(entry: CoachTpAthlete): boolean {
   if (props.invitedTpIds?.includes(entry.tp_athlete_id)) return true;
   return entry.email ? pendingEmails.value.has(entry.email.toLowerCase()) : false;
 }
-
-function athleteName(entry: CoachTpAthlete): string {
-  const parts = [entry.first_name, entry.last_name].filter(Boolean);
-  return parts.length ? parts.join(" ") : `Athlete #${entry.tp_athlete_id}`;
-}
 </script>
 
 <template>
@@ -57,6 +55,7 @@ function athleteName(entry: CoachTpAthlete): string {
       kind="coach_invites_athlete"
       :submitting="submitting"
       :error="error"
+      :result="result"
       @submit="emit('submit', $event)"
     />
     <p class="divider">Or choose from your TrainingPeaks roster</p>
@@ -68,11 +67,17 @@ function athleteName(entry: CoachTpAthlete): string {
     <ul v-else class="roster">
       <li v-for="entry in roster" :key="entry.tp_athlete_id" class="roster-row">
         <div class="roster-main">
-          <span class="roster-name">{{ athleteName(entry) }}</span>
+          <span class="roster-name">{{ tpAthleteName(entry) }}</span>
           <span class="roster-email">{{ entry.email ?? "No email in TrainingPeaks" }}</span>
         </div>
         <span v-if="isInvited(entry)" class="invited-badge">Invited</span>
-        <button v-else type="button" class="secondary-btn" @click="emit('invite', entry)">
+        <button
+          v-else
+          type="button"
+          class="btn-ghost"
+          :disabled="invitingTpId === entry.tp_athlete_id"
+          @click="emit('invite', entry)"
+        >
           Invite
         </button>
       </li>
@@ -85,10 +90,15 @@ function athleteName(entry: CoachTpAthlete): string {
       </div>
     </div>
     <div class="actions">
-      <button v-if="links && links.length" type="button" class="primary-btn" @click="emit('done')">
+      <button
+        v-if="(links && links.length) || result"
+        type="button"
+        class="btn-brand"
+        @click="emit('done')"
+      >
         Done
       </button>
-      <button v-else type="button" class="secondary-btn" @click="emit('skip')">Skip for now</button>
+      <button v-else type="button" class="btn-ghost" @click="emit('skip')">Skip for now</button>
     </div>
   </section>
 </template>
@@ -194,28 +204,6 @@ function athleteName(entry: CoachTpAthlete): string {
   .actions {
     display: flex;
     justify-content: flex-end;
-  }
-
-  .primary-btn {
-    padding: var(--numbers-8) var(--numbers-14);
-    border: none;
-    border-radius: var(--radius-sm);
-    background: var(--background-brand);
-    color: var(--content-inverse);
-    cursor: pointer;
-    font: inherit;
-    font-weight: var(--font-weight-medium);
-  }
-
-  .secondary-btn {
-    padding: var(--numbers-8) var(--numbers-14);
-    border: var(--stroke-width-md) solid var(--border-secondary);
-    border-radius: var(--radius-sm);
-    background: var(--background-primary);
-    color: var(--content-secondary);
-    cursor: pointer;
-    font: inherit;
-    font-weight: var(--font-weight-medium);
   }
 }
 </style>

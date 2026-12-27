@@ -55,7 +55,7 @@ const roster: CoachTpAthlete[] = [
   },
   {
     tp_athlete_id: 43,
-    first_name: "Ines",
+    first_name: "Lines",
     last_name: "Roy",
     email: null,
     workspace_id: null,
@@ -75,6 +75,17 @@ const tomPending: InvitationSummary = {
   kind: "coach_invites_athlete",
   athlete_id: null,
   invitee_email: "tom@example.com",
+  expires_at: "2099-01-01T00:00:00Z",
+  accepted_at: null,
+  declined_at: null,
+  can_manage_integrations: false,
+};
+
+const leaPending: InvitationSummary = {
+  id: "invite-1",
+  kind: "coach_invites_athlete",
+  athlete_id: null,
+  invitee_email: "lea@example.com",
   expires_at: "2099-01-01T00:00:00Z",
   accepted_at: null,
   declined_at: null,
@@ -102,6 +113,16 @@ function button(wrapper: ReturnType<typeof mount>, text: string) {
   const match = wrapper.findAll("button").find((candidate) => candidate.text() === text);
   if (!match) throw new Error(`No button with text: ${text}`);
   return match;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
 }
 
 beforeEach(() => {
@@ -207,6 +228,24 @@ describe("WelcomeView role and name steps", () => {
   });
 });
 
+describe("WelcomeView rides step", () => {
+  it("reaches the TrainingPeaks cookie step and comes back", async () => {
+    vi.spyOn(api, "editAthlete").mockResolvedValue({} as never);
+    const { wrapper } = await mountView(athlete);
+
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    await button(wrapper, "Connect").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Connect TrainingPeaks");
+    expect(wrapper.text()).toContain("Production_tpAuth cookie");
+
+    await button(wrapper, "Back").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Where are your rides?");
+  });
+});
+
 describe("WelcomeView TrainingPeaks steps", () => {
   async function reachTpConnect(wrapper: ReturnType<typeof mount>) {
     await wrapper.get("form").trigger("submit");
@@ -291,6 +330,27 @@ describe("WelcomeView TrainingPeaks steps", () => {
     await flushPromises();
     expect(wrapper.text()).toContain("Do you have a coach?");
   });
+
+  it("shows an error on A6 when starting the first sync fails", async () => {
+    vi.spyOn(api, "editAthlete").mockResolvedValue({} as never);
+    vi.spyOn(api, "setCoachTpCredentials").mockResolvedValue({} as never);
+    vi.spyOn(api, "getCoachTpAthletes").mockResolvedValue([roster[0]]);
+    vi.spyOn(api, "connectAthleteTrainingPeaks").mockResolvedValue({} as never);
+    vi.spyOn(api, "syncAthlete").mockRejectedValue(
+      new ApiError("No integrations linked to this workspace.", 400)
+    );
+    const { wrapper } = await mountView(athlete);
+
+    await reachTpConnect(wrapper);
+    await wrapper.get('input[type="text"]').setValue("abcdefghijkl");
+    await wrapper.get(".cookie-form").trigger("submit");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Do you have a coach?");
+    await vi.waitFor(() =>
+      expect(wrapper.text()).toContain("No integrations linked to this workspace.")
+    );
+  });
 });
 
 describe("WelcomeView coach step and invitations", () => {
@@ -301,6 +361,9 @@ describe("WelcomeView coach step and invitations", () => {
 
     await wrapper.get("form").trigger("submit");
     await flushPromises();
+    expect(wrapper.text()).toContain("Where are your rides?");
+    expect(wrapper.text()).toContain("TrainingPeaks");
+    expect(wrapper.text()).not.toContain("Wahoo");
     await button(wrapper, "Skip for now").trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("Do you have a coach?");
@@ -320,8 +383,12 @@ describe("WelcomeView coach step and invitations", () => {
     await flushPromises();
     await button(wrapper, "Skip for now").trigger("click");
     await flushPromises();
+    expect(wrapper.text()).toContain("Do you have a coach?");
+    expect(wrapper.text()).toContain("Optional. The permission starts off.");
+    const toggle = wrapper.get('input[type="checkbox"]');
+    expect((toggle.element as HTMLInputElement).checked).toBe(false);
     await wrapper.get('input[type="email"]').setValue("coach@example.com");
-    await wrapper.get('input[type="checkbox"]').setValue(true);
+    await toggle.setValue(true);
     await wrapper.get(".invitation-form").trigger("submit");
     await flushPromises();
 
@@ -331,6 +398,7 @@ describe("WelcomeView coach step and invitations", () => {
       can_manage_integrations: true,
     });
     expect(wrapper.text()).toContain(`${window.location.origin}/invite/abc123`);
+    expect(wrapper.findAll("button").some((b) => b.text() === "Skip for now")).toBe(false);
     await button(wrapper, "Done").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.path).toBe("/athletes/ws-1");
@@ -347,13 +415,30 @@ describe("WelcomeView coach step and invitations", () => {
     const { wrapper, router } = await mountView(coach);
 
     expect(wrapper.text()).toContain("Do your athletes use TrainingPeaks?");
+    expect(wrapper.text()).toContain("Nothing is imported.");
+    expect(wrapper.text()).toContain("Optional. A coach can work without TrainingPeaks.");
     await button(wrapper, "Skip for now").trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("Invite your athletes");
+    expect(wrapper.find(".form-error").exists()).toBe(false);
     await button(wrapper, "Skip for now").trigger("click");
     await flushPromises();
 
     expect(router.currentRoute.value.path).toBe("/athletes");
+  });
+
+  it("shows non-cookie 503 errors when loading the coach roster", async () => {
+    vi.spyOn(api, "getCoachTpAthletes").mockRejectedValue(
+      new ApiError("TRAINHARD__ENCRYPTION__KEY is not configured.", 503)
+    );
+    vi.spyOn(api, "listInvitations").mockResolvedValue([]);
+    const { wrapper } = await mountView(coach);
+
+    await button(wrapper, "Skip for now").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("Invite your athletes");
+    expect(wrapper.text()).toContain("TRAINHARD__ENCRYPTION__KEY is not configured.");
   });
 
   it("saves a coach cookie before asking athletes to join", async () => {
@@ -390,11 +475,14 @@ describe("WelcomeView coach step and invitations", () => {
       invitee_email: "athlete@example.com",
     });
     expect(wrapper.text()).toContain(`${window.location.origin}/invite/abc123`);
+    expect((wrapper.get('input[type="email"]').element as HTMLInputElement).value).toBe("");
   });
 
   it("invites from the TrainingPeaks roster and shows Invited", async () => {
     vi.spyOn(api, "getCoachTpAthletes").mockResolvedValue(roster);
-    vi.spyOn(api, "listInvitations").mockResolvedValue([tomPending]);
+    vi.spyOn(api, "listInvitations")
+      .mockResolvedValueOnce([tomPending])
+      .mockResolvedValue([tomPending, leaPending]);
     const create = vi
       .spyOn(api, "createInvitation")
       .mockResolvedValueOnce(created)
@@ -413,7 +501,7 @@ describe("WelcomeView coach step and invitations", () => {
     expect(rows[0].text()).toContain("Invite");
     expect(rows[1].text()).toContain("Tom Berg");
     expect(rows[1].text()).toContain("Invited");
-    expect(rows[2].text()).toContain("Ines Roy");
+    expect(rows[2].text()).toContain("Lines Roy");
     expect(rows[2].text()).toContain("No email in TrainingPeaks");
 
     await rows[0].get("button").trigger("click");
@@ -434,5 +522,27 @@ describe("WelcomeView coach step and invitations", () => {
     await button(wrapper, "Done").trigger("click");
     await flushPromises();
     expect(router.currentRoute.value.path).toBe("/athletes");
+  });
+
+  it("creates one invitation on a double click of a roster Invite button", async () => {
+    vi.spyOn(api, "getCoachTpAthletes").mockResolvedValue(roster);
+    vi.spyOn(api, "listInvitations").mockResolvedValueOnce([]).mockResolvedValue([leaPending]);
+    const pending = deferred<InvitationCreated>();
+    const create = vi.spyOn(api, "createInvitation").mockReturnValue(pending.promise);
+    const { wrapper } = await mountView(coach);
+
+    await button(wrapper, "Skip for now").trigger("click");
+    await flushPromises();
+    const buttonEl = wrapper.findAll(".roster-row")[0].get("button");
+    await buttonEl.trigger("click");
+    await buttonEl.trigger("click");
+    await flushPromises();
+
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(wrapper.findAll(".roster-row")[0].get("button").attributes("disabled")).toBeDefined();
+
+    pending.resolve(created);
+    await flushPromises();
+    expect(wrapper.findAll(".roster-row")[0].text()).toContain("Invited");
   });
 });

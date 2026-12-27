@@ -3,12 +3,9 @@ import type { CoachTpAthlete, InvitationCreated, InvitationSummary } from "../..
 import InvitationForm from "../../components/InvitationForm.vue";
 import WelcomeRoleStep from "../../components/WelcomeRoleStep.vue";
 import WelcomeNameStep from "../../components/WelcomeNameStep.vue";
-import WelcomeRidesStep from "../../components/WelcomeRidesStep.vue";
-import WelcomeCoachTpStep from "../../components/WelcomeCoachTpStep.vue";
 import WelcomeTpConnectStep from "../../components/WelcomeTpConnectStep.vue";
 import WelcomeTpChoiceStep from "../../components/WelcomeTpChoiceStep.vue";
-import WelcomeTpConflictStep from "../../components/WelcomeTpConflictStep.vue";
-import WelcomeInviteCoachStep from "../../components/WelcomeInviteCoachStep.vue";
+import TpRosterPicker from "../../components/TpRosterPicker.vue";
 import WelcomeInviteAthletesStep from "../../components/WelcomeInviteAthletesStep.vue";
 import AthleteHomeEmpty from "../../components/AthleteHomeEmpty.vue";
 
@@ -71,23 +68,14 @@ const sentInvites: InvitationSummary[] = [
     <h2>Name step</h2>
     <WelcomeNameStep first-name="Léa" last-name="Martin" />
 
-    <h2>Rides step</h2>
-    <WelcomeRidesStep />
-
-    <h2>Coach TrainingPeaks step</h2>
-    <WelcomeCoachTpStep />
-
     <h2>TrainingPeaks cookie step</h2>
     <WelcomeTpConnectStep />
 
     <h2>TrainingPeaks choice step</h2>
     <WelcomeTpChoiceStep :athletes="roster" />
 
-    <h2>TrainingPeaks conflict step</h2>
-    <WelcomeTpConflictStep />
-
-    <h2>Invite coach step</h2>
-    <WelcomeInviteCoachStep :result="created" />
+    <h2>TrainingPeaks roster picker</h2>
+    <TpRosterPicker :athletes="roster" :model-value="roster[0].tp_athlete_id" />
 
     <h2>Empty athlete home</h2>
     <AthleteHomeEmpty />

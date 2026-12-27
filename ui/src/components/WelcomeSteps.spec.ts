@@ -3,12 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { CoachTpAthlete, InvitationCreated, InvitationSummary } from "../lib/api";
 import WelcomeRoleStep from "./WelcomeRoleStep.vue";
 import WelcomeNameStep from "./WelcomeNameStep.vue";
-import WelcomeRidesStep from "./WelcomeRidesStep.vue";
-import WelcomeCoachTpStep from "./WelcomeCoachTpStep.vue";
 import WelcomeTpConnectStep from "./WelcomeTpConnectStep.vue";
 import WelcomeTpChoiceStep from "./WelcomeTpChoiceStep.vue";
-import WelcomeTpConflictStep from "./WelcomeTpConflictStep.vue";
-import WelcomeInviteCoachStep from "./WelcomeInviteCoachStep.vue";
 import WelcomeInviteAthletesStep from "./WelcomeInviteAthletesStep.vue";
 
 const roster: CoachTpAthlete[] = [
@@ -30,7 +26,7 @@ const roster: CoachTpAthlete[] = [
   },
   {
     tp_athlete_id: 3,
-    first_name: "Ines",
+    first_name: "Lines",
     last_name: "Roy",
     email: null,
     workspace_id: null,
@@ -97,46 +93,6 @@ describe("WelcomeNameStep", () => {
   });
 });
 
-describe("WelcomeRidesStep", () => {
-  it("offers TrainingPeaks and skip without a Wahoo tile", async () => {
-    const wrapper = mount(WelcomeRidesStep);
-
-    expect(wrapper.text()).toContain("Where are your rides?");
-    expect(wrapper.text()).toContain("TrainingPeaks");
-    expect(wrapper.text()).not.toContain("Wahoo");
-    await wrapper
-      .findAll("button")
-      .find((b) => b.text() === "Connect")!
-      .trigger("click");
-    expect(wrapper.emitted("connect")).toBeTruthy();
-    await wrapper
-      .findAll("button")
-      .find((b) => b.text() === "Skip for now")!
-      .trigger("click");
-    expect(wrapper.emitted("skip")).toBeTruthy();
-  });
-});
-
-describe("WelcomeCoachTpStep", () => {
-  it("emits skip or connect", async () => {
-    const wrapper = mount(WelcomeCoachTpStep);
-
-    expect(wrapper.text()).toContain("Do your athletes use TrainingPeaks?");
-    expect(wrapper.text()).toContain("Nothing is imported.");
-    await wrapper
-      .findAll("button")
-      .find((b) => b.text() === "Skip for now")!
-      .trigger("click");
-    await wrapper
-      .findAll("button")
-      .find((b) => b.text() === "Connect TrainingPeaks")!
-      .trigger("click");
-
-    expect(wrapper.emitted("skip")).toBeTruthy();
-    expect(wrapper.emitted("connect")).toBeTruthy();
-  });
-});
-
 describe("WelcomeTpConnectStep", () => {
   it("reveals the cookie instructions and submits a trimmed cookie", async () => {
     const wrapper = mount(WelcomeTpConnectStep, { props: { error: "Bad cookie" } });
@@ -149,6 +105,7 @@ describe("WelcomeTpConnectStep", () => {
       .find((b) => b.text().includes("Show me how to find it"))!
       .trigger("click");
     expect(wrapper.text()).toContain("Easiest path");
+    expect(wrapper.text()).toContain("TrainingPeaks home page");
     expect(wrapper.text()).toContain("Production_tpAuth");
 
     await wrapper.get('input[type="text"]').setValue("  abcdefghijkl  ");
@@ -180,56 +137,6 @@ describe("WelcomeTpChoiceStep", () => {
   });
 });
 
-describe("WelcomeTpConflictStep", () => {
-  it("shows E2 and emits back or continue without rides", async () => {
-    const wrapper = mount(WelcomeTpConflictStep);
-
-    expect(wrapper.text()).toContain("A coach already keeps this TrainingPeaks history");
-    expect(wrapper.text()).toContain("Ask your coach for a claim link.");
-    await wrapper
-      .findAll("button")
-      .find((b) => b.text() === "Back")!
-      .trigger("click");
-    await wrapper
-      .findAll("button")
-      .find((b) => b.text() === "Continue without rides")!
-      .trigger("click");
-
-    expect(wrapper.emitted("back")).toBeTruthy();
-    expect(wrapper.emitted("continue")).toBeTruthy();
-  });
-});
-
-describe("WelcomeInviteCoachStep", () => {
-  it("emits the invitation, or skip before inviting", async () => {
-    const wrapper = mount(WelcomeInviteCoachStep);
-
-    expect(wrapper.text()).toContain("Do you have a coach?");
-    await wrapper.get('input[type="email"]').setValue("coach@example.com");
-    await wrapper.get("form").trigger("submit");
-    expect(wrapper.emitted("submit")).toEqual([
-      [{ email: "coach@example.com", canManageIntegrations: false }],
-    ]);
-    await wrapper
-      .findAll("button")
-      .find((b) => b.text() === "Skip for now")!
-      .trigger("click");
-    expect(wrapper.emitted("skip")).toBeTruthy();
-  });
-
-  it("shows the copyable link and a Done button after inviting", async () => {
-    const wrapper = mount(WelcomeInviteCoachStep, { props: { result: created } });
-
-    expect(wrapper.text()).toContain(`${window.location.origin}/invite/abc123`);
-    expect(wrapper.findAll("button").some((b) => b.text() === "Skip for now")).toBe(false);
-    await wrapper
-      .findAll("button")
-      .find((b) => b.text() === "Done")!
-      .trigger("click");
-    expect(wrapper.emitted("done")).toBeTruthy();
-  });
-});
-
 describe("WelcomeInviteAthletesStep", () => {
   it("shows invited roster entries and invites the others", async () => {
     const wrapper = mount(WelcomeInviteAthletesStep, {
@@ -254,6 +161,15 @@ describe("WelcomeInviteAthletesStep", () => {
       .find((b) => b.text() === "Skip for now")!
       .trigger("click");
     expect(wrapper.emitted("skip")).toBeTruthy();
+  });
+
+  it("disables the roster invite button while its request is in flight", () => {
+    const wrapper = mount(WelcomeInviteAthletesStep, {
+      props: { roster, sentInvites: [], invitingTpId: roster[0].tp_athlete_id },
+    });
+
+    expect(wrapper.findAll(".roster-row")[0].get("button").attributes("disabled")).toBeDefined();
+    expect(wrapper.findAll(".roster-row")[1].get("button").attributes("disabled")).toBeUndefined();
   });
 
   it("shows a copyable link for each created invitation and Done", async () => {
