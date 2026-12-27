@@ -8,6 +8,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from trainhard_hub.common.config import Settings
@@ -267,6 +268,10 @@ async def connect_trainingpeaks(
             status_code=404,
             detail="That athlete is not in your TrainingPeaks roster.",
         )
+    taken_detail = (
+        "That TrainingPeaks athlete is already linked to another workspace. "
+        "Ask the coach who keeps that history for a claim link."
+    )
     taken = session.scalar(
         select(Athlete.id).where(
             Athlete.tp_athlete_id == body.tp_athlete_id,
@@ -274,17 +279,16 @@ async def connect_trainingpeaks(
         )
     )
     if taken is not None:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "That TrainingPeaks athlete is already linked to another workspace. "
-                "Ask the coach who keeps that history for a claim link."
-            ),
-        )
+        raise HTTPException(status_code=409, detail=taken_detail)
     row.tp_athlete_id = body.tp_athlete_id
     row.tp_connected_by_user_id = current_user.id
     session.add(row)
-    session.flush()
+    try:
+        with session.begin_nested():
+            session.flush()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(status_code=409, detail=taken_detail) from exc
     mark_tp_cookie_used(session, db_user)
     session.refresh(row)
     return _athlete_detail_out(

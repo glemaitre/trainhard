@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from trainhard_hub.domain.ingest import sync as ingest_sync
+from trainhard_hub.infrastructure.crypto import encrypt
 from trainhard_hub.infrastructure.database.models import Athlete, CoachAthlete, User, Workout
 from trainhard_hub.infrastructure.database.session import session_scope
 from trainhard_hub.interfaces.http.app import create_app
@@ -1011,3 +1012,99 @@ def test_import_sets_connector_when_linking_an_existing_workspace(
         row = session.get(Athlete, workspace_id)
         assert row is not None
         assert row.tp_connected_by_user_id == uuid.UUID(coach["id"])
+
+
+@pytest.mark.parametrize("path", ["sync", "sync/stream"])
+def test_tp_without_connector_syncs_polar_and_reports_reconnect(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+    fake_polar: type,
+    test_config,
+    path: str,
+) -> None:
+    _ = fake_tp, fake_polar
+    athlete = make_user(role="athlete")
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+    with session_scope() as session:
+        row = session.get(Athlete, workspace_id)
+        assert row is not None
+        row.tp_athlete_id = TP_ATHLETE_ID
+        row.polar_user_id = 1_000_000 + uuid.uuid4().int % 1_000_000_000
+        row.polar_access_token_encrypted = encrypt("polar-token", test_config.require_secret_key())
+
+    response = client.post(f"/api/athletes/{workspace_id}/{path}", headers=_headers(athlete))
+    assert response.status_code == 200, response.text
+    if path == "sync":
+        body = response.json()
+        assert body["recovery_days"] == 1
+        message = body["trainingpeaks_error"]
+        assert "you" in message.lower()
+        assert "reconnect" in message.lower()
+    else:
+        events = _sse_events(response.text)
+        assert any(
+            "reconnect" in event["message"].lower() and "you" in event["message"].lower()
+            for event in events
+        )
+        assert any(
+            event["kind"] == "done" and event.get("integration") == "Polar" for event in events
+        )
+
+    recovery = client.get(
+        f"/api/athletes/{workspace_id}/recovery?start=2026-08-19&end=2026-08-21",
+        headers=_headers(athlete),
+    )
+    assert recovery.status_code == 200, recovery.text
+    assert any(day["date"] == "2026-08-20" for day in recovery.json())
+
+
+@pytest.mark.parametrize("path", ["sync", "sync/stream"])
+def test_tp_connector_without_cookie_syncs_polar_and_reports_reconnect(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+    fake_polar: type,
+    test_config,
+    path: str,
+) -> None:
+    _ = fake_tp, fake_polar
+    owner = make_user(role="athlete")
+    coach = make_user(role="coach")
+    workspace_id = uuid.UUID(owner["owned_athlete_id"])
+    with session_scope() as session:
+        coach_row = session.get(User, uuid.UUID(coach["id"]))
+        assert coach_row is not None
+        coach_row.first_name = "Sam"
+        coach_row.last_name = "Coach"
+        row = session.get(Athlete, workspace_id)
+        assert row is not None
+        row.tp_athlete_id = TP_ATHLETE_ID
+        row.tp_connected_by_user_id = uuid.UUID(coach["id"])
+        row.polar_user_id = 1_000_000 + uuid.uuid4().int % 1_000_000_007
+        row.polar_access_token_encrypted = encrypt("polar-token", test_config.require_secret_key())
+
+    response = client.post(f"/api/athletes/{workspace_id}/{path}", headers=_headers(owner))
+    assert response.status_code == 200, response.text
+    if path == "sync":
+        body = response.json()
+        assert body["recovery_days"] == 1
+        message = body["trainingpeaks_error"]
+        assert "Sam Coach" in message
+        assert "reconnect" in message.lower()
+    else:
+        events = _sse_events(response.text)
+        assert any(
+            "Sam Coach" in event["message"] and "reconnect" in event["message"].lower()
+            for event in events
+        )
+        assert any(
+            event["kind"] == "done" and event.get("integration") == "Polar" for event in events
+        )
+
+    recovery = client.get(
+        f"/api/athletes/{workspace_id}/recovery?start=2026-08-19&end=2026-08-21",
+        headers=_headers(owner),
+    )
+    assert recovery.status_code == 200, recovery.text
+    assert any(day["date"] == "2026-08-20" for day in recovery.json())
