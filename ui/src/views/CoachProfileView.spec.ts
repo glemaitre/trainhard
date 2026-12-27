@@ -176,5 +176,6 @@ describe("CoachProfileView", () => {
       .trigger("click");
     await flushPromises();
     expect(wrapper.text()).toContain("Production_tpAuth cookie");
+    expect(wrapper.text()).not.toContain("TrainingPeaks needs a new cookie");
   });
 });

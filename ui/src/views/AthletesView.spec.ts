@@ -84,6 +84,7 @@ async function mountView() {
     routes: [
       { path: "/athletes", name: "athletes", component: AthletesView },
       { path: "/athletes/:athleteId", name: "athlete", component: { template: "<div />" } },
+      { path: "/coach/profile", name: "coach-profile", component: { template: "<div />" } },
     ],
   });
   await router.push("/athletes");
@@ -241,5 +242,13 @@ describe("AthletesView", () => {
     await flushPromises();
     expect(api.deleteInvitation).toHaveBeenCalledWith(expired.id);
     expect(wrapper.text()).not.toContain("old@example.com");
+  });
+
+  it("shows a connect link when TrainingPeaks is not connected", async () => {
+    const wrapper = await mountView();
+    await button(wrapper, "Invite athlete").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("TrainingPeaks is not connected.");
+    expect(wrapper.find('a[href="/coach/profile"]').exists()).toBe(true);
   });
 });

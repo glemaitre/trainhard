@@ -1,4 +1,4 @@
-import { mount } from "@vue/test-utils";
+import { RouterLinkStub, mount } from "@vue/test-utils";
 import { describe, expect, it } from "vitest";
 import type { CoachTpAthlete, InvitationCreated, InvitationSummary } from "../lib/api";
 import WelcomeRoleStep from "./WelcomeRoleStep.vue";
@@ -188,5 +188,52 @@ describe("WelcomeInviteAthletesStep", () => {
       .find((b) => b.text() === "Done")!
       .trigger("click");
     expect(wrapper.emitted("done")).toBeTruthy();
+  });
+
+  it("shows Linked with Open for coached entries and blocks managed workspaces", () => {
+    const wrapper = mount(WelcomeInviteAthletesStep, {
+      props: {
+        roster: [
+          {
+            tp_athlete_id: 10,
+            first_name: "Léa",
+            last_name: "Martin",
+            email: "lea@example.com",
+            workspace_id: "ws-1",
+            coached_by_me: true,
+          },
+          {
+            tp_athlete_id: 11,
+            first_name: "Tom",
+            last_name: "Berg",
+            email: "tom@example.com",
+            workspace_id: "ws-2",
+            coached_by_me: false,
+          },
+          {
+            tp_athlete_id: 12,
+            first_name: "Inès",
+            last_name: "Roy",
+            email: "ines@example.com",
+            workspace_id: null,
+            coached_by_me: false,
+          },
+        ],
+        sentInvites: [],
+      },
+      global: { stubs: { RouterLink: RouterLinkStub } },
+    });
+
+    const rows = wrapper.findAll(".roster-row");
+    expect(rows[0].text()).toContain("Linked");
+    expect(rows[0].text()).toContain("Open");
+    expect(rows[0].findComponent(RouterLinkStub).props("to")).toEqual({
+      name: "athlete",
+      params: { athleteId: "ws-1" },
+    });
+    expect(rows[0].findAll("button")).toHaveLength(0);
+    expect(rows[1].text()).toContain("Managed by another coach");
+    expect(rows[1].findAll("button")).toHaveLength(0);
+    expect(rows[2].text()).toContain("Invite");
   });
 });

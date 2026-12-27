@@ -13,16 +13,16 @@ export type InviteSurface = "home" | "card";
 export async function withBusyAction(
   busy: Ref<string | null>,
   id: string,
-  setError: (message: string | null) => void,
+  error: Ref<string | null>,
   action: () => Promise<void>
 ) {
   if (busy.value === id) return;
   busy.value = id;
-  setError(null);
+  error.value = null;
   try {
     await action();
   } catch (e) {
-    setError((e as Error).message);
+    error.value = (e as Error).message;
   } finally {
     if (busy.value === id) busy.value = null;
   }
@@ -60,14 +60,7 @@ export function useCoaching(athleteId: () => string) {
   );
 
   async function withBusy(key: string, error: Ref<string | null>, action: () => Promise<void>) {
-    await withBusyAction(
-      coachingActionBusyId,
-      key,
-      (message) => {
-        error.value = message;
-      },
-      action
-    );
+    await withBusyAction(coachingActionBusyId, key, error, action);
   }
 
   async function loadInvites() {

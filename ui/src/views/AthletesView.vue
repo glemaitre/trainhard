@@ -5,7 +5,6 @@ import {
   api,
   type Athlete,
   type CoachTpAthlete,
-  type InvitationCreated,
   type InvitationSummary,
   type ReceivedInvitation,
 } from "../lib/api";
@@ -16,27 +15,38 @@ import CoachInviteCard from "../components/CoachInviteCard.vue";
 import CopyLink from "../components/CopyLink.vue";
 import WelcomeInviteAthletesStep from "../components/WelcomeInviteAthletesStep.vue";
 import { withBusyAction } from "./useCoaching";
+import { useRosterInvites } from "./useRosterInvites";
 
 const athletes = ref<Athlete[]>([]);
 const invitations = ref<InvitationSummary[]>([]);
 const received = ref<ReceivedInvitation[]>([]);
 const loading = ref(true);
 const error = ref<string | null>(null);
+const {
+  rosterInvitingTpId,
+  rosterInviteError,
+  rosterLinks,
+  invitedTpIds,
+  formResult: inviteResult,
+  formRecipient: inviteRecipient,
+  formSubmitting: inviteSubmitting,
+  formError: inviteError,
+  inviteRosterEntry,
+  submitInvitation: submitRosterInvitation,
+  clearFormResult,
+  doneRosterInvite,
+} = useRosterInvites(async () => {
+  invitations.value = await api.listInvitations();
+});
+
 const inviteOpen = ref(false);
-const inviteSubmitting = ref(false);
-const inviteError = ref<string | null>(null);
-const inviteResult = ref<InvitationCreated | null>(null);
-const inviteRecipient = ref("");
 const actionError = ref<string | null>(null);
 const busyId = ref<string | null>(null);
 const replacedLinks = ref<Record<string, string>>({});
 const roster = ref<CoachTpAthlete[]>([]);
 const rosterLoading = ref(false);
 const rosterError = ref<string | null>(null);
-const rosterInvitingTpId = ref<number | null>(null);
-const rosterInviteError = ref<string | null>(null);
-const rosterLinks = ref<Array<InvitationCreated & { recipient?: string | null }>>([]);
-const invitedTpIds = ref<number[]>([]);
+const rosterConnected = ref(false);
 
 const waitingInvites = computed(() =>
   invitations.value.filter(
@@ -86,8 +96,10 @@ async function loadRoster() {
     const credentials = await api.getCoachTpCredentials();
     if (!credentials.connected) {
       roster.value = [];
+      rosterConnected.value = false;
       return;
     }
+    rosterConnected.value = true;
     roster.value = await api.getCoachTpAthletes();
   } catch (e) {
     roster.value = [];
@@ -107,122 +119,50 @@ async function toggleInvite() {
 }
 
 async function submitInvitation(payload: { email: string; canManageIntegrations: boolean }) {
-  inviteSubmitting.value = true;
-  inviteError.value = null;
-  inviteResult.value = null;
-  try {
-    inviteRecipient.value = payload.email;
-    inviteResult.value = await api.createInvitation({
-      kind: "coach_invites_athlete",
-      invitee_email: payload.email,
-    });
-    inviteOpen.value = false;
-    invitations.value = await api.listInvitations();
-  } catch (e) {
-    inviteError.value = (e as Error).message;
-  } finally {
-    inviteSubmitting.value = false;
-  }
+  await submitRosterInvitation(payload);
+  if (inviteResult.value) inviteOpen.value = false;
 }
 
 function doneInvitation() {
-  inviteResult.value = null;
-  inviteRecipient.value = "";
-}
-
-async function inviteRosterEntry(entry: CoachTpAthlete) {
-  if (rosterInvitingTpId.value !== null) return;
-  rosterInviteError.value = null;
-  rosterInvitingTpId.value = entry.tp_athlete_id;
-  try {
-    const body = entry.email
-      ? { kind: "coach_invites_athlete" as const, invitee_email: entry.email }
-      : { kind: "coach_invites_athlete" as const };
-    const created = await api.createInvitation(body);
-    rosterLinks.value = [...rosterLinks.value, { ...created, recipient: entry.email ?? null }];
-    if (entry.email) invitations.value = await api.listInvitations();
-    else invitedTpIds.value = [...invitedTpIds.value, entry.tp_athlete_id];
-  } catch (e) {
-    rosterInviteError.value = (e as Error).message;
-  } finally {
-    rosterInvitingTpId.value = null;
-  }
-}
-
-function doneRosterInvite() {
-  rosterLinks.value = [];
-  void api
-    .listInvitations()
-    .then((rows) => {
-      invitations.value = rows;
-    })
-    .catch(() => undefined);
+  clearFormResult();
 }
 
 async function newLink(invite: InvitationSummary) {
-  await withBusyAction(
-    busyId,
-    invite.id,
-    (message) => {
-      actionError.value = message;
-    },
-    async () => {
-      const created = await api.replaceInvitationLink(invite.id);
-      replacedLinks.value = { ...replacedLinks.value, [invite.id]: created.accept_url };
-      invitations.value = invitations.value.map((row) =>
-        row.id === invite.id ? { ...row, expires_at: created.expires_at } : row
-      );
-    }
-  );
+  await withBusyAction(busyId, invite.id, actionError, async () => {
+    const created = await api.replaceInvitationLink(invite.id);
+    replacedLinks.value = { ...replacedLinks.value, [invite.id]: created.accept_url };
+    invitations.value = invitations.value.map((row) =>
+      row.id === invite.id ? { ...row, expires_at: created.expires_at } : row
+    );
+  });
 }
 
 async function removeInvitation(invite: InvitationSummary) {
-  await withBusyAction(
-    busyId,
-    invite.id,
-    (message) => {
-      actionError.value = message;
-    },
-    async () => {
-      await api.deleteInvitation(invite.id);
-      invitations.value = invitations.value.filter((row) => row.id !== invite.id);
-    }
-  );
+  await withBusyAction(busyId, invite.id, actionError, async () => {
+    await api.deleteInvitation(invite.id);
+    invitations.value = invitations.value.filter((row) => row.id !== invite.id);
+  });
 }
 
 async function acceptRequest(request: ReceivedInvitation) {
-  await withBusyAction(
-    busyId,
-    request.id,
-    (message) => {
-      actionError.value = message;
-    },
-    async () => {
-      const resp = await api.acceptInvitationById(request.id, false);
-      currentUser.value = resp.user;
-      received.value = received.value.filter((row) => row.id !== request.id);
-      athletes.value = await api.athletes();
-    }
-  );
+  await withBusyAction(busyId, request.id, actionError, async () => {
+    const resp = await api.acceptInvitationById(request.id, false);
+    currentUser.value = resp.user;
+    received.value = received.value.filter((row) => row.id !== request.id);
+    athletes.value = await api.athletes();
+  });
 }
 
 async function declineRequest(request: ReceivedInvitation) {
-  await withBusyAction(
-    busyId,
-    request.id,
-    (message) => {
-      actionError.value = message;
-    },
-    async () => {
-      await api.declineInvitationById(request.id);
-      received.value = received.value.filter((row) => row.id !== request.id);
-    }
-  );
+  await withBusyAction(busyId, request.id, actionError, async () => {
+    await api.declineInvitationById(request.id);
+    received.value = received.value.filter((row) => row.id !== request.id);
+  });
 }
 </script>
 
 <template>
-  <div class="athletes-home">
+  <div class="container athletes-home">
     <p v-if="loading" class="text-muted">Loading…</p>
     <p v-else-if="error" class="error">{{ error }}</p>
 
@@ -267,11 +207,19 @@ async function declineRequest(request: ReceivedInvitation) {
             :error="inviteError"
             :roster-invite-error="rosterInviteError"
             :show-skip="false"
+            :heading-level="2"
             @submit="submitInvitation"
             @invite="inviteRosterEntry"
             @done="doneRosterInvite"
-            @skip="inviteOpen = false"
-          />
+          >
+            <template #roster-empty>
+              <p v-if="!rosterConnected" class="state-line">
+                TrainingPeaks is not connected.
+                <RouterLink to="/coach/profile">Connect it on your coach profile</RouterLink>.
+              </p>
+              <p v-else class="state-line">No athletes returned from TrainingPeaks.</p>
+            </template>
+          </WelcomeInviteAthletesStep>
         </div>
 
         <article v-if="inviteResult" class="invite-created">
@@ -368,9 +316,13 @@ async function declineRequest(request: ReceivedInvitation) {
 .athletes-home {
   display: flex;
   flex-direction: column;
-  padding: 0 var(--numbers-16) var(--numbers-32);
-  margin: 0 auto;
   gap: var(--numbers-24);
+
+  .state-line {
+    margin: 0;
+    color: var(--content-tertiary);
+    font-size: var(--text-size-supporting);
+  }
 
   h2 {
     margin: 0;

@@ -146,7 +146,8 @@ def _athlete_detail_out(
             TpConnectedByOut(
                 display_name=user_display_name(connector) or connector.email,
                 is_caller=connector.id == caller.id,
-                needs_reconnect=connector.tp_cookie_rejected_at is not None,
+                needs_reconnect=connector.tp_cookie_encrypted is not None
+                and connector.tp_cookie_rejected_at is not None,
             )
             if connector is not None
             else None

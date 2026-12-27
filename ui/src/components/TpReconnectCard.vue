@@ -1,8 +1,12 @@
 <script setup lang="ts">
-defineProps<{
-  isCaller: boolean;
-  connectorName?: string | null;
-}>();
+withDefaults(
+  defineProps<{
+    isCaller: boolean;
+    connectorName?: string | null;
+    context?: "athlete" | "coach";
+  }>(),
+  { context: "athlete" }
+);
 
 defineEmits<{
   reconnect: [];
@@ -13,7 +17,13 @@ defineEmits<{
   <aside class="tp-reconnect-card">
     <template v-if="isCaller">
       <h2>TrainingPeaks needs a new cookie</h2>
-      <p class="copy">The last sync stopped. Your rides are safe.</p>
+      <p class="copy">
+        {{
+          context === "coach"
+            ? "TrainingPeaks rejected your cookie. Syncs that use your account have stopped."
+            : "The last sync stopped. Your rides are safe."
+        }}
+      </p>
       <button type="button" class="btn-brand reconnect-btn" @click="$emit('reconnect')">
         Reconnect
       </button>

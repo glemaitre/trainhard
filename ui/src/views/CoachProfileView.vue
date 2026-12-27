@@ -4,7 +4,6 @@ import {
   api,
   type CoachTpAthlete,
   type CoachTpCredentials,
-  type InvitationCreated,
   type InvitationSummary,
 } from "../lib/api";
 import { currentUser, loadCurrentUser } from "../lib/auth";
@@ -13,19 +12,27 @@ import ExpandableCard from "../components/ExpandableCard.vue";
 import TpCookieHelp from "../components/TpCookieHelp.vue";
 import TpReconnectCard from "../components/TpReconnectCard.vue";
 import WelcomeInviteAthletesStep from "../components/WelcomeInviteAthletesStep.vue";
+import { useRosterInvites } from "./useRosterInvites";
+
+const {
+  rosterInvitingTpId,
+  rosterInviteError,
+  rosterLinks,
+  invitedTpIds,
+  formResult: rosterFormResult,
+  formSubmitting: rosterSubmitting,
+  formError: rosterError,
+  inviteRosterEntry,
+  submitInvitation: submitRosterInvitation,
+  doneRosterInvite,
+} = useRosterInvites(loadInvites);
+
 const loading = ref(true);
 const error = ref<string | null>(null);
 const tpCreds = ref<CoachTpCredentials | null>(null);
 const tpAthletes = ref<CoachTpAthlete[]>([]);
 const tpAthletesLoading = ref(false);
 const tpAthletesError = ref<string | null>(null);
-const rosterInvitingTpId = ref<number | null>(null);
-const rosterInviteError = ref<string | null>(null);
-const rosterLinks = ref<Array<InvitationCreated & { recipient: string | null }>>([]);
-const rosterFormResult = ref<InvitationCreated | null>(null);
-const rosterSubmitting = ref(false);
-const rosterError = ref<string | null>(null);
-const invitedTpIds = ref<number[]>([]);
 const invites = ref<InvitationSummary[]>([]);
 const invitesLoading = ref(false);
 const invitesError = ref<string | null>(null);
@@ -155,47 +162,6 @@ async function disconnectTp() {
   }
 }
 
-async function submitRosterInvitation(payload: { email: string; canManageIntegrations: boolean }) {
-  rosterSubmitting.value = true;
-  rosterError.value = null;
-  try {
-    rosterFormResult.value = await api.createInvitation({
-      kind: "coach_invites_athlete",
-      invitee_email: payload.email,
-    });
-    await loadInvites();
-  } catch (e) {
-    rosterError.value = (e as Error).message;
-  } finally {
-    rosterSubmitting.value = false;
-  }
-}
-
-async function inviteRosterEntry(entry: CoachTpAthlete) {
-  if (rosterInvitingTpId.value !== null) return;
-  rosterInviteError.value = null;
-  rosterInvitingTpId.value = entry.tp_athlete_id;
-  try {
-    const body = entry.email
-      ? { kind: "coach_invites_athlete" as const, invitee_email: entry.email }
-      : { kind: "coach_invites_athlete" as const };
-    const created = await api.createInvitation(body);
-    rosterLinks.value = [...rosterLinks.value, { ...created, recipient: entry.email ?? null }];
-    if (entry.email) await loadInvites();
-    else invitedTpIds.value = [...invitedTpIds.value, entry.tp_athlete_id];
-  } catch (e) {
-    rosterInviteError.value = (e as Error).message;
-  } finally {
-    rosterInvitingTpId.value = null;
-  }
-}
-
-function doneRosterInvite() {
-  rosterLinks.value = [];
-  rosterFormResult.value = null;
-  void loadInvites();
-}
-
 onMounted(load);
 
 watch(tpConnected, (connected) => {
@@ -244,8 +210,9 @@ watch(tpConnected, (connected) => {
           </div>
 
           <TpReconnectCard
-            v-if="tpCreds?.needs_reconnect"
+            v-if="tpCreds?.needs_reconnect && !tpConnectOpen"
             :is-caller="true"
+            context="coach"
             @reconnect="tpConnectOpen = true"
           />
 
@@ -348,10 +315,10 @@ watch(tpConnected, (connected) => {
           :error="rosterError"
           :roster-invite-error="rosterInviteError"
           :show-skip="false"
+          :heading-level="null"
           @submit="submitRosterInvitation"
           @invite="inviteRosterEntry"
           @done="doneRosterInvite"
-          @skip="doneRosterInvite"
         />
       </ExpandableCard>
 

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { RouterLink } from "vue-router";
 import type { CoachTpAthlete, InvitationCreated, InvitationSummary } from "../lib/api";
 import { tpAthleteName } from "../lib/format";
 import CopyLink from "./CopyLink.vue";
@@ -19,8 +20,9 @@ const props = withDefaults(
     error?: string | null;
     rosterInviteError?: string | null;
     showSkip?: boolean;
+    headingLevel?: 1 | 2 | 3 | null;
   }>(),
-  { showSkip: true }
+  { showSkip: true, headingLevel: 1 }
 );
 
 const emit = defineEmits<{
@@ -54,7 +56,9 @@ function isInvited(entry: CoachTpAthlete): boolean {
 
 <template>
   <section class="welcome-invite-athletes-step">
-    <h1>Invite your athletes</h1>
+    <component :is="`h${headingLevel}`" v-if="headingLevel" class="title">
+      Invite your athletes
+    </component>
     <InvitationForm
       kind="coach_invites_athlete"
       :submitting="submitting"
@@ -65,16 +69,27 @@ function isInvited(entry: CoachTpAthlete): boolean {
     <p class="divider">Or choose from your TrainingPeaks roster</p>
     <p v-if="rosterLoading" class="state-line">Loading athletes from TrainingPeaks…</p>
     <p v-else-if="rosterError" class="form-error">{{ rosterError }}</p>
-    <p v-else-if="roster.length === 0" class="state-line">
-      No athletes returned from TrainingPeaks.
-    </p>
+    <slot v-else-if="roster.length === 0" name="roster-empty">
+      <p class="state-line">No athletes returned from TrainingPeaks.</p>
+    </slot>
     <ul v-else class="roster">
       <li v-for="entry in roster" :key="entry.tp_athlete_id" class="roster-row">
         <div class="roster-main">
           <span class="roster-name">{{ tpAthleteName(entry) }}</span>
           <span class="roster-email">{{ entry.email ?? "No email in TrainingPeaks" }}</span>
         </div>
-        <span v-if="isInvited(entry)" class="invited-badge">Invited</span>
+        <div v-if="entry.coached_by_me" class="roster-status">
+          <span class="invited-badge">Linked</span>
+          <RouterLink
+            v-if="entry.workspace_id"
+            :to="{ name: 'athlete', params: { athleteId: entry.workspace_id } }"
+            class="btn-ghost btn-lg"
+          >
+            Open
+          </RouterLink>
+        </div>
+        <span v-else-if="entry.workspace_id" class="invited-badge"> Managed by another coach </span>
+        <span v-else-if="isInvited(entry)" class="invited-badge">Invited</span>
         <button
           v-else
           type="button"
@@ -120,10 +135,18 @@ function isInvited(entry: CoachTpAthlete): boolean {
   flex-direction: column;
   gap: var(--numbers-16);
 
-  h1 {
+  .title {
     margin: 0;
     font-size: var(--text-size-page-title);
     letter-spacing: var(--tracking-tight);
+  }
+
+  h2.title {
+    font-size: var(--text-size-section-title);
+  }
+
+  h3.title {
+    font-size: var(--text-size-workout-title);
   }
 
   .divider {
@@ -160,6 +183,13 @@ function isInvited(entry: CoachTpAthlete): boolean {
     padding: var(--numbers-12) 0;
     border-bottom: var(--stroke-width-md) solid var(--border-muted);
     gap: var(--numbers-12);
+  }
+
+  .roster-status {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--numbers-8);
   }
 
   .roster-row:last-child {
