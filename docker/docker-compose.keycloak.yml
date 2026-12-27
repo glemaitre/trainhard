@@ -43,6 +43,7 @@ services:
       - "127.0.0.1:${TH_KEYCLOAK_HEALTH_PORT:-9091}:9000"
     volumes:
       - ./keycloak/trainhard-realm.json:/opt/keycloak/data/import/trainhard-realm.json:ro
+      - ./keycloak/themes/trainhard:/opt/keycloak/themes/trainhard:ro
     healthcheck:
       # The image has no curl/wget, so probe the management port with bash /dev/tcp.
       # `start_period` only delays failure counting; the ~50 s JVM start plus realm

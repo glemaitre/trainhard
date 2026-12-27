@@ -2,6 +2,7 @@
   "realm": "trainhard",
   "enabled": true,
   "displayName": "trainhard (dev)",
+  "loginTheme": "trainhard",
   "sslRequired": "external",
   "registrationAllowed": true,
   "registrationEmailAsUsername": true,

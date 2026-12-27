@@ -159,7 +159,15 @@ function markLoginAttempt(): void {
   }
 }
 
-function loginJustAttempted(): boolean {
+export function clearLoginAttempt(): void {
+  try {
+    sessionStorage.removeItem(LAST_LOGIN_ATTEMPT_KEY);
+  } catch {
+    /* storage may be disabled */
+  }
+}
+
+export function loginJustAttempted(): boolean {
   try {
     return (
       Date.now() - Number(sessionStorage.getItem(LAST_LOGIN_ATTEMPT_KEY) ?? 0) <

@@ -30,21 +30,25 @@ presentation, chart series, and route guards — no domain logic beyond that.
    guard never renders a half-known shell. A refresh network error or timeout resolves
    as anonymous and marks auth ready, so the app still mounts without clearing cookies
    or leaving an unhandled rejection.
-2. **The guard** lets `landing`, `register`, `invite`, and `components` through;
-   sends an unauthenticated visitor straight to the IDP (`requestLogin`), falling
-   back to the landing page if a login redirect was already attempted in the last
-   10 s — there is deliberately no intermediate login page; sends a roleless
-   account to `coach-profile`, the only place a role can be picked; keeps
-   non-coaches off `coach-profile`; and in athlete view mode redirects the roster
-   and athlete routes to the user's own workspace.
+2. **The guard** lets `register`, `invite`, and `components` through. `/` is
+   guarded: a signed-in visitor goes to their default route, and an anonymous
+   visitor goes straight to the IDP (`requestLogin`) — there is deliberately no
+   intermediate login page. The `landing` route is only the fallback shown when a
+   login was just attempted (within 10 s), which stops the app and IDP from
+   bouncing the browser in a loop; other guarded routes still fall back to it.
+   The guard sends a roleless account to `coach-profile`, the only place a role
+   can be picked; keeps non-coaches off `coach-profile`; and in athlete view mode
+   redirects the roster and athlete routes to the user's own workspace.
 3. **The api client** is the single place that knows URLs, headers, and shapes.
    Auth rides on the OIDC `HttpOnly` cookies, so requests send
    `credentials: "include"` against the API origin. In development the Vite server
    proxies `/api/*` to the API, keeping cookies same-origin; in production nginx
    does the same. `fetchAuthed` answers a 401 by refreshing the access token once
-   (`POST /api/auth/token/refresh`) and replaying the request; it logs out and sends
-   the browser to the landing route when the refresh itself is rejected with a 401,
-   and also when the replayed request still answers 401. `loadCurrentUser` refreshes
+   (`POST /api/auth/token/refresh`) and replaying the request; it logs out and
+   navigates to `/` when the refresh itself is rejected with a 401, and also when
+   the replayed request still answers 401, so the guard sends the browser on to the
+   IDP (or shows the landing fallback when a login was just attempted).
+   `loadCurrentUser` refreshes
    and retries `/api/users/me` the same way, but stays anonymous instead of
    redirecting, because the router guard is still deciding where to send the browser.
    Every refresh runs inside the Web Lock `trainhard.auth.token-refresh`, so tabs of

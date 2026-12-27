@@ -1,6 +1,5 @@
 import { mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import LandingView from "../views/LandingView.vue";
 import CalendarPanel from "./CalendarPanel.vue";
 import LapTable from "./LapTable.vue";
 import TemplatePickerModal from "./TemplatePickerModal.vue";
@@ -32,15 +31,9 @@ describe("scrollbar integrations", () => {
       })
     );
     const laps = remember(mount(LapTable, { props: { laps: [] } }));
-    const landing = remember(
-      mount(LandingView, {
-        global: { stubs: { RouterLink: true } },
-      })
-    );
 
     expect(document.body.querySelector(".scroller")?.getAttribute("data-simplebar")).toBeDefined();
     expect(laps.get(".table-wrap").attributes("data-simplebar")).toBeDefined();
-    expect(landing.get(".code-scroll").attributes("data-simplebar")).toBeDefined();
   });
 
   it("uses SimpleBar for the weekly calendar table", () => {
