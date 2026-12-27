@@ -52,6 +52,7 @@ describe("ComponentsView", () => {
       "Effort slider",
       "Durability",
       "Typography",
+      "Welcome",
     ]);
     expect(wrapper.text()).toContain("Short menu (left align)");
     expect(wrapper.text()).toContain("Open menu");

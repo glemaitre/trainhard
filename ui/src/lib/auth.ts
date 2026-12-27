@@ -265,12 +265,12 @@ export function resolveViewMode(user: UserSummary | null): ViewMode {
 }
 
 export function defaultRouteForUser(user: UserSummary): string {
-  if (!user.is_coach && !user.is_athlete) return "/coach/profile";
+  if (!user.is_coach && !user.is_athlete) return "/welcome";
   const mode = resolveViewMode(user);
   if (mode === "athlete") {
     if (user.owned_athlete_id) return `/athletes/${user.owned_athlete_id}`;
     if (user.is_coach) return "/coach/profile";
-    return "/coach/profile";
+    return "/welcome";
   }
   return "/athletes";
 }

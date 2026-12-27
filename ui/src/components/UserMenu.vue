@@ -178,6 +178,10 @@ function closeForNav() {
               <i :class="['fa-solid', profileIcon]" aria-hidden="true" />
               <span>{{ profileLabel }}</span>
             </RouterLink>
+            <RouterLink to="/account" class="menu-item account-link" @click="closeForNav">
+              <i class="fa-solid fa-id-badge" aria-hidden="true" />
+              <span>Account</span>
+            </RouterLink>
           </section>
 
           <hr class="menu-divider" />
@@ -391,7 +395,8 @@ function closeForNav() {
   font-size: var(--text-size-control);
 }
 
-.profile-link {
+.profile-link,
+.account-link {
   margin-top: var(--numbers-8);
 }
 

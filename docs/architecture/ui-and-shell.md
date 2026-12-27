@@ -8,8 +8,9 @@ presentation, chart series, and route guards — no domain logic beyond that.
 - **`main.ts`, `App.vue`:** `loadCurrentUser()` before mount, then the shell
   (`TopNav` + `router-view`) whose class switches to full-height, non-scrolling
   workspace layout when the route carries `meta.workspace`.
-- **`router.ts`:** the route table, `publicRouteNames`, the DEV-only `/components`
-  route, and the `beforeEach` auth guard.
+- **`router.ts`:** the route table (including `/welcome` and `/account`),
+  `publicRouteNames`, the DEV-only `/components` route, and the `beforeEach` auth
+  guard.
 - **`lib/api.ts`:** the typed wrapper over `/api/*` — the runtime API surface.
 - **`lib/auth.ts`:** `currentUser`, `authReady`, `resolveViewMode`,
   `defaultRouteForUser`, `startLogin` / `requestLogin` (with the `loginJustAttempted`
@@ -36,9 +37,13 @@ presentation, chart series, and route guards — no domain logic beyond that.
    intermediate login page. The `landing` route is only the fallback shown when a
    login was just attempted (within 10 s), which stops the app and IDP from
    bouncing the browser in a loop; other guarded routes still fall back to it.
-   The guard sends a roleless account to `coach-profile`, the only place a role
-   can be picked; keeps non-coaches off `coach-profile`; and in athlete view mode
-   redirects the roster and athlete routes to the user's own workspace.
+   The guard sends a roleless account to `welcome`, which replaces `coach-profile`
+   as the role onboarding page. Signed-in users with a role may still open
+   `welcome`; both roles may open `account`, which holds the roles and API keys
+   cards. The guard keeps non-coaches off `coach-profile`; an athlete-only account
+   without a workspace goes to `welcome` instead of looping on `coach-profile`.
+   In athlete view mode it redirects the roster and athlete routes to the user's
+   own workspace.
 3. **The api client** is the single place that knows URLs, headers, and shapes.
    Auth rides on the OIDC `HttpOnly` cookies, so requests send
    `credentials: "include"` against the API origin. In development the Vite server
@@ -130,6 +135,20 @@ presentation, chart series, and route guards — no domain logic beyond that.
     and the row-hover highlight are local display state; durability estimates are
     never saved as thresholds. Changing the time of interest in the chart legend
     refetches once and redraws the charts and table.
+
+16. **The welcome flow and account page are view-fed.** `WelcomeView` owns the
+    athlete and coach onboarding steps: role choice (`PATCH /api/users/me/roles`),
+    athlete name saved to the workspace (`PATCH /api/athletes/{id}`), TrainingPeaks
+    cookie and roster (`PUT /api/users/me/tp-credentials`,
+    `GET /api/users/me/tp-athletes`, `POST /api/athletes/{own id}/trainingpeaks`),
+    and invitations (`POST /api/invitations`). A 409 on connect shows the claim-link
+    message (E2); a successful connect starts the first sync through the sync API so
+    it keeps running after the view closes. The welcome steps are dumb components
+    under `components/`. `InvitationForm` owns the email field, the optional
+    integration toggle (only for `athlete_invites_coach`), the submit button, and
+    the copyable link result; `WelcomeView` uses it in the athlete and coach flows,
+    and #157 reuses it on the Coaches card and coach home. `AccountView` hosts the
+    roles and API keys cards for both roles, linked from `UserMenu`.
 
 ## Invariants & protected boundaries
 

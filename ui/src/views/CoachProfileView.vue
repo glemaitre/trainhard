@@ -2,10 +2,10 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useRouter, RouterLink } from "vue-router";
 import { api, type CoachTpAthlete, type CoachTpCredentials } from "../lib/api";
-import { currentUser, loadCurrentUser, patchRoles } from "../lib/auth";
-import RolesCard from "../components/RolesCard.vue";
+import { currentUser, loadCurrentUser } from "../lib/auth";
 import SentInvitationsCard from "../components/SentInvitationsCard.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
+import TpCookieHelp from "../components/TpCookieHelp.vue";
 
 const router = useRouter();
 const loading = ref(true);
@@ -34,22 +34,6 @@ const tpCookieDraft = ref("");
 const tpConnectSaving = ref(false);
 const tpDisconnectSaving = ref(false);
 const integrationError = ref<string | null>(null);
-const helpOpen = ref(false);
-
-const apiKeys = ref<
-  Array<{
-    id: number;
-    name: string | null;
-    created_at: string;
-    last_used_at: string | null;
-    expires_at: string | null;
-  }>
->([]);
-const apiKeysLoading = ref(false);
-const apiKeysError = ref<string | null>(null);
-const apiKeyName = ref("");
-const apiKeyCreating = ref(false);
-const revealedApiKey = ref<string | null>(null);
 
 const tpConnected = computed(() => tpCreds.value?.connected ?? false);
 
@@ -110,11 +94,6 @@ async function loadInvites() {
   }
 }
 
-async function saveRoles(body: { is_coach: boolean; is_athlete: boolean }) {
-  await patchRoles(body);
-  await load();
-}
-
 async function loadTpAthletes() {
   if (!tpConnected.value) {
     tpAthletes.value = [];
@@ -142,7 +121,6 @@ async function load() {
       await loadTpAthletes();
       await loadInvites();
     }
-    await loadApiKeys();
   } catch (e) {
     error.value = (e as Error).message;
   } finally {
@@ -212,43 +190,6 @@ watch(tpConnected, (connected) => {
   }
 });
 
-async function loadApiKeys() {
-  apiKeysLoading.value = true;
-  apiKeysError.value = null;
-  try {
-    apiKeys.value = await api.listApiKeys();
-  } catch (e) {
-    apiKeysError.value = (e as Error).message;
-  } finally {
-    apiKeysLoading.value = false;
-  }
-}
-
-async function createKey() {
-  apiKeyCreating.value = true;
-  apiKeysError.value = null;
-  try {
-    const created = await api.createApiKey({ name: apiKeyName.value.trim() || null });
-    revealedApiKey.value = created.api_key;
-    apiKeyName.value = "";
-    await loadApiKeys();
-  } catch (e) {
-    apiKeysError.value = (e as Error).message;
-  } finally {
-    apiKeyCreating.value = false;
-  }
-}
-
-async function revokeKey(id: number) {
-  apiKeysError.value = null;
-  try {
-    await api.revokeApiKey(id);
-    await loadApiKeys();
-  } catch (e) {
-    apiKeysError.value = (e as Error).message;
-  }
-}
-
 onMounted(load);
 </script>
 
@@ -277,34 +218,6 @@ onMounted(load);
             </div>
           </dl>
         </div>
-      </ExpandableCard>
-
-      <ExpandableCard title="API keys" icon="fa-solid fa-key">
-        <p class="empty">
-          Use API keys to let Python scripts and notebooks read your athletes, workouts, and ride
-          data through the SDK. Each key has the same access as your account, so revoke keys you no
-          longer need. The secret is shown only once.
-        </p>
-        <p v-if="apiKeysError" class="error">{{ apiKeysError }}</p>
-        <p v-if="revealedApiKey" class="help-box">
-          Copy this key now:
-          <code>{{ revealedApiKey }}</code>
-        </p>
-        <form class="api-key-form" @submit.prevent="createKey">
-          <input v-model="apiKeyName" type="text" placeholder="Name (optional)" />
-          <button type="submit" class="action-btn" :disabled="apiKeyCreating">
-            {{ apiKeyCreating ? "Creating…" : "Create key" }}
-          </button>
-        </form>
-        <p v-if="apiKeysLoading" class="text-muted">Loading keys…</p>
-        <ul v-else class="api-key-list">
-          <li v-for="key in apiKeys" :key="key.id">
-            <span>{{ key.name || `Key #${key.id}` }}</span>
-            <button type="button" class="action-btn danger" @click="revokeKey(key.id)">
-              Revoke
-            </button>
-          </li>
-        </ul>
       </ExpandableCard>
 
       <ExpandableCard title="Integrations" icon="fa-solid fa-plug">
@@ -351,77 +264,7 @@ onMounted(load);
               Connect your TrainingPeaks coach session to sync athlete profiles, zones, and
               activities from the app.
             </p>
-            <button
-              type="button"
-              class="action-btn help-toggle"
-              :aria-expanded="helpOpen"
-              @click="helpOpen = !helpOpen"
-            >
-              <i class="fa-solid fa-circle-question" aria-hidden="true" />
-              How to get your cookie
-              <i
-                class="fa-solid fa-chevron-down"
-                :class="{ expanded: helpOpen }"
-                aria-hidden="true"
-              />
-            </button>
-            <div v-if="helpOpen" class="help-box">
-              <p class="help-intro">
-                The cookie is <code>HttpOnly</code>, so <code>document.cookie</code> in the JS
-                console won't show it — you must use the browser's DevTools UI.
-              </p>
-              <p class="help-section-title">Easiest path (works in any browser)</p>
-              <ol>
-                <li>
-                  Open
-                  <a href="https://app.trainingpeaks.com/" target="_blank" rel="noopener"
-                    >app.trainingpeaks.com</a
-                  >
-                  and confirm you are logged in (you should see your coach dashboard, not the login
-                  screen). Use a regular browser window, not Incognito/Private.
-                </li>
-                <li>
-                  Open DevTools (<code>Cmd+Opt+I</code> on macOS, <code>F12</code> on Windows/Linux)
-                  and switch to the <strong>Network</strong> tab.
-                </li>
-                <li>Reload the page (<code>Cmd+R</code> / <code>F5</code>).</li>
-                <li>
-                  Click any request whose <strong>Domain</strong> column is
-                  <code>tpapi.trainingpeaks.com</code> (you can type <code>tpapi</code> in the
-                  filter box to narrow the list).
-                </li>
-                <li>
-                  In the right-hand panel, expand <strong>Request Headers</strong> and locate the
-                  <code>Cookie:</code> line. It contains many <code>key=value;</code> pairs.
-                </li>
-                <li>
-                  Find <code>Production_tpAuth=&lt;value&gt;;</code> — copy
-                  <strong>only the value</strong> (everything between <code>=</code> and the next
-                  <code>;</code>) and paste it below.
-                </li>
-              </ol>
-              <p class="help-section-title">Alternative (Application tab)</p>
-              <ol>
-                <li>
-                  DevTools → <strong>Application</strong> tab → left sidebar
-                  <strong>Storage</strong> → <strong>Cookies</strong>.
-                </li>
-                <li>
-                  There are usually several entries (<code>.trainingpeaks.com</code>,
-                  <code>app.trainingpeaks.com</code>, <code>home.trainingpeaks.com</code>). Click
-                  each — the cookie is typically under <code>.trainingpeaks.com</code> (note the
-                  leading dot, which means it's shared across all subdomains). You can type
-                  <code>tpAuth</code> into the filter row above the cookie table to narrow it down.
-                </li>
-                <li>
-                  Copy the <strong>Value</strong> column for the <code>Production_tpAuth</code> row.
-                </li>
-              </ol>
-              <p class="tp-hint">
-                The cookie typically lasts about a week. Re-paste when sync starts failing with an
-                auth error.
-              </p>
-            </div>
+            <TpCookieHelp />
 
             <button
               v-if="!tpConnectOpen"
@@ -527,7 +370,6 @@ onMounted(load);
         </ul>
       </ExpandableCard>
 
-      <RolesCard :user="currentUser" :save-roles="saveRoles" />
       <SentInvitationsCard :invites="invites" :loading="invitesLoading" :error="invitesError" />
     </template>
   </div>
@@ -708,71 +550,6 @@ onMounted(load);
   font-size: var(--text-size-control);
 }
 
-.help-toggle {
-  align-self: flex-start;
-}
-
-.help-toggle .fa-chevron-down {
-  font-size: var(--text-size-overline-sm);
-  transition: transform 0.2s ease;
-}
-
-.help-toggle .fa-chevron-down.expanded {
-  transform: rotate(180deg);
-}
-
-.help-box {
-  padding: var(--numbers-10) var(--numbers-14);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  background: var(--background-tertiary);
-  color: var(--content-secondary);
-  font-size: var(--text-size-supporting);
-}
-
-.help-box ol {
-  padding-left: var(--numbers-20);
-  margin: 0 0 var(--numbers-10);
-}
-
-.help-box li {
-  margin-bottom: var(--numbers-6);
-}
-
-.help-box code {
-  padding: var(--numbers-1) var(--numbers-4);
-  border: var(--stroke-width-md) solid var(--border-muted);
-  border-radius: var(--radius-sm);
-  background: var(--background-primary);
-  font-family: var(--font-family-mono);
-  font-size: var(--text-size-caption);
-}
-
-.help-box a {
-  color: var(--color-brand);
-  text-decoration: underline;
-}
-
-.help-intro {
-  margin: 0 0 var(--numbers-10);
-  font-size: var(--text-size-compact);
-}
-
-.help-section-title {
-  margin: var(--numbers-8) 0 var(--numbers-6);
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-bold);
-  letter-spacing: var(--tracking-overline);
-  text-transform: uppercase;
-}
-
-.tp-hint {
-  margin: 0;
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
-}
-
 .connect-form {
   display: flex;
   flex-direction: column;
@@ -842,32 +619,5 @@ onMounted(load);
 .tp-athlete-actions {
   display: flex;
   flex-shrink: 0;
-}
-
-.api-key-form {
-  display: flex;
-  margin: var(--numbers-12) 0;
-  gap: var(--numbers-8);
-}
-
-.api-key-form input {
-  flex: 1;
-  padding: var(--numbers-8) var(--numbers-9);
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--radius-sm);
-}
-
-.api-key-list {
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.api-key-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--numbers-8) 0;
-  gap: var(--numbers-8);
 }
 </style>
