@@ -38,6 +38,7 @@ class FakeTPClient:
     details: dict[int, dict[str, Any] | None] = {}
     files: dict[str, bytes | Exception] = {}
     last_instance: FakeTPClient | None = None
+    account: str = "coach"
 
     def __init__(self, cookie: str, timeout: float = 30.0) -> None:
         self.cookie = cookie
@@ -52,6 +53,18 @@ class FakeTPClient:
         return None
 
     async def get_user(self) -> dict[str, Any]:
+        if type(self).account == "athlete":
+            return {
+                "userId": TP_ATHLETE["athleteId"],
+                "email": TP_ATHLETE["email"],
+                "athletes": [dict(TP_ATHLETE)],
+            }
+        if type(self).account == "athlete_empty_roster":
+            return {
+                "userId": TP_ATHLETE["athleteId"],
+                "email": TP_ATHLETE["email"],
+                "athletes": [],
+            }
         return {
             "userId": 99,
             "email": "coach@tp.test",
@@ -59,7 +72,8 @@ class FakeTPClient:
         }
 
     async def list_athletes(self) -> list[dict[str, Any]]:
-        return [dict(TP_ATHLETE)]
+        user = await self.get_user()
+        return [dict(athlete) for athlete in user.get("athletes") or []]
 
     async def get_athlete_settings(self, athlete_id: int) -> dict[str, Any]:
         assert athlete_id == TP_ATHLETE["athleteId"]

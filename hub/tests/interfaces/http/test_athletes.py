@@ -436,3 +436,18 @@ def test_delete_threshold_event_recomputes_fallback_and_clear(
     empty = client.get(f"/api/athletes/{athlete_id}", headers=headers).json()
     assert empty["ftp_watts"] is None
     assert empty["ftp_source"] is None
+
+
+def test_patch_athlete_rejects_tp_athlete_id(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    response = client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={"tp_athlete_id": 4242},
+    )
+    assert response.status_code == 422, response.text
+    detail = client.get(f"/api/athletes/{athlete_id}", headers=headers).json()
+    assert detail["tp_athlete_id"] is None

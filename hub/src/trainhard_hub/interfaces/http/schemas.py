@@ -52,9 +52,15 @@ class AthleteOut(BaseModel):
     workout_count: int
 
 
+class TpConnectedByOut(BaseModel):
+    display_name: str | None
+    is_caller: bool
+
+
 class AthleteDetailOut(BaseModel):
     athlete_id: uuid.UUID
     tp_athlete_id: int | None = None
+    tp_connected_by: TpConnectedByOut | None = None
     polar_configured: bool = False
     polar_user_id: int | None = None
     polar_connected_at: datetime | None = None
@@ -108,13 +114,18 @@ class RecoveryDayOut(BaseModel):
     synced_at: datetime | None = None
 
 
+class TrainingPeaksConnectIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tp_athlete_id: int = Field(gt=0)
+
+
 class AthleteEditIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     first_name: str | None = None
     last_name: str | None = None
     email: str | None = None
-    tp_athlete_id: int | None | Literal["unchanged"] = "unchanged"
     settings_patch: dict[str, Any] | None = None
     ftp_watts: float | None = None
     map_watts: float | None = None

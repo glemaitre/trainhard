@@ -337,3 +337,143 @@ def test_invitations_consent_migration_downgrades_and_upgrades(
     assert columns("invitations")["declined_at"] == "YES"
     assert columns("invitations")["athlete_id"] == "YES"
     assert "invitation_token_hash" not in columns("auth_oauth_states")
+
+
+def test_tp_connector_migration_downgrades_and_upgrades(
+    temporary_database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_database(monkeypatch, temporary_database, "test")
+    init_schema()
+
+    def athlete_columns() -> set[str]:
+        with get_engine().connect() as connection:
+            return set(
+                connection.scalars(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'athletes'"
+                    )
+                ).all()
+            )
+
+    assert "tp_connected_by_user_id" in athlete_columns()
+    command.downgrade(_migration_config(), "c328231c5201")
+    assert "tp_connected_by_user_id" not in athlete_columns()
+    command.upgrade(_migration_config(), "head")
+    assert "tp_connected_by_user_id" in athlete_columns()
+
+
+def test_tp_connector_migration_backfills_and_syncs(
+    temporary_database: str,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_tp: type,
+) -> None:
+    from datetime import UTC, datetime
+
+    from trainhard_hub.domain.identity.api_keys import create_api_key
+    from trainhard_hub.infrastructure.crypto import encrypt
+    from trainhard_hub.infrastructure.database.models import User
+    from trainhard_hub.infrastructure.database.session import session_scope
+
+    _use_database(monkeypatch, temporary_database, "test")
+    command.upgrade(_migration_config(), "c328231c5201")
+    settings = Settings.load()
+    coach_recent = uuid.uuid4()
+    coach_old = uuid.uuid4()
+    coach_without_cookie = uuid.uuid4()
+    workspace_id = uuid.uuid4()
+    unqualified_workspace = uuid.uuid4()
+    cookie = "migration-tp-cookie-value"
+    encrypted = encrypt(cookie, settings.require_secret_key())
+
+    with get_engine().begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO users (id, email, first_name, last_name, is_coach, "
+                "tp_cookie_encrypted, tp_cookie_set_at, tp_cookie_last_used_at) "
+                "VALUES (:id, :email, :first_name, :last_name, true, :cookie, :set_at, :last_used)"
+            ),
+            [
+                {
+                    "id": coach_old,
+                    "email": "old-coach@example.com",
+                    "first_name": "Old",
+                    "last_name": "Coach",
+                    "cookie": encrypted,
+                    "set_at": datetime(2026, 1, 1, tzinfo=UTC),
+                    "last_used": datetime(2026, 1, 15, tzinfo=UTC),
+                },
+                {
+                    "id": coach_recent,
+                    "email": "recent-coach@example.com",
+                    "first_name": "Recent",
+                    "last_name": "Coach",
+                    "cookie": encrypted,
+                    "set_at": datetime(2026, 1, 2, tzinfo=UTC),
+                    "last_used": datetime(2026, 2, 1, tzinfo=UTC),
+                },
+                {
+                    "id": coach_without_cookie,
+                    "email": "no-cookie@example.com",
+                    "first_name": "No",
+                    "last_name": "Cookie",
+                    "cookie": None,
+                    "set_at": None,
+                    "last_used": None,
+                },
+            ],
+        )
+        connection.execute(
+            text("INSERT INTO athletes (id, tp_athlete_id, first_name) VALUES (:id, 4242, 'Pat')"),
+            {"id": workspace_id},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO athletes (id, tp_athlete_id, first_name) "
+                "VALUES (:id, 5555, 'Unqualified')"
+            ),
+            {"id": unqualified_workspace},
+        )
+        for coach_id in (coach_old, coach_recent, coach_without_cookie):
+            connection.execute(
+                text(
+                    "INSERT INTO coach_athletes (coach_user_id, athlete_id) "
+                    "VALUES (:coach_id, :athlete_id)"
+                ),
+                {"coach_id": coach_id, "athlete_id": workspace_id},
+            )
+        connection.execute(
+            text(
+                "INSERT INTO coach_athletes (coach_user_id, athlete_id) "
+                "VALUES (:coach_id, :athlete_id)"
+            ),
+            {"coach_id": coach_without_cookie, "athlete_id": unqualified_workspace},
+        )
+
+    command.upgrade(_migration_config(), "head")
+    with get_engine().connect() as connection:
+        backfilled = connection.scalar(
+            text("SELECT tp_connected_by_user_id FROM athletes WHERE id = :id"),
+            {"id": workspace_id},
+        )
+        unqualified = connection.scalar(
+            text("SELECT tp_connected_by_user_id FROM athletes WHERE id = :id"),
+            {"id": unqualified_workspace},
+        )
+    assert backfilled is not None and uuid.UUID(str(backfilled)) == coach_recent
+    assert unqualified is None
+
+    with session_scope() as session:
+        coach = session.get(User, coach_recent)
+        assert coach is not None
+        _row, token = create_api_key(session, coach, name="migration")
+
+    with TestClient(http_app.create_app()) as api_client:
+        synced = api_client.post(
+            f"/api/athletes/{workspace_id}/sync",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    assert synced.status_code == 200, synced.text
+    assert synced.json()["workouts"] == 1
+    assert fake_tp.last_instance is not None
+    assert fake_tp.last_instance.cookie == cookie

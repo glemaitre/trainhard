@@ -83,9 +83,15 @@ export interface EffectiveThresholds {
   weight_kg: EffectiveThreshold | null;
 }
 
+export interface TpConnectedBy {
+  display_name: string | null;
+  is_caller: boolean;
+}
+
 export interface AthleteDetail {
   athlete_id: string;
   tp_athlete_id: number | null;
+  tp_connected_by: TpConnectedBy | null;
   polar_configured: boolean;
   polar_user_id: number | null;
   polar_connected_at: string | null;
@@ -139,7 +145,6 @@ export interface AthleteEditPayload {
   first_name?: string | null;
   last_name?: string | null;
   email?: string | null;
-  tp_athlete_id?: number | null;
   settings_patch?: Record<string, unknown>;
   ftp_watts?: number | null;
   map_watts?: number | null;
@@ -887,6 +892,12 @@ export const api = {
   athlete: (athleteId: string) => get<AthleteDetail>(`/api/athletes/${athleteId}`),
   editAthlete: (athleteId: string, body: AthleteEditPayload) =>
     patchJsonBody<AthleteDetail>(`/api/athletes/${athleteId}`, body),
+  connectAthleteTrainingPeaks: (athleteId: string, tpAthleteId: number) =>
+    postJsonBody<AthleteDetail>(`/api/athletes/${athleteId}/trainingpeaks`, {
+      tp_athlete_id: tpAthleteId,
+    }),
+  disconnectAthleteTrainingPeaks: (athleteId: string) =>
+    deleteRequest(`/api/athletes/${athleteId}/trainingpeaks`),
   effectiveThresholds: (athleteId: string, on: string) =>
     get<EffectiveThresholds>(
       `/api/athletes/${athleteId}/thresholds/effective?on=${encodeURIComponent(on)}`

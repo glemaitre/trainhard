@@ -129,6 +129,7 @@ const planned: PlannedWorkout = {
 const athlete: AthleteDetail = {
   athlete_id: "a1",
   tp_athlete_id: null,
+  tp_connected_by: null,
   first_name: "Ada",
   last_name: "Lovelace",
   email: null,

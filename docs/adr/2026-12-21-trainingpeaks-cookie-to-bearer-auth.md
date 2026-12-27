@@ -1,26 +1,31 @@
 # 0004. TrainingPeaks cookie → bearer authentication
 
-Status: Accepted
+Status: Accepted (amended by #155: any user stores their own cookie; a workspace sync uses its connector's cookie)
 
 ## Context
 
 TrainingPeaks exposes no public coach API and no OAuth flow for third parties.
-Coaches still want their athletes' workouts locally. The unofficial route — used
-by the open-source `trainingpeaks-mcp` server — is the `Production_tpAuth` browser
-cookie: a session cookie the coach already holds, exchangeable at
+Coaches and athletes still want their workouts locally. The unofficial route —
+used by the open-source `trainingpeaks-mcp` server — is the `Production_tpAuth`
+browser cookie: a session cookie the user already holds, exchangeable at
 `GET /users/v3/token` for a short-lived OAuth Bearer token.
 
-That cookie is a full session credential for the coach's account, so where it
+That cookie is a full session credential for the user's account, so where it
 lives is a security decision, not a storage detail.
 
 ## Decision
 
 - The `Production_tpAuth` cookie is the only long-lived TrainingPeaks credential.
-  It is stored Fernet-encrypted in `users.tp_cookie_encrypted`, never logged, and
-  never written to disk in cleartext.
-- Every sync, CLI run, or UI action decrypts it, exchanges it at `/users/v3/token`,
-  and caches the resulting Bearer token in memory for at most one client lifetime
-  (refreshed 60 s before expiry, guarded by a lock). The token is never persisted.
+  Any user, coach or athlete, stores their own in `users.tp_cookie_encrypted`,
+  Fernet-encrypted, never logged, and never written to disk in cleartext.
+- A workspace's TrainingPeaks sync uses the cookie of its connector
+  (`athletes.tp_connected_by_user_id`), whoever starts the sync. A coach never
+  handles an athlete's cookie: connecting a workspace validates the athlete id
+  against the caller's own roster.
+- Every sync, CLI run, or UI action decrypts the cookie, exchanges it at
+  `/users/v3/token`, and caches the resulting Bearer token in memory for at most
+  one client lifetime (refreshed 60 s before expiry, guarded by a lock). The token
+  is never persisted.
 - A `401` clears the cached token and retries the request exactly once. A `401` on
   the exchange itself raises `TPAuthError` telling the user to paste a fresh
   cookie, rather than retrying or re-authenticating silently.
@@ -39,8 +44,8 @@ password).
 
 ## Consequences
 
-- The coach must paste a fresh cookie roughly weekly, and the failure mode is a
-  clear, actionable error.
+- The user must paste a fresh cookie roughly weekly, and the failure mode is a
+  clear, actionable error naming whoever has to reconnect.
 - The integration is reverse-engineered: an upstream change to the exchange
   endpoint or payload shape breaks syncs, and only a real run will reveal it.
 - Losing the encryption key makes stored cookies unrecoverable — by design.

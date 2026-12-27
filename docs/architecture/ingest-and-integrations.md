@@ -31,21 +31,33 @@ break without warning, and are kept behind one client class each.
   which records each success in `backfills`.
 - **`domain/ingest/polar_sync.py`:** `sync_polar_athlete`, `apply_sleep` /
   `apply_recharge` / `apply_activity`, `iso_duration_seconds`, `_activity_windows`.
-- **`interfaces/http/routers/{sync,polar}.py`:** `POST /api/athletes/{id}/sync`,
+- **`interfaces/http/routers/{sync,polar,athletes}.py`:** `POST /api/athletes/{id}/sync`,
   `POST /api/athletes/{id}/sync/stream` (SSE), `GET /api/athletes/{id}/sync/status`,
-  the process-local `SyncRegistry`, the Polar connect redirect, `/oauth2/callback`,
-  and disconnect.
+  the process-local `SyncRegistry`, `POST` / `DELETE /api/athletes/{id}/trainingpeaks`
+  connect and disconnect, the Polar connect redirect, `/oauth2/callback`, and disconnect.
 - **`hub/tests/infrastructure/fakes.py`:** `FakeTPClient`, `FakePolarClient`, and
-  the fixed payloads every integration test runs against.
+  the fixed payloads every integration test runs against. `FakeTPClient` covers the
+  coach roster, the assumed athlete-self roster, and the empty-roster fallback.
 
 ## How it works today
 
-1. **TrainingPeaks auth.** The coach's `Production_tpAuth` cookie is exchanged at
-   `GET /users/v3/token` for a short-lived Bearer token, cached in memory for one
-   client lifetime, refreshed 60 s before expiry under an `asyncio.Lock`
-   ([ADR 0004](../adr/2026-12-21-trainingpeaks-cookie-to-bearer-auth.md)). A `401`
-   clears the cache and retries exactly once; a `401` on the exchange itself raises
-   `TPAuthError` asking for a fresh cookie.
+1. **TrainingPeaks auth and connect.** Any user stores their own
+   `Production_tpAuth` cookie. An HTTP workspace sync decrypts the cookie of its
+   connector (`athletes.tp_connected_by_user_id`), whoever starts the sync,
+   exchanges it at `GET /users/v3/token` for a short-lived Bearer token cached in
+   memory for one client lifetime, refreshes it 60 s before expiry under an
+   `asyncio.Lock` ([ADR 0004](../adr/2026-12-21-trainingpeaks-cookie-to-bearer-auth.md)),
+   and marks that connector's cookie as used. A `401` clears the cache and retries
+   exactly once; a `401` on the exchange itself raises `TPAuthError` asking for a fresh
+   cookie. Connect validates `tp_athlete_id` against the caller's own roster from
+   `GET /users/v3/user` (`fetch_tp_roster`); an athlete account is assumed to list
+   itself, or fall back to the user's `userId` when the list is empty. Unknown ids
+   get 404, an id held by another workspace gets 409 with a claim-link message, and a
+   missing connector or connector cookie gets 503 on a TrainingPeaks-only sync;
+   when Polar is linked too, Polar still syncs and the response reports who must
+   reconnect. Import sets the connector when it creates a workspace or links one
+   with no connector; removing that coach clears it. Disconnect clears
+   `tp_athlete_id` and the connector and deletes no data.
 2. **Throttle and download retries.** Serial requests stay at least
    `MIN_REQUEST_INTERVAL` (150 ms) apart. A download gets at most four attempts;
    `429`, `5xx`, and transport failures are retried with exponential backoff.
@@ -102,10 +114,13 @@ break without warning, and are kept behind one client class each.
 
 ## Invariants & protected boundaries
 
-- **The TrainingPeaks cookie is the only long-lived credential** and is stored
-  Fernet-encrypted in `users.tp_cookie_encrypted`. The Bearer token is never
-  persisted, and neither credential is logged
-  ([ADR 0004](../adr/2026-12-21-trainingpeaks-cookie-to-bearer-auth.md)).
+- **The TrainingPeaks cookie is the only long-lived credential** and each user's is
+  stored Fernet-encrypted in `users.tp_cookie_encrypted`. An HTTP workspace sync
+  uses its connector's cookie, never the caller's; the CLI uses the `--email` or
+  `--cookie` the operator gives it. On an HTTP sync a missing connector or cookie is
+  a 503 when TrainingPeaks is the only source, and a reconnect message while Polar
+  still syncs when Polar is linked. The Bearer token is never persisted, and neither
+  credential is logged ([ADR 0004](../adr/2026-12-21-trainingpeaks-cookie-to-bearer-auth.md)).
 - **Upstream failures are surfaced, never silently swallowed.** `TPAuthError` /
   `TPAPIError` / `PolarAuthError` / `PolarAPIError` reach the caller with an
   actionable message. The only retries are the single `401` retry and the logged,
@@ -115,7 +130,9 @@ break without warning, and are kept behind one client class each.
   only the current workout, never earlier commits. Request transactions commit before
   a long sync or stream starts so authentication writes do not hold row locks.
 - **Only workspaces already linked to TrainingPeaks sync.** A roster entry never
-  creates a workspace implicitly, and an unlinked `workspace_id` raises.
+  creates a workspace implicitly, and an unlinked `workspace_id` raises. Connect
+  only accepts an id present in the caller's own roster; a coach never handles an
+  athlete's cookie.
 - **Demo workout ids start at `9_000_000_000`.** `trainhard db seed` gives each
   demo slot the block `9_000_000_000 + slot * 1_000_000`, so demo
   workout ids and real TrainingPeaks ids never overlap, and `--reset` can name
@@ -141,7 +158,10 @@ break without warning, and are kept behind one client class each.
 - **The browser cookie exchanged for a Bearer token instead of a password or a
   stored token ([ADR 0004](../adr/2026-12-21-trainingpeaks-cookie-to-bearer-auth.md)):**
   TrainingPeaks has no third-party OAuth, and the cookie is the credential the
-  coach already holds.
+  user already holds.
+- **One connector per workspace instead of the caller's cookie:** an athlete can
+  sync without a coach, a coach never handles an athlete's cookie, and removing the
+  connector stops sync until someone reconnects.
 - **In-memory fakes for the whole suite instead of recorded fixtures or live
   calls:** recorded payloads go stale silently, and hitting a private API from CI
   is neither allowed nor reproducible.

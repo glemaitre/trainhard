@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import type { AthleteDetail, AthleteEditPayload } from "../lib/api";
+import type { AthleteDetail, AthleteEditPayload, CoachTpAthlete } from "../lib/api";
 import ExpandableCard from "./ExpandableCard.vue";
 import NumericInput from "./NumericInput.vue";
 
@@ -8,6 +8,9 @@ const props = defineProps<{
   athlete: AthleteDetail;
   editAthlete: (body: AthleteEditPayload) => Promise<void>;
   syncActivitiesFn: () => Promise<void>;
+  listTpAthletesFn?: () => Promise<CoachTpAthlete[]>;
+  connectTpFn?: (tpAthleteId: number) => Promise<void>;
+  disconnectTpFn?: () => Promise<void>;
   connectPolarFn?: () => Promise<void>;
   disconnectPolarFn?: () => Promise<void>;
 }>();
@@ -98,6 +101,9 @@ async function savePersonal() {
 
 const tpConnectOpen = ref(false);
 const tpConnectId = ref<number | null>(null);
+const tpRoster = ref<CoachTpAthlete[]>([]);
+const tpRosterLoading = ref(false);
+const tpRosterError = ref<string | null>(null);
 const tpConnectSaving = ref(false);
 const tpDisconnectSaving = ref(false);
 const polarConnectSaving = ref(false);
@@ -110,21 +116,51 @@ watch(
   () => {
     tpConnectOpen.value = false;
     tpConnectId.value = null;
+    tpRoster.value = [];
+    tpRosterError.value = null;
     integrationError.value = null;
   },
   { immediate: true }
 );
 
+function tpRosterName(entry: CoachTpAthlete): string {
+  const parts = [entry.first_name, entry.last_name].filter(Boolean);
+  return parts.length ? parts.join(" ") : `Athlete #${entry.tp_athlete_id}`;
+}
+
+async function openTpConnect() {
+  tpConnectOpen.value = true;
+  tpConnectId.value = null;
+  tpRosterError.value = null;
+  tpRoster.value = [];
+  if (!props.listTpAthletesFn) return;
+  tpRosterLoading.value = true;
+  try {
+    tpRoster.value = await props.listTpAthletesFn();
+  } catch (e) {
+    tpRosterError.value = (e as Error).message;
+  } finally {
+    tpRosterLoading.value = false;
+  }
+}
+
+function cancelTpConnect() {
+  tpConnectOpen.value = false;
+  tpConnectId.value = null;
+  tpRosterError.value = null;
+}
+
 async function connectTp() {
   const id = tpConnectId.value;
-  if (id === null || id <= 0) {
-    integrationError.value = "Enter a valid TrainingPeaks athlete id.";
+  if (id === null) {
+    integrationError.value = "Choose a TrainingPeaks athlete.";
     return;
   }
+  if (!props.connectTpFn) return;
   tpConnectSaving.value = true;
   integrationError.value = null;
   try {
-    await props.editAthlete({ tp_athlete_id: id });
+    await props.connectTpFn(id);
     tpConnectOpen.value = false;
     tpConnectId.value = null;
     emit("updated");
@@ -136,10 +172,11 @@ async function connectTp() {
 }
 
 async function disconnectTp() {
+  if (!props.disconnectTpFn) return;
   tpDisconnectSaving.value = true;
   integrationError.value = null;
   try {
-    await props.editAthlete({ tp_athlete_id: null });
+    await props.disconnectTpFn();
     emit("updated");
   } catch (e) {
     integrationError.value = (e as Error).message;
@@ -346,30 +383,45 @@ async function syncActivities() {
             v-if="!tpConnectOpen"
             type="button"
             class="action-btn primary"
-            @click="tpConnectOpen = true"
+            @click="openTpConnect"
           >
             Connect to TrainingPeaks
           </button>
           <form v-else class="connect-form" @submit.prevent="connectTp">
-            <label>
-              TrainingPeaks athlete id
-              <NumericInput
-                v-model="tpConnectId"
-                integer
-                :min="1"
-                required
-                placeholder="e.g. 1234567"
-              />
-            </label>
+            <p v-if="tpRosterLoading" class="empty">Loading your TrainingPeaks roster…</p>
+            <p v-else-if="tpRosterError" class="action-error">{{ tpRosterError }}</p>
+            <template v-else>
+              <p v-if="!tpRoster.length" class="empty">No athletes in your TrainingPeaks roster.</p>
+              <div v-else class="tp-roster" role="radiogroup" aria-label="TrainingPeaks athlete">
+                <label
+                  v-for="entry in tpRoster"
+                  :key="entry.tp_athlete_id"
+                  class="tp-roster-option"
+                >
+                  <input
+                    v-model="tpConnectId"
+                    type="radio"
+                    name="tp-athlete"
+                    :value="entry.tp_athlete_id"
+                  />
+                  <span class="tp-roster-name">{{ tpRosterName(entry) }}</span>
+                  <span v-if="entry.email" class="tp-roster-email">{{ entry.email }}</span>
+                </label>
+              </div>
+            </template>
             <div class="card-actions">
-              <button type="submit" class="action-btn primary" :disabled="tpConnectSaving">
+              <button
+                type="submit"
+                class="action-btn primary"
+                :disabled="tpConnectSaving || tpConnectId === null"
+              >
                 {{ tpConnectSaving ? "Connecting…" : "Connect" }}
               </button>
               <button
                 type="button"
                 class="action-btn"
                 :disabled="tpConnectSaving"
-                @click="tpConnectOpen = false"
+                @click="cancelTpConnect"
               >
                 Cancel
               </button>
@@ -622,8 +674,41 @@ async function syncActivities() {
 
 .connect-form {
   display: flex;
-  max-width: 280px;
+  max-width: 320px;
   flex-direction: column;
   gap: var(--numbers-10);
+}
+
+.tp-roster {
+  display: flex;
+  flex-direction: column;
+  gap: var(--numbers-8);
+}
+
+.tp-roster-option {
+  display: grid;
+  align-items: center;
+  padding: var(--numbers-8) var(--numbers-10);
+  border: var(--stroke-width-md) solid var(--border-secondary);
+  border-radius: var(--radius-sm);
+  background: var(--background-primary);
+  color: var(--content-primary);
+  cursor: pointer;
+  gap: var(--numbers-4);
+  grid-template-columns: auto 1fr;
+}
+
+.tp-roster-option input {
+  margin: 0;
+  grid-row: span 2;
+}
+
+.tp-roster-name {
+  font-weight: var(--font-weight-semibold);
+}
+
+.tp-roster-email {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
 }
 </style>

@@ -32,6 +32,10 @@ fixes that: pick the word these tables give you, and never use a bare
 - **coach**: a user who may read and write the workspaces they are linked to.
 - **coach link**: the `coach_athletes` row that grants one coach access to one
   workspace. Access is "owner or linked coach", nothing else.
+- **connector**: the user whose stored TrainingPeaks cookie a workspace syncs with
+  (`athletes.tp_connected_by_user_id`). An athlete may be their own connector; a
+  linked coach becomes it by connecting the workspace through their own roster.
+  Removing that coach clears the connector until someone reconnects.
 - **invitation**: a single-use token that grants a coach link or a workspace on
   acceptance (`invitations`). Two kinds: `coach_invites_athlete` and
   `athlete_invites_coach`. It stores only the token hash, expires (seven days by

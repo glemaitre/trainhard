@@ -21,7 +21,9 @@ from trainhard_hub.domain.athletes.service import (
 )
 from trainhard_hub.domain.identity.service import (
     accessible_athlete_ids,
+    mark_tp_cookie_used,
     require_athlete_access,
+    user_display_name,
 )
 from trainhard_hub.domain.invitations.service import remove_coach_link
 from trainhard_hub.domain.planning.resolve import resolved_template_id
@@ -36,6 +38,7 @@ from trainhard_hub.infrastructure.database.models import (
     WorkoutSessionTemplate,
 )
 from trainhard_hub.interfaces.http.deps import get_current_active_user, get_session, get_settings
+from trainhard_hub.interfaces.http.routers.users import _fetch_tp_athletes, _load_tp_cookie
 from trainhard_hub.interfaces.http.schemas import (
     AthleteDetailOut,
     AthleteEditIn,
@@ -45,6 +48,8 @@ from trainhard_hub.interfaces.http.schemas import (
     RecoveryDayOut,
     ThresholdEventOut,
     ThresholdHistoryPageOut,
+    TpConnectedByOut,
+    TrainingPeaksConnectIn,
     WorkoutSummaryOut,
 )
 
@@ -94,11 +99,20 @@ def athlete_detail(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AthleteDetailOut:
     row = require_athlete_access(session, athlete_id, current_user)
-    return _athlete_detail_out(session, row, polar_configured=settings.polar_configured)
+    return _athlete_detail_out(
+        session,
+        row,
+        polar_configured=settings.polar_configured,
+        caller_user_id=current_user.id,
+    )
 
 
 def _athlete_detail_out(
-    session: Session, row: Athlete, *, polar_configured: bool
+    session: Session,
+    row: Athlete,
+    *,
+    polar_configured: bool,
+    caller_user_id: uuid.UUID,
 ) -> AthleteDetailOut:
     workout_count = (
         session.scalar(select(func.count(Workout.workout_id)).where(Workout.athlete_id == row.id))
@@ -107,9 +121,22 @@ def _athlete_detail_out(
     last_workout_synced_at = session.scalar(
         select(func.max(Workout.synced_at)).where(Workout.athlete_id == row.id)
     )
+    connector = (
+        session.get(User, row.tp_connected_by_user_id)
+        if row.tp_connected_by_user_id is not None
+        else None
+    )
     return AthleteDetailOut(
         athlete_id=row.id,
         tp_athlete_id=row.tp_athlete_id,
+        tp_connected_by=(
+            TpConnectedByOut(
+                display_name=user_display_name(connector) or connector.email,
+                is_caller=connector.id == caller_user_id,
+            )
+            if connector is not None
+            else None
+        ),
         polar_configured=polar_configured,
         polar_user_id=row.polar_user_id,
         polar_connected_at=row.polar_connected_at,
@@ -150,24 +177,6 @@ def edit_athlete(
         row.last_name = body.last_name
     if "email" in fields:
         row.email = body.email
-
-    if "tp_athlete_id" in fields and body.tp_athlete_id != "unchanged":
-        new_tp_id = body.tp_athlete_id
-        if new_tp_id is not None:
-            taken = session.scalar(
-                select(Athlete.id).where(
-                    Athlete.tp_athlete_id == new_tp_id,
-                    Athlete.id != athlete_id,
-                )
-            )
-            if taken is not None:
-                raise HTTPException(
-                    status_code=409,
-                    detail=(
-                        "That TrainingPeaks athlete id is already linked to another workspace."
-                    ),
-                )
-        row.tp_athlete_id = new_tp_id
 
     if body.settings_patch is not None:
         row.settings = {**(row.settings or {}), **body.settings_patch}
@@ -221,16 +230,90 @@ def edit_athlete(
         )
 
     session.add(row)
-    try:
-        session.flush()
-    except IntegrityError as exc:
-        raise HTTPException(
-            status_code=409,
-            detail=("That TrainingPeaks athlete id is already linked to another workspace."),
-        ) from exc
-
+    session.flush()
     session.refresh(row)
-    return _athlete_detail_out(session, row, polar_configured=settings.polar_configured)
+    return _athlete_detail_out(
+        session,
+        row,
+        polar_configured=settings.polar_configured,
+        caller_user_id=current_user.id,
+    )
+
+
+@router.post("/api/athletes/{athlete_id}/trainingpeaks", response_model=AthleteDetailOut)
+async def connect_trainingpeaks(
+    athlete_id: uuid.UUID,
+    body: TrainingPeaksConnectIn,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AthleteDetailOut:
+    row = require_athlete_access(session, athlete_id, current_user)
+    db_user = session.get(User, current_user.id)
+    if db_user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if not db_user.tp_cookie_encrypted:
+        raise HTTPException(
+            status_code=400,
+            detail="Store a TrainingPeaks cookie before connecting an athlete.",
+        )
+    cookie = _load_tp_cookie(session, db_user)
+    roster = await _fetch_tp_athletes(cookie)
+    entry = next(
+        (a for a in roster if int(a.get("athleteId", -1)) == body.tp_athlete_id),
+        None,
+    )
+    if entry is None:
+        raise HTTPException(
+            status_code=404,
+            detail="That athlete is not in your TrainingPeaks roster.",
+        )
+    taken_detail = (
+        "That TrainingPeaks athlete is already linked to another workspace. "
+        "Ask the coach who keeps that history for a claim link."
+    )
+    taken = session.scalar(
+        select(Athlete.id).where(
+            Athlete.tp_athlete_id == body.tp_athlete_id,
+            Athlete.id != athlete_id,
+        )
+    )
+    if taken is not None:
+        raise HTTPException(status_code=409, detail=taken_detail)
+    row.tp_athlete_id = body.tp_athlete_id
+    row.tp_connected_by_user_id = current_user.id
+    session.add(row)
+    try:
+        with session.begin_nested():
+            session.flush()
+    except IntegrityError as exc:
+        session.rollback()
+        raise HTTPException(status_code=409, detail=taken_detail) from exc
+    mark_tp_cookie_used(session, db_user)
+    session.refresh(row)
+    return _athlete_detail_out(
+        session,
+        row,
+        polar_configured=settings.polar_configured,
+        caller_user_id=current_user.id,
+    )
+
+
+@router.delete(
+    "/api/athletes/{athlete_id}/trainingpeaks",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def disconnect_trainingpeaks(
+    athlete_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> Response:
+    row = require_athlete_access(session, athlete_id, current_user)
+    row.tp_athlete_id = None
+    row.tp_connected_by_user_id = None
+    session.add(row)
+    session.flush()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(
