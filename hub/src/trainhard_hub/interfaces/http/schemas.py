@@ -57,6 +57,22 @@ class TpConnectedByOut(BaseModel):
     is_caller: bool
 
 
+class CoachLinkOut(BaseModel):
+    coach_user_id: uuid.UUID
+    name: str | None
+    email: str | None
+    accepted_at: datetime
+    can_manage_integrations: bool
+    integrations_requested_at: datetime | None
+    is_tp_connector: bool
+
+
+class CoachIntegrationPermissionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    allowed: bool
+
+
 class AthleteDetailOut(BaseModel):
     athlete_id: uuid.UUID
     tp_athlete_id: int | None = None
@@ -81,6 +97,8 @@ class AthleteDetailOut(BaseModel):
     weight_kg: float | None = None
     weight_source: str | None = None
     thresholds_updated_at: datetime | None = None
+    can_manage_integrations: bool
+    integrations_requested_at: datetime | None
 
 
 class PolarConnectOut(BaseModel):

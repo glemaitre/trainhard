@@ -35,6 +35,7 @@ const pendingPeek: {
   expires_at: string;
   accepted_at: string | null;
   declined_at: string | null;
+  can_manage_integrations: boolean;
 } = {
   kind: "coach_invites_athlete",
   inviter_name: "Coach Name",
@@ -44,6 +45,7 @@ const pendingPeek: {
   expires_at: "2099-01-01T00:00:00Z",
   accepted_at: null,
   declined_at: null,
+  can_manage_integrations: false,
 };
 
 async function mountView(peek = pendingPeek) {

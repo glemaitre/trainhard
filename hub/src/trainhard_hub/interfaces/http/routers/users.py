@@ -17,7 +17,9 @@ from trainhard_hub.domain.identity.service import (
     create_workspace,
     fetch_tp_roster,
     find_athlete_for_user,
+    integration_permission_state,
     mark_tp_cookie_used,
+    require_integration_access,
     resolve_tp_cookie,
     user_display_name,
     user_summary,
@@ -96,9 +98,7 @@ def _load_tp_cookie(session: Session, user: User) -> str:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
-def _athlete_detail_out(
-    session: Session, row: Athlete, *, caller_user_id: uuid.UUID
-) -> AthleteDetailOut:
+def _athlete_detail_out(session: Session, row: Athlete, *, caller: User) -> AthleteDetailOut:
     workout_count = (
         session.scalar(select(func.count(Workout.workout_id)).where(Workout.athlete_id == row.id))
         or 0
@@ -111,13 +111,16 @@ def _athlete_detail_out(
         if row.tp_connected_by_user_id is not None
         else None
     )
+    can_manage_integrations, integrations_requested_at = integration_permission_state(
+        session, row, caller
+    )
     return AthleteDetailOut(
         athlete_id=row.id,
         tp_athlete_id=row.tp_athlete_id,
         tp_connected_by=(
             TpConnectedByOut(
                 display_name=user_display_name(connector) or connector.email,
-                is_caller=connector.id == caller_user_id,
+                is_caller=connector.id == caller.id,
             )
             if connector is not None
             else None
@@ -142,6 +145,8 @@ def _athlete_detail_out(
         weight_kg=row.weight_kg,
         weight_source=row.weight_source,
         thresholds_updated_at=row.thresholds_updated_at,
+        can_manage_integrations=can_manage_integrations,
+        integrations_requested_at=integrations_requested_at,
     )
 
 
@@ -359,10 +364,12 @@ async def import_tp_athlete(
             CoachAthlete(
                 coach_user_id=current_user.id,
                 athlete_id=workspace_uuid,
+                can_manage_integrations=True,
             )
         )
         session.flush()
     if athlete.tp_connected_by_user_id is None:
+        require_integration_access(session, workspace_uuid, current_user)
         athlete.tp_connected_by_user_id = current_user.id
         session.flush()
-    return _athlete_detail_out(session, athlete, caller_user_id=current_user.id)
+    return _athlete_detail_out(session, athlete, caller=current_user)

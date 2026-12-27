@@ -88,6 +88,16 @@ export interface TpConnectedBy {
   is_caller: boolean;
 }
 
+export interface CoachLink {
+  coach_user_id: string;
+  name: string | null;
+  email: string | null;
+  accepted_at: string;
+  can_manage_integrations: boolean;
+  integrations_requested_at: string | null;
+  is_tp_connector: boolean;
+}
+
 export interface AthleteDetail {
   athlete_id: string;
   tp_athlete_id: number | null;
@@ -112,6 +122,8 @@ export interface AthleteDetail {
   weight_kg: number | null;
   weight_source: WeightSource | null;
   thresholds_updated_at: string | null;
+  can_manage_integrations: boolean;
+  integrations_requested_at: string | null;
 }
 
 export interface RecoveryDay {
@@ -928,6 +940,15 @@ export const api = {
   polarConnect: (athleteId: string) =>
     get<{ authorization_url: string }>(`/api/athletes/${athleteId}/polar/connect`),
   polarDisconnect: (athleteId: string) => deleteRequest(`/api/athletes/${athleteId}/polar`),
+  requestIntegrationAccess: (athleteId: string) =>
+    postJsonBody<AthleteDetail>(`/api/athletes/${athleteId}/integrations-request`, {}),
+  listCoaches: (athleteId: string) => get<CoachLink[]>(`/api/athletes/${athleteId}/coaches`),
+  setCoachIntegrationPermission: (athleteId: string, coachUserId: string, allowed: boolean) =>
+    putJsonBody<CoachLink>(`/api/athletes/${athleteId}/coaches/${coachUserId}/integrations`, {
+      allowed,
+    }),
+  clearIntegrationRequest: (athleteId: string, coachUserId: string) =>
+    deleteRequest(`/api/athletes/${athleteId}/coaches/${coachUserId}/integrations-request`),
   recoveryDays: (athleteId: string, start?: string, end?: string) => {
     const params = new URLSearchParams();
     if (start) params.set("start", start);
@@ -1192,8 +1213,9 @@ export const api = {
       expires_at: string;
       accepted_at: string | null;
       declined_at: string | null;
+      can_manage_integrations: boolean;
     }>(`/api/invitations/peek/${encodeURIComponent(token)}`),
-  acceptInvitation: (body: { raw_token: string }) =>
+  acceptInvitation: (body: { raw_token: string; can_manage_integrations?: boolean }) =>
     postJsonBody<{
       user: import("./auth").UserSummary;
     }>("/api/invitations/accept", body),
@@ -1209,13 +1231,27 @@ export const api = {
         expires_at: string;
         accepted_at: string | null;
         declined_at: string | null;
+        can_manage_integrations: boolean;
       }>
     >("/api/invitations"),
+  listReceivedInvitations: () =>
+    get<
+      Array<{
+        id: string;
+        kind: string;
+        inviter_name: string | null;
+        inviter_email: string | null;
+        athlete_display: string | null;
+        expires_at: string;
+        can_manage_integrations: boolean;
+      }>
+    >("/api/invitations/received"),
   createInvitation: (body: {
     kind: "coach_invites_athlete" | "athlete_invites_coach";
     athlete_id?: string;
     invitee_email?: string;
     expires_in_days?: number;
+    can_manage_integrations?: boolean;
   }) =>
     postJsonBody<{
       invitation_id: string;

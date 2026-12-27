@@ -35,6 +35,8 @@ break without warning, and are kept behind one client class each.
   `POST /api/athletes/{id}/sync/stream` (SSE), `GET /api/athletes/{id}/sync/status`,
   the process-local `SyncRegistry`, `POST` / `DELETE /api/athletes/{id}/trainingpeaks`
   connect and disconnect, the Polar connect redirect, `/oauth2/callback`, and disconnect.
+  Every route that connects, syncs, or disconnects checks
+  `domain.identity.service.require_integration_access`.
 - **`hub/tests/infrastructure/fakes.py`:** `FakeTPClient`, `FakePolarClient`, and
   the fixed payloads every integration test runs against. `FakeTPClient` covers the
   coach roster, the assumed athlete-self roster, and the empty-roster fallback.
@@ -42,7 +44,13 @@ break without warning, and are kept behind one client class each.
 ## How it works today
 
 1. **TrainingPeaks auth and connect.** Any user stores their own
-   `Production_tpAuth` cookie. An HTTP workspace sync decrypts the cookie of its
+   `Production_tpAuth` cookie. Only the workspace owner, a linked coach whose
+   `coach_athletes.can_manage_integrations` is true, or any linked coach of a
+   workspace with no owner may connect, sync, or disconnect; a linked coach without
+   the permission gets 403 while every linked coach may read the connection status.
+   `require_integration_access` reads the link fresh on every request, so withdrawing
+   the permission blocks the next request without disconnecting anything. An HTTP
+   workspace sync decrypts the cookie of its
    connector (`athletes.tp_connected_by_user_id`), whoever starts the sync,
    exchanges it at `GET /users/v3/token` for a short-lived Bearer token cached in
    memory for one client lifetime, refreshes it 60 s before expiry under an
@@ -105,7 +113,10 @@ break without warning, and are kept behind one client class each.
    and commits each name to `backfills` only after success. A failure exits nonzero
    and stops the command; the failed and later entries remain pending, while earlier
    ones are not repeated.
-7. **Polar** is Authorization Code with scope `accesslink.read_all`. The callback
+7. **Polar** is Authorization Code with scope `accesslink.read_all`. Connect and
+   disconnect require integration access; the callback checks the user stored with
+   the OAuth state again through `require_integration_access`, so a withdrawal
+   between connect and callback is refused with 403. The callback then
    exchanges the code, registers the user (`409` means already registered, not an
    error), refuses a Polar account already linked elsewhere, and stores the
    encrypted token with its expiry. A sync then merges sleep, Nightly Recharge, and
@@ -114,6 +125,13 @@ break without warning, and are kept behind one client class each.
 
 ## Invariants & protected boundaries
 
+- **Integration access is checked on every write.** The owner, a linked coach with
+  `can_manage_integrations`, or any linked coach of a workspace without an owner may
+  connect, sync, or disconnect TrainingPeaks and Polar. A linked coach without the
+  permission gets 403; reading the status stays open to every linked coach. The
+  permission starts off for new links; existing links were backfilled to true by the
+  migration so their syncs continue, and TrainingPeaks import and demo seeding create
+  links with it on.
 - **The TrainingPeaks cookie is the only long-lived credential** and each user's is
   stored Fernet-encrypted in `users.tp_cookie_encrypted`. An HTTP workspace sync
   uses its connector's cookie, never the caller's; the CLI uses the `--email` or

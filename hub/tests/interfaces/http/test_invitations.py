@@ -4,6 +4,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 from trainhard_hub.domain.identity.service import create_workspace
@@ -967,3 +968,129 @@ def test_unowned_workspace_last_coach_cannot_leave_after_another_leaves(
     assert second.status_code == 409, second.text
     with session_scope() as session:
         assert session.get(CoachAthlete, (uuid.UUID(coach_two["id"]), workspace_id)) is not None
+
+
+def test_athlete_coach_invitation_carries_integration_permission(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    _verify_email(coach["id"])
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+
+    created = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        invitee_email=coach["email"],
+        expires_in_days=7,
+        can_manage_integrations=True,
+    )
+    peek = client.get(f"/api/invitations/peek/{created['raw_token']}")
+    assert peek.status_code == 200, peek.text
+    assert peek.json()["can_manage_integrations"] is True
+
+    sent = client.get("/api/invitations", headers=_headers(athlete))
+    assert sent.status_code == 200, sent.text
+    row = next(item for item in sent.json() if item["id"] == created["invitation_id"])
+    assert row["can_manage_integrations"] is True
+
+    received = client.get("/api/invitations/received", headers=_headers(coach))
+    assert received.status_code == 200, received.text
+    item = next(entry for entry in received.json() if entry["id"] == created["invitation_id"])
+    assert item["can_manage_integrations"] is True
+
+    accepted = client.post(
+        f"/api/invitations/{created['invitation_id']}/accept",
+        headers=_headers(coach),
+    )
+    assert accepted.status_code == 200, accepted.text
+    with session_scope() as session:
+        link = session.get(CoachAthlete, (uuid.UUID(coach["id"]), workspace_id))
+        assert link is not None
+        assert link.can_manage_integrations is True
+
+
+@pytest.mark.parametrize("via", ["token", "id"])
+def test_coach_accepting_cannot_grant_integration_permission(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    via: str,
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    _verify_email(coach["id"])
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+    created = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        invitee_email=coach["email"],
+        expires_in_days=7,
+    )
+
+    if via == "token":
+        accepted = client.post(
+            "/api/invitations/accept",
+            headers=_headers(coach),
+            json={"raw_token": created["raw_token"], "can_manage_integrations": True},
+        )
+    else:
+        accepted = client.post(
+            f"/api/invitations/{created['invitation_id']}/accept",
+            headers=_headers(coach),
+            json={"can_manage_integrations": True},
+        )
+    assert accepted.status_code == 200, accepted.text
+    with session_scope() as session:
+        link = session.get(CoachAthlete, (uuid.UUID(coach["id"]), workspace_id))
+        assert link is not None
+        assert link.can_manage_integrations is False
+
+
+@pytest.mark.parametrize("via", ["token", "id"])
+@pytest.mark.parametrize("granted", [True, False])
+def test_athlete_accepting_coaching_request_chooses_integration_permission(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    via: str,
+    granted: bool,
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    _verify_email(athlete["id"])
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+    created = _invite(
+        client,
+        coach,
+        kind="coach_invites_athlete",
+        invitee_email=athlete["email"],
+        expires_in_days=7,
+    )
+
+    if via == "token":
+        payload = {"raw_token": created["raw_token"]}
+        if granted:
+            payload["can_manage_integrations"] = True
+        accepted = client.post(
+            "/api/invitations/accept",
+            headers=_headers(athlete),
+            json=payload,
+        )
+    elif granted:
+        accepted = client.post(
+            f"/api/invitations/{created['invitation_id']}/accept",
+            headers=_headers(athlete),
+            json={"can_manage_integrations": True},
+        )
+    else:
+        accepted = client.post(
+            f"/api/invitations/{created['invitation_id']}/accept",
+            headers=_headers(athlete),
+        )
+    assert accepted.status_code == 200, accepted.text
+    with session_scope() as session:
+        link = session.get(CoachAthlete, (uuid.UUID(coach["id"]), workspace_id))
+        assert link is not None
+        assert link.can_manage_integrations is granted

@@ -179,6 +179,9 @@ def test_import_links_coach_to_workspace_without_owner_or_coach(
             )
         )
         assert count == 1
+        link = session.get(CoachAthlete, (uuid.UUID(registered_user["id"]), workspace_id))
+        assert link is not None
+        assert link.can_manage_integrations is True
 
 
 def test_import_links_coach_and_repeat_import_creates_no_duplicate(
@@ -715,7 +718,13 @@ def test_sync_uses_connectors_cookie_whoever_starts_it(
     athlete = make_user(role="athlete")
     workspace_id = uuid.UUID(athlete["owned_athlete_id"])
     with session_scope() as session:
-        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
+        session.add(
+            CoachAthlete(
+                coach_user_id=uuid.UUID(coach["id"]),
+                athlete_id=workspace_id,
+                can_manage_integrations=True,
+            )
+        )
         coach_row = session.get(User, uuid.UUID(coach["id"]))
         assert coach_row is not None
         coach_row.first_name = "Sam"
@@ -914,7 +923,13 @@ def test_sync_with_connector_missing_cookie_returns_503_naming_connector(
     coach = make_user(role="coach")
     workspace_id = uuid.UUID(owner["owned_athlete_id"])
     with session_scope() as session:
-        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
+        session.add(
+            CoachAthlete(
+                coach_user_id=uuid.UUID(coach["id"]),
+                athlete_id=workspace_id,
+                can_manage_integrations=True,
+            )
+        )
         coach_row = session.get(User, uuid.UUID(coach["id"]))
         assert coach_row is not None
         coach_row.first_name = "Sam"
@@ -942,7 +957,13 @@ def test_removing_connecting_coach_clears_connector_and_stops_sync(
     coach = make_user(role="coach")
     workspace_id = uuid.UUID(owner["owned_athlete_id"])
     with session_scope() as session:
-        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
+        session.add(
+            CoachAthlete(
+                coach_user_id=uuid.UUID(coach["id"]),
+                athlete_id=workspace_id,
+                can_manage_integrations=True,
+            )
+        )
     _save_cookie(client, coach, "coach-cookie-value-123")
     connected = client.post(
         f"/api/athletes/{workspace_id}/trainingpeaks",

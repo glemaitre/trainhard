@@ -35,6 +35,7 @@ class InvitationCreateIn(BaseModel):
     athlete_id: uuid.UUID | None = None
     invitee_email: EmailStr | None = None
     expires_in_days: int = Field(default=7, ge=1, le=30)
+    can_manage_integrations: bool = False
 
 
 class InvitationCreatedOut(BaseModel):
@@ -52,6 +53,7 @@ class InvitationOut(BaseModel):
     expires_at: datetime
     accepted_at: datetime | None
     declined_at: datetime | None
+    can_manage_integrations: bool = False
     accept_url: str | None = None
 
 
@@ -64,6 +66,7 @@ class InvitationPeekOut(BaseModel):
     expires_at: datetime
     accepted_at: datetime | None
     declined_at: datetime | None
+    can_manage_integrations: bool = False
 
 
 class ReceivedInvitationOut(BaseModel):
@@ -73,10 +76,16 @@ class ReceivedInvitationOut(BaseModel):
     inviter_email: str | None
     athlete_display: str | None
     expires_at: datetime
+    can_manage_integrations: bool = False
 
 
 class AcceptIn(BaseModel):
     raw_token: str
+    can_manage_integrations: bool = False
+
+
+class AcceptByIdIn(BaseModel):
+    can_manage_integrations: bool = False
 
 
 class DeclineIn(BaseModel):
@@ -123,6 +132,7 @@ def send_invitation(
         athlete_id=body.athlete_id,
         invitee_email=body.invitee_email,
         expires_in_days=body.expires_in_days,
+        can_manage_integrations=body.can_manage_integrations,
     )
     return InvitationCreatedOut(
         invitation_id=invitation.id,
@@ -151,6 +161,7 @@ def list_invitations(
             expires_at=row.expires_at,
             accepted_at=row.accepted_at,
             declined_at=row.declined_at,
+            can_manage_integrations=row.can_manage_integrations,
         )
         for row in rows
     ]
@@ -202,12 +213,18 @@ def accept_invitation_by_id(
     invitation_id: uuid.UUID,
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
+    body: AcceptByIdIn | None = None,
 ) -> AcceptOut:
     user = session.get(User, current_user.id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     invitation = _require_in_app_invitee(session, invitation_id, user)
-    summary = accept_invitation(session, invitation=invitation, user=user)
+    summary = accept_invitation(
+        session,
+        invitation=invitation,
+        user=user,
+        can_manage_integrations=body.can_manage_integrations if body is not None else False,
+    )
     return AcceptOut(user=summary)
 
 
@@ -270,5 +287,10 @@ def accept_invite(
     user = session.get(User, current_user.id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
-    summary = accept_invitation(session, invitation=invitation, user=user)
+    summary = accept_invitation(
+        session,
+        invitation=invitation,
+        user=user,
+        can_manage_integrations=body.can_manage_integrations,
+    )
     return AcceptOut(user=summary)

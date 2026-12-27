@@ -478,7 +478,13 @@ def _workspace_id(
         session.add(athlete)
         session.flush()
     if session.get(CoachAthlete, (DEV_USER_ID, athlete_id)) is None:
-        session.add(CoachAthlete(coach_user_id=DEV_USER_ID, athlete_id=athlete_id))
+        session.add(
+            CoachAthlete(
+                coach_user_id=DEV_USER_ID,
+                athlete_id=athlete_id,
+                can_manage_integrations=True,
+            )
+        )
         session.flush()
     return athlete_id
 
