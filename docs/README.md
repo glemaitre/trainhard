@@ -247,10 +247,10 @@ weekly and, when updates exist, opens one grouped pull request, which the user m
   belongs under `interfaces/`.
 - **Realm import is skip-if-exists.** `docker/keycloak/trainhard-realm.json` only
   reaches an empty Keycloak database, so a realm change (for example
-  `pkce.code.challenge.method: S256`) needs the Keycloak volume dropped — `pixi run
-  down` then `docker volume rm trainhard-dev_keycloak-postgres-data` — before
-  `pixi run up`. Without that the running realm keeps the old settings and silently
-  does not enforce the change.
+  `pkce.code.challenge.method: S256` or `verifyEmail`) needs the Keycloak volume
+  dropped — `pixi run down` then `docker volume rm
+  trainhard-dev_keycloak-postgres-data` — before `pixi run up`. Without that the
+  running realm keeps the old settings and silently does not enforce the change.
 - **The Keycloak healthcheck probes its management port with bash `/dev/tcp`.** The
   image ships no `curl`/`wget`, so `KC_HEALTH_ENABLED=true` and port 9000 are what
   `docker/docker-compose.keycloak.yml` waits on, and the ~50 s JVM start plus realm

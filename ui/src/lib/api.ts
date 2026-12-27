@@ -742,6 +742,24 @@ async function postJsonBody<T>(path: string, body: unknown): Promise<T> {
   return (await resp.json()) as T;
 }
 
+async function postNoContent(path: string, body: unknown): Promise<void> {
+  const resp = await fetchAuthed(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!resp.ok) {
+    let msg = `POST ${path} -> HTTP ${resp.status}`;
+    try {
+      const j = (await resp.json()) as { detail?: unknown };
+      if (typeof j.detail === "string") msg = j.detail;
+    } catch {
+      /* ignore parse errors */
+    }
+    throw new Error(msg);
+  }
+}
+
 async function deleteRequest(path: string): Promise<void> {
   const resp = await fetchAuthed(path, { method: "DELETE" });
   if (!resp.ok) {
@@ -1168,6 +1186,8 @@ export const api = {
     postJsonBody<{
       user: import("./auth").UserSummary;
     }>("/api/invitations/accept", body),
+  declineInvitation: (body: { raw_token: string }) =>
+    postNoContent("/api/invitations/decline", body),
   listInvitations: () =>
     get<
       Array<{

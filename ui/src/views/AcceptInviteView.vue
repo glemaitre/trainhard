@@ -29,6 +29,15 @@ const kindLabel = computed(() => {
     : "Athlete invited you to coach their workspace";
 });
 
+const state = computed<"accepted" | "declined" | "expired" | "pending">(() => {
+  const invite = peek.value;
+  if (!invite) return "pending";
+  if (invite.accepted_at) return "accepted";
+  if (invite.declined_at) return "declined";
+  if (new Date(invite.expires_at).getTime() < Date.now()) return "expired";
+  return "pending";
+});
+
 onMounted(async () => {
   try {
     peek.value = await api.peekInvitation(token.value);
@@ -54,6 +63,21 @@ async function acceptLoggedIn() {
   }
 }
 
+async function declineLoggedIn() {
+  submitting.value = true;
+  error.value = null;
+  try {
+    await api.declineInvitation({ raw_token: token.value });
+    if (peek.value) {
+      peek.value = { ...peek.value, declined_at: new Date().toISOString() };
+    }
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    submitting.value = false;
+  }
+}
+
 function continueWithIdp() {
   const success = `${window.location.origin}/invite/${token.value}`;
   startLogin(success);
@@ -67,7 +91,9 @@ function continueWithIdp() {
       <p v-if="loading" class="text-muted">Loading invitation…</p>
       <p v-else-if="error && !peek" class="error">{{ error }}</p>
       <template v-else-if="peek">
-        <p v-if="peek.accepted_at" class="text-muted">This invitation was already accepted.</p>
+        <p v-if="state === 'accepted'" class="text-muted">This invitation was already accepted.</p>
+        <p v-else-if="state === 'declined'" class="text-muted">This invitation was declined.</p>
+        <p v-else-if="state === 'expired'" class="text-muted">This invitation has expired.</p>
         <template v-else>
           <p class="text-muted">{{ kindLabel }}</p>
           <dl class="peek-dl">
@@ -78,22 +104,20 @@ function continueWithIdp() {
             <dt>Expires</dt>
             <dd>{{ new Date(peek.expires_at).toLocaleString() }}</dd>
           </dl>
-          <p v-if="error" class="error">{{ error }}</p>
+          <p v-if="error" class="state-line error">{{ error }}</p>
           <div v-if="currentUser" class="actions">
             <p>
               Signed in as <strong>{{ currentUser.email }}</strong>
             </p>
-            <button
-              type="button"
-              class="btn primary"
-              :disabled="submitting"
-              @click="acceptLoggedIn"
-            >
+            <button type="button" class="btn-brand" :disabled="submitting" @click="acceptLoggedIn">
               Accept as {{ currentUser.email }}
+            </button>
+            <button type="button" class="btn-ghost" :disabled="submitting" @click="declineLoggedIn">
+              Decline
             </button>
           </div>
           <div v-else class="actions">
-            <button type="button" class="btn primary" @click="continueWithIdp">
+            <button type="button" class="btn-brand" @click="continueWithIdp">
               Sign in to accept
             </button>
           </div>

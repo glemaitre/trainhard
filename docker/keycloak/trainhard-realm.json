@@ -9,7 +9,7 @@
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "resetPasswordAllowed": true,
-  "verifyEmail": false,
+  "verifyEmail": true,
   "editUsernameAllowed": false,
   "accessTokenLifespan": 3600,
   "revokeRefreshToken": true,

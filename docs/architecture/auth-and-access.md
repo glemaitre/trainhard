@@ -39,10 +39,11 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
 
 1. **Login** is Authorization Code with PKCE (S256) against Keycloak, which owns
    identities, passwords and the login, account and admin pages. Registration opens
-   with `prompt=create`; the realm asks for the email, first name and last name, and
-   `provision_user_from_oidc` stores `sub`, `email`, `given_name`, `family_name` and
-   `email_verified` from userinfo on every login, because the identity provider is the
-   source of truth. `GET /api/auth/login`
+   with `prompt=create`; the realm asks for the email, first name and last name and
+   has `verifyEmail` enabled, so Keycloak sends its verification mail before the
+   account's `email_verified` claim turns true. `provision_user_from_oidc` stores
+   `sub`, `email`, `given_name`, `family_name` and `email_verified` from userinfo on
+   every login, because the identity provider is the source of truth. `GET /api/auth/login`
    generates a verifier with `secrets.token_urlsafe(64)`, sends its S256 challenge,
    stores the verifier on the single-use `auth_oauth_states` row, and returns a
    redirect (or the URL as JSON). `GET /api/auth/callback` consumes that row, refuses
@@ -118,6 +119,10 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   dev database needs the Keycloak volume reset from [the realm import
   trap](../README.md#traps) before `pixi run up` — or set the login theme in the
   admin console.
+- **The dev realm verifies email addresses.** `docker/keycloak/trainhard-realm.json`
+  sets `verifyEmail: true`, so Keycloak sends its verification link through the
+  Mailpit SMTP server (`mail:1025`, web UI on `:8025`). Production needs SMTP
+  configured in Keycloak for the same flow.
 - **Secrets at rest go through `crypto.py`.** The TrainingPeaks coach cookie
   (`users.tp_cookie_encrypted`) and the Polar access token
   (`athletes.polar_access_token_encrypted`) are Fernet-encrypted with
