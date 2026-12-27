@@ -17,7 +17,6 @@
   --palette-red-600: #dc2626;
   --palette-red-700: #b91c1c;
   --palette-black-08: rgb(0 0 0 / 8%);
-  --palette-white-40: rgb(255 255 255 / 40%);
   --palette-white-90: rgb(255 255 255 / 90%);
   --palette-red-08: rgb(185 28 28 / 8%);
 
@@ -44,8 +43,6 @@
   );
   --border-primary: var(--palette-gray-200);
   --border-secondary: var(--palette-gray-300);
-  --border-brand: var(--palette-brand-500);
-  --border-inverse-muted: var(--palette-white-40);
   --shadow-card: 0 1px 3px var(--palette-black-08);
   --radius-sm: 6px;
   --radius-md: 10px;
@@ -112,45 +109,6 @@ a:hover {
   font-size: 17px;
   font-weight: 500;
   line-height: 1.4;
-}
-
-.th-features {
-  display: flex;
-  flex-direction: column;
-  margin: 4px 0 0;
-  padding: 0;
-  gap: 12px;
-  font-size: 14px;
-  line-height: 1.4;
-  list-style: none;
-}
-
-.th-features li {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-
-.th-features i {
-  margin-top: 2px;
-  font-size: 13px;
-}
-
-.th-brand-footer {
-  display: flex;
-  align-items: flex-start;
-  margin: 12px 0 0;
-  padding-top: 16px;
-  border-top: 1px solid var(--border-inverse-muted);
-  color: var(--content-inverse-subtle);
-  font-size: 12.5px;
-  line-height: 1.5;
-  gap: 8px;
-}
-
-.th-brand-footer i {
-  margin-top: 3px;
-  font-size: 12px;
 }
 
 .th-main {
@@ -589,11 +547,6 @@ select:focus-visible,
 
   .th-tagline {
     font-size: 13px;
-  }
-
-  .th-features,
-  .th-brand-footer {
-    display: none;
   }
 
   .th-main {

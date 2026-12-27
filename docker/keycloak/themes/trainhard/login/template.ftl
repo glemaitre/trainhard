@@ -154,16 +154,7 @@
   <aside class="th-brand">
     <div class="th-brand-inner">
       <div class="th-wordmark"><span class="th-hash">#</span>TRAINHARD</div>
-      <p class="th-tagline">Self-hosted cycling analytics built on your TrainingPeaks data.</p>
-      <ul class="th-features">
-        <li><i class="fa-solid fa-chart-line" aria-hidden="true"></i><span>Performance Manager · CTL / ATL / TSB</span></li>
-        <li><i class="fa-solid fa-bolt" aria-hidden="true"></i><span>Power curve, MAP &amp; FTP</span></li>
-        <li><i class="fa-solid fa-calendar-plus" aria-hidden="true"></i><span>Plan ahead with the forecast</span></li>
-      </ul>
-      <p class="th-brand-footer">
-        <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
-        <span>Local data only — your athletes' files never leave the machine.</span>
-      </p>
+      <p class="th-tagline">Cycling analytics.</p>
     </div>
   </aside>
 
