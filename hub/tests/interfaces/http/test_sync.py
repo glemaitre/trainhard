@@ -139,6 +139,33 @@ def test_import_of_owned_workspace_is_conflict(
         assert session.get(CoachAthlete, (uuid.UUID(registered_user["id"]), workspace_id)) is None
 
 
+def test_import_links_coach_to_workspace_without_owner_or_coach(
+    client: TestClient, registered_user: dict[str, str], fake_tp: type
+) -> None:
+    _ = fake_tp
+    with session_scope() as session:
+        session.add(Athlete(tp_athlete_id=TP_ATHLETE_ID, first_name="Pat"))
+
+    _save_cookie(client, registered_user)
+    imported = client.post(
+        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
+        headers=_headers(registered_user),
+    )
+    assert imported.status_code == 200, imported.text
+    workspace_id = uuid.UUID(imported.json()["athlete_id"])
+
+    with session_scope() as session:
+        count = session.scalar(
+            select(func.count())
+            .select_from(CoachAthlete)
+            .where(
+                CoachAthlete.coach_user_id == uuid.UUID(registered_user["id"]),
+                CoachAthlete.athlete_id == workspace_id,
+            )
+        )
+        assert count == 1
+
+
 def test_import_links_coach_and_repeat_import_creates_no_duplicate(
     client: TestClient, registered_user: dict[str, str], fake_tp: type
 ) -> None:
