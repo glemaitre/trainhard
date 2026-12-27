@@ -745,3 +745,175 @@ def test_remove_coach_link_access_control(
         headers=_headers(owner),
     )
     assert no_link.status_code == 404
+
+
+def test_in_app_accept_and_decline_return_404_for_different_verified_email(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    invitee = make_user(role="coach")
+    stranger = make_user(role="coach")
+    _verify_email(invitee["id"])
+    _verify_email(stranger["id"])
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+    created = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        invitee_email=invitee["email"],
+        expires_in_days=7,
+    )
+    invitation_id = created["invitation_id"]
+
+    accept = client.post(f"/api/invitations/{invitation_id}/accept", headers=_headers(stranger))
+    decline = client.post(f"/api/invitations/{invitation_id}/decline", headers=_headers(stranger))
+    assert accept.status_code == 404
+    assert decline.status_code == 404
+
+    with session_scope() as session:
+        invitation = session.get(Invitation, uuid.UUID(invitation_id))
+        assert invitation is not None
+        assert invitation.accepted_at is None
+        assert invitation.declined_at is None
+        assert invitation.accepted_by_user_id is None
+        links = session.scalar(
+            select(func.count())
+            .select_from(CoachAthlete)
+            .where(CoachAthlete.athlete_id == workspace_id)
+        )
+        assert links == 0
+    received = client.get("/api/invitations/received", headers=_headers(invitee))
+    assert [item["id"] for item in received.json()] == [invitation_id]
+
+
+def test_in_app_accept_and_decline_return_404_for_open_invitation(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    invitee = make_user(role="coach")
+    _verify_email(invitee["id"])
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+    created = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        expires_in_days=7,
+    )
+    invitation_id = uuid.UUID(created["invitation_id"])
+
+    with session_scope() as session:
+        invitation = session.get(Invitation, invitation_id)
+        assert invitation is not None
+        assert invitation.invitee_email is None
+
+    accept = client.post(f"/api/invitations/{invitation_id}/accept", headers=_headers(invitee))
+    decline = client.post(f"/api/invitations/{invitation_id}/decline", headers=_headers(invitee))
+    assert accept.status_code == 404
+    assert decline.status_code == 404
+
+    with session_scope() as session:
+        invitation = session.get(Invitation, invitation_id)
+        assert invitation is not None
+        assert invitation.accepted_at is None
+        assert invitation.declined_at is None
+        links = session.scalar(
+            select(func.count())
+            .select_from(CoachAthlete)
+            .where(CoachAthlete.athlete_id == workspace_id)
+        )
+        assert links == 0
+
+
+def test_token_accept_and_decline_return_403_for_different_email(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    invitee = make_user(role="coach")
+    stranger = make_user(role="coach")
+    _verify_email(invitee["id"])
+    _verify_email(stranger["id"])
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+    created = _invite(
+        client,
+        athlete,
+        kind="athlete_invites_coach",
+        invitee_email=invitee["email"],
+        expires_in_days=7,
+    )
+    invitation_id = uuid.UUID(created["invitation_id"])
+    raw = created["raw_token"]
+
+    accept = client.post(
+        "/api/invitations/accept", headers=_headers(stranger), json={"raw_token": raw}
+    )
+    decline = client.post(
+        "/api/invitations/decline", headers=_headers(stranger), json={"raw_token": raw}
+    )
+    assert accept.status_code == 403
+    assert accept.json()["detail"] == "This invitation was sent to a different email address"
+    assert decline.status_code == 403
+    assert decline.json()["detail"] == "This invitation was sent to a different email address"
+
+    with session_scope() as session:
+        invitation = session.get(Invitation, invitation_id)
+        assert invitation is not None
+        assert invitation.accepted_at is None
+        assert invitation.declined_at is None
+        assert invitation.accepted_by_user_id is None
+        links = session.scalar(
+            select(func.count())
+            .select_from(CoachAthlete)
+            .where(CoachAthlete.athlete_id == workspace_id)
+        )
+        assert links == 0
+    received = client.get("/api/invitations/received", headers=_headers(invitee))
+    assert [item["id"] for item in received.json()] == [str(invitation_id)]
+
+
+def test_accepting_coaching_request_from_demoted_coach_returns_409(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    inviter = make_user(role="coach")
+    athlete = make_user(role="athlete")
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+    created = _invite(
+        client,
+        inviter,
+        kind="coach_invites_athlete",
+        invitee_email=athlete["email"],
+        expires_in_days=7,
+    )
+    invitation_id = uuid.UUID(created["invitation_id"])
+
+    demoted = client.patch(
+        "/api/users/me/roles",
+        headers=_headers(inviter),
+        json={"is_coach": False, "is_athlete": True},
+    )
+    assert demoted.status_code == 200, demoted.text
+    assert demoted.json()["is_coach"] is False
+
+    accepted = client.post(
+        "/api/invitations/accept",
+        headers=_headers(athlete),
+        json={"raw_token": created["raw_token"]},
+    )
+    assert accepted.status_code == 409, accepted.text
+    assert accepted.json()["detail"] == "Inviter is no longer a coach"
+
+    with session_scope() as session:
+        invitation = session.get(Invitation, invitation_id)
+        assert invitation is not None
+        assert invitation.accepted_at is None
+        assert invitation.declined_at is None
+        assert invitation.athlete_id is None
+        links = session.scalar(
+            select(func.count())
+            .select_from(CoachAthlete)
+            .where(CoachAthlete.athlete_id == workspace_id)
+        )
+        assert links == 0
