@@ -95,7 +95,7 @@ passwords and sends no mail of its own — Keycloak owns both.
    (`Only the athlete or a coach they allow can change integrations`); callers with
    no access get the same errors as `require_athlete_access`. Reading the athlete
    detail, connection status, `/sync/status`, and the rest of the workspace still
-   needs only a coach link. The integration permission is per workspace and covers
+   needs only a coach link. The integration permission is per coach link and covers
    every source:
 
    | Action | Owner | Linked coach | Coach with manage integrations |
@@ -157,7 +157,8 @@ passwords and sends no mail of its own — Keycloak owns both.
    and is copied to the new link on acceptance; the accepting coach cannot change it,
    and any value sent in the accept body is ignored. Accepting a coaching request by
    token or by id takes an optional `can_manage_integrations` in the body (default
-   false) and stores it on the new link. A claim leaves the permission off. Peek,
+   false) and stores it on the new link. A claim never touches the coach link,
+   so the importing coach keeps whatever permission that link holds. Peek,
    the sent list, and the received list return `can_manage_integrations`.
    `GET /api/invitations/received` lists
    pending invitations addressed to the caller's email only when

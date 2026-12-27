@@ -1094,3 +1094,35 @@ def test_athlete_accepting_coaching_request_chooses_integration_permission(
         link = session.get(CoachAthlete, (uuid.UUID(coach["id"]), workspace_id))
         assert link is not None
         assert link.can_manage_integrations is granted
+
+
+def test_coach_cannot_set_permission_on_own_coaching_request(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    athlete = make_user(role="athlete")
+    coach = make_user(role="coach")
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+    created = _invite(
+        client,
+        coach,
+        kind="coach_invites_athlete",
+        invitee_email=athlete["email"],
+        expires_in_days=7,
+        can_manage_integrations=True,
+    )
+    with session_scope() as session:
+        invitation = session.get(Invitation, uuid.UUID(created["invitation_id"]))
+        assert invitation is not None
+        assert invitation.can_manage_integrations is False
+
+    accepted = client.post(
+        "/api/invitations/accept",
+        headers=_headers(athlete),
+        json={"raw_token": created["raw_token"]},
+    )
+    assert accepted.status_code == 200, accepted.text
+    with session_scope() as session:
+        link = session.get(CoachAthlete, (uuid.UUID(coach["id"]), workspace_id))
+        assert link is not None
+        assert link.can_manage_integrations is False

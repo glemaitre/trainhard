@@ -14,7 +14,7 @@ from trainhard_hub.infrastructure.database.models import Athlete, CoachAthlete, 
 from trainhard_hub.infrastructure.database.session import session_scope
 from trainhard_hub.infrastructure.polar.oauth_state import save_polar_oauth_state
 
-from ...infrastructure.fakes import TP_WORKOUT_ID
+from ...infrastructure.fakes import TP_WORKOUT_ID  # noqa: TID252
 
 TP_ATHLETE_ID = 4242
 
@@ -185,7 +185,7 @@ def test_coach_without_permission_gets_403_on_polar_connect(
     assert response.status_code == 403, response.text
 
 
-def test_coach_without_permission_gets_403_on_polar_callback(
+def test_coach_without_permission_polar_callback_redirects_with_error(
     client: TestClient,
     make_user: Callable[..., dict[str, str]],
     fake_polar: type,
@@ -205,12 +205,14 @@ def test_coach_without_permission_gets_403_on_polar_callback(
         params={"code": "auth-code", "state": "polar-no-permission"},
         follow_redirects=False,
     )
-    assert response.status_code == 403, response.text
+    assert response.status_code == 303, response.text
+    assert "polar=error" in response.headers["location"]
     assert fake_polar.last_code is None
     with session_scope() as session:
         row = session.get(Athlete, workspace_id)
         assert row is not None
         assert row.polar_user_id is None
+        assert row.polar_access_token_encrypted is None
 
 
 def test_coach_without_permission_gets_403_on_polar_disconnect(
@@ -320,12 +322,14 @@ def test_withdrawal_between_polar_connect_and_callback_is_refused(
         params={"code": "auth-code", "state": state},
         follow_redirects=False,
     )
-    assert callback.status_code == 403, callback.text
+    assert callback.status_code == 303, callback.text
+    assert "polar=error" in callback.headers["location"]
     assert fake_polar.last_code is None
     with session_scope() as session:
         row = session.get(Athlete, workspace_id)
         assert row is not None
         assert row.polar_user_id is None
+        assert row.polar_access_token_encrypted is None
 
 
 def test_coach_with_permission_can_connect_sync_and_disconnect_tp(
@@ -443,6 +447,56 @@ def test_only_coach_of_unowned_workspace_can_manage_integrations_without_permiss
         headers=_headers(coach),
     )
     assert disconnected.status_code == 204, disconnected.text
+
+
+def test_claim_ends_no_owner_integration_access(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    _ = fake_tp
+    coach = make_user(role="coach")
+    athlete = make_user(role="athlete", provision_workspace=False)
+    with session_scope() as session:
+        workspace_id = create_workspace(session, owner_user_id=None).id
+    _link_coach(workspace_id, coach, can_manage_integrations=False)
+    _save_cookie(client, coach)
+
+    connected = client.post(
+        f"/api/athletes/{workspace_id}/trainingpeaks",
+        headers=_headers(coach),
+        json={"tp_athlete_id": TP_ATHLETE_ID},
+    )
+    assert connected.status_code == 200, connected.text
+    synced = client.post(f"/api/athletes/{workspace_id}/sync", headers=_headers(coach))
+    assert synced.status_code == 200, synced.text
+
+    claim = client.post(
+        "/api/invitations",
+        headers=_headers(coach),
+        json={
+            "kind": "coach_invites_athlete",
+            "athlete_id": str(workspace_id),
+            "invitee_email": athlete["email"],
+            "expires_in_days": 7,
+        },
+    )
+    assert claim.status_code == 200, claim.text
+    accepted = client.post(
+        "/api/invitations/accept",
+        headers=_headers(athlete),
+        json={"raw_token": claim.json()["raw_token"]},
+    )
+    assert accepted.status_code == 200, accepted.text
+
+    refused_sync = client.post(f"/api/athletes/{workspace_id}/sync", headers=_headers(coach))
+    assert refused_sync.status_code == 403, refused_sync.text
+    refused_connect = client.post(
+        f"/api/athletes/{workspace_id}/trainingpeaks",
+        headers=_headers(coach),
+        json={"tp_athlete_id": TP_ATHLETE_ID},
+    )
+    assert refused_connect.status_code == 403, refused_connect.text
 
 
 def test_only_owner_lists_grants_withdraws_and_answers_not_now(

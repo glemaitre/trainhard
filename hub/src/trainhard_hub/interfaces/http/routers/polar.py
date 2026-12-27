@@ -77,8 +77,17 @@ async def polar_oauth_callback(
     athlete_id = stored.athlete_id
     stored_user = session.get(User, stored.user_id)
     if stored_user is None:
-        raise ForbiddenError("No access to this workspace")
-    require_integration_access(session, athlete_id, stored_user)
+        return RedirectResponse(
+            _settings_redirect(settings, athlete_id, polar="error"),
+            status_code=303,
+        )
+    try:
+        require_integration_access(session, athlete_id, stored_user)
+    except ForbiddenError:
+        return RedirectResponse(
+            _settings_redirect(settings, athlete_id, polar="error"),
+            status_code=303,
+        )
     if error or not code:
         return RedirectResponse(
             _settings_redirect(settings, athlete_id, polar="error"),
