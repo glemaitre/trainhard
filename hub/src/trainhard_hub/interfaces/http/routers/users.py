@@ -328,11 +328,21 @@ async def import_tp_athlete(
     if db_user is not None:
         mark_tp_cookie_used(session, db_user)
     workspace_uuid = upsert_athlete(session, tp_payload)
-    athlete = session.get(Athlete, workspace_uuid)
+    athlete = session.get(Athlete, workspace_uuid, with_for_update=True, populate_existing=True)
     if athlete is None:
         raise HTTPException(status_code=500, detail="Failed to import athlete")
     link = session.get(CoachAthlete, (current_user.id, workspace_uuid))
     if link is None:
+        other_coach = session.scalar(
+            select(CoachAthlete.coach_user_id)
+            .where(CoachAthlete.athlete_id == workspace_uuid)
+            .limit(1)
+        )
+        if athlete.owner_user_id is not None or other_coach is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Workspace is already managed by an owner or another coach",
+            )
         session.add(
             CoachAthlete(
                 coach_user_id=current_user.id,
