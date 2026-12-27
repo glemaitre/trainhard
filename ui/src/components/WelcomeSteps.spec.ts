@@ -149,7 +149,7 @@ describe("WelcomeInviteAthletesStep", () => {
 
     expect(wrapper.text()).toContain("Invite your athletes");
     expect(wrapper.text()).toContain("No email in TrainingPeaks");
-    expect(wrapper.findAll(".invited-badge").map((badge) => badge.text())).toEqual([
+    expect(wrapper.findAll(".status-badge").map((badge) => badge.text())).toEqual([
       "Invited",
       "Invited",
     ]);
@@ -190,7 +190,7 @@ describe("WelcomeInviteAthletesStep", () => {
     expect(wrapper.emitted("done")).toBeTruthy();
   });
 
-  it("shows Linked with Open for coached entries and blocks managed workspaces", () => {
+  it("shows Linked with Open for coached entries and invites other entries", () => {
     const wrapper = mount(WelcomeInviteAthletesStep, {
       props: {
         roster: [
@@ -232,8 +232,8 @@ describe("WelcomeInviteAthletesStep", () => {
       params: { athleteId: "ws-1" },
     });
     expect(rows[0].findAll("button")).toHaveLength(0);
-    expect(rows[1].text()).toContain("Managed by another coach");
-    expect(rows[1].findAll("button")).toHaveLength(0);
+    expect(rows[1].text()).not.toContain("Managed by another coach");
+    expect(rows[1].findAll("button").map((button) => button.text())).toEqual(["Invite"]);
     expect(rows[2].text()).toContain("Invite");
   });
 });

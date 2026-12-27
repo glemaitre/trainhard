@@ -73,8 +73,7 @@ def _tp_credentials_out(user: User) -> TpCredentialsOut:
         last_used_at=user.tp_cookie_last_used_at,
         tp_user_id=user.tp_user_id,
         tp_user_email=user.tp_user_email,
-        needs_reconnect=user.tp_cookie_encrypted is not None
-        and user.tp_cookie_rejected_at is not None,
+        needs_reconnect=user.tp_cookie_rejected_at is not None,
     )
 
 
@@ -116,8 +115,7 @@ def _athlete_detail_out(session: Session, row: Athlete, *, caller: User) -> Athl
             TpConnectedByOut(
                 display_name=user_display_name(connector) or connector.email,
                 is_caller=connector.id == caller.id,
-                needs_reconnect=connector.tp_cookie_encrypted is not None
-                and connector.tp_cookie_rejected_at is not None,
+                needs_reconnect=connector.tp_cookie_rejected_at is not None,
             )
             if connector is not None
             else None

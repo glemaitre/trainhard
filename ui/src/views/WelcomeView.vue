@@ -65,7 +65,6 @@ const {
   inviteRosterEntry,
   submitInvitation: submitRosterInvitation,
   reset: resetRosterInvites,
-  doneRosterInvite,
 } = useRosterInvites(loadSentInvitations);
 
 const greetingName = computed(() => {
@@ -229,11 +228,6 @@ async function submitCoachInvitation(payload: { email: string; canManageIntegrat
   } finally {
     inviteSaving.value = false;
   }
-}
-
-function handleInviteDone() {
-  doneRosterInvite();
-  void goAthletes();
 }
 
 async function goAthleteHome() {
@@ -404,7 +398,7 @@ onMounted(async () => {
         @submit="submitRosterInvitation"
         @invite="inviteRosterEntry"
         @skip="goAthletes"
-        @done="handleInviteDone"
+        @done="goAthletes"
       />
     </div>
   </div>

@@ -79,7 +79,7 @@ function isInvited(entry: CoachTpAthlete): boolean {
           <span class="roster-email">{{ entry.email ?? "No email in TrainingPeaks" }}</span>
         </div>
         <div v-if="entry.coached_by_me" class="roster-status">
-          <span class="invited-badge">Linked</span>
+          <span class="status-badge">Linked</span>
           <RouterLink
             v-if="entry.workspace_id"
             :to="{ name: 'athlete', params: { athleteId: entry.workspace_id } }"
@@ -88,8 +88,7 @@ function isInvited(entry: CoachTpAthlete): boolean {
             Open
           </RouterLink>
         </div>
-        <span v-else-if="entry.workspace_id" class="invited-badge"> Managed by another coach </span>
-        <span v-else-if="isInvited(entry)" class="invited-badge">Invited</span>
+        <span v-else-if="isInvited(entry)" class="status-badge">Invited</span>
         <button
           v-else
           type="button"
@@ -212,12 +211,12 @@ function isInvited(entry: CoachTpAthlete): boolean {
     font-size: var(--text-size-caption);
   }
 
-  .invited-badge {
+  .status-badge {
     padding: var(--numbers-1) var(--numbers-8);
     border: var(--stroke-width-md) solid var(--border-primary);
     border-radius: 999px;
-    background: var(--background-tertiary);
-    color: var(--content-tertiary);
+    background: var(--background-primary);
+    color: var(--content-secondary);
     font-size: var(--text-size-overline);
     font-weight: var(--font-weight-semibold);
     letter-spacing: var(--tracking-overline);

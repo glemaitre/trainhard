@@ -56,6 +56,8 @@ export function useRosterInvites(reloadInvites: () => Promise<void>) {
   function reset() {
     rosterLinks.value = [];
     invitedTpIds.value = [];
+    rosterInviteError.value = null;
+    formError.value = null;
     clearFormResult();
   }
 
