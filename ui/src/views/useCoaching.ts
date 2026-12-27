@@ -8,6 +8,26 @@ import {
 } from "../lib/api";
 import { currentUser } from "../lib/auth";
 
+export type InviteSurface = "home" | "card";
+
+export async function withBusyAction(
+  busy: Ref<string | null>,
+  id: string,
+  error: Ref<string | null>,
+  action: () => Promise<void>
+) {
+  if (busy.value === id) return;
+  busy.value = id;
+  error.value = null;
+  try {
+    await action();
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    if (busy.value === id) busy.value = null;
+  }
+}
+
 export function useCoaching(athleteId: () => string) {
   const invites = ref<InvitationSummary[]>([]);
   const invitesLoading = ref(false);
@@ -20,10 +40,13 @@ export function useCoaching(athleteId: () => string) {
   const homeRequestError = ref<string | null>(null);
   const coachingActionBusyId = ref<string | null>(null);
   const replacedLinks = ref<Record<string, string>>({});
-  const inviteResult = ref<InvitationCreated | null>(null);
-  const inviteError = ref<string | null>(null);
+  const homeInviteResult = ref<InvitationCreated | null>(null);
+  const homeInviteError = ref<string | null>(null);
+  const cardInviteResult = ref<InvitationCreated | null>(null);
+  const cardInviteError = ref<string | null>(null);
 
-  const inviteSubmitting = computed(() => coachingActionBusyId.value === "invite");
+  const homeInviteSubmitting = computed(() => coachingActionBusyId.value === "home-invite");
+  const cardInviteSubmitting = computed(() => coachingActionBusyId.value === "card-invite");
   const coachingRequests = computed(() =>
     receivedInvitations.value.filter(
       (invite) => invite.kind === "coach_invites_athlete" && !invite.is_claim
@@ -37,16 +60,7 @@ export function useCoaching(athleteId: () => string) {
   );
 
   async function withBusy(key: string, error: Ref<string | null>, action: () => Promise<void>) {
-    if (coachingActionBusyId.value === key) return;
-    coachingActionBusyId.value = key;
-    error.value = null;
-    try {
-      await action();
-    } catch (e) {
-      error.value = (e as Error).message;
-    } finally {
-      if (coachingActionBusyId.value === key) coachingActionBusyId.value = null;
-    }
+    await withBusyAction(coachingActionBusyId, key, error, action);
   }
 
   async function loadInvites() {
@@ -86,9 +100,15 @@ export function useCoaching(athleteId: () => string) {
     await Promise.all([loadInvites(), loadCoaches(), loadReceivedInvitations()]);
   }
 
-  async function submitCoachInvitation(payload: { email: string; canManageIntegrations: boolean }) {
-    await withBusy("invite", inviteError, async () => {
-      inviteResult.value = await api.createInvitation({
+  async function submitCoachInvitation(
+    payload: { email: string; canManageIntegrations: boolean },
+    surface: InviteSurface = "home"
+  ) {
+    const key = surface === "home" ? "home-invite" : "card-invite";
+    const error = surface === "home" ? homeInviteError : cardInviteError;
+    const result = surface === "home" ? homeInviteResult : cardInviteResult;
+    await withBusy(key, error, async () => {
+      result.value = await api.createInvitation({
         kind: "athlete_invites_coach",
         invitee_email: payload.email,
         can_manage_integrations: payload.canManageIntegrations,
@@ -178,9 +198,12 @@ export function useCoaching(athleteId: () => string) {
     homeRequestError,
     coachingActionBusyId,
     replacedLinks,
-    inviteResult,
-    inviteError,
-    inviteSubmitting,
+    homeInviteResult,
+    homeInviteError,
+    homeInviteSubmitting,
+    cardInviteResult,
+    cardInviteError,
+    cardInviteSubmitting,
     loadCoaching,
     submitCoachInvitation,
     setCoachPermission,

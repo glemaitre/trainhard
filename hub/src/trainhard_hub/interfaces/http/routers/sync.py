@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.identity.service import (
+    mark_tp_cookie_rejected_by_id,
     mark_tp_cookie_used_by_id,
     require_athlete_access,
     require_integration_access,
@@ -37,6 +38,7 @@ from trainhard_hub.domain.ingest.sync_state import (
     update_sync_progress,
 )
 from trainhard_hub.infrastructure.database.models import Athlete, User
+from trainhard_hub.infrastructure.trainingpeaks.client import TPAuthError
 from trainhard_hub.interfaces.http.deps import get_current_active_user, get_session
 from trainhard_hub.interfaces.http.schemas import (
     MatchAmbiguityOut,
@@ -120,6 +122,7 @@ def _sse_data(event: SyncProgress) -> str:
         workouts=event.workouts,
         files=event.files,
         failed=event.failed,
+        trainingpeaks_error=event.trainingpeaks_error,
         ambiguities=(
             [
                 MatchAmbiguityOut(
@@ -147,23 +150,29 @@ async def _run_workspace_sync(
     has_polar: bool,
     cookie: str | None,
     tp_cookie_error: str | None,
+    connector_user_id: uuid.UUID | None = None,
     cfg: Settings,
     on_progress: OnProgress | None = None,
 ) -> dict[str, int | str]:
     stats: dict[str, int | str] = {"athletes": 0, "workouts": 0, "files": 0}
     if has_tp and cookie is not None:
-        stats.update(
-            await sync_athlete_window(
-                cookie=cookie,
-                athlete_id=None,
-                athlete_name=None,
-                start=date(2010, 1, 1),
-                end=date.today(),
-                settings=cfg,
-                workspace_id=workspace_id,
-                on_progress=on_progress,
+        try:
+            stats.update(
+                await sync_athlete_window(
+                    cookie=cookie,
+                    athlete_id=None,
+                    athlete_name=None,
+                    start=date(2010, 1, 1),
+                    end=date.today(),
+                    settings=cfg,
+                    workspace_id=workspace_id,
+                    on_progress=on_progress,
+                )
             )
-        )
+        except TPAuthError:
+            if connector_user_id is not None:
+                await asyncio.to_thread(mark_tp_cookie_rejected_by_id, connector_user_id)
+            raise
     elif has_polar:
         if tp_cookie_error is not None:
             stats["trainingpeaks_error"] = tp_cookie_error
@@ -173,6 +182,7 @@ async def _run_workspace_sync(
                         kind="item",
                         message=tp_cookie_error,
                         integration=TP_INTEGRATION,
+                        trainingpeaks_error=tp_cookie_error,
                     )
                 )
         polar_stats = await sync_polar_athlete(workspace_id, cfg, on_progress=on_progress)
@@ -314,6 +324,7 @@ def _sync_factory(
             has_polar=has_polar,
             cookie=cookie,
             tp_cookie_error=tp_cookie_error,
+            connector_user_id=connector_user_id,
             cfg=cfg,
             on_progress=on_progress,
         )

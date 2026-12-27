@@ -8,10 +8,11 @@ from typing import Any
 import httpx
 import pytest
 from click.testing import Result
+from sqlalchemy import select
 from sqlalchemy.engine import Engine
 from trainhard_hub.common.config import Settings
 from trainhard_hub.infrastructure.crypto import encrypt
-from trainhard_hub.infrastructure.database.models import Athlete
+from trainhard_hub.infrastructure.database.models import Athlete, User
 from trainhard_hub.infrastructure.database.session import session_scope
 from trainhard_hub.infrastructure.trainingpeaks.client import TPAPIError, TPAuthError
 from trainhard_hub.interfaces.cli.app import app
@@ -267,3 +268,66 @@ def test_sync_verbose_controls_traceback(
     assert "Traceback (most recent call last)" in verbose.stderr
     assert "httpx.ConnectError: connection refused" in verbose.stderr
     assert verbose.stderr.splitlines()[-1] == "error: connection refused"
+
+
+def test_sync_marks_stored_cookie_rejected_only_when_it_was_used(
+    engine: Engine,
+    client,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _ = engine
+    user = make_user(role="athlete")
+    email = user["email"]
+    headers = {"Authorization": f"Bearer {user['token']}"}
+    saved = client.put(
+        "/api/users/me/tp-credentials",
+        headers=headers,
+        json={"cookie": "stored-cookie-value"},
+    )
+    assert saved.status_code == 200, saved.text
+
+    async def fail_list_athletes(self: object) -> list[dict[str, object]]:
+        raise TPAuthError("Cookie rejected. Paste a fresh Production_tpAuth value.")
+
+    monkeypatch.setattr(fake_tp, "list_athletes", fail_list_athletes)
+
+    with_cookie = runner.invoke(
+        app,
+        [
+            "sync",
+            "--athlete",
+            "931031",
+            "--start",
+            "2026-08-01",
+            "--end",
+            "2026-08-02",
+            "--email",
+            email,
+            "--cookie",
+            "one-shot-cookie",
+        ],
+    )
+    assert with_cookie.exit_code == 2
+    with session_scope() as session:
+        row = session.scalar(select(User).where(User.email == email))
+        assert row is not None
+        assert row.tp_cookie_rejected_at is None
+
+    stored = runner.invoke(
+        app,
+        [
+            "sync",
+            "--athlete",
+            "931031",
+            "--start",
+            "2026-08-01",
+            "--end",
+            "2026-08-02",
+            "--email",
+            email,
+        ],
+    )
+    assert stored.exit_code == 2
+    assert client.get("/api/users/me/tp-credentials", headers=headers).json()["needs_reconnect"]

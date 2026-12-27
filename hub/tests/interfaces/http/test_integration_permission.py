@@ -732,7 +732,7 @@ def test_withdrawing_permission_keeps_connection_and_owner_can_sync(
     assert fake_tp.last_instance.cookie == "coach-cookie-value"
 
 
-def test_linked_coach_without_permission_cannot_import_to_change_connector(
+def test_linked_coach_without_permission_cannot_connect_to_change_connector(
     client: TestClient,
     make_user: Callable[..., dict[str, str]],
     fake_tp: type,
@@ -747,8 +747,9 @@ def test_linked_coach_without_permission_cannot_import_to_change_connector(
     _save_cookie(client, coach)
 
     response = client.post(
-        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
+        f"/api/athletes/{workspace_id}/trainingpeaks",
         headers=_headers(coach),
+        json={"tp_athlete_id": TP_ATHLETE_ID},
     )
     assert response.status_code == 403, response.text
     with session_scope() as session:

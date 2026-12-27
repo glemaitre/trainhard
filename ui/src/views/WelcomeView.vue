@@ -15,6 +15,7 @@ import WelcomeTpConnectStep from "../components/WelcomeTpConnectStep.vue";
 import WelcomeTpChoiceStep from "../components/WelcomeTpChoiceStep.vue";
 import WelcomeInviteAthletesStep from "../components/WelcomeInviteAthletesStep.vue";
 import InvitationForm from "../components/InvitationForm.vue";
+import { useRosterInvites } from "./useRosterInvites";
 
 type Step =
   | "role"
@@ -51,14 +52,20 @@ const syncStartError = ref<string | null>(null);
 const c2Roster = ref<CoachTpAthlete[]>([]);
 const c2RosterLoading = ref(false);
 const c2RosterError = ref<string | null>(null);
-const c2RosterInviteError = ref<string | null>(null);
 const c2SentInvites = ref<InvitationSummary[]>([]);
-const c2InvitedTpIds = ref<number[]>([]);
-const c2Links = ref<Array<InvitationCreated & { recipient?: string | null }>>([]);
-const c2FormResult = ref<InvitationCreated | null>(null);
-const c2Submitting = ref(false);
-const c2Error = ref<string | null>(null);
-const rosterInvitingTpId = ref<number | null>(null);
+
+const {
+  rosterInviteError: c2RosterInviteError,
+  rosterLinks: c2Links,
+  invitedTpIds: c2InvitedTpIds,
+  formResult: c2FormResult,
+  formSubmitting: c2Submitting,
+  formError: c2Error,
+  rosterInvitingTpId,
+  inviteRosterEntry,
+  submitInvitation: submitRosterInvitation,
+  reset: resetRosterInvites,
+} = useRosterInvites(loadSentInvitations);
 
 const greetingName = computed(() => {
   const user = currentUser.value;
@@ -203,11 +210,7 @@ async function loadSentInvitations() {
 
 async function enterInviteAthletes() {
   step.value = "invite-athletes";
-  c2Error.value = null;
-  c2RosterInviteError.value = null;
-  c2FormResult.value = null;
-  c2Links.value = [];
-  c2InvitedTpIds.value = [];
+  resetRosterInvites();
   await Promise.all([loadCoachRoster(), loadSentInvitations()]);
 }
 
@@ -224,41 +227,6 @@ async function submitCoachInvitation(payload: { email: string; canManageIntegrat
     inviteError.value = (e as Error).message;
   } finally {
     inviteSaving.value = false;
-  }
-}
-
-async function submitAthleteInvitation(payload: { email: string; canManageIntegrations: boolean }) {
-  c2Submitting.value = true;
-  c2Error.value = null;
-  try {
-    c2FormResult.value = await api.createInvitation({
-      kind: "coach_invites_athlete",
-      invitee_email: payload.email,
-    });
-    await loadSentInvitations();
-  } catch (e) {
-    c2Error.value = (e as Error).message;
-  } finally {
-    c2Submitting.value = false;
-  }
-}
-
-async function inviteRosterEntry(entry: CoachTpAthlete) {
-  if (rosterInvitingTpId.value !== null) return;
-  c2RosterInviteError.value = null;
-  rosterInvitingTpId.value = entry.tp_athlete_id;
-  try {
-    const body = entry.email
-      ? { kind: "coach_invites_athlete" as const, invitee_email: entry.email }
-      : { kind: "coach_invites_athlete" as const };
-    const created = await api.createInvitation(body);
-    c2Links.value = [...c2Links.value, { ...created, recipient: entry.email ?? null }];
-    if (entry.email) await loadSentInvitations();
-    else c2InvitedTpIds.value = [...c2InvitedTpIds.value, entry.tp_athlete_id];
-  } catch (e) {
-    c2RosterInviteError.value = (e as Error).message;
-  } finally {
-    rosterInvitingTpId.value = null;
   }
 }
 
@@ -427,7 +395,7 @@ onMounted(async () => {
         :submitting="c2Submitting"
         :error="c2Error"
         :roster-invite-error="c2RosterInviteError"
-        @submit="submitAthleteInvitation"
+        @submit="submitRosterInvitation"
         @invite="inviteRosterEntry"
         @skip="goAthletes"
         @done="goAthletes"

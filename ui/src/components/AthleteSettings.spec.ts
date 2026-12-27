@@ -182,3 +182,96 @@ describe("AthleteSettings personal info", () => {
     );
   });
 });
+
+describe("AthleteSettings connector and coach wording", () => {
+  it("shows who connected the workspace", () => {
+    const { wrapper } = mountSettings({
+      athlete: {
+        ...athlete,
+        tp_athlete_id: 4242,
+        tp_connected_by: { display_name: "Pat Peak", is_caller: true, needs_reconnect: false },
+      },
+    });
+    expect(wrapper.text()).toContain("Connected by you");
+
+    const other = mountSettings({
+      athlete: {
+        ...athlete,
+        tp_athlete_id: 4242,
+        tp_connected_by: { display_name: "Anna Costa", is_caller: false, needs_reconnect: false },
+      },
+    });
+    expect(other.wrapper.text()).toContain("Connected by Anna Costa");
+  });
+
+  it("uses the coach wording in the S6 roster picker", async () => {
+    const listTpAthletesFn = vi.fn<() => Promise<CoachTpAthlete[]>>().mockResolvedValue(roster);
+    const wrapper = mount(AthleteSettings, {
+      props: {
+        athlete: { ...athlete, first_name: "Léa", last_name: "Martin" },
+        editAthlete: vi.fn(),
+        syncActivitiesFn: vi.fn(),
+        listTpAthletesFn,
+        connectTpFn: vi.fn(),
+        isOwner: false,
+      },
+    });
+
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Connect to TrainingPeaks")!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain(
+      "Choose Léa in your own TrainingPeaks roster. Syncs will use your account."
+    );
+    expect(wrapper.findAll("button").some((b) => b.text() === "Connect")).toBe(true);
+    expect(wrapper.findAll("button").some((b) => b.text() === "Cancel")).toBe(true);
+  });
+
+  it("does not show the coach wording to the owner", async () => {
+    const listTpAthletesFn = vi.fn<() => Promise<CoachTpAthlete[]>>().mockResolvedValue(roster);
+    const wrapper = mount(AthleteSettings, {
+      props: {
+        athlete: { ...athlete, first_name: "Léa", last_name: "Martin" },
+        editAthlete: vi.fn(),
+        syncActivitiesFn: vi.fn(),
+        listTpAthletesFn,
+        connectTpFn: vi.fn(),
+        isOwner: true,
+      },
+    });
+    await wrapper
+      .findAll("button")
+      .find((b) => b.text() === "Connect to TrainingPeaks")!
+      .trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).not.toContain("Choose Léa in your own TrainingPeaks roster");
+  });
+});
+
+describe("AthleteSettings permission request date", () => {
+  it("shows Ask again on a later day after the request", async () => {
+    const askedAt = new Date(Date.now() - 86_400_000).toISOString();
+    const requestIntegrationAccessFn = vi.fn().mockResolvedValue(undefined);
+    const wrapper = mount(AthleteSettings, {
+      props: {
+        athlete: {
+          ...athlete,
+          can_manage_integrations: false,
+          integrations_requested_at: askedAt,
+        },
+        editAthlete: vi.fn(),
+        syncActivitiesFn: vi.fn(),
+        requestIntegrationAccessFn,
+      },
+    });
+    expect(wrapper.text()).toContain("Asked on");
+    const again = wrapper.findAll("button").find((b) => b.text() === "Ask again");
+    expect(again).toBeTruthy();
+    expect(again!.attributes("disabled")).toBeUndefined();
+    await again!.trigger("click");
+    await flushPromises();
+    expect(requestIntegrationAccessFn).toHaveBeenCalled();
+  });
+});

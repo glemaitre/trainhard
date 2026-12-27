@@ -47,6 +47,7 @@ const apiMock = vi.hoisted(() => ({
   setCoachTpCredentials: vi.fn(),
   getCoachTpAthletes: vi.fn(),
   connectAthleteTrainingPeaks: vi.fn(),
+  requestIntegrationAccess: vi.fn(),
 }));
 
 vi.mock("../lib/api", () => ({ api: apiMock }));
@@ -171,6 +172,7 @@ describe("AthleteView", () => {
     });
     apiMock.getCoachTpAthletes.mockResolvedValue([]);
     apiMock.connectAthleteTrainingPeaks.mockResolvedValue({});
+    apiMock.requestIntegrationAccess.mockResolvedValue({});
     apiMock.createInvitation.mockResolvedValue({
       invitation_id: "invite-1",
       accept_url: "/invite/abc123",
@@ -233,7 +235,7 @@ describe("AthleteView", () => {
     coach_athlete_ids: [athleteId],
   };
 
-  it("shows an incomplete button and does not reload after a cut stream", async () => {
+  it("shows an incomplete button and reloads after a cut stream", async () => {
     apiMock.syncAthleteStream.mockImplementation(
       (_id: string, onEvent: (event: SyncProgressEvent) => void) => {
         onEvent({ kind: "start", message: "Syncing TrainingPeaks" });
@@ -257,7 +259,7 @@ describe("AthleteView", () => {
         "Sync incomplete: Lost the sync progress"
       );
     });
-    expect(apiMock.athlete).toHaveBeenCalledTimes(1);
+    expect(apiMock.athlete).toHaveBeenCalledTimes(2);
     wrapper.unmount();
   });
 
@@ -1813,6 +1815,342 @@ describe("AthleteView", () => {
       expect(wrapper.text()).not.toContain("wants to manage your integrations");
       expect(apiMock.listReceivedInvitations).not.toHaveBeenCalled();
       expect(apiMock.listCoaches).not.toHaveBeenCalled();
+      wrapper.unmount();
+    });
+  });
+
+  describe("AthleteView integration permission and reconnect", () => {
+    const baseAthlete = {
+      athlete_id: athleteId,
+      tp_athlete_id: 4242,
+      tp_connected_by: null,
+      polar_user_id: null,
+      polar_configured: false,
+      polar_connected_at: null,
+      polar_last_synced_at: null,
+      first_name: "Pat",
+      last_name: "Peak",
+      email: "pat@example.com",
+      workout_count: 2,
+      settings: null,
+      settings_synced_at: null,
+      last_workout_synced_at: null,
+      ftp_watts: null,
+      map_watts: null,
+      ftp_source: null,
+      map_source: null,
+      hr_max_bpm: null,
+      hr_source: null,
+      weight_kg: 72.4,
+      weight_source: "manual",
+      thresholds_updated_at: null,
+      can_manage_integrations: true,
+      integrations_requested_at: null,
+    };
+
+    function mountSettingsView() {
+      useRoute().query = { section: "settings" };
+      return shallowMount(AthleteView, {
+        props: { athleteId },
+        global: {
+          stubs: {
+            WorkspaceLayout: WorkspaceLayoutStub,
+            AthleteSettings: false,
+            ExpandableCard: false,
+            CoachesCard: true,
+          },
+        },
+      });
+    }
+
+    it("shows View only and hides Sync for a coach without permission, then shows Asked today", async () => {
+      currentUser.value = coachViewer;
+      const notConnected = {
+        ...baseAthlete,
+        tp_athlete_id: null,
+        polar_configured: true,
+        can_manage_integrations: false,
+      };
+      apiMock.athlete.mockResolvedValue(notConnected);
+      const now = new Date().toISOString();
+      apiMock.requestIntegrationAccess.mockResolvedValue({
+        ...notConnected,
+        integrations_requested_at: now,
+      });
+      const wrapper = mountSettingsView();
+      await vi.waitFor(() => expect(apiMock.athlete).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("View only");
+      expect(wrapper.find('[data-testid="sync-action"]').text()).not.toContain("Sync all");
+      expect(wrapper.text()).not.toContain("Connect to TrainingPeaks");
+      expect(wrapper.text()).not.toContain("Disconnect");
+
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Ask for permission")!
+        .trigger("click");
+      await flushPromises();
+      expect(apiMock.requestIntegrationAccess).toHaveBeenCalledWith(athleteId);
+      await vi.waitFor(() => expect(wrapper.text()).toContain("Asked today"));
+      expect(
+        wrapper
+          .findAll("button")
+          .find((b) => b.text() === "Asked today")!
+          .attributes("disabled")
+      ).toBeDefined();
+      wrapper.unmount();
+    });
+
+    it("keeps the sync and connect actions for a coach with permission", async () => {
+      currentUser.value = coachViewer;
+      apiMock.athlete.mockResolvedValue({ ...baseAthlete, can_manage_integrations: true });
+      const wrapper = mountSettingsView();
+      await vi.waitFor(() => expect(apiMock.athlete).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.find('[data-testid="sync-action"]').text()).toContain("Sync all integrations");
+      expect(wrapper.text()).toContain("Sync activities");
+      expect(wrapper.text()).toContain("Disconnect");
+      expect(wrapper.text()).not.toContain("View only");
+      wrapper.unmount();
+    });
+
+    it("shows E1 with Reconnect to the connector and opens the cookie step", async () => {
+      currentUser.value = owner;
+      apiMock.athlete.mockResolvedValue({
+        ...baseAthlete,
+        tp_connected_by: { display_name: "Pat Peak", is_caller: true, needs_reconnect: true },
+      });
+      const wrapper = shallowMount(AthleteView, {
+        props: { athleteId },
+        global: {
+          stubs: {
+            WorkspaceLayout: WorkspaceLayoutStub,
+            AthleteSettings: false,
+            ExpandableCard: false,
+            TpReconnectCard: false,
+            WelcomeTpConnectStep: false,
+          },
+        },
+      });
+      await vi.waitFor(() => expect(apiMock.athlete).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("TrainingPeaks needs a new cookie");
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Reconnect")!
+        .trigger("click");
+      await flushPromises();
+      expect(wrapper.findComponent(AthleteSettings).props("reconnectRequest")).toBe(1);
+      expect(wrapper.text()).toContain("Production_tpAuth cookie");
+      wrapper.unmount();
+    });
+
+    it("names the connector for a non-connector viewer without Reconnect", async () => {
+      currentUser.value = coachViewer;
+      apiMock.athlete.mockResolvedValue({
+        ...baseAthlete,
+        can_manage_integrations: true,
+        tp_connected_by: { display_name: "Anna Costa", is_caller: false, needs_reconnect: true },
+      });
+      const wrapper = shallowMount(AthleteView, {
+        props: { athleteId },
+        global: {
+          stubs: {
+            WorkspaceLayout: WorkspaceLayoutStub,
+            ExpandableCard: false,
+            TpReconnectCard: false,
+          },
+        },
+      });
+      await vi.waitFor(() => expect(apiMock.athlete).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("Anna Costa must reconnect TrainingPeaks");
+      expect(wrapper.findAll("button").some((b) => b.text() === "Reconnect")).toBe(false);
+      wrapper.unmount();
+    });
+
+    it("shows a skipped TrainingPeaks sync message from the SSE stream", async () => {
+      currentUser.value = owner;
+      apiMock.athlete.mockResolvedValue({ ...baseAthlete, tp_athlete_id: 4242 });
+      apiMock.syncAthleteStream.mockImplementation(
+        (_id: string, onEvent: (event: SyncProgressEvent) => void) => {
+          onEvent({
+            kind: "item",
+            message: "Sam Coach must reconnect TrainingPeaks to sync.",
+            integration: "TrainingPeaks",
+            trainingpeaks_error: "Sam Coach must reconnect TrainingPeaks to sync.",
+          } as SyncProgressEvent);
+          onEvent({ kind: "done", message: "Done.", integration: "Polar" });
+          return Promise.resolve();
+        }
+      );
+      const wrapper = shallowMount(AthleteView, {
+        props: { athleteId },
+        global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub, AthleteSettings: true } },
+      });
+      await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+      await flushPromises();
+
+      await wrapper.get('[data-testid="sync-action"]').trigger("click");
+      await flushPromises();
+      await vi.waitFor(() =>
+        expect(wrapper.text()).toContain("Sam Coach must reconnect TrainingPeaks to sync.")
+      );
+      wrapper.unmount();
+    });
+
+    it("hides Connect and Polar Connect for a view-only coach of a not-connected workspace", async () => {
+      currentUser.value = coachViewer;
+      apiMock.athlete.mockResolvedValue({
+        ...baseAthlete,
+        tp_athlete_id: null,
+        polar_configured: true,
+        polar_user_id: null,
+        can_manage_integrations: false,
+      });
+      const wrapper = mountSettingsView();
+      await vi.waitFor(() => expect(apiMock.athlete).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("View only");
+      expect(wrapper.text()).not.toContain("Connect to TrainingPeaks");
+      expect(wrapper.text()).not.toContain("Connect Polar");
+      expect(wrapper.text()).not.toContain("Link this workspace to a TrainingPeaks athlete");
+      wrapper.unmount();
+    });
+
+    it("clears E1 after saving a Reconnect cookie", async () => {
+      currentUser.value = owner;
+      apiMock.athlete.mockReset();
+      const rejected = {
+        ...baseAthlete,
+        tp_connected_by: { display_name: "Pat Peak", is_caller: true, needs_reconnect: true },
+      };
+      const cleared = {
+        ...baseAthlete,
+        tp_connected_by: { display_name: "Pat Peak", is_caller: true, needs_reconnect: false },
+      };
+      apiMock.athlete.mockResolvedValueOnce(rejected).mockResolvedValue(cleared);
+      apiMock.getCoachTpCredentials.mockResolvedValue({
+        connected: true,
+        set_at: null,
+        last_used_at: null,
+        tp_user_id: null,
+        tp_user_email: null,
+        needs_reconnect: true,
+      });
+      const wrapper = shallowMount(AthleteView, {
+        props: { athleteId },
+        global: {
+          stubs: {
+            WorkspaceLayout: WorkspaceLayoutStub,
+            AthleteSettings: false,
+            ExpandableCard: false,
+            TpReconnectCard: false,
+            WelcomeTpConnectStep: false,
+          },
+        },
+      });
+      await vi.waitFor(() => expect(apiMock.athlete).toHaveBeenCalled());
+      await flushPromises();
+
+      expect(wrapper.text()).toContain("TrainingPeaks needs a new cookie");
+      await wrapper
+        .findAll("button")
+        .find((b) => b.text() === "Reconnect")!
+        .trigger("click");
+      await flushPromises();
+      await wrapper.get('input[type="text"]').setValue("abcdefghijkl");
+      await wrapper.get(".cookie-form").trigger("submit");
+      await flushPromises();
+      expect(apiMock.setCoachTpCredentials).toHaveBeenCalledWith("abcdefghijkl");
+      await vi.waitFor(() =>
+        expect(wrapper.text()).not.toContain("TrainingPeaks needs a new cookie")
+      );
+      wrapper.unmount();
+    });
+
+    it("reloads the detail and shows E1 right after a failed sync", async () => {
+      currentUser.value = owner;
+      const initial = {
+        ...baseAthlete,
+        tp_athlete_id: 4242,
+        tp_connected_by: {
+          display_name: "Pat Peak",
+          is_caller: true,
+          needs_reconnect: false,
+        },
+      };
+      const rejected = {
+        ...initial,
+        tp_connected_by: {
+          display_name: "Pat Peak",
+          is_caller: true,
+          needs_reconnect: true,
+        },
+      };
+      apiMock.athlete.mockReset();
+      apiMock.athlete.mockResolvedValueOnce(initial).mockResolvedValue(rejected);
+      apiMock.syncAthleteStream.mockImplementation(
+        (_id: string, onEvent: (e: SyncProgressEvent) => void) => {
+          onEvent({ kind: "error", message: "Cookie rejected. Paste a fresh cookie." });
+          return Promise.resolve();
+        }
+      );
+      const wrapper = shallowMount(AthleteView, {
+        props: { athleteId },
+        global: {
+          stubs: {
+            WorkspaceLayout: WorkspaceLayoutStub,
+            ExpandableCard: false,
+            TpReconnectCard: false,
+            AthleteSettings: true,
+          },
+        },
+      });
+      await vi.waitFor(() => expect(apiMock.athlete).toHaveBeenCalled());
+      await flushPromises();
+      expect(wrapper.text()).not.toContain("TrainingPeaks needs a new cookie");
+
+      await wrapper.get('[data-testid="sync-action"]').trigger("click");
+      await vi.waitFor(() => expect(wrapper.text()).toContain("TrainingPeaks needs a new cookie"));
+      expect(apiMock.athlete).toHaveBeenCalledTimes(2);
+      wrapper.unmount();
+    });
+
+    it("clears a skipped TrainingPeaks sync notice after a later success", async () => {
+      currentUser.value = owner;
+      apiMock.athlete.mockResolvedValue({ ...baseAthlete, tp_athlete_id: 4242 });
+      apiMock.syncAthleteStream
+        .mockImplementationOnce((_id: string, onEvent: (e: SyncProgressEvent) => void) => {
+          onEvent({
+            kind: "item",
+            message: "Sam must reconnect TrainingPeaks.",
+            trainingpeaks_error: "Sam must reconnect TrainingPeaks.",
+          } as SyncProgressEvent);
+          onEvent({ kind: "done", message: "Done.", integration: "Polar" });
+          return Promise.resolve();
+        })
+        .mockImplementationOnce((_id: string, onEvent: (e: SyncProgressEvent) => void) => {
+          onEvent({ kind: "done", message: "Done.", integration: "TrainingPeaks" });
+          return Promise.resolve();
+        });
+      const wrapper = shallowMount(AthleteView, {
+        props: { athleteId },
+        global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub, AthleteSettings: true } },
+      });
+      await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+      await flushPromises();
+      await wrapper.get('[data-testid="sync-action"]').trigger("click");
+      await vi.waitFor(() => expect(wrapper.text()).toContain("Sam must reconnect TrainingPeaks."));
+      await wrapper.get('[data-testid="sync-action"]').trigger("click");
+      await vi.waitFor(() =>
+        expect(wrapper.text()).not.toContain("Sam must reconnect TrainingPeaks.")
+      );
       wrapper.unmount();
     });
   });

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { api, ApiError, type InvitationPeek } from "../lib/api";
 import { currentUser, defaultRouteForUser, loadCurrentUser, logout, startLogin } from "../lib/auth";
 import ToggleField from "../components/ToggleField.vue";
+import CoachInviteCard from "../components/CoachInviteCard.vue";
 
 const route = useRoute();
 const router = useRouter();
@@ -198,13 +199,10 @@ function continueWithIdp() {
       </template>
       <template v-else-if="peek">
         <template v-if="isCoachInvitation">
-          <h1>{{ athleteName }} wants you as a coach</h1>
-          <p class="copy">You will be able to:</p>
-          <ul class="abilities">
-            <li>See rides, fitness, and recovery</li>
-            <li>Plan workouts and edit thresholds</li>
-            <li v-if="peek.can_manage_integrations">Manage integrations</li>
-          </ul>
+          <CoachInviteCard
+            :athlete-name="athleteName"
+            :can-manage-integrations="peek.can_manage_integrations"
+          />
         </template>
         <template v-else>
           <h1>{{ coachName }} wants to coach you</h1>
@@ -294,16 +292,6 @@ function continueWithIdp() {
 
   .state-line.error {
     color: var(--content-negative);
-  }
-
-  .abilities {
-    display: flex;
-    flex-direction: column;
-    padding-left: var(--numbers-20);
-    margin: 0;
-    color: var(--content-secondary);
-    font-size: var(--text-size-body);
-    gap: var(--numbers-4);
   }
 
   .actions {

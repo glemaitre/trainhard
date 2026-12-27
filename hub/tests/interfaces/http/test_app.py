@@ -585,3 +585,27 @@ def test_integration_permission_migration_grants_existing_links_and_keeps_syncs(
     assert synced.json()["workouts"] == 1
     assert fake_tp.last_instance is not None
     assert fake_tp.last_instance.cookie == cookie
+
+
+def test_tp_cookie_rejected_migration_downgrades_and_upgrades(
+    temporary_database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_database(monkeypatch, temporary_database, "test")
+    init_schema()
+
+    def user_columns() -> set[str]:
+        with get_engine().connect() as connection:
+            return set(
+                connection.scalars(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = 'users'"
+                    )
+                ).all()
+            )
+
+    assert "tp_cookie_rejected_at" in user_columns()
+    command.downgrade(_migration_config(), "ec010a2a35e2")
+    assert "tp_cookie_rejected_at" not in user_columns()
+    command.upgrade(_migration_config(), "head")
+    assert "tp_cookie_rejected_at" in user_columns()

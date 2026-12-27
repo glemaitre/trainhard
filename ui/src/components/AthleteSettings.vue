@@ -3,6 +3,7 @@ import { computed, ref, watch } from "vue";
 import type { AthleteDetail, AthleteEditPayload, CoachTpAthlete } from "../lib/api";
 import ExpandableCard from "./ExpandableCard.vue";
 import NumericInput from "./NumericInput.vue";
+import TpReconnectCard from "./TpReconnectCard.vue";
 import TpRosterPicker from "./TpRosterPicker.vue";
 import WelcomeTpConnectStep from "./WelcomeTpConnectStep.vue";
 
@@ -18,18 +19,71 @@ const props = withDefaults(
     disconnectPolarFn?: () => Promise<void>;
     hasTpCookie?: boolean;
     saveTpCookieFn?: (cookie: string) => Promise<void>;
+    isOwner?: boolean;
+    requestIntegrationAccessFn?: () => Promise<void>;
+    reconnectRequest?: number;
   }>(),
-  { hasTpCookie: true }
+  { hasTpCookie: true, isOwner: true, reconnectRequest: 0 }
 );
 
 const emit = defineEmits<{
   updated: [];
 }>();
 
+const personalEditing = ref(false);
+const personalSaving = ref(false);
+const personalError = ref<string | null>(null);
+const draftFirstName = ref("");
+const draftLastName = ref("");
+const draftEmail = ref("");
+const draftAge = ref<number | null>(null);
+const draftGender = ref("");
+const draftTimeZone = ref("");
+const draftUnits = ref("");
+const tpConnectStage = ref<"cookie" | "roster" | null>(null);
+const tpConnectId = ref<number | null>(null);
+const tpRoster = ref<CoachTpAthlete[]>([]);
+const tpRosterLoading = ref(false);
+const tpRosterError = ref<string | null>(null);
+const tpCookieSaving = ref(false);
+const tpCookieError = ref<string | null>(null);
+const tpConnectSaving = ref(false);
+const tpDisconnectSaving = ref(false);
+const polarConnectSaving = ref(false);
+const polarDisconnectSaving = ref(false);
+const syncActivitiesLoading = ref(false);
+const integrationError = ref<string | null>(null);
+const tpReconnectStage = ref(false);
+const askingPermission = ref(false);
+
 const settings = computed(() => props.athlete.settings ?? null);
 const tpConnected = computed(() => props.athlete.tp_athlete_id != null);
 const polarConnected = computed(() => props.athlete.polar_user_id != null);
 const polarAvailable = computed(() => props.athlete.polar_configured);
+const viewOnly = computed(() => props.athlete.can_manage_integrations === false);
+const tpNeedsReconnect = computed(() => props.athlete.tp_connected_by?.needs_reconnect === true);
+const ownerLabel = computed(() => {
+  const a = props.athlete;
+  return a.first_name || fullName(a);
+});
+const askedToday = computed(() => {
+  const iso = props.athlete.integrations_requested_at;
+  if (!iso) return false;
+  const asked = new Date(iso);
+  if (Number.isNaN(asked.getTime())) return false;
+  return asked.toDateString() === new Date().toDateString();
+});
+const askedOnLabel = computed(() => {
+  const iso = props.athlete.integrations_requested_at;
+  if (!iso) return "";
+  const asked = new Date(iso);
+  if (Number.isNaN(asked.getTime())) return "";
+  return `Asked on ${asked.toLocaleDateString(undefined, { day: "numeric", month: "long" })}`;
+});
+const askButtonLabel = computed(() => {
+  if (!props.athlete.integrations_requested_at) return "Ask for permission";
+  return askedToday.value ? "Asked today" : "Ask again";
+});
 
 function fullName(a: AthleteDetail): string {
   const parts = [a.first_name, a.last_name].filter(Boolean);
@@ -48,17 +102,6 @@ function formatTimestamp(iso: string | null | undefined): string {
     minute: "2-digit",
   });
 }
-
-const personalEditing = ref(false);
-const personalSaving = ref(false);
-const personalError = ref<string | null>(null);
-const draftFirstName = ref("");
-const draftLastName = ref("");
-const draftEmail = ref("");
-const draftAge = ref<number | null>(null);
-const draftGender = ref("");
-const draftTimeZone = ref("");
-const draftUnits = ref("");
 
 function startPersonalEdit() {
   personalError.value = null;
@@ -106,33 +149,6 @@ async function savePersonal() {
   }
 }
 
-const tpConnectStage = ref<"cookie" | "roster" | null>(null);
-const tpConnectId = ref<number | null>(null);
-const tpRoster = ref<CoachTpAthlete[]>([]);
-const tpRosterLoading = ref(false);
-const tpRosterError = ref<string | null>(null);
-const tpCookieSaving = ref(false);
-const tpCookieError = ref<string | null>(null);
-const tpConnectSaving = ref(false);
-const tpDisconnectSaving = ref(false);
-const polarConnectSaving = ref(false);
-const polarDisconnectSaving = ref(false);
-const syncActivitiesLoading = ref(false);
-const integrationError = ref<string | null>(null);
-
-watch(
-  () => props.athlete.athlete_id,
-  () => {
-    tpConnectStage.value = null;
-    tpConnectId.value = null;
-    tpRoster.value = [];
-    tpRosterError.value = null;
-    tpCookieError.value = null;
-    integrationError.value = null;
-  },
-  { immediate: true }
-);
-
 async function loadTpRoster() {
   if (!props.listTpAthletesFn) return;
   tpRoster.value = [];
@@ -166,6 +182,12 @@ async function saveTpCookie(cookie: string) {
   tpCookieError.value = null;
   try {
     await props.saveTpCookieFn(cookie);
+    if (tpReconnectStage.value) {
+      tpReconnectStage.value = false;
+      tpConnectStage.value = null;
+      emit("updated");
+      return;
+    }
     tpConnectStage.value = "roster";
     await loadTpRoster();
   } catch (e) {
@@ -180,6 +202,7 @@ function cancelTpConnect() {
   tpConnectId.value = null;
   tpRosterError.value = null;
   tpCookieError.value = null;
+  tpReconnectStage.value = false;
 }
 
 async function connectTp() {
@@ -249,13 +272,53 @@ async function syncActivities() {
   syncActivitiesLoading.value = true;
   try {
     await props.syncActivitiesFn();
-    emit("updated");
   } catch (e) {
     integrationError.value = (e as Error).message;
   } finally {
     syncActivitiesLoading.value = false;
+    emit("updated");
   }
 }
+
+async function askPermission() {
+  if (!props.requestIntegrationAccessFn || askingPermission.value) return;
+  askingPermission.value = true;
+  integrationError.value = null;
+  try {
+    await props.requestIntegrationAccessFn();
+  } catch (e) {
+    integrationError.value = (e as Error).message;
+  } finally {
+    askingPermission.value = false;
+  }
+}
+
+function openTpReconnect() {
+  tpReconnectStage.value = true;
+  tpConnectStage.value = "cookie";
+  tpCookieError.value = null;
+}
+
+watch(
+  () => props.athlete.athlete_id,
+  () => {
+    tpConnectStage.value = null;
+    tpConnectId.value = null;
+    tpRoster.value = [];
+    tpRosterError.value = null;
+    tpCookieError.value = null;
+    integrationError.value = null;
+  },
+  { immediate: true }
+);
+
+watch(
+  () => props.reconnectRequest,
+  (value) => {
+    if (value > 0) openTpReconnect();
+  },
+  { immediate: true }
+);
 </script>
 
 <template>
@@ -366,6 +429,7 @@ async function syncActivities() {
           <span class="status-badge" :class="tpConnected ? 'connected' : 'disconnected'">
             {{ tpConnected ? "Connected" : "Not connected" }}
           </span>
+          <span v-if="viewOnly" class="status-badge view-only">View only</span>
         </div>
 
         <template v-if="tpConnected">
@@ -379,8 +443,30 @@ async function syncActivities() {
               <dd>{{ formatTimestamp(athlete.last_workout_synced_at) }}</dd>
             </div>
           </dl>
+          <p v-if="athlete.tp_connected_by" class="connector-line">
+            {{
+              athlete.tp_connected_by.is_caller
+                ? "Connected by you"
+                : `Connected by ${athlete.tp_connected_by.display_name ?? "someone else"}`
+            }}
+          </p>
 
-          <div class="sync-actions">
+          <TpReconnectCard
+            v-if="tpNeedsReconnect && tpConnectStage !== 'cookie'"
+            :is-caller="athlete.tp_connected_by?.is_caller ?? false"
+            :connector-name="athlete.tp_connected_by?.display_name"
+            @reconnect="openTpReconnect"
+          />
+          <WelcomeTpConnectStep
+            v-if="tpConnectStage === 'cookie'"
+            :heading-level="2"
+            :saving="tpCookieSaving"
+            :error="tpCookieError"
+            @submit="saveTpCookie"
+            @back="cancelTpConnect"
+          />
+
+          <div v-if="!viewOnly" class="sync-actions">
             <button
               type="button"
               class="action-btn primary"
@@ -410,9 +496,11 @@ async function syncActivities() {
         </template>
 
         <template v-else>
-          <p class="empty">Link this workspace to a TrainingPeaks athlete to sync rides.</p>
+          <p v-if="!viewOnly" class="empty">
+            Link this workspace to a TrainingPeaks athlete to sync rides.
+          </p>
           <button
-            v-if="!tpConnectStage"
+            v-if="!tpConnectStage && !viewOnly"
             type="button"
             class="action-btn primary"
             @click="openTpConnect"
@@ -420,17 +508,21 @@ async function syncActivities() {
             Connect to TrainingPeaks
           </button>
           <WelcomeTpConnectStep
-            v-else-if="tpConnectStage === 'cookie'"
+            v-else-if="tpConnectStage === 'cookie' && !viewOnly"
             :heading-level="2"
             :saving="tpCookieSaving"
             :error="tpCookieError"
             @submit="saveTpCookie"
             @back="cancelTpConnect"
           />
-          <form v-else class="connect-form" @submit.prevent="connectTp">
+          <form v-else-if="!viewOnly" class="connect-form" @submit.prevent="connectTp">
             <p v-if="tpRosterLoading" class="empty">Loading your TrainingPeaks roster…</p>
             <p v-else-if="tpRosterError" class="action-error">{{ tpRosterError }}</p>
             <template v-else>
+              <p v-if="!isOwner" class="connect-hint">
+                Choose {{ ownerLabel }} in your own TrainingPeaks roster. Syncs will use your
+                account.
+              </p>
               <p v-if="!tpRoster.length" class="empty">No athletes in your TrainingPeaks roster.</p>
               <TpRosterPicker v-else v-model="tpConnectId" :athletes="tpRoster" />
             </template>
@@ -460,6 +552,7 @@ async function syncActivities() {
           <span class="status-badge" :class="polarConnected ? 'connected' : 'disconnected'">
             {{ polarConnected ? "Connected" : "Not connected" }}
           </span>
+          <span v-if="viewOnly && polarAvailable" class="status-badge view-only">View only</span>
         </div>
 
         <template v-if="polarConnected">
@@ -473,7 +566,7 @@ async function syncActivities() {
               <dd>{{ formatTimestamp(athlete.polar_last_synced_at) }}</dd>
             </div>
           </dl>
-          <div class="sync-actions">
+          <div v-if="!viewOnly" class="sync-actions">
             <button
               type="button"
               class="action-btn primary"
@@ -492,7 +585,7 @@ async function syncActivities() {
             </button>
           </div>
         </template>
-        <template v-else-if="polarAvailable">
+        <template v-else-if="polarAvailable && !viewOnly">
           <p class="empty">
             Connect Polar Flow to sync sleep, Nightly Recharge, and daily activity.
           </p>
@@ -505,7 +598,25 @@ async function syncActivities() {
             {{ polarConnectSaving ? "Connecting…" : "Connect Polar" }}
           </button>
         </template>
-        <p v-else class="empty">Polar AccessLink is not configured on this server.</p>
+        <p v-else-if="!polarAvailable" class="empty">
+          Polar AccessLink is not configured on this server.
+        </p>
+      </div>
+      <div v-if="viewOnly" class="permission-request">
+        <p class="empty">Only {{ ownerLabel }} can change these connections.</p>
+        <div class="ask-action">
+          <p v-if="athlete.integrations_requested_at && !askedToday" class="ask-note">
+            {{ askedOnLabel }}
+          </p>
+          <button
+            type="button"
+            class="action-btn primary"
+            :disabled="askingPermission || askedToday"
+            @click="askPermission"
+          >
+            {{ askButtonLabel }}
+          </button>
+        </div>
       </div>
       <p v-if="integrationError" class="action-error">{{ integrationError }}</p>
     </ExpandableCard>
@@ -700,5 +811,45 @@ async function syncActivities() {
   max-width: 320px;
   flex-direction: column;
   gap: var(--numbers-10);
+}
+
+.connect-hint {
+  margin: 0;
+  color: var(--content-secondary);
+  font-size: var(--text-size-supporting);
+}
+
+.status-badge.view-only {
+  border: var(--stroke-width-md) solid var(--border-primary);
+  background: var(--background-tertiary);
+  color: var(--content-tertiary);
+}
+
+.permission-request {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: var(--numbers-16);
+  border-top: var(--stroke-width-md) solid var(--border-muted);
+  gap: var(--numbers-10);
+}
+
+.ask-action {
+  display: flex;
+  align-items: center;
+  gap: var(--numbers-10);
+}
+
+.ask-note {
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-supporting);
+}
+
+.connector-line {
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-supporting);
 }
 </style>

@@ -22,6 +22,7 @@ from typer.core import TyperGroup
 from trainhard_hub.common.config import DevelopmentDefaultsError, Settings
 from trainhard_hub.domain.identity.service import (
     get_user_by_email,
+    mark_tp_cookie_rejected_by_id,
     resolve_tp_cookie,
     user_summary,
 )
@@ -47,7 +48,7 @@ from trainhard_hub.infrastructure.storage import (
     gc_activity_files,
     get_fit_storage,
 )
-from trainhard_hub.infrastructure.trainingpeaks.client import TPClient
+from trainhard_hub.infrastructure.trainingpeaks.client import TPAuthError, TPClient
 
 log = logging.getLogger(__name__)
 
@@ -645,17 +646,27 @@ def sync(
                 athlete_name = athlete
 
     if resolved_cookie is not None:
-        stats = _run_async(
-            sync_athlete_window(
-                cookie=resolved_cookie,
-                athlete_id=athlete_id,
-                athlete_name=athlete_name,
-                start=start_d,
-                end=end_d,
-                settings=settings,
-                workspace_id=workspace_uuid,
-            )
-        )
+
+        async def run_sync():
+            try:
+                return await sync_athlete_window(
+                    cookie=resolved_cookie,
+                    athlete_id=athlete_id,
+                    athlete_name=athlete_name,
+                    start=start_d,
+                    end=end_d,
+                    settings=settings,
+                    workspace_id=workspace_uuid,
+                )
+            except TPAuthError:
+                if email and not cookie_value:
+                    with session_scope() as session:
+                        user = get_user_by_email(session, email)
+                    if user is not None:
+                        mark_tp_cookie_rejected_by_id(user.id)
+                raise
+
+        stats = _run_async(run_sync())
         recovery = stats.get("recovery_days", 0)
         typer.echo(
             f"Done. athletes={stats['athletes']} workouts={stats['workouts']} "

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -18,13 +19,12 @@ from trainhard_hub.domain.identity.service import (
     fetch_tp_roster,
     find_athlete_for_user,
     integration_permission_state,
+    mark_tp_cookie_rejected_by_id,
     mark_tp_cookie_used,
-    require_integration_access,
     resolve_tp_cookie,
     user_display_name,
     user_summary,
 )
-from trainhard_hub.domain.ingest.sync import upsert_athlete
 from trainhard_hub.infrastructure.crypto import encrypt
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
@@ -50,6 +50,7 @@ class TpCredentialsOut(BaseModel):
     last_used_at: datetime | None
     tp_user_id: int | None
     tp_user_email: str | None
+    needs_reconnect: bool = False
 
 
 class TpCredentialsIn(BaseModel):
@@ -72,15 +73,8 @@ def _tp_credentials_out(user: User) -> TpCredentialsOut:
         last_used_at=user.tp_cookie_last_used_at,
         tp_user_id=user.tp_user_id,
         tp_user_email=user.tp_user_email,
+        needs_reconnect=user.tp_cookie_rejected_at is not None,
     )
-
-
-def _require_coach(user: User) -> None:
-    if not user.is_coach:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Coach role required",
-        )
 
 
 def _load_tp_cookie(session: Session, user: User) -> str:
@@ -121,6 +115,7 @@ def _athlete_detail_out(session: Session, row: Athlete, *, caller: User) -> Athl
             TpConnectedByOut(
                 display_name=user_display_name(connector) or connector.email,
                 is_caller=connector.id == caller.id,
+                needs_reconnect=connector.tp_cookie_rejected_at is not None,
             )
             if connector is not None
             else None
@@ -173,11 +168,17 @@ def _tp_athlete_out(
     )
 
 
-async def _fetch_tp_athletes(cookie: str) -> list[dict[str, Any]]:
+async def _fetch_tp_athletes(
+    cookie: str,
+    *,
+    user: User | None = None,
+) -> list[dict[str, Any]]:
     try:
         async with TPClient(cookie) as client:
             return await fetch_tp_roster(client)
     except TPAuthError as exc:
+        if user is not None:
+            await asyncio.to_thread(mark_tp_cookie_rejected_by_id, user.id)
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(
@@ -278,6 +279,7 @@ async def put_tp_credentials(
     user.tp_cookie_encrypted = encrypt(cookie, cfg.secret_key)
     user.tp_cookie_set_at = datetime.now(UTC)
     user.tp_cookie_last_used_at = None
+    user.tp_cookie_rejected_at = None
     user.tp_user_id = int(tp_user_id) if tp_user_id is not None else None
     user.tp_user_email = str(tp_user_email) if tp_user_email else None
     session.flush()
@@ -295,6 +297,7 @@ def delete_tp_credentials(
     user.tp_cookie_encrypted = None
     user.tp_cookie_set_at = None
     user.tp_cookie_last_used_at = None
+    user.tp_cookie_rejected_at = None
     user.tp_user_id = None
     user.tp_user_email = None
 
@@ -305,8 +308,8 @@ async def list_tp_athletes(
     session: Annotated[Session, Depends(get_session)],
 ) -> list[TpAthleteOut]:
     cookie = _load_tp_cookie(session, current_user)
-    coached = await _fetch_tp_athletes(cookie)
     db_user = session.get(User, current_user.id)
+    coached = await _fetch_tp_athletes(cookie, user=db_user)
     if db_user is not None:
         mark_tp_cookie_used(session, db_user)
     return [
@@ -317,59 +320,3 @@ async def list_tp_athletes(
         )
         for athlete in coached
     ]
-
-
-@router.post(
-    "/me/tp-athletes/{tp_id}/import",
-    response_model=AthleteDetailOut,
-)
-async def import_tp_athlete(
-    tp_id: int,
-    current_user: Annotated[User, Depends(get_current_active_user)],
-    session: Annotated[Session, Depends(get_session)],
-) -> AthleteDetailOut:
-    _require_coach(current_user)
-    cookie = _load_tp_cookie(session, current_user)
-    coached = await _fetch_tp_athletes(cookie)
-    tp_payload = next(
-        (a for a in coached if int(a.get("athleteId", -1)) == tp_id),
-        None,
-    )
-    if tp_payload is None:
-        raise HTTPException(
-            status_code=404,
-            detail="That athlete is not in your TrainingPeaks roster.",
-        )
-
-    db_user = session.get(User, current_user.id)
-    if db_user is not None:
-        mark_tp_cookie_used(session, db_user)
-    workspace_uuid = upsert_athlete(session, tp_payload)
-    athlete = session.get(Athlete, workspace_uuid, with_for_update=True, populate_existing=True)
-    if athlete is None:
-        raise HTTPException(status_code=500, detail="Failed to import athlete")
-    link = session.get(CoachAthlete, (current_user.id, workspace_uuid))
-    if link is None:
-        other_coach = session.scalar(
-            select(CoachAthlete.coach_user_id)
-            .where(CoachAthlete.athlete_id == workspace_uuid)
-            .limit(1)
-        )
-        if athlete.owner_user_id is not None or other_coach is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Workspace is already managed by an owner or another coach",
-            )
-        session.add(
-            CoachAthlete(
-                coach_user_id=current_user.id,
-                athlete_id=workspace_uuid,
-                can_manage_integrations=True,
-            )
-        )
-        session.flush()
-    if athlete.tp_connected_by_user_id is None:
-        require_integration_access(session, workspace_uuid, current_user)
-        athlete.tp_connected_by_user_id = current_user.id
-        session.flush()
-    return _athlete_detail_out(session, athlete, caller=current_user)

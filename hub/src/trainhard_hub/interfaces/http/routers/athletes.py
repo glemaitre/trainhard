@@ -146,6 +146,7 @@ def _athlete_detail_out(
             TpConnectedByOut(
                 display_name=user_display_name(connector) or connector.email,
                 is_caller=connector.id == caller.id,
+                needs_reconnect=connector.tp_cookie_rejected_at is not None,
             )
             if connector is not None
             else None
@@ -273,7 +274,7 @@ async def connect_trainingpeaks(
             detail="Store a TrainingPeaks cookie before connecting an athlete.",
         )
     cookie = _load_tp_cookie(session, db_user)
-    roster = await _fetch_tp_athletes(cookie)
+    roster = await _fetch_tp_athletes(cookie, user=db_user)
     entry = next(
         (a for a in roster if int(a.get("athleteId", -1)) == body.tp_athlete_id),
         None,

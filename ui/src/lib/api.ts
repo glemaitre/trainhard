@@ -86,6 +86,7 @@ export interface EffectiveThresholds {
 export interface TpConnectedBy {
   display_name: string | null;
   is_caller: boolean;
+  needs_reconnect?: boolean;
 }
 
 export interface CoachLink {
@@ -814,6 +815,7 @@ export interface CoachTpCredentials {
   last_used_at: string | null;
   tp_user_id: number | null;
   tp_user_email: string | null;
+  needs_reconnect?: boolean;
 }
 
 export interface CoachTpAthlete {
@@ -882,7 +884,7 @@ export interface ApiKeyCreated extends ApiKeySummary {
   api_key: string;
 }
 
-export type SyncStats = Record<string, number>;
+export type SyncStats = Record<string, number | string>;
 
 export type SyncProgressKind = "start" | "listed" | "item" | "done" | "error";
 
@@ -898,6 +900,7 @@ export interface SyncProgressEvent {
   files?: number | null;
   failed?: number | null;
   ambiguities?: MatchAmbiguity[] | null;
+  trainingpeaks_error?: string | null;
 }
 
 export interface SyncStatus {
@@ -1239,8 +1242,6 @@ export const api = {
     putJsonBody<CoachTpCredentials>("/api/users/me/tp-credentials", { cookie }),
   clearCoachTpCredentials: () => deleteRequest("/api/users/me/tp-credentials"),
   getCoachTpAthletes: () => get<CoachTpAthlete[]>("/api/users/me/tp-athletes"),
-  importCoachTpAthlete: (tpId: number) =>
-    postJson<AthleteDetail>(`/api/users/me/tp-athletes/${tpId}/import`),
   peekInvitation: (token: string) =>
     get<InvitationPeek>(`/api/invitations/peek/${encodeURIComponent(token)}`),
   acceptInvitation: (body: { raw_token: string; can_manage_integrations?: boolean }) =>

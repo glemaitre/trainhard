@@ -298,3 +298,21 @@ def mark_tp_cookie_used_by_id(user_id: uuid.UUID) -> None:
         user = session.get(User, user_id)
         if user is not None:
             mark_tp_cookie_used(session, user)
+
+
+def mark_tp_cookie_rejected(session: Session, user: User) -> None:
+    """Record that TrainingPeaks rejected the user's stored cookie."""
+    if not user.tp_cookie_encrypted:
+        return
+    user.tp_cookie_rejected_at = datetime.now(UTC)
+    session.flush()
+
+
+def mark_tp_cookie_rejected_by_id(user_id: uuid.UUID) -> None:
+    """Record a rejected cookie from a process-owned sync."""
+    from trainhard_hub.infrastructure.database.session import session_scope
+
+    with session_scope() as session:
+        user = session.get(User, user_id)
+        if user is not None:
+            mark_tp_cookie_rejected(session, user)

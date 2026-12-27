@@ -1,32 +1,39 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { useRouter, RouterLink } from "vue-router";
-import { api, type CoachTpAthlete, type CoachTpCredentials } from "../lib/api";
+import {
+  api,
+  type CoachTpAthlete,
+  type CoachTpCredentials,
+  type InvitationSummary,
+} from "../lib/api";
 import { currentUser, loadCurrentUser } from "../lib/auth";
-import { tpAthleteName as formatTpAthleteName } from "../lib/format";
 import SentInvitationsCard from "../components/SentInvitationsCard.vue";
 import ExpandableCard from "../components/ExpandableCard.vue";
 import TpCookieHelp from "../components/TpCookieHelp.vue";
+import TpReconnectCard from "../components/TpReconnectCard.vue";
+import WelcomeInviteAthletesStep from "../components/WelcomeInviteAthletesStep.vue";
+import { useRosterInvites } from "./useRosterInvites";
 
-const router = useRouter();
+const {
+  rosterInvitingTpId,
+  rosterInviteError,
+  rosterLinks,
+  invitedTpIds,
+  formResult: rosterFormResult,
+  formSubmitting: rosterSubmitting,
+  formError: rosterError,
+  inviteRosterEntry,
+  submitInvitation: submitRosterInvitation,
+  doneRosterInvite,
+} = useRosterInvites(loadInvites);
+
 const loading = ref(true);
 const error = ref<string | null>(null);
 const tpCreds = ref<CoachTpCredentials | null>(null);
 const tpAthletes = ref<CoachTpAthlete[]>([]);
 const tpAthletesLoading = ref(false);
 const tpAthletesError = ref<string | null>(null);
-const importingTpId = ref<number | null>(null);
-const invites = ref<
-  Array<{
-    id: string;
-    kind: string;
-    athlete_id: string | null;
-    invitee_email: string | null;
-    expires_at: string;
-    accepted_at: string | null;
-    declined_at: string | null;
-  }>
->([]);
+const invites = ref<InvitationSummary[]>([]);
 const invitesLoading = ref(false);
 const invitesError = ref<string | null>(null);
 
@@ -67,15 +74,6 @@ function formatTimestamp(iso: string | null | undefined): string {
     hour: "numeric",
     minute: "2-digit",
   });
-}
-
-function tpAthleteStatus(a: CoachTpAthlete): {
-  label: string;
-  class: "connected" | "disconnected";
-} {
-  if (a.coached_by_me) return { label: "Linked", class: "connected" };
-  if (a.workspace_id) return { label: "Managed by another coach", class: "disconnected" };
-  return { label: "Not imported", class: "disconnected" };
 }
 
 async function loadInvites() {
@@ -164,19 +162,7 @@ async function disconnectTp() {
   }
 }
 
-async function importTpAthlete(tpId: number) {
-  importingTpId.value = tpId;
-  integrationError.value = null;
-  try {
-    const detail = await api.importCoachTpAthlete(tpId);
-    await loadTpAthletes();
-    await router.push({ name: "athlete", params: { athleteId: detail.athlete_id } });
-  } catch (e) {
-    integrationError.value = (e as Error).message;
-  } finally {
-    importingTpId.value = null;
-  }
-}
+onMounted(load);
 
 watch(tpConnected, (connected) => {
   if (connected) {
@@ -185,8 +171,6 @@ watch(tpConnected, (connected) => {
     tpAthletes.value = [];
   }
 });
-
-onMounted(load);
 </script>
 
 <template>
@@ -225,7 +209,44 @@ onMounted(load);
             </span>
           </div>
 
-          <template v-if="tpConnected && tpCreds">
+          <TpReconnectCard
+            v-if="tpCreds?.needs_reconnect && !tpConnectOpen"
+            :is-caller="true"
+            context="coach"
+            @reconnect="tpConnectOpen = true"
+          />
+
+          <form v-if="tpConnectOpen" class="connect-form" @submit.prevent="connectTp">
+            <label>
+              Production_tpAuth cookie
+              <textarea
+                v-model="tpCookieDraft"
+                rows="4"
+                required
+                placeholder="Paste cookie value…"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </label>
+            <div class="card-actions">
+              <button type="submit" class="action-btn primary" :disabled="tpConnectSaving">
+                {{ tpConnectSaving ? "Connecting…" : "Connect" }}
+              </button>
+              <button
+                type="button"
+                class="action-btn"
+                :disabled="tpConnectSaving"
+                @click="
+                  tpConnectOpen = false;
+                  tpCookieDraft = '';
+                "
+              >
+                Cancel
+              </button>
+            </div>
+          </form>
+
+          <template v-else-if="tpConnected && tpCreds">
             <dl class="info-grid compact">
               <div v-if="tpCreds.tp_user_email" class="row">
                 <dt>TP account</dt>
@@ -262,53 +283,15 @@ onMounted(load);
             </p>
             <TpCookieHelp />
 
-            <button
-              v-if="!tpConnectOpen"
-              type="button"
-              class="action-btn primary"
-              @click="tpConnectOpen = true"
-            >
+            <button type="button" class="action-btn primary" @click="tpConnectOpen = true">
               Connect to TrainingPeaks
             </button>
-            <form v-else class="connect-form" @submit.prevent="connectTp">
-              <label>
-                Production_tpAuth cookie
-                <textarea
-                  v-model="tpCookieDraft"
-                  rows="4"
-                  required
-                  placeholder="Paste cookie value…"
-                  autocomplete="off"
-                  spellcheck="false"
-                />
-              </label>
-              <div class="card-actions">
-                <button type="submit" class="action-btn primary" :disabled="tpConnectSaving">
-                  {{ tpConnectSaving ? "Connecting…" : "Connect" }}
-                </button>
-                <button
-                  type="button"
-                  class="action-btn"
-                  :disabled="tpConnectSaving"
-                  @click="
-                    tpConnectOpen = false;
-                    tpCookieDraft = '';
-                  "
-                >
-                  Cancel
-                </button>
-              </div>
-            </form>
           </template>
         </div>
         <p v-if="integrationError" class="action-error">{{ integrationError }}</p>
       </ExpandableCard>
 
-      <ExpandableCard
-        v-if="tpConnected"
-        title="TrainingPeaks athletes"
-        icon="fa-solid fa-people-group"
-      >
+      <ExpandableCard v-if="tpConnected" title="Invite athletes" icon="fa-solid fa-people-group">
         <template #actions>
           <button
             type="button"
@@ -319,51 +302,24 @@ onMounted(load);
             {{ tpAthletesLoading ? "Refreshing…" : "Refresh" }}
           </button>
         </template>
-        <p v-if="tpAthletesLoading && tpAthletes.length === 0" class="empty">
-          Loading athletes from TrainingPeaks…
-        </p>
-        <p v-else-if="tpAthletesError" class="action-error">{{ tpAthletesError }}</p>
-        <p v-else-if="tpAthletes.length === 0" class="empty">
-          No coached athletes returned from TrainingPeaks.
-        </p>
-        <ul v-else class="tp-athlete-list">
-          <li v-for="a in tpAthletes" :key="a.tp_athlete_id" class="tp-athlete-row">
-            <div class="tp-athlete-main">
-              <span class="tp-athlete-name">{{ formatTpAthleteName(a) }}</span>
-              <span v-if="a.email" class="tp-athlete-email">{{ a.email }}</span>
-              <span class="status-badge" :class="tpAthleteStatus(a).class">
-                {{ tpAthleteStatus(a).label }}
-              </span>
-            </div>
-            <div class="tp-athlete-actions">
-              <RouterLink
-                v-if="a.coached_by_me && a.workspace_id"
-                :to="{ name: 'athlete', params: { athleteId: a.workspace_id } }"
-                class="action-btn primary"
-              >
-                Open
-              </RouterLink>
-              <button
-                v-else-if="!a.workspace_id"
-                type="button"
-                class="action-btn primary"
-                :disabled="importingTpId === a.tp_athlete_id"
-                @click="importTpAthlete(a.tp_athlete_id)"
-              >
-                {{ importingTpId === a.tp_athlete_id ? "Importing…" : "Import" }}
-              </button>
-              <button
-                v-else
-                type="button"
-                class="action-btn"
-                disabled
-                title="Another coach already manages this workspace"
-              >
-                Unavailable
-              </button>
-            </div>
-          </li>
-        </ul>
+        <WelcomeInviteAthletesStep
+          :roster="tpAthletes"
+          :roster-loading="tpAthletesLoading"
+          :roster-error="tpAthletesError"
+          :sent-invites="invites"
+          :invited-tp-ids="invitedTpIds"
+          :inviting-tp-id="rosterInvitingTpId"
+          :links="rosterLinks"
+          :result="rosterFormResult"
+          :submitting="rosterSubmitting"
+          :error="rosterError"
+          :roster-invite-error="rosterInviteError"
+          :show-skip="false"
+          :heading-level="null"
+          @submit="submitRosterInvitation"
+          @invite="inviteRosterEntry"
+          @done="doneRosterInvite"
+        />
       </ExpandableCard>
 
       <SentInvitationsCard :invites="invites" :loading="invitesLoading" :error="invitesError" />
@@ -570,50 +526,5 @@ onMounted(load);
   font-family: var(--font-family-mono);
   font-size: var(--text-size-caption);
   resize: vertical;
-}
-
-.tp-athlete-list {
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  margin: 0;
-  gap: var(--numbers-10);
-  list-style: none;
-}
-
-.tp-athlete-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--numbers-10) 0;
-  border-bottom: var(--stroke-width-md) solid var(--border-muted);
-  gap: var(--numbers-12);
-}
-
-.tp-athlete-row:last-child {
-  border-bottom: none;
-}
-
-.tp-athlete-main {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: var(--numbers-4);
-}
-
-.tp-athlete-name {
-  font-size: var(--text-size-chart-title);
-  font-weight: var(--font-weight-semibold);
-}
-
-.tp-athlete-email {
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
-}
-
-.tp-athlete-actions {
-  display: flex;
-  flex-shrink: 0;
 }
 </style>

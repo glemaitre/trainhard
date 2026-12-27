@@ -1,23 +1,29 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { RouterLink } from "vue-router";
 import type { CoachTpAthlete, InvitationCreated, InvitationSummary } from "../lib/api";
 import { tpAthleteName } from "../lib/format";
 import CopyLink from "./CopyLink.vue";
 import InvitationForm from "./InvitationForm.vue";
 
-const props = defineProps<{
-  roster: CoachTpAthlete[];
-  rosterLoading?: boolean;
-  rosterError?: string | null;
-  sentInvites: InvitationSummary[];
-  invitedTpIds?: number[];
-  invitingTpId?: number | null;
-  links?: Array<InvitationCreated & { recipient?: string | null }>;
-  result?: InvitationCreated | null;
-  submitting?: boolean;
-  error?: string | null;
-  rosterInviteError?: string | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    roster: CoachTpAthlete[];
+    rosterLoading?: boolean;
+    rosterError?: string | null;
+    sentInvites: InvitationSummary[];
+    invitedTpIds?: number[];
+    invitingTpId?: number | null;
+    links?: Array<InvitationCreated & { recipient?: string | null }>;
+    result?: InvitationCreated | null;
+    submitting?: boolean;
+    error?: string | null;
+    rosterInviteError?: string | null;
+    showSkip?: boolean;
+    headingLevel?: 1 | 2 | 3 | null;
+  }>(),
+  { showSkip: true, headingLevel: 1 }
+);
 
 const emit = defineEmits<{
   submit: [{ email: string; canManageIntegrations: boolean }];
@@ -50,7 +56,9 @@ function isInvited(entry: CoachTpAthlete): boolean {
 
 <template>
   <section class="welcome-invite-athletes-step">
-    <h1>Invite your athletes</h1>
+    <component :is="`h${headingLevel}`" v-if="headingLevel" class="title">
+      Invite your athletes
+    </component>
     <InvitationForm
       kind="coach_invites_athlete"
       :submitting="submitting"
@@ -61,16 +69,26 @@ function isInvited(entry: CoachTpAthlete): boolean {
     <p class="divider">Or choose from your TrainingPeaks roster</p>
     <p v-if="rosterLoading" class="state-line">Loading athletes from TrainingPeaks…</p>
     <p v-else-if="rosterError" class="form-error">{{ rosterError }}</p>
-    <p v-else-if="roster.length === 0" class="state-line">
-      No athletes returned from TrainingPeaks.
-    </p>
+    <slot v-else-if="roster.length === 0" name="roster-empty">
+      <p class="state-line">No athletes returned from TrainingPeaks.</p>
+    </slot>
     <ul v-else class="roster">
       <li v-for="entry in roster" :key="entry.tp_athlete_id" class="roster-row">
         <div class="roster-main">
           <span class="roster-name">{{ tpAthleteName(entry) }}</span>
           <span class="roster-email">{{ entry.email ?? "No email in TrainingPeaks" }}</span>
         </div>
-        <span v-if="isInvited(entry)" class="invited-badge">Invited</span>
+        <div v-if="entry.coached_by_me" class="roster-status">
+          <span class="status-badge">Linked</span>
+          <RouterLink
+            v-if="entry.workspace_id"
+            :to="{ name: 'athlete', params: { athleteId: entry.workspace_id } }"
+            class="btn-ghost btn-lg"
+          >
+            Open
+          </RouterLink>
+        </div>
+        <span v-else-if="isInvited(entry)" class="status-badge">Invited</span>
         <button
           v-else
           type="button"
@@ -98,7 +116,12 @@ function isInvited(entry: CoachTpAthlete): boolean {
       >
         Done
       </button>
-      <button v-else type="button" class="btn-ghost btn-lg" @click="emit('skip')">
+      <button
+        v-else-if="showSkip !== false"
+        type="button"
+        class="btn-ghost btn-lg"
+        @click="emit('skip')"
+      >
         Skip for now
       </button>
     </div>
@@ -111,10 +134,18 @@ function isInvited(entry: CoachTpAthlete): boolean {
   flex-direction: column;
   gap: var(--numbers-16);
 
-  h1 {
+  .title {
     margin: 0;
     font-size: var(--text-size-page-title);
     letter-spacing: var(--tracking-tight);
+  }
+
+  h2.title {
+    font-size: var(--text-size-section-title);
+  }
+
+  h3.title {
+    font-size: var(--text-size-workout-title);
   }
 
   .divider {
@@ -153,6 +184,13 @@ function isInvited(entry: CoachTpAthlete): boolean {
     gap: var(--numbers-12);
   }
 
+  .roster-status {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: var(--numbers-8);
+  }
+
   .roster-row:last-child {
     border-bottom: none;
   }
@@ -173,12 +211,12 @@ function isInvited(entry: CoachTpAthlete): boolean {
     font-size: var(--text-size-caption);
   }
 
-  .invited-badge {
+  .status-badge {
     padding: var(--numbers-1) var(--numbers-8);
     border: var(--stroke-width-md) solid var(--border-primary);
     border-radius: 999px;
-    background: var(--background-tertiary);
-    color: var(--content-tertiary);
+    background: var(--background-primary);
+    color: var(--content-secondary);
     font-size: var(--text-size-overline);
     font-weight: var(--font-weight-semibold);
     letter-spacing: var(--tracking-overline);
