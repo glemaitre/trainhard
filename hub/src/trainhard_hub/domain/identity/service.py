@@ -7,7 +7,7 @@ import logging
 import secrets
 import uuid
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel
 from sqlalchemy import select, update
@@ -201,11 +201,36 @@ def coach_can_manage_workspace(session: Session, user: User, athlete_id: uuid.UU
     return session.get(CoachAthlete, (user.id, athlete_id)) is not None
 
 
+async def fetch_tp_roster(client: Any) -> list[dict[str, Any]]:
+    """Return the caller's own TrainingPeaks roster."""
+    athletes = await client.list_athletes()
+    roster = [
+        athlete
+        for athlete in athletes
+        if isinstance(athlete, dict) and int(athlete.get("athleteId", -1)) > 0
+    ]
+    if roster:
+        return roster
+    # shortcut: athlete-account payload assumed, not yet checked against a real account (#153); confirm or fix when #153 runs.  # noqa: E501
+    user = await client.get_user()
+    user_id = user.get("userId") or user.get("id")
+    if user_id is None:
+        return []
+    return [
+        {
+            "athleteId": int(user_id),
+            "firstName": user.get("firstName"),
+            "lastName": user.get("lastName"),
+            "email": user.get("email"),
+        }
+    ]
+
+
 def resolve_tp_cookie(user: User, secret_key: str) -> str:
     """Return the TrainingPeaks cookie for API calls on behalf of `user`."""
     if not user.tp_cookie_encrypted:
         raise RuntimeError(
-            "No TrainingPeaks credentials. Connect your coach cookie at /coach/profile."
+            "No TrainingPeaks credentials. Store your TrainingPeaks cookie in settings."
         )
     if not secret_key:
         raise RuntimeError(
@@ -218,7 +243,7 @@ def resolve_tp_cookie(user: User, secret_key: str) -> str:
 
 
 def mark_tp_cookie_used(session: Session, user: User) -> None:
-    """Record that the coach's stored TP cookie was used for a sync."""
+    """Record that the user's stored TrainingPeaks cookie was used."""
     if not user.tp_cookie_encrypted:
         return
     session.execute(

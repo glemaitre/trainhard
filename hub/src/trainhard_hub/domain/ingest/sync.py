@@ -30,6 +30,7 @@ from trainhard.analytics import (
 from trainhard.io import ParsedFit, parse_activity_from_bytes
 
 from trainhard_hub.common.config import Settings
+from trainhard_hub.domain.identity.service import fetch_tp_roster
 from trainhard_hub.domain.planning.match import MatchAmbiguity, match_workouts_to_plans
 from trainhard_hub.domain.workouts.align import persist_detected_intervals
 from trainhard_hub.domain.workouts.track import build_track_data
@@ -804,7 +805,7 @@ async def sync_athlete_window(
     ambiguities: list[MatchAmbiguity] = []
 
     async with TPClient(cookie) as client:
-        coached = await client.list_athletes()
+        coached = await fetch_tp_roster(client)
         if not coached:
             raise RuntimeError(
                 "No athletes returned from TrainingPeaks. Is your account a coach account?"

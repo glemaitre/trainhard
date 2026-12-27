@@ -19,6 +19,7 @@ from trainhard_hub.domain.identity.service import (
     mark_tp_cookie_used_by_id,
     require_athlete_access,
     resolve_tp_cookie,
+    user_display_name,
 )
 from trainhard_hub.domain.ingest.polar_sync import sync_polar_athlete
 from trainhard_hub.domain.ingest.sync import (
@@ -33,7 +34,7 @@ from trainhard_hub.domain.ingest.sync_state import (
     start_sync,
     update_sync_progress,
 )
-from trainhard_hub.infrastructure.database.models import User
+from trainhard_hub.infrastructure.database.models import Athlete, User
 from trainhard_hub.interfaces.http.deps import get_current_active_user, get_session
 from trainhard_hub.interfaces.http.schemas import (
     MatchAmbiguityOut,
@@ -46,29 +47,56 @@ log = logging.getLogger(__name__)
 router = APIRouter()
 
 
-def _resolve_tp_cookie_optional(session: Session, user: User) -> tuple[str | None, Settings]:
+def _load_sync_settings() -> Settings:
     try:
         cfg = Settings.load()
         cfg.require_secret_key()
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
-    db_user = session.get(User, user.id)
-    if db_user is None:
-        raise HTTPException(status_code=404, detail="User not found")
-    try:
-        return resolve_tp_cookie(db_user, cfg.secret_key), cfg
-    except RuntimeError:
-        return None, cfg
+    return cfg
 
 
-def _validate_workspace_sync(has_tp: bool, has_polar: bool, cookie: str | None) -> None:
-    if not has_tp and not has_polar:
-        raise HTTPException(status_code=400, detail="No integrations linked to this workspace.")
-    if has_tp and cookie is None and not has_polar:
+def _resolve_workspace_tp_cookie(
+    session: Session,
+    athlete: Athlete,
+    caller: User,
+    cfg: Settings,
+) -> tuple[str, uuid.UUID]:
+    connector = (
+        session.get(User, athlete.tp_connected_by_user_id)
+        if athlete.tp_connected_by_user_id is not None
+        else None
+    )
+    if connector is None:
         raise HTTPException(
             status_code=503,
-            detail="No TrainingPeaks credentials. Connect your coach cookie at /coach/profile.",
+            detail=(
+                "TrainingPeaks has no connector for this workspace. "
+                "You must reconnect TrainingPeaks to sync."
+            ),
         )
+    if not connector.tp_cookie_encrypted:
+        principal = (
+            "You"
+            if connector.id == caller.id
+            else (user_display_name(connector) or connector.email)
+        )
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "No stored TrainingPeaks cookie for this workspace. "
+                f"{principal} must reconnect TrainingPeaks to sync."
+            ),
+        )
+    try:
+        return resolve_tp_cookie(connector, cfg.secret_key), connector.id
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+def _validate_workspace_sync(has_tp: bool, has_polar: bool) -> None:
+    if not has_tp and not has_polar:
+        raise HTTPException(status_code=400, detail="No integrations linked to this workspace.")
 
 
 def _sse_data(event: SyncProgress) -> str:
@@ -250,7 +278,7 @@ class SyncRegistry:
 def _sync_factory(
     *,
     workspace_id: uuid.UUID,
-    user_id: uuid.UUID,
+    connector_user_id: uuid.UUID | None,
     has_tp: bool,
     has_polar: bool,
     cookie: str | None,
@@ -265,8 +293,8 @@ def _sync_factory(
             cfg=cfg,
             on_progress=on_progress,
         )
-        if cookie is not None:
-            await asyncio.to_thread(mark_tp_cookie_used_by_id, user_id)
+        if cookie is not None and connector_user_id is not None:
+            await asyncio.to_thread(mark_tp_cookie_used_by_id, connector_user_id)
         return stats
 
     return execute
@@ -276,7 +304,7 @@ async def _start_sync(
     request: Request,
     *,
     workspace_id: uuid.UUID,
-    user_id: uuid.UUID,
+    connector_user_id: uuid.UUID | None,
     has_tp: bool,
     has_polar: bool,
     cookie: str | None,
@@ -287,7 +315,7 @@ async def _start_sync(
         workspace_id,
         _sync_factory(
             workspace_id=workspace_id,
-            user_id=user_id,
+            connector_user_id=connector_user_id,
             has_tp=has_tp,
             has_polar=has_polar,
             cookie=cookie,
@@ -305,15 +333,21 @@ async def athlete_sync(
 ) -> dict[str, int]:
     """Download new FIT rides (skips files already in DB; does not overwrite athlete data)."""
     athlete = require_athlete_access(session, athlete_id, current_user)
-    cookie, cfg = _resolve_tp_cookie_optional(session, current_user)
+    cfg = _load_sync_settings()
     has_tp = athlete.tp_athlete_id is not None
     has_polar = athlete.polar_access_token_encrypted is not None
-    _validate_workspace_sync(has_tp, has_polar, cookie)
+    _validate_workspace_sync(has_tp, has_polar)
+    cookie: str | None = None
+    connector_user_id: uuid.UUID | None = None
+    if has_tp:
+        cookie, connector_user_id = _resolve_workspace_tp_cookie(
+            session, athlete, current_user, cfg
+        )
     session.commit()
     active, created = await _start_sync(
         request,
         workspace_id=athlete.id,
-        user_id=current_user.id,
+        connector_user_id=connector_user_id,
         has_tp=has_tp,
         has_polar=has_polar,
         cookie=cookie,
@@ -339,15 +373,21 @@ async def athlete_sync_stream(
 ) -> StreamingResponse:
     """Start or join the process-owned sync and stream its progress events."""
     athlete = require_athlete_access(session, athlete_id, current_user)
-    cookie, cfg = _resolve_tp_cookie_optional(session, current_user)
+    cfg = _load_sync_settings()
     has_tp = athlete.tp_athlete_id is not None
     has_polar = athlete.polar_access_token_encrypted is not None
-    _validate_workspace_sync(has_tp, has_polar, cookie)
+    _validate_workspace_sync(has_tp, has_polar)
+    cookie: str | None = None
+    connector_user_id: uuid.UUID | None = None
+    if has_tp:
+        cookie, connector_user_id = _resolve_workspace_tp_cookie(
+            session, athlete, current_user, cfg
+        )
     session.commit()
     active, _ = await _start_sync(
         request,
         workspace_id=athlete.id,
-        user_id=current_user.id,
+        connector_user_id=connector_user_id,
         has_tp=has_tp,
         has_polar=has_polar,
         cookie=cookie,

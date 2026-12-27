@@ -15,9 +15,11 @@ from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.identity.service import (
     UserSummary,
     create_workspace,
+    fetch_tp_roster,
     find_athlete_for_user,
     mark_tp_cookie_used,
     resolve_tp_cookie,
+    user_display_name,
     user_summary,
 )
 from trainhard_hub.domain.ingest.sync import upsert_athlete
@@ -30,7 +32,7 @@ from trainhard_hub.infrastructure.database.models import (
 )
 from trainhard_hub.infrastructure.trainingpeaks.client import TPAuthError, TPClient
 from trainhard_hub.interfaces.http.deps import get_current_active_user, get_session
-from trainhard_hub.interfaces.http.schemas import AthleteDetailOut
+from trainhard_hub.interfaces.http.schemas import AthleteDetailOut, TpConnectedByOut
 
 router = APIRouter(prefix="/api/users", tags=["users"])
 
@@ -79,7 +81,7 @@ def _require_coach(user: User) -> None:
         )
 
 
-def _load_coach_cookie(session: Session, user: User) -> str:
+def _load_tp_cookie(session: Session, user: User) -> str:
     try:
         cfg = Settings.load()
         cfg.require_secret_key()
@@ -94,7 +96,9 @@ def _load_coach_cookie(session: Session, user: User) -> str:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
-def _athlete_detail_out(session: Session, row: Athlete) -> AthleteDetailOut:
+def _athlete_detail_out(
+    session: Session, row: Athlete, *, caller_user_id: uuid.UUID
+) -> AthleteDetailOut:
     workout_count = (
         session.scalar(select(func.count(Workout.workout_id)).where(Workout.athlete_id == row.id))
         or 0
@@ -102,9 +106,22 @@ def _athlete_detail_out(session: Session, row: Athlete) -> AthleteDetailOut:
     last_workout_synced_at = session.scalar(
         select(func.max(Workout.synced_at)).where(Workout.athlete_id == row.id)
     )
+    connector = (
+        session.get(User, row.tp_connected_by_user_id)
+        if row.tp_connected_by_user_id is not None
+        else None
+    )
     return AthleteDetailOut(
         athlete_id=row.id,
         tp_athlete_id=row.tp_athlete_id,
+        tp_connected_by=(
+            TpConnectedByOut(
+                display_name=user_display_name(connector) or connector.email,
+                is_caller=connector.id == caller_user_id,
+            )
+            if connector is not None
+            else None
+        ),
         polar_configured=Settings.load().polar_configured,
         polar_user_id=row.polar_user_id,
         polar_connected_at=row.polar_connected_at,
@@ -131,7 +148,7 @@ def _athlete_detail_out(session: Session, row: Athlete) -> AthleteDetailOut:
 def _tp_athlete_out(
     session: Session,
     *,
-    coach_user_id: uuid.UUID,
+    user_id: uuid.UUID,
     tp_payload: dict[str, Any],
 ) -> TpAthleteOut:
     tp_id = int(tp_payload["athleteId"])
@@ -140,7 +157,7 @@ def _tp_athlete_out(
     workspace_id: uuid.UUID | None = None
     if row is not None:
         workspace_id = row.id
-        coached_by_me = session.get(CoachAthlete, (coach_user_id, row.id)) is not None
+        coached_by_me = session.get(CoachAthlete, (user_id, row.id)) is not None
     return TpAthleteOut(
         tp_athlete_id=tp_id,
         first_name=tp_payload.get("firstName"),
@@ -151,10 +168,10 @@ def _tp_athlete_out(
     )
 
 
-async def _fetch_coached_tp_athletes(cookie: str) -> list[dict[str, Any]]:
+async def _fetch_tp_athletes(cookie: str) -> list[dict[str, Any]]:
     try:
         async with TPClient(cookie) as client:
-            coached = await client.list_athletes()
+            return await fetch_tp_roster(client)
     except TPAuthError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -162,7 +179,6 @@ async def _fetch_coached_tp_athletes(cookie: str) -> list[dict[str, Any]]:
             status_code=400,
             detail=f"TrainingPeaks request failed: {exc}",
         ) from exc
-    return [a for a in coached if int(a.get("athleteId", -1)) > 0]
 
 
 @router.get("/me", response_model=UserSummary)
@@ -218,7 +234,6 @@ def get_tp_credentials(
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> TpCredentialsOut:
-    _require_coach(current_user)
     user = session.get(User, current_user.id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -231,7 +246,6 @@ async def put_tp_credentials(
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> TpCredentialsOut:
-    _require_coach(current_user)
     try:
         cfg = Settings.load()
         cfg.require_secret_key()
@@ -270,7 +284,6 @@ def delete_tp_credentials(
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> None:
-    _require_coach(current_user)
     user = session.get(User, current_user.id)
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -286,16 +299,15 @@ async def list_tp_athletes(
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> list[TpAthleteOut]:
-    _require_coach(current_user)
-    cookie = _load_coach_cookie(session, current_user)
-    coached = await _fetch_coached_tp_athletes(cookie)
+    cookie = _load_tp_cookie(session, current_user)
+    coached = await _fetch_tp_athletes(cookie)
     db_user = session.get(User, current_user.id)
     if db_user is not None:
         mark_tp_cookie_used(session, db_user)
     return [
         _tp_athlete_out(
             session,
-            coach_user_id=current_user.id,
+            user_id=current_user.id,
             tp_payload=athlete,
         )
         for athlete in coached
@@ -312,8 +324,8 @@ async def import_tp_athlete(
     session: Annotated[Session, Depends(get_session)],
 ) -> AthleteDetailOut:
     _require_coach(current_user)
-    cookie = _load_coach_cookie(session, current_user)
-    coached = await _fetch_coached_tp_athletes(cookie)
+    cookie = _load_tp_cookie(session, current_user)
+    coached = await _fetch_tp_athletes(cookie)
     tp_payload = next(
         (a for a in coached if int(a.get("athleteId", -1)) == tp_id),
         None,
@@ -350,4 +362,7 @@ async def import_tp_athlete(
             )
         )
         session.flush()
-    return _athlete_detail_out(session, athlete)
+    if athlete.tp_connected_by_user_id is None:
+        athlete.tp_connected_by_user_id = current_user.id
+        session.flush()
+    return _athlete_detail_out(session, athlete, caller_user_id=current_user.id)

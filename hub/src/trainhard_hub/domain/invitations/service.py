@@ -264,6 +264,8 @@ def remove_coach_link(
             raise ConflictError(
                 "The athlete must claim this workspace before its last coach can leave"
             )
+    if athlete.tp_connected_by_user_id == coach_user_id:
+        athlete.tp_connected_by_user_id = None
     session.delete(link)
     session.flush()
 

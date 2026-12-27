@@ -22,7 +22,7 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
 - **`domain/identity/service.py`:** `provision_user_from_oidc`,
   `create_user_with_roles`, `create_workspace`, `user_summary`,
   `accessible_athlete_ids`, `require_athlete_access`,
-  `coach_can_manage_workspace`, `resolve_tp_cookie`.
+  `coach_can_manage_workspace`, `fetch_tp_roster`, `resolve_tp_cookie`.
 - **`domain/identity/api_keys.py`:** `hash_api_key_secret`, `generate_api_key`,
   `create_api_key`, `list_api_keys`, `revoke_api_key`.
 - **`domain/invitations/service.py`:** `create_invitation` (`generate_invite_token`,
@@ -33,7 +33,8 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   `SecretCryptoError`.
 - **`interfaces/http/routers/{auth,users,api_keys,invitations,athletes}.py`:**
   the `/api/auth/*` login flow, `/api/users/me*`, `/api/users/me/api-keys`,
-  `/api/invitations*`, and `DELETE /api/athletes/{athlete_id}/coaches/{coach_user_id}`.
+  `/api/invitations*`, `DELETE /api/athletes/{athlete_id}/coaches/{coach_user_id}`,
+  and `POST` / `DELETE /api/athletes/{athlete_id}/trainingpeaks`.
 
 ## How it works today
 
@@ -84,10 +85,14 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
    409. `DELETE /api/athletes/{athlete_id}/coaches/{coach_user_id}` removes only
    the link, keeping rides and plans: the owner may remove any link on the
    workspace, a linked coach only their own, and anyone else gets 403 (404 when the
-   workspace is missing or the caller has no access at all). While the workspace has
-   no owner, its last remaining coach cannot leave: the count runs under a lock on
-   the workspace row and returns 409, so the athlete must claim the workspace before
-   its last coach can leave. There is no admin role and no cross-workspace read.
+   workspace is missing or the caller has no access at all). Removing the workspace's
+   connector clears `athletes.tp_connected_by_user_id` in the same transaction while
+   keeping `tp_athlete_id` and all data. While the workspace has no owner, its last
+   remaining coach cannot leave: the count runs under a lock on the workspace row and
+   returns 409, so the athlete must claim the workspace before its last coach can
+   leave. There is no admin role and no cross-workspace read. Both roles may store
+   their own TrainingPeaks cookie and list their own roster; the import endpoint
+   stays coach-only.
 8. **Invitations** store only the SHA-256 of a 32-byte token, expire (seven days by
    default), can be bound to an email, and are single-use. Access starts only on
    acceptance; no coach link exists before it. `athlete_invites_coach` adds a coach
@@ -125,8 +130,8 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
   sets `verifyEmail: true`, so Keycloak sends its verification link through the
   Mailpit SMTP server (`mail:1025`, web UI on `:8025`). Production needs SMTP
   configured in Keycloak for the same flow.
-- **Secrets at rest go through `crypto.py`.** The TrainingPeaks coach cookie
-  (`users.tp_cookie_encrypted`) and the Polar access token
+- **Secrets at rest go through `crypto.py`.** The TrainingPeaks cookie
+  (`users.tp_cookie_encrypted`, stored by a coach or an athlete) and the Polar access token
   (`athletes.polar_access_token_encrypted`) are Fernet-encrypted with
   `[encryption].key`; `require_secret_key()` fails loudly when it is missing.
 - **Never leak which check failed.** All credential failures return the same

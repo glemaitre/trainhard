@@ -172,6 +172,7 @@ def fake_tp(monkeypatch: pytest.MonkeyPatch) -> type:
     FakeTPClient.details = {}
     FakeTPClient.files = {}
     FakeTPClient.last_instance = None
+    FakeTPClient.account = "coach"
     monkeypatch.setattr("trainhard_hub.interfaces.http.routers.users.TPClient", FakeTPClient)
     monkeypatch.setattr("trainhard_hub.domain.ingest.sync.TPClient", FakeTPClient)
     return FakeTPClient

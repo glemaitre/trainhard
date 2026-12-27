@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
 from trainhard_hub.domain.ingest import sync as ingest_sync
-from trainhard_hub.infrastructure.database.models import Athlete, CoachAthlete, Workout
+from trainhard_hub.infrastructure.database.models import Athlete, CoachAthlete, User, Workout
 from trainhard_hub.infrastructure.database.session import session_scope
 from trainhard_hub.interfaces.http.app import create_app
 
@@ -33,21 +33,35 @@ def _reset_fake_tp_workspace(engine: Engine) -> None:
             text("DELETE FROM athletes WHERE tp_athlete_id = :tp_id"),
             {"tp_id": TP_ATHLETE_ID},
         )
+        session.execute(
+            text(
+                "DELETE FROM athletes WHERE id IN "
+                "(SELECT athlete_id FROM workouts WHERE workout_id = :workout_id)"
+            ),
+            {"workout_id": TP_WORKOUT_ID},
+        )
 
 
 def _headers(user: dict[str, str]) -> dict[str, str]:
     return {"Authorization": f"Bearer {user['token']}"}
 
 
-def _save_cookie(client: TestClient, user: dict[str, str]) -> None:
+def _save_cookie(
+    client: TestClient,
+    user: dict[str, str],
+    cookie: str = "fake-tp-cookie-value",
+    *,
+    expected_tp_user_id: int = 99,
+) -> str:
     resp = client.put(
         "/api/users/me/tp-credentials",
         headers=_headers(user),
-        json={"cookie": "fake-tp-cookie-value"},
+        json={"cookie": cookie},
     )
     assert resp.status_code == 200, resp.text
     assert resp.json()["connected"] is True
-    assert resp.json()["tp_user_id"] == 99
+    assert resp.json()["tp_user_id"] == expected_tp_user_id
+    return cookie
 
 
 def test_tp_credentials_list_and_import(
@@ -653,3 +667,347 @@ def test_api_answers_while_fit_parse_is_blocked(
 
     asyncio.run(asyncio.wait_for(run(), 10))
     assert _workout_count(workspace_id) == 1
+
+
+@pytest.mark.parametrize("account", ["athlete", "athlete_empty_roster"])
+def test_athlete_without_coach_connects_and_syncs(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+    account: str,
+) -> None:
+    fake_tp.account = account
+    athlete = make_user(role="athlete")
+    cookie = _save_cookie(client, athlete, expected_tp_user_id=TP_ATHLETE_ID)
+    listed = client.get("/api/users/me/tp-athletes", headers=_headers(athlete))
+    assert listed.status_code == 200, listed.text
+    assert [row["tp_athlete_id"] for row in listed.json()] == [TP_ATHLETE_ID]
+
+    workspace_id = athlete["owned_athlete_id"]
+    connected = client.post(
+        f"/api/athletes/{workspace_id}/trainingpeaks",
+        headers=_headers(athlete),
+        json={"tp_athlete_id": TP_ATHLETE_ID},
+    )
+    assert connected.status_code == 200, connected.text
+    detail = connected.json()
+    assert detail["tp_athlete_id"] == TP_ATHLETE_ID
+    assert detail["tp_connected_by"] == {
+        "display_name": athlete["email"],
+        "is_caller": True,
+    }
+
+    fake_tp.last_instance = None
+    synced = client.post(f"/api/athletes/{workspace_id}/sync", headers=_headers(athlete))
+    assert synced.status_code == 200, synced.text
+    assert synced.json()["workouts"] == 1
+    assert fake_tp.last_instance is not None
+    assert fake_tp.last_instance.cookie == cookie
+
+
+def test_sync_uses_connectors_cookie_whoever_starts_it(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    coach = make_user(role="coach")
+    athlete = make_user(role="athlete")
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+    with session_scope() as session:
+        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
+        coach_row = session.get(User, uuid.UUID(coach["id"]))
+        assert coach_row is not None
+        coach_row.first_name = "Sam"
+        coach_row.last_name = "Coach"
+    coach_cookie = _save_cookie(client, coach, "coach-cookie-value-123")
+    connected = client.post(
+        f"/api/athletes/{workspace_id}/trainingpeaks",
+        headers=_headers(coach),
+        json={"tp_athlete_id": TP_ATHLETE_ID},
+    )
+    assert connected.status_code == 200, connected.text
+    assert connected.json()["tp_connected_by"] == {
+        "display_name": "Sam Coach",
+        "is_caller": True,
+    }
+
+    from_athlete = client.get(f"/api/athletes/{workspace_id}", headers=_headers(athlete))
+    assert from_athlete.status_code == 200, from_athlete.text
+    assert from_athlete.json()["tp_connected_by"] == {
+        "display_name": "Sam Coach",
+        "is_caller": False,
+    }
+
+    with session_scope() as session:
+        coach_row = session.get(User, uuid.UUID(coach["id"]))
+        assert coach_row is not None
+        coach_row.tp_cookie_last_used_at = None
+
+    fake_tp.last_instance = None
+    synced = client.post(f"/api/athletes/{workspace_id}/sync", headers=_headers(athlete))
+    assert synced.status_code == 200, synced.text
+    assert synced.json()["workouts"] == 1
+    assert fake_tp.last_instance is not None
+    assert fake_tp.last_instance.cookie == coach_cookie
+    with session_scope() as session:
+        coach_row = session.get(User, uuid.UUID(coach["id"]))
+        athlete_row = session.get(User, uuid.UUID(athlete["id"]))
+        assert coach_row is not None and coach_row.tp_cookie_last_used_at is not None
+        assert athlete_row is not None and athlete_row.tp_cookie_last_used_at is None
+
+
+def test_connect_trainingpeaks_rejects_id_not_in_roster(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    _ = fake_tp
+    athlete = make_user(role="athlete")
+    _save_cookie(client, athlete)
+    workspace_id = athlete["owned_athlete_id"]
+    response = client.post(
+        f"/api/athletes/{workspace_id}/trainingpeaks",
+        headers=_headers(athlete),
+        json={"tp_athlete_id": 999_999},
+    )
+    assert response.status_code == 404, response.text
+    detail = client.get(f"/api/athletes/{workspace_id}", headers=_headers(athlete)).json()
+    assert detail["tp_athlete_id"] is None
+    assert detail["tp_connected_by"] is None
+
+
+def test_connect_trainingpeaks_rejects_id_held_by_another_workspace(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    _ = fake_tp
+    holder = make_user(role="athlete", provision_workspace=False)
+    caller = make_user(role="athlete")
+    with session_scope() as session:
+        session.add(
+            Athlete(
+                tp_athlete_id=TP_ATHLETE_ID,
+                owner_user_id=uuid.UUID(holder["id"]),
+                first_name="Pat",
+            )
+        )
+    _save_cookie(client, caller)
+    workspace_id = caller["owned_athlete_id"]
+    response = client.post(
+        f"/api/athletes/{workspace_id}/trainingpeaks",
+        headers=_headers(caller),
+        json={"tp_athlete_id": TP_ATHLETE_ID},
+    )
+    assert response.status_code == 409, response.text
+    assert "claim link" in response.json()["detail"]
+    detail = client.get(f"/api/athletes/{workspace_id}", headers=_headers(caller)).json()
+    assert detail["tp_athlete_id"] is None
+    assert detail["tp_connected_by"] is None
+
+
+def test_connect_trainingpeaks_requires_stored_cookie(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    _ = fake_tp
+    athlete = make_user(role="athlete")
+    workspace_id = athlete["owned_athlete_id"]
+    response = client.post(
+        f"/api/athletes/{workspace_id}/trainingpeaks",
+        headers=_headers(athlete),
+        json={"tp_athlete_id": TP_ATHLETE_ID},
+    )
+    assert response.status_code in {400, 409}
+    assert "cookie" in response.json()["detail"].lower()
+    detail = client.get(f"/api/athletes/{workspace_id}", headers=_headers(athlete)).json()
+    assert detail["tp_athlete_id"] is None
+
+
+def test_connect_trainingpeaks_requires_workspace_access(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    _ = fake_tp
+    owner = make_user(role="athlete")
+    outsider = make_user(role="athlete")
+    _save_cookie(client, outsider)
+    response = client.post(
+        f"/api/athletes/{owner['owned_athlete_id']}/trainingpeaks",
+        headers=_headers(outsider),
+        json={"tp_athlete_id": TP_ATHLETE_ID},
+    )
+    assert response.status_code in {403, 404}
+    missing = client.post(
+        f"/api/athletes/{uuid.uuid4()}/trainingpeaks",
+        headers=_headers(outsider),
+        json={"tp_athlete_id": TP_ATHLETE_ID},
+    )
+    assert missing.status_code == 404
+
+
+def test_disconnect_trainingpeaks_clears_connection_and_keeps_workouts(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    _ = fake_tp
+    athlete = make_user(role="athlete")
+    _save_cookie(client, athlete)
+    workspace_id = athlete["owned_athlete_id"]
+    connected = client.post(
+        f"/api/athletes/{workspace_id}/trainingpeaks",
+        headers=_headers(athlete),
+        json={"tp_athlete_id": TP_ATHLETE_ID},
+    )
+    assert connected.status_code == 200, connected.text
+    synced = client.post(f"/api/athletes/{workspace_id}/sync", headers=_headers(athlete))
+    assert synced.status_code == 200, synced.text
+    assert synced.json()["workouts"] == 1
+
+    deleted = client.delete(
+        f"/api/athletes/{workspace_id}/trainingpeaks", headers=_headers(athlete)
+    )
+    assert deleted.status_code == 204, deleted.text
+    detail = client.get(f"/api/athletes/{workspace_id}", headers=_headers(athlete)).json()
+    assert detail["tp_athlete_id"] is None
+    assert detail["tp_connected_by"] is None
+    with session_scope() as session:
+        row = session.get(Athlete, uuid.UUID(workspace_id))
+        assert row is not None
+        assert row.tp_athlete_id is None
+        assert row.tp_connected_by_user_id is None
+    workouts = client.get(f"/api/athletes/{workspace_id}/workouts", headers=_headers(athlete))
+    assert workouts.status_code == 200
+    assert [row["workout_id"] for row in workouts.json()] == [TP_WORKOUT_ID]
+
+
+def test_sync_without_connector_returns_503_naming_reconnector(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    _ = fake_tp
+    athlete = make_user(role="athlete")
+    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
+    with session_scope() as session:
+        row = session.get(Athlete, workspace_id)
+        assert row is not None
+        row.tp_athlete_id = TP_ATHLETE_ID
+    for path in ("sync", "sync/stream"):
+        response = client.post(f"/api/athletes/{workspace_id}/{path}", headers=_headers(athlete))
+        assert response.status_code == 503, response.text
+        assert "you" in response.json()["detail"].lower()
+        assert "reconnect" in response.json()["detail"].lower()
+
+
+def test_sync_with_connector_missing_cookie_returns_503_naming_connector(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    _ = fake_tp
+    owner = make_user(role="athlete")
+    coach = make_user(role="coach")
+    workspace_id = uuid.UUID(owner["owned_athlete_id"])
+    with session_scope() as session:
+        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
+        coach_row = session.get(User, uuid.UUID(coach["id"]))
+        assert coach_row is not None
+        coach_row.first_name = "Sam"
+        coach_row.last_name = "Coach"
+        row = session.get(Athlete, workspace_id)
+        assert row is not None
+        row.tp_athlete_id = TP_ATHLETE_ID
+        row.tp_connected_by_user_id = uuid.UUID(coach["id"])
+
+    from_other = client.post(f"/api/athletes/{workspace_id}/sync", headers=_headers(owner))
+    assert from_other.status_code == 503, from_other.text
+    assert "Sam Coach" in from_other.json()["detail"]
+
+    from_connector = client.post(f"/api/athletes/{workspace_id}/sync", headers=_headers(coach))
+    assert from_connector.status_code == 503, from_connector.text
+    assert "you" in from_connector.json()["detail"].lower()
+
+
+def test_removing_connecting_coach_clears_connector_and_stops_sync(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    owner = make_user(role="athlete")
+    coach = make_user(role="coach")
+    workspace_id = uuid.UUID(owner["owned_athlete_id"])
+    with session_scope() as session:
+        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
+    _save_cookie(client, coach, "coach-cookie-value-123")
+    connected = client.post(
+        f"/api/athletes/{workspace_id}/trainingpeaks",
+        headers=_headers(coach),
+        json={"tp_athlete_id": TP_ATHLETE_ID},
+    )
+    assert connected.status_code == 200, connected.text
+    synced = client.post(f"/api/athletes/{workspace_id}/sync", headers=_headers(owner))
+    assert synced.status_code == 200, synced.text
+    assert synced.json()["workouts"] == 1
+
+    removed = client.delete(
+        f"/api/athletes/{workspace_id}/coaches/{coach['id']}", headers=_headers(owner)
+    )
+    assert removed.status_code == 204, removed.text
+    with session_scope() as session:
+        row = session.get(Athlete, workspace_id)
+        assert row is not None
+        assert row.tp_connected_by_user_id is None
+        assert row.tp_athlete_id == TP_ATHLETE_ID
+    after = client.post(f"/api/athletes/{workspace_id}/sync", headers=_headers(owner))
+    assert after.status_code == 503, after.text
+    assert "you" in after.json()["detail"].lower()
+    assert _workout_count(workspace_id) == 1
+
+
+def test_import_sets_connector_when_creating_a_workspace(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    _ = fake_tp
+    coach = make_user(role="coach")
+    _save_cookie(client, coach)
+    imported = client.post(
+        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
+        headers=_headers(coach),
+    )
+    assert imported.status_code == 200, imported.text
+    assert imported.json()["tp_connected_by"] == {
+        "display_name": coach["email"],
+        "is_caller": True,
+    }
+    with session_scope() as session:
+        row = session.get(Athlete, uuid.UUID(imported.json()["athlete_id"]))
+        assert row is not None
+        assert row.tp_connected_by_user_id == uuid.UUID(coach["id"])
+
+
+def test_import_sets_connector_when_linking_an_existing_workspace(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    fake_tp: type,
+) -> None:
+    _ = fake_tp
+    coach = make_user(role="coach")
+    with session_scope() as session:
+        session.add(Athlete(tp_athlete_id=TP_ATHLETE_ID, first_name="Pat"))
+    _save_cookie(client, coach)
+    imported = client.post(
+        f"/api/users/me/tp-athletes/{TP_ATHLETE_ID}/import",
+        headers=_headers(coach),
+    )
+    assert imported.status_code == 200, imported.text
+    workspace_id = uuid.UUID(imported.json()["athlete_id"])
+    with session_scope() as session:
+        row = session.get(Athlete, workspace_id)
+        assert row is not None
+        assert row.tp_connected_by_user_id == uuid.UUID(coach["id"])

@@ -1042,6 +1042,15 @@ async function loadInvites() {
 async function editAthlete(body: AthleteEditPayload) {
   await api.editAthlete(props.athleteId, body);
 }
+async function listTpAthletes() {
+  return api.getCoachTpAthletes();
+}
+async function connectTp(tpAthleteId: number) {
+  await api.connectAthleteTrainingPeaks(props.athleteId, tpAthleteId);
+}
+async function disconnectTp() {
+  await api.disconnectAthleteTrainingPeaks(props.athleteId);
+}
 async function syncActivitiesFn() {
   await api.syncAthlete(props.athleteId);
 }
@@ -1833,6 +1842,9 @@ async function onSelect(key: string) {
         <AthleteSettings
           :athlete="athlete"
           :edit-athlete="editAthlete"
+          :list-tp-athletes-fn="listTpAthletes"
+          :connect-tp-fn="connectTp"
+          :disconnect-tp-fn="disconnectTp"
           :sync-activities-fn="syncActivitiesFn"
           :connect-polar-fn="connectPolar"
           :disconnect-polar-fn="disconnectPolar"
