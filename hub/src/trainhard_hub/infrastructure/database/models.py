@@ -307,6 +307,10 @@ class CoachAthlete(Base):
     accepted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    can_manage_integrations: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    integrations_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     coach: Mapped[User] = relationship(
         back_populates="coach_links",
@@ -337,6 +341,9 @@ class Invitation(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")
     )
     declined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    can_manage_integrations: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
 
     inviter: Mapped[User] = relationship(
         back_populates="sent_invitations",

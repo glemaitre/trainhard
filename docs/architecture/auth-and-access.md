@@ -2,7 +2,8 @@
 
 Two credentials (OIDC cookies for the browser, API keys for scripts), two roles
 (coach and athlete, as booleans), and one authorization rule ("owner or linked
-coach"). The hub stores no passwords and sends no mail of its own — Keycloak owns both.
+coach") plus an integration permission on each coach link. The hub stores no
+passwords and sends no mail of its own — Keycloak owns both.
 
 ## Owns
 
@@ -22,19 +23,26 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
 - **`domain/identity/service.py`:** `provision_user_from_oidc`,
   `create_user_with_roles`, `create_workspace`, `user_summary`,
   `accessible_athlete_ids`, `require_athlete_access`,
+  `require_integration_access`, `integration_permission_state`,
   `coach_can_manage_workspace`, `fetch_tp_roster`, `resolve_tp_cookie`.
 - **`domain/identity/api_keys.py`:** `hash_api_key_secret`, `generate_api_key`,
   `create_api_key`, `list_api_keys`, `revoke_api_key`.
 - **`domain/invitations/service.py`:** `create_invitation` (`generate_invite_token`,
   `hash_invite_token`), `accept_invitation`, `decline_invitation`,
   `replace_invitation_link`, `list_received_invitations`, `remove_coach_link`,
-  and `peek_invitation`.
+  `request_integration_access`, `list_coach_links`,
+  `set_coach_integration_permission`, `clear_integration_request`, and
+  `peek_invitation`.
 - **`infrastructure/crypto.py`:** `encrypt` / `decrypt` (Fernet) and
   `SecretCryptoError`.
 - **`interfaces/http/routers/{auth,users,api_keys,invitations,athletes}.py`:**
   the `/api/auth/*` login flow, `/api/users/me*`, `/api/users/me/api-keys`,
   `/api/invitations*`, `DELETE /api/athletes/{athlete_id}/coaches/{coach_user_id}`,
-  and `POST` / `DELETE /api/athletes/{athlete_id}/trainingpeaks`.
+  `GET /api/athletes/{athlete_id}/coaches`,
+  `PUT /api/athletes/{athlete_id}/coaches/{coach_user_id}/integrations`,
+  `DELETE /api/athletes/{athlete_id}/coaches/{coach_user_id}/integrations-request`,
+  `POST /api/athletes/{athlete_id}/integrations-request`, and `POST` / `DELETE`
+  `/api/athletes/{athlete_id}/trainingpeaks`.
 
 ## How it works today
 
@@ -79,15 +87,52 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
    SHA-256 digest in the same transaction. It stamps `last_used_at` only when
    the value is NULL or more than one minute old. Revocation is a soft delete.
 7. **Authorization** is `require_athlete_access`: owner, or a `coach_athletes` link.
-   Inviting an athlete to an existing workspace needs a coach link. Importing a
-   TrainingPeaks athlete links the caller only when the workspace has no owner and
-   no other coach, or the caller is already linked; otherwise the import returns
-   409. `DELETE /api/athletes/{athlete_id}/coaches/{coach_user_id}` removes only
-   the link, keeping rides and plans: the owner may remove any link on the
-   workspace, a linked coach only their own, and anyone else gets 403 (404 when the
-   workspace is missing or the caller has no access at all). Removing the workspace's
-   connector clears `athletes.tp_connected_by_user_id` in the same transaction while
-   keeping `tp_athlete_id` and all data. While the workspace has no owner, its last
+   Connecting, syncing, or disconnecting an integration uses
+   `require_integration_access` instead; it reads the caller's link fresh on every
+   request so a withdrawal takes effect on the next one, and allows the owner, a
+   linked coach whose link has `can_manage_integrations`, or any linked coach of a
+   workspace with no owner. A linked coach without the permission gets 403
+   (`Only the athlete or a coach they allow can change integrations`); callers with
+   no access get the same errors as `require_athlete_access`. Reading the athlete
+   detail, connection status, `/sync/status`, and the rest of the workspace still
+   needs only a coach link. The integration permission is per coach link and covers
+   every source:
+
+   | Action | Owner | Linked coach | Coach with manage integrations |
+   | --- | --- | --- | --- |
+   | Read data, plan, edit thresholds | yes | yes | yes |
+   | See connection status | yes | yes | yes |
+   | Connect, sync, disconnect | yes | no | yes |
+   | Invite, accept, or remove a coach | yes | no | no |
+   | Grant or withdraw the permission | yes | no | no |
+   | End the coaching link | yes | own link | own link |
+
+   A linked coach without the permission asks through
+   `POST /api/athletes/{athlete_id}/integrations-request`, which sets
+   `coach_athletes.integrations_requested_at` (again updates the time) and returns
+   409 when the coach already has the permission or the workspace has no owner; the
+   owner gets 403. Only the owner may list the workspace's coaches
+   (`GET /api/athletes/{athlete_id}/coaches`, including whether each coach is the
+   TrainingPeaks connector), grant or withdraw the permission
+   (`PUT /api/athletes/{athlete_id}/coaches/{coach_user_id}/integrations` with
+   `{"allowed": bool}`, clearing any pending request, and returning 404 when there
+   is no such link), or answer "Not now"
+   (`DELETE /api/athletes/{athlete_id}/coaches/{coach_user_id}/integrations-request`,
+   clearing `integrations_requested_at` and leaving the permission unchanged). A
+   coach gets 403 on each, including on their own link. Withdrawing the permission
+   keeps any existing connection and its connector cookie; syncing stops for that
+   coach but the owner can still sync. `AthleteDetailOut` carries the caller's
+   `can_manage_integrations` and `integrations_requested_at`. Inviting an athlete to
+   an existing workspace needs a coach link. Importing a TrainingPeaks athlete links
+   the caller only when the workspace has no owner and no other coach, or the caller
+   is already linked; otherwise the import returns 409, and that imported link gets
+   `can_manage_integrations = true` so imported workspaces keep syncing.
+   `DELETE /api/athletes/{athlete_id}/coaches/{coach_user_id}` removes only the link,
+   keeping rides and plans: the owner may remove any link on the workspace, a linked
+   coach only their own, and anyone else gets 403 (404 when the workspace is missing
+   or the caller has no access at all). Removing the workspace's connector clears
+   `athletes.tp_connected_by_user_id` in the same transaction while keeping
+   `tp_athlete_id` and all data. While the workspace has no owner, its last
    remaining coach cannot leave: the count runs under a lock on the workspace row and
    returns 409, so the athlete must claim the workspace before its last coach can
    leave. There is no admin role and no cross-workspace read. Both roles may store
@@ -107,7 +152,15 @@ coach"). The hub stores no passwords and sends no mail of its own — Keycloak o
    can be declined (`declined_at`) by token, or in the app by id, and a declined or
    expired one cannot be declined again. The inviter may replace the token of an
    unaccepted, undeclined invitation (expired is allowed), which resets `expires_at`
-   and stops the old token from working. `GET /api/invitations/received` lists
+   and stops the old token from working. `invitations.can_manage_integrations`
+   stores the athlete's permission choice on an `athlete_invites_coach` invitation
+   and is copied to the new link on acceptance; the accepting coach cannot change it,
+   and any value sent in the accept body is ignored. Accepting a coaching request by
+   token or by id takes an optional `can_manage_integrations` in the body (default
+   false) and stores it on the new link. A claim never touches the coach link,
+   so the importing coach keeps whatever permission that link holds. Peek,
+   the sent list, and the received list return `can_manage_integrations`.
+   `GET /api/invitations/received` lists
    pending invitations addressed to the caller's email only when
    `users.email_verified` is true; in-app accept and decline by id apply the same
    check and return 404 otherwise. Accepting or declining by copied link matches on

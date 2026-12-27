@@ -21,11 +21,19 @@ from trainhard_hub.domain.athletes.service import (
 )
 from trainhard_hub.domain.identity.service import (
     accessible_athlete_ids,
+    integration_permission_state,
     mark_tp_cookie_used,
     require_athlete_access,
+    require_integration_access,
     user_display_name,
 )
-from trainhard_hub.domain.invitations.service import remove_coach_link
+from trainhard_hub.domain.invitations.service import (
+    clear_integration_request,
+    list_coach_links,
+    remove_coach_link,
+    request_integration_access,
+    set_coach_integration_permission,
+)
 from trainhard_hub.domain.planning.resolve import resolved_template_id
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
@@ -43,6 +51,8 @@ from trainhard_hub.interfaces.http.schemas import (
     AthleteDetailOut,
     AthleteEditIn,
     AthleteOut,
+    CoachIntegrationPermissionIn,
+    CoachLinkOut,
     EffectiveThresholdOut,
     EffectiveThresholdsOut,
     RecoveryDayOut,
@@ -103,7 +113,7 @@ def athlete_detail(
         session,
         row,
         polar_configured=settings.polar_configured,
-        caller_user_id=current_user.id,
+        caller=current_user,
     )
 
 
@@ -112,7 +122,7 @@ def _athlete_detail_out(
     row: Athlete,
     *,
     polar_configured: bool,
-    caller_user_id: uuid.UUID,
+    caller: User,
 ) -> AthleteDetailOut:
     workout_count = (
         session.scalar(select(func.count(Workout.workout_id)).where(Workout.athlete_id == row.id))
@@ -126,13 +136,16 @@ def _athlete_detail_out(
         if row.tp_connected_by_user_id is not None
         else None
     )
+    can_manage_integrations, integrations_requested_at = integration_permission_state(
+        session, row, caller
+    )
     return AthleteDetailOut(
         athlete_id=row.id,
         tp_athlete_id=row.tp_athlete_id,
         tp_connected_by=(
             TpConnectedByOut(
                 display_name=user_display_name(connector) or connector.email,
-                is_caller=connector.id == caller_user_id,
+                is_caller=connector.id == caller.id,
             )
             if connector is not None
             else None
@@ -157,6 +170,8 @@ def _athlete_detail_out(
         weight_kg=row.weight_kg,
         weight_source=row.weight_source,
         thresholds_updated_at=row.thresholds_updated_at,
+        can_manage_integrations=can_manage_integrations,
+        integrations_requested_at=integrations_requested_at,
     )
 
 
@@ -236,7 +251,7 @@ def edit_athlete(
         session,
         row,
         polar_configured=settings.polar_configured,
-        caller_user_id=current_user.id,
+        caller=current_user,
     )
 
 
@@ -248,7 +263,7 @@ async def connect_trainingpeaks(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AthleteDetailOut:
-    row = require_athlete_access(session, athlete_id, current_user)
+    row = require_integration_access(session, athlete_id, current_user)
     db_user = session.get(User, current_user.id)
     if db_user is None:
         raise HTTPException(status_code=404, detail="User not found")
@@ -295,7 +310,7 @@ async def connect_trainingpeaks(
         session,
         row,
         polar_configured=settings.polar_configured,
-        caller_user_id=current_user.id,
+        caller=current_user,
     )
 
 
@@ -308,7 +323,7 @@ def disconnect_trainingpeaks(
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
 ) -> Response:
-    row = require_athlete_access(session, athlete_id, current_user)
+    row = require_integration_access(session, athlete_id, current_user)
     row.tp_athlete_id = None
     row.tp_connected_by_user_id = None
     session.add(row)
@@ -400,6 +415,78 @@ def remove_threshold_event(
         raise HTTPException(status_code=404, detail="Threshold event not found")
     delete_threshold_event(session, athlete, event)
     session.flush()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/api/athletes/{athlete_id}/integrations-request",
+    response_model=AthleteDetailOut,
+)
+def request_athlete_integrations(
+    athlete_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AthleteDetailOut:
+    row = request_integration_access(session, athlete_id=athlete_id, user=current_user)
+    return _athlete_detail_out(
+        session,
+        row,
+        polar_configured=settings.polar_configured,
+        caller=current_user,
+    )
+
+
+@router.get("/api/athletes/{athlete_id}/coaches", response_model=list[CoachLinkOut])
+def get_coach_links(
+    athlete_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> list[CoachLinkOut]:
+    return [
+        CoachLinkOut(**item)
+        for item in list_coach_links(session, athlete_id=athlete_id, user=current_user)
+    ]
+
+
+@router.put(
+    "/api/athletes/{athlete_id}/coaches/{coach_user_id}/integrations",
+    response_model=CoachLinkOut,
+)
+def put_coach_integration_permission(
+    athlete_id: uuid.UUID,
+    coach_user_id: uuid.UUID,
+    body: CoachIntegrationPermissionIn,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> CoachLinkOut:
+    return CoachLinkOut(
+        **set_coach_integration_permission(
+            session,
+            athlete_id=athlete_id,
+            coach_user_id=coach_user_id,
+            allowed=body.allowed,
+            user=current_user,
+        )
+    )
+
+
+@router.delete(
+    "/api/athletes/{athlete_id}/coaches/{coach_user_id}/integrations-request",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_integration_request(
+    athlete_id: uuid.UUID,
+    coach_user_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> Response:
+    clear_integration_request(
+        session,
+        athlete_id=athlete_id,
+        coach_user_id=coach_user_id,
+        user=current_user,
+    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

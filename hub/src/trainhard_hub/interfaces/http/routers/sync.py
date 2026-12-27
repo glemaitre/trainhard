@@ -18,6 +18,7 @@ from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.identity.service import (
     mark_tp_cookie_used_by_id,
     require_athlete_access,
+    require_integration_access,
     resolve_tp_cookie,
     user_display_name,
 )
@@ -357,7 +358,7 @@ async def athlete_sync(
     session: Annotated[Session, Depends(get_session)],
 ) -> dict[str, int | str]:
     """Download new FIT rides (skips files already in DB; does not overwrite athlete data)."""
-    athlete = require_athlete_access(session, athlete_id, current_user)
+    athlete = require_integration_access(session, athlete_id, current_user)
     cfg = _load_sync_settings()
     has_tp = athlete.tp_athlete_id is not None
     has_polar = athlete.polar_access_token_encrypted is not None
@@ -401,7 +402,7 @@ async def athlete_sync_stream(
     session: Annotated[Session, Depends(get_session)],
 ) -> StreamingResponse:
     """Start or join the process-owned sync and stream its progress events."""
-    athlete = require_athlete_access(session, athlete_id, current_user)
+    athlete = require_integration_access(session, athlete_id, current_user)
     cfg = _load_sync_settings()
     has_tp = athlete.tp_athlete_id is not None
     has_polar = athlete.polar_access_token_encrypted is not None

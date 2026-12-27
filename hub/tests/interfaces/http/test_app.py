@@ -477,3 +477,111 @@ def test_tp_connector_migration_backfills_and_syncs(
     assert synced.json()["workouts"] == 1
     assert fake_tp.last_instance is not None
     assert fake_tp.last_instance.cookie == cookie
+
+
+def test_integration_permission_migration_downgrades_and_upgrades(
+    temporary_database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_database(monkeypatch, temporary_database, "test")
+    init_schema()
+
+    def columns(table: str) -> set[str]:
+        with get_engine().connect() as connection:
+            return set(
+                connection.scalars(
+                    text(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_name = :table"
+                    ),
+                    {"table": table},
+                ).all()
+            )
+
+    assert {"can_manage_integrations", "integrations_requested_at"} <= columns("coach_athletes")
+    assert "can_manage_integrations" in columns("invitations")
+
+    command.downgrade(_migration_config(), "70ef806a9614")
+    assert "can_manage_integrations" not in columns("coach_athletes")
+    assert "integrations_requested_at" not in columns("coach_athletes")
+    assert "can_manage_integrations" not in columns("invitations")
+
+    command.upgrade(_migration_config(), "head")
+    assert {"can_manage_integrations", "integrations_requested_at"} <= columns("coach_athletes")
+    assert "can_manage_integrations" in columns("invitations")
+
+
+def test_integration_permission_migration_grants_existing_links_and_keeps_syncs(
+    temporary_database: str,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_tp: type,
+) -> None:
+    from datetime import UTC, datetime
+
+    from trainhard_hub.domain.identity.api_keys import create_api_key
+    from trainhard_hub.infrastructure.crypto import encrypt
+    from trainhard_hub.infrastructure.database.models import User
+    from trainhard_hub.infrastructure.database.session import session_scope
+
+    _use_database(monkeypatch, temporary_database, "test")
+    command.upgrade(_migration_config(), "70ef806a9614")
+    settings = Settings.load()
+    coach_id = uuid.uuid4()
+    workspace_id = uuid.uuid4()
+    cookie = "migration-tp-cookie-value"
+    encrypted = encrypt(cookie, settings.require_secret_key())
+
+    with get_engine().begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO users (id, email, first_name, last_name, is_coach, "
+                "tp_cookie_encrypted, tp_cookie_set_at) "
+                "VALUES (:id, :email, 'Existing', 'Coach', true, :cookie, :set_at)"
+            ),
+            {
+                "id": coach_id,
+                "email": "existing-permission-coach@example.com",
+                "cookie": encrypted,
+                "set_at": datetime(2026, 1, 1, tzinfo=UTC),
+            },
+        )
+        connection.execute(
+            text(
+                "INSERT INTO athletes "
+                "(id, tp_athlete_id, first_name, tp_connected_by_user_id) "
+                "VALUES (:id, 4242, 'Pat', :coach_id)"
+            ),
+            {"id": workspace_id, "coach_id": coach_id},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO coach_athletes (coach_user_id, athlete_id) "
+                "VALUES (:coach_id, :athlete_id)"
+            ),
+            {"coach_id": coach_id, "athlete_id": workspace_id},
+        )
+
+    command.upgrade(_migration_config(), "head")
+    with get_engine().connect() as connection:
+        can_manage = connection.scalar(
+            text(
+                "SELECT can_manage_integrations FROM coach_athletes "
+                "WHERE coach_user_id = :coach_id AND athlete_id = :athlete_id"
+            ),
+            {"coach_id": coach_id, "athlete_id": workspace_id},
+        )
+    assert can_manage is True
+
+    with session_scope() as session:
+        coach = session.get(User, coach_id)
+        assert coach is not None
+        _row, token = create_api_key(session, coach, name="migration")
+
+    with TestClient(http_app.create_app()) as api_client:
+        synced = api_client.post(
+            f"/api/athletes/{workspace_id}/sync",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    assert synced.status_code == 200, synced.text
+    assert synced.json()["workouts"] == 1
+    assert fake_tp.last_instance is not None
+    assert fake_tp.last_instance.cookie == cookie

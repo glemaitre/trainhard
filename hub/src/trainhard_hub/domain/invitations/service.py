@@ -23,6 +23,7 @@ from trainhard_hub.domain.identity.service import (
     find_athlete_for_user,
     generate_invite_token,
     hash_invite_token,
+    require_athlete_access,
     user_display_name,
     user_summary,
 )
@@ -51,6 +52,7 @@ def accept_invitation(
     *,
     invitation: Invitation,
     user: User,
+    can_manage_integrations: bool = False,
 ) -> UserSummary:
     locked = _locked_invitation(session, invitation.id)
     if locked.accepted_at is not None:
@@ -74,7 +76,11 @@ def accept_invitation(
                 athlete = create_workspace(session, owner_user_id=user.id)
             if session.get(CoachAthlete, (locked.inviter_user_id, athlete.id)) is None:
                 session.add(
-                    CoachAthlete(coach_user_id=locked.inviter_user_id, athlete_id=athlete.id)
+                    CoachAthlete(
+                        coach_user_id=locked.inviter_user_id,
+                        athlete_id=athlete.id,
+                        can_manage_integrations=can_manage_integrations,
+                    )
                 )
             locked.athlete_id = athlete.id
             user.is_athlete = True
@@ -96,7 +102,13 @@ def accept_invitation(
         if athlete is None:
             raise NotFoundError("Workspace not found")
         if session.get(CoachAthlete, (user.id, athlete.id)) is None:
-            session.add(CoachAthlete(coach_user_id=user.id, athlete_id=athlete.id))
+            session.add(
+                CoachAthlete(
+                    coach_user_id=user.id,
+                    athlete_id=athlete.id,
+                    can_manage_integrations=locked.can_manage_integrations,
+                )
+            )
         user.is_coach = True
     else:
         raise DomainError("Unknown invitation kind")
@@ -115,6 +127,7 @@ def create_invitation(
     athlete_id: uuid.UUID | None,
     invitee_email: str | None,
     expires_in_days: int,
+    can_manage_integrations: bool = False,
 ) -> tuple[Invitation, str]:
     if kind == "coach_invites_athlete":
         if not inviter.is_coach:
@@ -145,6 +158,9 @@ def create_invitation(
         athlete_id=athlete_id,
         invitee_email=invitee_email.lower().strip() if invitee_email else None,
         expires_at=datetime.now(UTC) + timedelta(days=expires_in_days),
+        can_manage_integrations=(
+            can_manage_integrations if kind == "athlete_invites_coach" else False
+        ),
     )
     session.add(invitation)
     session.flush()
@@ -226,6 +242,7 @@ def list_received_invitations(session: Session, *, user: User) -> list[dict]:
                 "inviter_email": inviter.email if inviter else None,
                 "athlete_display": athlete_display_name(athlete),
                 "expires_at": invitation.expires_at,
+                "can_manage_integrations": invitation.can_manage_integrations,
             }
         )
     return items
@@ -270,6 +287,102 @@ def remove_coach_link(
     session.flush()
 
 
+def _require_workspace_owner(session: Session, *, athlete_id: uuid.UUID, user: User) -> Athlete:
+    athlete = session.get(Athlete, athlete_id)
+    if athlete is None:
+        raise NotFoundError("Workspace not found")
+    if athlete.owner_user_id != user.id:
+        raise ForbiddenError("Only the athlete can manage coaches and integrations")
+    return athlete
+
+
+def _locked_coach_link(
+    session: Session, *, athlete_id: uuid.UUID, coach_user_id: uuid.UUID
+) -> CoachAthlete | None:
+    return session.scalar(
+        select(CoachAthlete)
+        .where(
+            CoachAthlete.athlete_id == athlete_id,
+            CoachAthlete.coach_user_id == coach_user_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+def _coach_link_out(session: Session, athlete: Athlete, link: CoachAthlete) -> dict:
+    coach = session.get(User, link.coach_user_id)
+    return {
+        "coach_user_id": link.coach_user_id,
+        "name": user_display_name(coach),
+        "email": coach.email if coach is not None else None,
+        "accepted_at": link.accepted_at,
+        "can_manage_integrations": link.can_manage_integrations,
+        "integrations_requested_at": link.integrations_requested_at,
+        "is_tp_connector": athlete.tp_connected_by_user_id == link.coach_user_id,
+    }
+
+
+def request_integration_access(session: Session, *, athlete_id: uuid.UUID, user: User) -> Athlete:
+    athlete = require_athlete_access(session, athlete_id, user)
+    if athlete.owner_user_id == user.id:
+        raise ForbiddenError("Only a linked coach can request integration access")
+    if athlete.owner_user_id is None:
+        raise ConflictError("This workspace has no owner to ask for integration access")
+    link = _locked_coach_link(session, athlete_id=athlete_id, coach_user_id=user.id)
+    if link is None:
+        raise ForbiddenError("No access to this workspace")
+    if link.can_manage_integrations:
+        raise ConflictError("Coach already has integration permission")
+    link.integrations_requested_at = datetime.now(UTC)
+    session.flush()
+    return athlete
+
+
+def list_coach_links(session: Session, *, athlete_id: uuid.UUID, user: User) -> list[dict]:
+    athlete = _require_workspace_owner(session, athlete_id=athlete_id, user=user)
+    links = session.scalars(
+        select(CoachAthlete)
+        .where(CoachAthlete.athlete_id == athlete_id)
+        .order_by(CoachAthlete.accepted_at, CoachAthlete.coach_user_id)
+        .execution_options(populate_existing=True)
+    ).all()
+    return [_coach_link_out(session, athlete, link) for link in links]
+
+
+def set_coach_integration_permission(
+    session: Session,
+    *,
+    athlete_id: uuid.UUID,
+    coach_user_id: uuid.UUID,
+    allowed: bool,
+    user: User,
+) -> dict:
+    athlete = _require_workspace_owner(session, athlete_id=athlete_id, user=user)
+    link = _locked_coach_link(session, athlete_id=athlete_id, coach_user_id=coach_user_id)
+    if link is None:
+        raise NotFoundError("Coach link not found")
+    link.can_manage_integrations = allowed
+    link.integrations_requested_at = None
+    session.flush()
+    return _coach_link_out(session, athlete, link)
+
+
+def clear_integration_request(
+    session: Session,
+    *,
+    athlete_id: uuid.UUID,
+    coach_user_id: uuid.UUID,
+    user: User,
+) -> None:
+    _require_workspace_owner(session, athlete_id=athlete_id, user=user)
+    link = _locked_coach_link(session, athlete_id=athlete_id, coach_user_id=coach_user_id)
+    if link is None:
+        raise NotFoundError("Coach link not found")
+    link.integrations_requested_at = None
+    session.flush()
+
+
 def peek_invitation(session: Session, raw_token: str) -> dict:
     token_hash = hash_invite_token(raw_token)
     invitation = session.scalar(select(Invitation).where(Invitation.token_hash == token_hash))
@@ -288,4 +401,5 @@ def peek_invitation(session: Session, raw_token: str) -> dict:
         "expires_at": invitation.expires_at,
         "accepted_at": invitation.accepted_at,
         "declined_at": invitation.declined_at,
+        "can_manage_integrations": invitation.can_manage_integrations,
     }

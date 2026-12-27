@@ -36,6 +36,13 @@ fixes that: pick the word these tables give you, and never use a bare
   (`athletes.tp_connected_by_user_id`). An athlete may be their own connector; a
   linked coach becomes it by connecting the workspace through their own roster.
   Removing that coach clears the connector until someone reconnects.
+- **integration permission**: the per-link switch
+  (`coach_athletes.can_manage_integrations`) that lets a linked coach connect, sync,
+  and disconnect a workspace's integrations. It starts off for new links, applies to
+  every source, and is granted or withdrawn only by the workspace owner; a linked
+  coach of a workspace with no owner keeps it implicitly. A coach without it may
+  still read connection status and ask for it, recorded in
+  `coach_athletes.integrations_requested_at`.
 - **invitation**: a single-use token that grants a coach link or a workspace on
   acceptance (`invitations`). Two kinds: `coach_invites_athlete` and
   `athlete_invites_coach`. It stores only the token hash, expires (seven days by

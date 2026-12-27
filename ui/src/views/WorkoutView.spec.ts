@@ -259,6 +259,8 @@ function athleteWithZones(): AthleteDetail {
     weight_kg: 72.4,
     weight_source: "manual",
     thresholds_updated_at: null,
+    can_manage_integrations: true,
+    integrations_requested_at: null,
     polar_configured: false,
     polar_user_id: null,
     polar_connected_at: null,

@@ -15,8 +15,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from trainhard_hub.common.config import Settings
-from trainhard_hub.domain.exceptions import ConflictError, UnavailableError
-from trainhard_hub.domain.identity.service import require_athlete_access
+from trainhard_hub.domain.exceptions import ConflictError, ForbiddenError, UnavailableError
+from trainhard_hub.domain.identity.service import (
+    require_integration_access,
+)
 from trainhard_hub.infrastructure.crypto import encrypt
 from trainhard_hub.infrastructure.database.models import Athlete, User
 from trainhard_hub.infrastructure.polar.client import PolarAuthError, PolarClient, authorization_url
@@ -45,7 +47,7 @@ def polar_connect(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> PolarConnectOut:
-    require_athlete_access(session, athlete_id, current_user)
+    require_integration_access(session, athlete_id, current_user)
     if not settings.polar_configured:
         raise UnavailableError("Polar AccessLink is not configured on this server.")
     state = secrets.token_urlsafe(32)
@@ -73,6 +75,19 @@ async def polar_oauth_callback(
     if stored is None:
         raise HTTPException(status_code=400, detail="Unknown or expired Polar OAuth state")
     athlete_id = stored.athlete_id
+    stored_user = session.get(User, stored.user_id)
+    if stored_user is None:
+        return RedirectResponse(
+            _settings_redirect(settings, athlete_id, polar="error"),
+            status_code=303,
+        )
+    try:
+        require_integration_access(session, athlete_id, stored_user)
+    except ForbiddenError:
+        return RedirectResponse(
+            _settings_redirect(settings, athlete_id, polar="error"),
+            status_code=303,
+        )
     if error or not code:
         return RedirectResponse(
             _settings_redirect(settings, athlete_id, polar="error"),
@@ -142,7 +157,7 @@ async def polar_disconnect(
     session: Annotated[Session, Depends(get_session)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> dict[str, bool]:
-    athlete = require_athlete_access(session, athlete_id, current_user)
+    athlete = require_integration_access(session, athlete_id, current_user)
     if athlete.polar_user_id is not None and athlete.polar_access_token_encrypted:
         from trainhard_hub.infrastructure.crypto import decrypt
 

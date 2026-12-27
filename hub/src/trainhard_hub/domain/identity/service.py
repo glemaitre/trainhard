@@ -177,6 +177,45 @@ def require_athlete_access(session: Session, athlete_id: uuid.UUID, user: User) 
     raise ForbiddenError("No access to this workspace")
 
 
+def _fresh_coach_link(
+    session: Session, coach_user_id: uuid.UUID, athlete_id: uuid.UUID
+) -> CoachAthlete | None:
+    return session.scalar(
+        select(CoachAthlete)
+        .where(
+            CoachAthlete.coach_user_id == coach_user_id,
+            CoachAthlete.athlete_id == athlete_id,
+        )
+        .execution_options(populate_existing=True)
+    )
+
+
+def require_integration_access(session: Session, athlete_id: uuid.UUID, user: User) -> Athlete:
+    athlete = session.get(Athlete, athlete_id)
+    if athlete is None:
+        raise NotFoundError("Athlete not found")
+    if athlete.owner_user_id == user.id:
+        return athlete
+    link = _fresh_coach_link(session, user.id, athlete_id)
+    if link is None:
+        raise ForbiddenError("No access to this workspace")
+    if athlete.owner_user_id is None or link.can_manage_integrations:
+        return athlete
+    raise ForbiddenError("Only the athlete or a coach they allow can change integrations")
+
+
+def integration_permission_state(
+    session: Session, athlete: Athlete, user: User
+) -> tuple[bool, datetime | None]:
+    link = _fresh_coach_link(session, user.id, athlete.id)
+    if athlete.owner_user_id == user.id:
+        return True, link.integrations_requested_at if link is not None else None
+    can_manage = link is not None and (
+        athlete.owner_user_id is None or link.can_manage_integrations
+    )
+    return can_manage, link.integrations_requested_at if link is not None else None
+
+
 def athlete_display_name(ath: Athlete | None) -> str | None:
     if ath is None:
         return None

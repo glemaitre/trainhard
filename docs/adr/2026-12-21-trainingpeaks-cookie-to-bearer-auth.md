@@ -22,6 +22,11 @@ lives is a security decision, not a storage detail.
   (`athletes.tp_connected_by_user_id`), whoever starts the sync. A coach never
   handles an athlete's cookie: connecting a workspace validates the athlete id
   against the caller's own roster.
+- Only the workspace owner, a linked coach with `coach_athletes.can_manage_integrations`,
+  or any linked coach of a workspace with no owner may connect, sync, or disconnect.
+  Every linked coach may read connection status; withdrawing the permission does not
+  disconnect an existing connection, and its connector's cookie keeps feeding the
+  owner's syncs.
 - Every sync, CLI run, or UI action decrypts the cookie, exchanges it at
   `/users/v3/token`, and caches the resulting Bearer token in memory for at most
   one client lifetime (refreshed 60 s before expiry, guarded by a lock). The token

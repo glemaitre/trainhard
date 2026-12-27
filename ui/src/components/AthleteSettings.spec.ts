@@ -23,6 +23,8 @@ const athlete: AthleteDetail = {
   weight_kg: null,
   weight_source: null,
   thresholds_updated_at: null,
+  can_manage_integrations: true,
+  integrations_requested_at: null,
   polar_configured: true,
   polar_user_id: null,
   polar_connected_at: null,
