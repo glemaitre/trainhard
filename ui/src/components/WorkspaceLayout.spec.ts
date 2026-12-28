@@ -174,7 +174,7 @@ describe("WorkspaceLayout", () => {
     expect(wrapper.get(".panel-item").text()).toBe("Overview");
   });
 
-  it("folds key stats by default and toggles the current content", async () => {
+  it("toggles the current key-stats content", async () => {
     stubViewport(false);
     const wrapper = mount(WorkspaceLayout, {
       attachTo: document.body,
