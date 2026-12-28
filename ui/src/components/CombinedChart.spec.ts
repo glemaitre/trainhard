@@ -126,6 +126,7 @@ describe("CombinedChart", () => {
     await wrapper.findAll(".x-cursor")[0].trigger("pointerdown", { pointerId: 1 });
     window.dispatchEvent(new PointerEvent("pointermove", { clientX: 100, pointerId: 1 }));
     expect(wrapper.emitted("update:range")?.[0]).toEqual([{ start: 50, end: 80 }]);
+    expect(wrapper.find(".selection.brushing").exists()).toBe(false);
 
     window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1 }));
     window.dispatchEvent(new PointerEvent("pointermove", { clientX: 150, pointerId: 1 }));
@@ -149,5 +150,146 @@ describe("CombinedChart", () => {
 
     await cursors[0].trigger("keydown", { key: "ArrowRight" });
     expect(wrapper.emitted("update:range")?.[0]).toEqual([{ start: 21, end: 80 }]);
+  });
+});
+
+describe("CombinedChart brushing", () => {
+  const selectableProps = {
+    points,
+    availableMetrics: ["power"],
+    defaultSelectedMetrics: ["power"],
+    selectable: true,
+    totalDuration: 100,
+    range: { start: 20, end: 80 },
+  };
+
+  function stubOverlay(wrapper: ReturnType<typeof mount>) {
+    const overlay = wrapper.get(".x-cursors").element as HTMLDivElement;
+    overlay.getBoundingClientRect = () =>
+      ({
+        left: 0,
+        right: 200,
+        top: 0,
+        bottom: 140,
+        width: 200,
+        height: 140,
+        toJSON: () => ({}),
+      }) as DOMRect;
+  }
+
+  async function startBrush(wrapper: ReturnType<typeof mount>, clientX: number) {
+    await wrapper.get(".chart-wrap").trigger("pointerdown", {
+      button: 0,
+      clientX,
+      clientY: 50,
+      pointerId: 1,
+    });
+  }
+
+  async function moveBrush(wrapper: ReturnType<typeof mount>, clientX: number) {
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX, clientY: 50, pointerId: 1 }));
+    await wrapper.vm.$nextTick();
+  }
+
+  async function endBrush(wrapper: ReturnType<typeof mount>, clientX: number) {
+    window.dispatchEvent(new PointerEvent("pointerup", { clientX, clientY: 50, pointerId: 1 }));
+    await wrapper.vm.$nextTick();
+  }
+
+  it("previews and commits a left-to-right brush in time", async () => {
+    const wrapper = mount(CombinedChart, { props: selectableProps });
+    stubOverlay(wrapper);
+    const tooltipEnabled = () =>
+      wrapper.findComponent({ name: "Line" }).props("options").plugins.tooltip.enabled;
+    expect(tooltipEnabled()).toBe(true);
+    await startBrush(wrapper, 20);
+    await moveBrush(wrapper, 120);
+
+    expect(wrapper.get(".selection").classes()).toContain("brushing");
+    expect(wrapper.get(".selection").attributes("style")).toContain("left: 10%");
+    expect(wrapper.get(".selection").attributes("style")).toContain("width: 50%");
+    expect(wrapper.find(".brush-readout").exists()).toBe(true);
+    expect(wrapper.find(".brush-band").exists()).toBe(false);
+    expect(wrapper.emitted("update:range")).toBeUndefined();
+    expect(tooltipEnabled()).toBe(false);
+
+    await endBrush(wrapper, 120);
+    expect(wrapper.emitted("update:range")).toEqual([[{ start: 10, end: 60 }]]);
+    expect(wrapper.get(".selection").classes()).not.toContain("brushing");
+    expect(tooltipEnabled()).toBe(true);
+  });
+
+  it("normalizes a right-to-left brush in distance", async () => {
+    const wrapper = mount(CombinedChart, {
+      props: {
+        ...selectableProps,
+        points: [
+          { ...points[0], d: 0 },
+          { ...points[1], d: 5000 },
+        ],
+      },
+    });
+    stubOverlay(wrapper);
+    await startBrush(wrapper, 160);
+    await moveBrush(wrapper, 40);
+    expect(wrapper.emitted("update:range")).toBeUndefined();
+
+    await endBrush(wrapper, 40);
+    expect(wrapper.emitted("update:range")).toEqual([[{ start: 20, end: 80 }]]);
+  });
+
+  it("emits nothing for a short click or Escape", async () => {
+    const wrapper = mount(CombinedChart, { props: selectableProps });
+    stubOverlay(wrapper);
+    await startBrush(wrapper, 20);
+    await moveBrush(wrapper, 23);
+    await endBrush(wrapper, 23);
+    expect(wrapper.emitted("update:range")).toBeUndefined();
+
+    await startBrush(wrapper, 20);
+    await moveBrush(wrapper, 120);
+    expect(wrapper.get(".selection").classes()).toContain("brushing");
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await wrapper.vm.$nextTick();
+    await endBrush(wrapper, 120);
+    expect(wrapper.get(".selection").classes()).not.toContain("brushing");
+    expect(wrapper.emitted("update:range")).toBeUndefined();
+  });
+
+  it("cancels without committing when track bounds change mid-brush", async () => {
+    const wrapper = mount(CombinedChart, { props: selectableProps });
+    stubOverlay(wrapper);
+    await startBrush(wrapper, 20);
+    await moveBrush(wrapper, 120);
+    expect(wrapper.get(".selection").classes()).toContain("brushing");
+
+    await wrapper.setProps({ totalDuration: 200 });
+    expect(wrapper.get(".selection").classes()).not.toContain("brushing");
+    expect(wrapper.find(".brush-readout").exists()).toBe(false);
+    await endBrush(wrapper, 120);
+    expect(wrapper.emitted("update:range")).toBeUndefined();
+  });
+
+  it("disables brushing and cancels when selectable becomes false", async () => {
+    const disabled = mount(CombinedChart, {
+      props: { ...selectableProps, selectable: false },
+    });
+    await disabled.get(".chart-wrap").trigger("pointerdown", {
+      button: 0,
+      clientX: 20,
+      clientY: 50,
+      pointerId: 1,
+    });
+    await moveBrush(disabled, 120);
+    await endBrush(disabled, 120);
+    expect(disabled.emitted("update:range")).toBeUndefined();
+
+    const wrapper = mount(CombinedChart, { props: selectableProps });
+    stubOverlay(wrapper);
+    await startBrush(wrapper, 20);
+    await moveBrush(wrapper, 120);
+    await wrapper.setProps({ selectable: false });
+    await endBrush(wrapper, 120);
+    expect(wrapper.emitted("update:range")).toBeUndefined();
   });
 });

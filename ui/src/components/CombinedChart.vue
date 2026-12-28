@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { Line } from "vue-chartjs";
 import {
   CategoryScale,
@@ -15,6 +15,7 @@ import {
   Tooltip,
   type TooltipItem,
 } from "chart.js";
+import { useChartRangeDrag } from "../composables/useChartRangeDrag";
 import { useTheme } from "../composables/useTheme";
 import type { TrackPoint } from "../lib/api";
 import { METRIC_SPECS, fmtChartDistance, fmtChartTime, type MetricSpec } from "../lib/metrics";
@@ -55,6 +56,26 @@ const emit = defineEmits<{
 const xDomain = ref<ChartXDomain>("distance");
 
 const { resolved } = useTheme();
+const {
+  dragging,
+  brushRange,
+  brushing,
+  gestureActive,
+  displayRange,
+  startDrag,
+  startBrush,
+  cancel,
+} = useChartRangeDrag({
+  overlay: () => overlay.value,
+  selectable: () => props.selectable,
+  axisSpan: () => axisSpan.value,
+  bounds: () => ({ start: 0, end: duration.value }),
+  effectiveRange: () => effectiveRange.value,
+  timeAtRatio: (ratio) => timeAtPlotX(ratio * axisSpan.value),
+  moveCursor: (which, time) => moveCursor(which, time),
+  commitRange: (range) => emit("update:range", range),
+  onBrushActivate: () => emit("hover", null),
+});
 
 const selectedMetrics = ref<string[]>([...props.defaultSelectedMetrics]);
 const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
@@ -64,8 +85,6 @@ const chartRightInsetPx = ref(0);
 const chartTopPx = ref(0);
 const chartBottomInsetPx = ref(0);
 const overlay = ref<HTMLDivElement | null>(null);
-const dragging = ref<"start" | "end" | null>(null);
-let activePointerId: number | null = null;
 
 function onSelectorBarHeight(px: number) {
   selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
@@ -114,6 +133,12 @@ const totalDistance = computed(() =>
 );
 const axisSpan = computed(() => (plottingDistance.value ? totalDistance.value : duration.value));
 const effectiveRange = computed(() => props.range ?? { start: 0, end: duration.value });
+const brushReadoutLeft = computed(() => {
+  if (!brushRange.value) return 50;
+  const start = pct(brushRange.value.start);
+  const end = pct(brushRange.value.end);
+  return Math.max(12, Math.min(88, (start + end) / 2));
+});
 
 function plotXAtTime(t: number): number {
   if (!plottingDistance.value) return t;
@@ -189,13 +214,14 @@ const options = computed<ChartOptions<"line">>(() => {
     interaction: { mode: "index" as const, intersect: false },
     layout: { padding: { top: selectorBarHeight.value } },
     onHover: (_event: unknown, elements: { index: number }[]) => {
-      if (elements.length === 0) return;
+      if (gestureActive.value || elements.length === 0) return;
       const t = props.points[elements[0].index]?.t;
       if (typeof t === "number") emit("hover", t);
     },
     plugins: {
       legend: { display: false },
       tooltip: {
+        enabled: !(brushing.value || dragging.value !== null),
         callbacks: {
           title: (items: TooltipItem<"line">[]) => formatAxis(items[0].parsed.x ?? 0),
         },
@@ -238,39 +264,6 @@ function moveCursor(which: "start" | "end", time: number) {
   }
 }
 
-function startDrag(which: "start" | "end", event: PointerEvent | MouseEvent) {
-  if ("button" in event && event.button !== 0) return;
-  event.preventDefault();
-  event.stopPropagation();
-  if (dragging.value === which) return;
-  endDrag();
-  dragging.value = which;
-  const isPointer = "pointerId" in event;
-  if (isPointer) {
-    activePointerId = (event as PointerEvent).pointerId;
-    const target = event.currentTarget as HTMLElement | null;
-    target?.setPointerCapture?.(event.pointerId);
-    window.addEventListener("pointermove", onDrag);
-    window.addEventListener("pointerup", onDragEnd);
-    window.addEventListener("pointercancel", onDragEnd);
-    window.addEventListener("lostpointercapture", onDragEnd);
-  } else {
-    window.addEventListener("mousemove", onDrag);
-    window.addEventListener("mouseup", onDragEnd);
-  }
-  window.addEventListener("blur", onDragEnd);
-}
-
-function onDrag(event: PointerEvent | MouseEvent) {
-  if ("pointerId" in event && activePointerId !== null && event.pointerId !== activePointerId)
-    return;
-  if (!dragging.value || !overlay.value) return;
-  const rect = overlay.value.getBoundingClientRect();
-  if (rect.width <= 0) return;
-  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-  moveCursor(dragging.value, timeAtPlotX(ratio * axisSpan.value));
-}
-
 function onCursorKey(which: "start" | "end", event: KeyboardEvent) {
   const current = effectiveRange.value[which];
   const step = Math.max(1, duration.value * 0.005);
@@ -284,30 +277,7 @@ function onCursorKey(which: "start" | "end", event: KeyboardEvent) {
   moveCursor(which, next);
 }
 
-function onDragEnd(event: Event) {
-  if (
-    "pointerId" in event &&
-    activePointerId !== null &&
-    (event as PointerEvent).pointerId !== activePointerId
-  )
-    return;
-  endDrag();
-}
-
-function endDrag() {
-  dragging.value = null;
-  activePointerId = null;
-  window.removeEventListener("pointermove", onDrag);
-  window.removeEventListener("pointerup", onDragEnd);
-  window.removeEventListener("pointercancel", onDragEnd);
-  window.removeEventListener("lostpointercapture", onDragEnd);
-  window.removeEventListener("mousemove", onDrag);
-  window.removeEventListener("mouseup", onDragEnd);
-  window.removeEventListener("blur", onDragEnd);
-}
-
-onBeforeUnmount(endDrag);
-
+watch([duration, axisSpan], () => cancel());
 watch(
   hasDistance,
   (ok) => {
@@ -325,7 +295,12 @@ watch(
         <ChartSeriesToggle v-model="selectedMetrics" :items="seriesItems" />
       </ChartLegendSelect>
     </ChartSelectorBar>
-    <div class="chart-wrap">
+    <div
+      class="chart-wrap"
+      :class="{ selectable: selectable && axisSpan > 0, brushing }"
+      @pointerdown="startBrush"
+      @mousedown="startBrush"
+    >
       <Line :data="chartData" :options="options" :plugins="chartPlugins" />
       <div
         v-if="selectable"
@@ -340,28 +315,33 @@ watch(
       >
         <div
           class="selection"
+          :class="{ brushing }"
           :style="{
-            left: `${pct(effectiveRange.start)}%`,
-            width: `${pct(effectiveRange.end) - pct(effectiveRange.start)}%`,
+            left: `${pct(displayRange.start)}%`,
+            width: `${pct(displayRange.end) - pct(displayRange.start)}%`,
           }"
         />
+        <div v-if="brushRange" class="brush-readout" :style="{ left: `${brushReadoutLeft}%` }">
+          {{ formatAxis(plotXAtTime(brushRange.start)) }} –
+          {{ formatAxis(plotXAtTime(brushRange.end)) }}
+        </div>
         <div
           v-for="which in ['start', 'end'] as const"
           :key="which"
           class="x-cursor"
           :class="{
-            active: dragging === which,
-            'at-start': effectiveRange[which] <= 0.5,
-            'at-end': effectiveRange[which] >= duration - 0.5,
+            active: dragging === which || brushing,
+            'at-start': displayRange[which] <= 0.5,
+            'at-end': displayRange[which] >= duration - 0.5,
           }"
-          :style="{ left: `${pct(effectiveRange[which])}%` }"
+          :style="{ left: `${pct(displayRange[which])}%` }"
           role="slider"
           tabindex="0"
           :aria-label="`${which === 'start' ? 'Minimum' : 'Maximum'} elapsed time`"
           :aria-valuemin="0"
           :aria-valuemax="duration"
-          :aria-valuenow="effectiveRange[which]"
-          :aria-valuetext="fmtChartTime(effectiveRange[which])"
+          :aria-valuenow="displayRange[which]"
+          :aria-valuetext="fmtChartTime(displayRange[which])"
           @pointerdown="startDrag(which, $event)"
           @mousedown="startDrag(which, $event)"
           @keydown="onCursorKey(which, $event)"
@@ -388,24 +368,55 @@ watch(
   border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
-}
 
-.chart-wrap {
-  position: relative;
-  min-height: 0;
-  flex: 1 1 auto;
+  & .chart-wrap {
+    position: relative;
+    min-height: 0;
+    flex: 1 1 auto;
+  }
+
+  & .chart-wrap.selectable {
+    cursor: crosshair;
+    touch-action: pan-y;
+  }
+
+  & .chart-wrap.brushing {
+    cursor: col-resize;
+    user-select: none;
+  }
+
+  & .selection {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    background: var(--data-brand-fill-soft);
+    pointer-events: none;
+  }
+
+  & .selection.brushing {
+    border-top: var(--stroke-width-lg) solid var(--border-focus);
+  }
+
+  & .brush-readout {
+    position: absolute;
+    z-index: 1;
+    top: var(--numbers-4);
+    padding: var(--numbers-4) var(--numbers-8);
+    border: var(--stroke-width-md) solid var(--border-primary);
+    border-radius: var(--radius-sm);
+    background: var(--background-card);
+    color: var(--content-primary);
+    font-size: var(--text-size-caption);
+    line-height: var(--line-height-snug);
+    pointer-events: none;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
 }
 
 .x-cursors {
   position: absolute;
   pointer-events: none;
-}
-
-.selection {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  background: var(--data-brand-fill-soft);
 }
 
 .x-cursor {
@@ -473,5 +484,9 @@ watch(
 
 .x-cursor.at-end .handle {
   transform: translate(-100%, -50%);
+}
+
+.combined-chart .chart-wrap.brushing .x-cursor {
+  pointer-events: none;
 }
 </style>

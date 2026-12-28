@@ -18,8 +18,9 @@ presentation, chart series, and route guards — no domain logic beyond that.
 - **`lib/*.ts`:** pure presentation helpers (`metrics`, `pmc`, `zones`,
   `blockLayout`, `meanMax`, `powerCurveWindows`, `recovery*`, `routeServices`,
   `savedRouteMap`, `timeWindow`, `format`, `markdown`, `track`, `useTrack`).
-- **`composables/`:** shared composables (`useBreadcrumb`, `usePowerUnit`,
-  `useStoredPlotHeight`, `useTheme`, `useWorkspaceStats`). **`views/`:** the smart views and their view-private composables
+- **`composables/`:** shared composables (`useBreadcrumb`, `useChartRangeDrag`,
+  `usePowerUnit`, `useStoredPlotHeight`, `useTheme`, `useWorkspaceStats`).
+  **`views/`:** the smart views and their view-private composables
   (`useAppShell.ts`, `views/activities/`, `views/planning/`, `views/components/`).
 - **`components/`:** the dumb components, each with a colocated `*.spec.ts`.
 - **`styles/_theme.css`:** the design tokens (colors, type, the `--numbers-N`
@@ -137,8 +138,17 @@ presentation, chart series, and route guards — no domain logic beyond that.
     sidebar item is disabled otherwise. Its filled slate ride curve uses metre
     units, the shared resizable chart height, and the route-map hover cursor. It
     is informational (`selectable=false`, `range=null`) and has no distribution,
-    mean-max, lap-analysis, or range-selection UI. A single series omits the
-    Curves section, and a legend without controls renders as a plain title
+    mean-max, lap-analysis, or range-selection UI. Selectable ride
+    `MetricChart` instances own a local zoom of the selected interval. Zoom
+    slices measured and overlay series to interpolated viewport bounds and keeps
+    cursors, hover, and reset behavior in seconds across time and distance
+    domains; manual reset preserves the selected range, while clearing it or
+    selecting outside the viewport resets zoom. `useChartRangeDrag` gives
+    selectable `MetricChart` and `CombinedChart` instances the same click-drag
+    interval brush: a 4 px threshold, local band/readout preview,
+    drop-to-commit, and cancellation without a range event, with coordinates in
+    seconds across time, distance, and zoomed viewports. A single series omits
+    the Curves section, and a legend without controls renders as a plain title
     instead of an empty disclosure.
 15. **The profile Durability view is view-fed.** `AthleteView` loads
     `GET .../durability` with `work_unit` and `per_kg` following the shared power
