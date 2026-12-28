@@ -52,6 +52,11 @@ const selected = computed({
     grid-template-columns: auto 1fr;
   }
 
+  .roster-option:has(:focus-visible) {
+    border-color: var(--border-focus);
+    box-shadow: var(--focus-ring);
+  }
+
   .roster-option:hover {
     border-color: var(--color-brand);
   }

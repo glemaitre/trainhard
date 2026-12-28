@@ -25,7 +25,7 @@ function choose() {
   <section class="welcome-tp-choice-step">
     <h1>Which of these is you?</h1>
     <TpRosterPicker v-model="selected" :athletes="athletes" />
-    <p v-if="error" class="form-error">{{ error }}</p>
+    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <div class="actions">
       <button type="button" class="btn-ghost btn-lg" @click="emit('back')">Back</button>
       <button

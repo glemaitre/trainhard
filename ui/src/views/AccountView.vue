@@ -12,6 +12,7 @@ const apiKeysLoading = ref(false);
 const apiKeysError = ref<string | null>(null);
 const apiKeyName = ref("");
 const apiKeyCreating = ref(false);
+const revokingId = ref<number | null>(null);
 const revealedApiKey = ref<string | null>(null);
 
 async function saveRoles(body: { is_coach: boolean; is_athlete: boolean }) {
@@ -46,12 +47,16 @@ async function createKey() {
 }
 
 async function revokeKey(id: number) {
+  if (revokingId.value === id) return;
+  revokingId.value = id;
   apiKeysError.value = null;
   try {
     await api.revokeApiKey(id);
     await loadApiKeys();
   } catch (e) {
     apiKeysError.value = (e as Error).message;
+  } finally {
+    revokingId.value = null;
   }
 }
 
@@ -79,7 +84,7 @@ onMounted(load);
     </header>
 
     <p v-if="loading" class="text-muted">Loading…</p>
-    <p v-else-if="error" class="error">{{ error }}</p>
+    <p v-else-if="error" class="error" role="alert">{{ error }}</p>
     <template v-else>
       <RolesCard :user="currentUser" :save-roles="saveRoles" />
       <ExpandableCard title="API keys" icon="fa-solid fa-key">
@@ -88,13 +93,18 @@ onMounted(load);
           data through the SDK. Each key has the same access as your account, so revoke keys you no
           longer need. The secret is shown only once.
         </p>
-        <p v-if="apiKeysError" class="error">{{ apiKeysError }}</p>
+        <p v-if="apiKeysError" class="error" role="alert">{{ apiKeysError }}</p>
         <p v-if="revealedApiKey" class="help-box">
           Copy this key now:
           <code>{{ revealedApiKey }}</code>
         </p>
         <form class="api-key-form" @submit.prevent="createKey">
-          <input v-model="apiKeyName" type="text" placeholder="Name (optional)" />
+          <input
+            v-model="apiKeyName"
+            type="text"
+            aria-label="API key name (optional)"
+            placeholder="Name (optional)"
+          />
           <button type="submit" class="action-btn" :disabled="apiKeyCreating">
             {{ apiKeyCreating ? "Creating…" : "Create key" }}
           </button>
@@ -103,7 +113,12 @@ onMounted(load);
         <ul v-else class="api-key-list">
           <li v-for="key in apiKeys" :key="key.id">
             <span>{{ key.name || `Key #${key.id}` }}</span>
-            <button type="button" class="action-btn danger" @click="revokeKey(key.id)">
+            <button
+              type="button"
+              class="action-btn danger"
+              :disabled="revokingId === key.id"
+              @click="revokeKey(key.id)"
+            >
               Revoke
             </button>
           </li>
@@ -131,6 +146,7 @@ onMounted(load);
   }
 
   .empty {
+    max-width: 60ch;
     margin: 0;
     color: var(--content-tertiary);
     font-size: var(--text-size-control);
@@ -202,9 +218,18 @@ onMounted(load);
 
   .api-key-form input {
     flex: 1;
-    padding: var(--numbers-8) var(--numbers-9);
+    padding: var(--input-padding-y) var(--input-padding-x);
     border: var(--stroke-width-md) solid var(--border-secondary);
     border-radius: var(--radius-sm);
+    background: var(--background-primary);
+    color: var(--content-primary);
+    font: inherit;
+  }
+
+  .api-key-form input:focus-visible {
+    border-color: var(--border-focus);
+    box-shadow: var(--focus-ring);
+    outline: none;
   }
 
   .api-key-list {

@@ -491,6 +491,11 @@ textarea::placeholder {
   transition: background 0.15s ease;
 }
 
+.btn-brand:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+
 .btn-brand:disabled {
   cursor: not-allowed;
   opacity: 0.55;
@@ -506,6 +511,12 @@ textarea::placeholder {
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--content-secondary);
+}
+
+.btn-ghost:focus-visible {
+  border-color: var(--border-focus);
+  box-shadow: var(--focus-ring);
+  outline: none;
 }
 
 .btn-ghost:disabled {

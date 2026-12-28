@@ -30,7 +30,7 @@ function permissionName(coach: CoachLink): string {
 
 <template>
   <section v-if="requests.length || permissionRequests.length" class="athlete-requests">
-    <p v-if="error" class="error">{{ error }}</p>
+    <p v-if="error" class="error" role="alert">{{ error }}</p>
     <article v-for="request in requests" :key="request.id" class="request-card">
       <h2>{{ requestName(request) }} wants to coach you</h2>
       <p v-if="request.inviter_email && request.inviter_name" class="email">

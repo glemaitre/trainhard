@@ -36,7 +36,7 @@ function save() {
         <input v-model="lastName" type="text" autocomplete="family-name" />
       </label>
       <p class="hint">Your coach will see this name.</p>
-      <p v-if="error" class="form-error">{{ error }}</p>
+      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <button type="submit" class="btn-brand" :disabled="saving">
         {{ saving ? "Saving…" : "Continue" }}
       </button>

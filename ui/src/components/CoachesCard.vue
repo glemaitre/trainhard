@@ -125,9 +125,9 @@ function confirmRemove() {
           @submit="emit('submit-invitation', $event)"
         />
       </div>
-      <p v-if="actionError" class="error">{{ actionError }}</p>
+      <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
       <p v-if="coachesLoading" class="empty">Loading coaches…</p>
-      <p v-else-if="coachesError" class="error">{{ coachesError }}</p>
+      <p v-else-if="coachesError" class="error" role="alert">{{ coachesError }}</p>
       <p v-else-if="coaches.length === 0" class="empty">No coaches yet.</p>
       <ul v-else class="coach-list">
         <li v-for="coach in coaches" :key="coach.coach_user_id" class="coach-row">
@@ -159,7 +159,7 @@ function confirmRemove() {
       <div class="pending-section">
         <h3>Pending invitations</h3>
         <p v-if="invitationsLoading" class="empty">Loading invitations…</p>
-        <p v-else-if="invitationsError" class="error">{{ invitationsError }}</p>
+        <p v-else-if="invitationsError" class="error" role="alert">{{ invitationsError }}</p>
         <p v-else-if="visibleInvites.length === 0" class="empty">No pending invitations.</p>
         <ul v-else class="invite-list">
           <li v-for="invite in visibleInvites" :key="invite.id" class="invite-row">
@@ -261,6 +261,7 @@ function confirmRemove() {
   .coach-header,
   .invite-header {
     display: flex;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--numbers-12);

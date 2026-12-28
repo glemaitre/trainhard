@@ -213,7 +213,7 @@ async function declineRequest(request: ReceivedInvitation) {
 <template>
   <div class="container athletes-home">
     <p v-if="loading" class="text-muted">Loading…</p>
-    <p v-else-if="error" class="error">{{ error }}</p>
+    <p v-else-if="error" class="error" role="alert">{{ error }}</p>
 
     <template v-else>
       <section class="athletes-section">
@@ -227,7 +227,7 @@ async function declineRequest(request: ReceivedInvitation) {
         <p v-if="athletes.length === 0" class="text-muted">No athletes yet.</p>
         <ul v-else class="athlete-list">
           <li v-for="a in athletes" :key="a.athlete_id" class="athlete-row">
-            <div class="avatar">{{ initials(a) }}</div>
+            <div class="avatar" aria-hidden="true">{{ initials(a) }}</div>
             <div class="meta">
               <div class="name">{{ fullName(a) }}</div>
               <template v-if="a.has_owner === false">
@@ -289,7 +289,10 @@ async function declineRequest(request: ReceivedInvitation) {
             :heading-level="2"
             @submit="submitInvitation"
             @invite="inviteRosterEntry"
-            @done="doneRosterInvite"
+            @done="
+              doneRosterInvite();
+              inviteOpen = false;
+            "
           >
             <template #roster-empty>
               <p v-if="!rosterConnected" class="state-line">
@@ -358,7 +361,7 @@ async function declineRequest(request: ReceivedInvitation) {
             <CopyLink v-if="replacedLinks[invite.id]" :url="replacedLinks[invite.id]" />
           </li>
         </ul>
-        <p v-if="actionError" class="error">{{ actionError }}</p>
+        <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
       </section>
 
       <section v-if="coachRequests.length" class="athletes-section">
@@ -451,6 +454,7 @@ async function declineRequest(request: ReceivedInvitation) {
 
 .athlete-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   padding: var(--numbers-14) var(--numbers-16);
   border: var(--stroke-width-md) solid var(--border-primary);
@@ -466,9 +470,9 @@ async function declineRequest(request: ReceivedInvitation) {
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
+  border-radius: var(--radius-md);
   background: var(--background-brand-gradient);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   font-weight: var(--font-weight-bold);
 }
 
@@ -487,14 +491,16 @@ async function declineRequest(request: ReceivedInvitation) {
 
 .name {
   font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
 }
 
 .sub {
   font-size: var(--text-size-control);
+  overflow-wrap: anywhere;
 }
 
 .count {
-  color: var(--color-brand);
+  color: var(--content-brand);
   font-size: var(--text-size-compact);
   font-weight: var(--font-weight-medium);
 }
@@ -544,6 +550,13 @@ async function declineRequest(request: ReceivedInvitation) {
   flex-shrink: 0;
   flex-wrap: wrap;
   gap: var(--numbers-8);
+}
+
+@media (width <= 560px) {
+  .row-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 
 .request-card {

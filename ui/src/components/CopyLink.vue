@@ -10,6 +10,7 @@ const emit = defineEmits<{
 }>();
 
 const copied = ref(false);
+const copyFailed = ref(false);
 
 const fullUrl = computed(() => {
   if (/^https?:\/\//.test(props.url)) return props.url;
@@ -18,12 +19,14 @@ const fullUrl = computed(() => {
 });
 
 async function copy() {
+  copyFailed.value = false;
   try {
     await navigator.clipboard.writeText(fullUrl.value);
     copied.value = true;
     emit("copied");
   } catch {
     copied.value = false;
+    copyFailed.value = true;
   }
 }
 
@@ -31,6 +34,7 @@ watch(
   () => props.url,
   () => {
     copied.value = false;
+    copyFailed.value = false;
   }
 );
 </script>
@@ -38,8 +42,8 @@ watch(
 <template>
   <div class="copy-link">
     <code class="link-url">{{ fullUrl }}</code>
-    <button type="button" class="copy-btn" @click="copy">
-      {{ copied ? "Copied" : "Copy" }}
+    <button type="button" class="copy-btn" aria-live="polite" @click="copy">
+      {{ copied ? "Copied" : copyFailed ? "Copy failed" : "Copy" }}
     </button>
   </div>
 </template>
@@ -75,9 +79,15 @@ watch(
     font-weight: var(--font-weight-semibold);
   }
 
+  .copy-btn:focus-visible {
+    border-color: var(--border-focus);
+    box-shadow: var(--focus-ring);
+    outline: none;
+  }
+
   .copy-btn:hover {
     border-color: var(--color-brand);
-    color: var(--color-brand);
+    color: var(--content-brand);
   }
 }
 </style>

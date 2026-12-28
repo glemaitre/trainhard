@@ -47,7 +47,7 @@ function choose() {
         <span class="role-sub">Follow and plan for athletes who accept me.</span>
       </button>
     </div>
-    <p v-if="error" class="form-error">{{ error }}</p>
+    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
     <div class="actions">
       <span class="note">You can add the other role later.</span>
       <button type="button" class="btn-brand" :disabled="!selected || saving" @click="choose">
@@ -87,6 +87,12 @@ function choose() {
     font: inherit;
     gap: var(--numbers-4);
     text-align: left;
+  }
+
+  .role-option:focus-visible {
+    border-color: var(--border-focus);
+    box-shadow: var(--focus-ring);
+    outline: none;
   }
 
   .role-option:hover,

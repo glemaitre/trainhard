@@ -43,7 +43,7 @@ function submit() {
           required
         />
       </label>
-      <p v-if="error" class="form-error">{{ error }}</p>
+      <p v-if="error" class="form-error" role="alert">{{ error }}</p>
       <div class="actions">
         <button type="button" class="btn-ghost btn-lg" @click="emit('back')">Back</button>
         <button type="submit" class="btn-brand" :disabled="saving">

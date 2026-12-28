@@ -68,7 +68,7 @@ function isInvited(entry: CoachTpAthlete): boolean {
     />
     <p class="divider">Or choose from your TrainingPeaks roster</p>
     <p v-if="rosterLoading" class="state-line">Loading athletes from TrainingPeaks…</p>
-    <p v-else-if="rosterError" class="form-error">{{ rosterError }}</p>
+    <p v-else-if="rosterError" class="form-error" role="alert">{{ rosterError }}</p>
     <slot v-else-if="roster.length === 0" name="roster-empty">
       <p class="state-line">No athletes returned from TrainingPeaks.</p>
     </slot>
@@ -100,7 +100,7 @@ function isInvited(entry: CoachTpAthlete): boolean {
         </button>
       </li>
     </ul>
-    <p v-if="rosterInviteError" class="form-error">{{ rosterInviteError }}</p>
+    <p v-if="rosterInviteError" class="form-error" role="alert">{{ rosterInviteError }}</p>
     <div v-if="links && links.length" class="links">
       <div v-for="link in links" :key="link.invitation_id" class="link-row">
         <span v-if="link.recipient" class="link-recipient">{{ link.recipient }}</span>
@@ -177,6 +177,7 @@ function isInvited(entry: CoachTpAthlete): boolean {
 
   .roster-row {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     padding: var(--numbers-12) 0;
@@ -204,6 +205,7 @@ function isInvited(entry: CoachTpAthlete): boolean {
 
   .roster-name {
     font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
   }
 
   .roster-email {
@@ -214,7 +216,7 @@ function isInvited(entry: CoachTpAthlete): boolean {
   .status-badge {
     padding: var(--numbers-1) var(--numbers-8);
     border: var(--stroke-width-md) solid var(--border-primary);
-    border-radius: 999px;
+    border-radius: var(--radius-sm);
     background: var(--background-primary);
     color: var(--content-secondary);
     font-size: var(--text-size-overline);
