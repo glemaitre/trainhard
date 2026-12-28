@@ -70,6 +70,7 @@ const isVisible = computed(
 );
 
 function onReferenceClick() {
+  if (!enabled) return;
   clicked.value = !clicked.value;
 }
 
@@ -92,6 +93,13 @@ function detachDocumentListeners() {
   document.removeEventListener("pointerdown", onDocumentPointerDown);
   document.removeEventListener("keydown", onDocumentKeydown);
 }
+
+watch(
+  () => enabled,
+  (value) => {
+    if (!value) clicked.value = false;
+  }
+);
 
 watch(isVisible, (visible) => {
   if (visible) {

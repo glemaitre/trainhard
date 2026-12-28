@@ -19,7 +19,7 @@ presentation, chart series, and route guards — no domain logic beyond that.
   `blockLayout`, `meanMax`, `powerCurveWindows`, `recovery*`, `routeServices`,
   `savedRouteMap`, `timeWindow`, `format`, `markdown`, `track`, `useTrack`).
 - **`composables/`:** shared composables (`useBreadcrumb`, `usePowerUnit`,
-  `useStoredPlotHeight`, `useTheme`). **`views/`:** the smart views and their view-private composables
+  `useStoredPlotHeight`, `useTheme`, `useWorkspaceStats`). **`views/`:** the smart views and their view-private composables
   (`useAppShell.ts`, `views/activities/`, `views/planning/`, `views/components/`).
 - **`components/`:** the dumb components, each with a colocated `*.spec.ts`.
 - **`styles/_theme.css`:** the design tokens (colors, type, the `--numbers-N`
@@ -67,7 +67,8 @@ presentation, chart series, and route guards — no domain logic beyond that.
    colors to every Chart.js scale at bootstrap and on theme changes; explicit series
    colors still take precedence. A mounted chart picks up new defaults only when its
    options object is replaced, so each chart's options `computed` must depend on
-   `useTheme().resolved`, as the current charts do.
+   `useTheme().resolved`, as the current charts do. `ExpandableCard` preserves
+   each chart wrapper's own bordered frame and legend anchor.
 6. **The playground** at `/components` renders the dumb components from fixtures so
    they can be developed without a backend; it exists only in DEV builds.
 7. **Sync progress survives a reload.** `AthleteView` reads the status row from
@@ -125,7 +126,11 @@ presentation, chart series, and route guards — no domain logic beyond that.
     stay in the requested work unit (`after_kj_per_kg=0` keeps kJ/kg on the
     legacy path). The ride page's fixed curve requests the workout power curve
     at its effort level and disables its slider while a track range is selected
-    because that curve is computed in the browser.
+    because that curve is computed in the browser. Ride `MetricChart` legends
+    use segmented selectors for the x-axis and rolling-average smoothing;
+    `WorkoutView` owns the power, heart-rate, and cadence smoothing state.
+    A single series omits the Curves section, and a legend without controls
+    renders as a plain title instead of an empty disclosure.
 15. **The profile Durability view is view-fed.** `AthleteView` loads
     `GET .../durability` with `work_unit` and `per_kg` following the shared power
     unit (500 kJ or 5 kJ/kg levels, W or W/kg) and drops stale replies.
@@ -238,6 +243,14 @@ presentation, chart series, and route guards — no domain logic beyond that.
     existing cookie step and clearing the flag on save), and any other viewer sees
     "<name> must reconnect TrainingPeaks" without a button. An SSE item
     or sync result carrying `trainingpeaks_error` is shown as a notice.
+
+20. **The workspace sidebar has one outer scroller.** `WorkspaceLayout` places
+    Collapse sidebar above Contents and scrolls the whole left panel rather
+    than the Contents independently. `useWorkspaceStats` shares the Key stats
+    chevron state across workspaces and persists it in `localStorage`, closed
+    by default; expanding shows the existing `WorkspaceStatsPane` groups with
+    the same height/opacity and chevron rotation timing as `ExpandableCard`.
+    Folding the whole sidebar still switches the stats slot to its icon rail.
 
 ## Invariants & protected boundaries
 

@@ -3,6 +3,17 @@ import { describe, expect, it } from "vitest";
 import ChartSeriesToggle from "./ChartSeriesToggle.vue";
 
 describe("ChartSeriesToggle", () => {
+  it("omits the section for a single curve", () => {
+    const wrapper = mount(ChartSeriesToggle, {
+      props: {
+        modelValue: ["power"],
+        items: [{ value: "power", label: "Power (W)", color: "var(--data-brand)" }],
+      },
+    });
+
+    expect(wrapper.find("section").exists()).toBe(false);
+  });
+
   it("hides a curve while keeping the section order", async () => {
     const wrapper = mount(ChartSeriesToggle, {
       props: {

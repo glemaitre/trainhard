@@ -31,7 +31,7 @@ function toggle(value: string) {
 </script>
 
 <template>
-  <section class="section">
+  <section v-if="items.length > 1" class="section">
     <h3 class="heading">Curves</h3>
     <button
       v-for="item in items"
@@ -65,7 +65,7 @@ function toggle(value: string) {
   padding: var(--numbers-10) var(--numbers-12) var(--numbers-6);
   margin: 0;
   color: var(--content-primary);
-  font-size: var(--text-size-body);
+  font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);
 }
 

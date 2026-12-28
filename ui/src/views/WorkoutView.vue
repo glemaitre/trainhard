@@ -110,11 +110,13 @@ type MetricView = "ride" | "distribution" | "meanmax";
 type CadenceView = Exclude<MetricView, "meanmax">;
 type LapsView = "device" | "detected";
 type TrackRange = { start: number; end: number } | null;
-type PowerSmoothing = 1 | 5 | 30;
+type MetricSmoothing = 1 | 5 | 30;
 const powerView = ref<MetricView>("ride");
-const powerSmoothing = ref<PowerSmoothing>(1);
+const powerSmoothing = ref<MetricSmoothing>(1);
 const heartRateView = ref<MetricView>("ride");
+const heartRateSmoothing = ref<MetricSmoothing>(1);
 const cadenceView = ref<CadenceView>("ride");
+const cadenceSmoothing = ref<MetricSmoothing>(1);
 const lapsView = ref<LapsView>("detected");
 const powerRange = ref<TrackRange>(null);
 const heartRateRange = ref<TrackRange>(null);
@@ -271,7 +273,17 @@ const smoothedPowerYs = computed(() =>
     : rollingMean(analysisXs.value, powerYs.value, powerSmoothing.value)
 );
 const heartRateYs = computed(() => trackSeries.value.hr);
+const smoothedHeartRateYs = computed(() =>
+  heartRateSmoothing.value === 1
+    ? heartRateYs.value
+    : rollingMean(analysisXs.value, heartRateYs.value, heartRateSmoothing.value)
+);
 const cadenceYs = computed(() => trackSeries.value.cadence);
+const smoothedCadenceYs = computed(() =>
+  cadenceSmoothing.value === 1
+    ? cadenceYs.value
+    : rollingMean(analysisXs.value, cadenceYs.value, cadenceSmoothing.value)
+);
 const hasPower = computed(() => tt.track.value?.available_metrics.includes("power") ?? false);
 const hasHeartRate = computed(() => tt.track.value?.available_metrics.includes("hr") ?? false);
 const hasCadence = computed(() => tt.track.value?.available_metrics.includes("cadence") ?? false);
@@ -1096,7 +1108,9 @@ async function load() {
   powerView.value = "ride";
   powerSmoothing.value = 1;
   heartRateView.value = "ride";
+  heartRateSmoothing.value = 1;
   cadenceView.value = "ride";
+  cadenceSmoothing.value = 1;
   lapsView.value = "detected";
   powerRange.value = null;
   heartRateRange.value = null;
@@ -1380,25 +1394,6 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 @update:per-kg="storedPowerPerKg = $event"
               />
               <div
-                v-if="powerView === 'ride'"
-                class="segmented"
-                role="group"
-                aria-label="Power smoothing"
-                @keydown="onSegmentedKeydown"
-              >
-                <button
-                  v-for="seconds in [1, 5, 30] as const"
-                  :key="seconds"
-                  type="button"
-                  class="segmented-btn"
-                  :class="{ active: powerSmoothing === seconds }"
-                  :aria-pressed="powerSmoothing === seconds"
-                  @click="powerSmoothing = seconds"
-                >
-                  {{ seconds }}s
-                </button>
-              </div>
-              <div
                 class="segmented"
                 role="tablist"
                 @keydown="onSegmentedKeydown"
@@ -1472,6 +1467,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   :xs="analysisXs"
                   :distance-xs="analysisDistanceXs"
                   :ys="smoothedPowerYs"
+                  v-model:smoothing="powerSmoothing"
                   :overlay-xs="powerOverlay?.xs"
                   :overlay-ys="powerOverlay?.ys"
                   overlay-label="Planned block layout"
@@ -1655,7 +1651,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 :unit="heartRateSpec.unit"
                 :xs="analysisXs"
                 :distance-xs="analysisDistanceXs"
-                :ys="heartRateYs"
+                :ys="smoothedHeartRateYs"
+                v-model:smoothing="heartRateSmoothing"
                 :total-duration="tt.totalDuration.value"
                 :range="heartRateRange"
                 :height="METRIC_CHART_HEIGHT"
@@ -1810,7 +1807,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 :unit="cadenceSpec.unit"
                 :xs="analysisXs"
                 :distance-xs="analysisDistanceXs"
-                :ys="cadenceYs"
+                :ys="smoothedCadenceYs"
+                v-model:smoothing="cadenceSmoothing"
                 :overlay-xs="cadenceOverlay?.xs"
                 :overlay-ys="cadenceOverlay?.ys"
                 overlay-label="Planned block layout"

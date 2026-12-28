@@ -138,6 +138,25 @@ describe("ChartLegendSelect", () => {
     wrapper.unmount();
   });
 
+  it("renders only the title when non-interactive", () => {
+    const wrapper = mount(ChartLegendSelect, {
+      props: {
+        title: "Power",
+        interactive: false,
+        range: { start: "May 24, 2026", end: "Aug 22, 2026" },
+        suffix: "W",
+        series: [
+          { color: "var(--data-brand)", range: { start: "May 24, 2026", end: "Aug 22, 2026" } },
+        ],
+      },
+      slots: { default: "<p>Settings</p>" },
+    });
+
+    expect(wrapper.get(".static-title").text()).toBe("Power");
+    expect(wrapper.text()).toBe("Power");
+    expect(wrapper.find("[data-dropdown-trigger]").exists()).toBe(false);
+  });
+
   it("shows a labelled fixed ride row instead of the from–to phrase", () => {
     const wrapper = mount(ChartLegendSelect, {
       props: {

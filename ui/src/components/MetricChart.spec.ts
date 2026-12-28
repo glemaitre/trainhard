@@ -95,7 +95,8 @@ describe("MetricChart", () => {
 
   it("offers the x-axis domain only when distance samples exist", async () => {
     const timeOnly = mount(MetricChart, { props: baseProps });
-    await timeOnly.get("[data-dropdown-trigger]").trigger("click");
+    expect(timeOnly.find("[data-dropdown-trigger]").exists()).toBe(false);
+    expect(timeOnly.get(".static-title").text()).toBe("Power");
     expect(timeOnly.findComponent(ChartAxisToggle).exists()).toBe(false);
 
     const withDistance = mount(MetricChart, {
@@ -103,6 +104,20 @@ describe("MetricChart", () => {
     });
     await withDistance.get("[data-dropdown-trigger]").trigger("click");
     expect(withDistance.findComponent(ChartAxisToggle).exists()).toBe(true);
+    expect(withDistance.text()).not.toContain("Curves");
+  });
+
+  it("emits the smoothing choice from the plot legend", async () => {
+    const wrapper = mount(MetricChart, { props: { ...baseProps, smoothing: 1 } });
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+
+    const smoothing = wrapper.get('[aria-label="Power smoothing"]');
+    const buttons = smoothing.findAll("button");
+    expect(buttons.map((button) => button.text())).toEqual(["1s", "5s", "30s"]);
+    expect(buttons[0].attributes("aria-pressed")).toBe("true");
+
+    await buttons[1].trigger("click");
+    expect(wrapper.emitted("update:smoothing")).toEqual([[5]]);
   });
 
   it("lists measured and planned series with distinct colours and toggles them", async () => {
@@ -135,6 +150,30 @@ describe("MetricChart", () => {
     const datasets = wrapper.findComponent({ name: "Line" }).props("data").datasets;
     expect(datasets[1].hidden).toBe(false);
     expect(datasets[2].hidden).toBe(true);
+  });
+
+  it("keeps the measured curve visible when its planned overlay disappears", async () => {
+    const wrapper = mount(MetricChart, {
+      props: {
+        ...baseProps,
+        overlayXs: [30, 90],
+        overlayYs: [200, 200],
+      },
+    });
+    await wrapper.get("[data-dropdown-trigger]").trigger("click");
+    const measured = wrapper
+      .findAll(".option")
+      .find((option) => option.text() === "Measured power")!;
+    await measured.trigger("click");
+
+    let datasets = wrapper.findComponent({ name: "Line" }).props("data").datasets;
+    expect(datasets[0].hidden).toBe(true);
+    expect(datasets[1].hidden).toBe(true);
+
+    await wrapper.setProps({ overlayXs: undefined, overlayYs: undefined });
+    datasets = wrapper.findComponent({ name: "Line" }).props("data").datasets;
+    expect(datasets[0].hidden).toBe(false);
+    expect(datasets[1].hidden).toBe(false);
   });
 
   it("draws the planned targets over the measured curve", () => {
@@ -173,7 +212,10 @@ describe("MetricChart", () => {
     });
 
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    await wrapper.findAll(".option")[1].trigger("click");
+    await wrapper
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Distance")!
+      .trigger("click");
 
     const overlay = wrapper.findComponent({ name: "Line" }).props("data").datasets[2].data;
     expect(overlay).toEqual([
@@ -202,7 +244,10 @@ describe("MetricChart", () => {
     });
     stubOverlayWidth(wrapper);
     await wrapper.get("[data-dropdown-trigger]").trigger("click");
-    await wrapper.findAll(".option")[1].trigger("click");
+    await wrapper
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Distance")!
+      .trigger("click");
 
     await wrapper.findAll(".x-cursor")[0].trigger("mousedown");
     window.dispatchEvent(new MouseEvent("mousemove", { clientX: 50 }));

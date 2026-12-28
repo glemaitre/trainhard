@@ -3,13 +3,15 @@ import { describe, expect, it } from "vitest";
 import ChartAxisToggle from "./ChartAxisToggle.vue";
 
 describe("ChartAxisToggle", () => {
-  it("lists time and distance as toggle buttons", () => {
+  it("lists time and distance as a segmented selector", () => {
     const wrapper = mount(ChartAxisToggle, { props: { modelValue: "time" } });
 
     expect(wrapper.get("h3").text()).toBe("X-axis");
+    expect(wrapper.get('[role="group"]').attributes("aria-label")).toBe("X-axis");
     const options = wrapper.findAll("button");
     expect(options.map((option) => option.text())).toEqual(["Time", "Distance"]);
     expect(options[0].attributes("aria-pressed")).toBe("true");
+    expect(options[0].classes()).toContain("active");
     expect(options[1].attributes("aria-pressed")).toBe("false");
   });
 

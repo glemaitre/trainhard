@@ -50,6 +50,7 @@ import {
 } from "../lib/api";
 import { clearCrumb, setCrumb, useBreadcrumb } from "../composables/useBreadcrumb";
 import { usePowerUnit } from "../composables/usePowerUnit";
+import { useWorkspaceStats } from "../composables/useWorkspaceStats";
 import { timeWindowRangeLabels, todayIso } from "../lib/timeWindow";
 import MetricChart from "../components/MetricChart.vue";
 import MetricHint from "../components/MetricHint.vue";
@@ -369,6 +370,8 @@ let scrollIntoView: Mock;
 
 beforeEach(() => {
   usePowerUnit().perKg.value = false;
+  useWorkspaceStats().statsOpen.value = false;
+  localStorage.clear();
   scrollIntoView = vi.fn();
   Element.prototype.scrollIntoView = scrollIntoView;
   vi.mocked(api.workout).mockImplementation((workoutId: number) =>
@@ -422,6 +425,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  useWorkspaceStats().statsOpen.value = false;
+  localStorage.clear();
   vi.clearAllMocks();
   clearCrumb();
 });
@@ -496,7 +501,7 @@ describe("WorkoutView", () => {
     expect(api.patchWorkout).not.toHaveBeenCalled();
   });
 
-  it("keeps a ride without weight in watts and disables W/kg", async () => {
+  it("keeps a ride without weight in watts and marks W/kg unavailable", async () => {
     vi.mocked(api.workout).mockResolvedValue({ ...workoutDetail(7), weight_kg: null });
     usePowerUnit().perKg.value = true;
     const { wrapper } = await mountWorkout();
@@ -504,8 +509,14 @@ describe("WorkoutView", () => {
     const toggle = card(wrapper, "Power").getComponent(PowerUnitToggle);
     expect(toggle.props("perKg")).toBe(false);
     expect(toggle.props("weightKg")).toBeNull();
-    expect(toggle.findAll("button")[1].attributes("disabled")).toBeDefined();
-    expect(toggle.text()).toContain("Set your weight in the profile to use W/kg");
+    expect(toggle.findAll("button")[1].attributes("aria-disabled")).toBe("true");
+    expect(toggle.findAll("button")[1].attributes("disabled")).toBeUndefined();
+    expect(toggle.text()).not.toContain("Set your weight in the profile to use W/kg");
+    await toggle.get(".floating-tooltip").trigger("mouseenter");
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe(
+      "Set your weight in the profile to use W/kg"
+    );
+    await toggle.get(".floating-tooltip").trigger("mouseleave");
     expect(wrapper.getComponent(RideOverviewStats).props("perKg")).toBe(false);
     expect(wrapper.getComponent(RideOverviewStats).text()).toContain("200 W");
   });
@@ -752,10 +763,10 @@ describe("WorkoutView", () => {
       })),
     });
     const { wrapper } = await mountWorkout();
-    const power = card(wrapper, "Power");
-    const chart = power.findComponent(MetricChart);
+    const chart = card(wrapper, "Power").findComponent(MetricChart);
+    await chart.get("[data-dropdown-trigger]").trigger("click");
     const smoothing = (label: string) =>
-      power
+      chart
         .get('[aria-label="Power smoothing"]')
         .findAll("button")
         .find((button) => button.text() === label)!;
@@ -767,6 +778,33 @@ describe("WorkoutView", () => {
     expect(chart.props("ys")).toEqual([10, 15, 20, 25, 30, 35, 40, 45, 50, 55]);
     await smoothing("1s").trigger("click");
     expect(chart.props("ys")).toEqual(powers);
+  });
+
+  it("smooths heart rate and cadence from their plot legends", async () => {
+    const heartRates = [100, 120, 140];
+    const cadences = [80, 90, 100];
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      points: heartRates.map((hr, t) => ({
+        ...track.points[0],
+        t,
+        d: t * 10,
+        hr,
+        cadence: cadences[t],
+      })),
+    });
+    const { wrapper } = await mountWorkout();
+
+    for (const [title, values, expected] of [
+      ["Heart rate", heartRates, [100, 110, 120]],
+      ["Cadence", cadences, [80, 85, 90]],
+    ] as const) {
+      const chart = card(wrapper, title).findComponent(MetricChart);
+      expect(chart.props("ys")).toEqual(values);
+      await chart.get("[data-dropdown-trigger]").trigger("click");
+      await chart.get(`[aria-label="${title} smoothing"]`).findAll("button")[1].trigger("click");
+      expect(chart.props("ys")).toEqual(expected);
+    }
   });
 
   it("wraps the cards in the workspace shell and links to them from the panel", async () => {
@@ -877,6 +915,9 @@ describe("WorkoutView", () => {
 
     const stats = wrapper.get(".pane.stats");
     expect(stats.get(".pane-title").text()).toBe("Key stats");
+    expect((stats.get(".stats-content").element as HTMLElement).style.display).toBe("none");
+    await stats.get(".stats-toggle").trigger("click");
+    expect((stats.get(".stats-content").element as HTMLElement).style.display).not.toBe("none");
     expect(stats.findAll(".row dt").map((row) => row.text())).toEqual([
       "MAP",
       "FTP",
@@ -2037,6 +2078,25 @@ describe("WorkoutView", () => {
     expect(api.track).toHaveBeenLastCalledWith(8);
     expect(api.ridePowerCurve).toHaveBeenLastCalledWith(8, {});
     expect(wrapper.get(".bar-heading .bar-title").text()).toBe("Sweet spot 8");
+  });
+
+  it("resets all metric smoothing when the workout id changes", async () => {
+    const { wrapper } = await mountWorkout();
+    const titles = ["Power", "Heart rate", "Cadence"] as const;
+
+    for (const title of titles) {
+      const chart = card(wrapper, title).findComponent(MetricChart);
+      await chart.get("[data-dropdown-trigger]").trigger("click");
+      await chart.get(`[aria-label="${title} smoothing"]`).findAll("button")[1].trigger("click");
+      expect(chart.props("smoothing")).toBe(5);
+    }
+
+    await wrapper.setProps({ workoutId: "8" });
+    await flushPromises();
+
+    for (const title of titles) {
+      expect(card(wrapper, title).findComponent(MetricChart).props("smoothing")).toBe(1);
+    }
   });
 
   it("drops the power curve of the workout left behind by a reload", async () => {
