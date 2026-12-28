@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   api,
@@ -18,10 +18,7 @@ import {
   type MatchAmbiguity,
   type PlannedWorkoutCreate,
   type RecoveryDay,
-  type SyncProgressEvent,
   type ThresholdEvent,
-  type ThresholdHistoryPage,
-  type ThresholdMetric,
   type WorkoutTemplateCreate,
   type WorkoutTemplatePatch,
 } from "../lib/api";
@@ -61,20 +58,9 @@ import {
 } from "../lib/timeWindow";
 import { currentPmcPoint } from "../lib/pmc";
 import { hasPositiveWeight } from "../lib/format";
-import {
-  afterWorkToLevel,
-  clampAfterWorkToMax,
-  effortChip,
-  effortQueryParams,
-  snapAfterWork,
-} from "../lib/effort";
+import { afterWorkToLevel, effortChip, snapAfterWork } from "../lib/effort";
 import { recoveryBaselines } from "../lib/recoveryBaseline";
-import {
-  cssVar,
-  defaultPowerCurveWindows,
-  windowIdentity,
-  type PowerCurveWindow,
-} from "../lib/powerCurveWindows";
+import { cssVar } from "../lib/powerCurveWindows";
 import { defaultGroup } from "../lib/zones";
 import type { PlannedRoute } from "../lib/plannedRoute";
 import { fetchRouteElevations, fetchRouteLeg } from "../lib/routeServices";
@@ -84,6 +70,9 @@ import { getViewMode, resolveViewMode, currentUser, viewMode } from "../lib/auth
 import type { ActivityDescriptor } from "../lib/activity";
 import ActivityDetailDrawer from "./activities/ActivityDetailDrawer.vue";
 import { useCoaching } from "./useCoaching";
+import { useCurveSeries } from "./useCurveSeries";
+import { useSyncStream } from "./useSyncStream";
+import { useThresholdHistory } from "./useThresholdHistory";
 
 const props = defineProps<{ athleteId: string }>();
 
@@ -330,31 +319,20 @@ watch(profilePmcWindow, () => {
   if (activeSection.value === "profile") loadProfilePmc();
 });
 
-type ProfilePcSeries = PowerCurveWindow & {
-  data: AthletePowerCurve | null;
-  loading: boolean;
-  error: string | null;
-};
-
-const profilePcSeries = ref<ProfilePcSeries[]>(
-  defaultPowerCurveWindows().map((item) => ({
-    ...item,
-    data: null,
-    loading: false,
-    error: null,
-  }))
-);
-
-const profilePcWindows = computed({
-  get: (): PowerCurveWindow[] =>
-    profilePcSeries.value.map(({ id, window, color, afterWork }) => ({
-      id,
-      window,
-      color,
-      afterWork,
-    })),
-  set: (next) => applyProfilePcWindows(next),
+const profilePcCurves = useCurveSeries<AthletePowerCurve>({
+  sourceId: () => athlete.value?.athlete_id,
+  fetchCurve: (athleteId, params) => api.athletePowerCurve(athleteId, params),
+  effort: true,
+  includePerKg: "always",
+  perKg: () => powerPerKg.value,
+  weightKg: () => athlete.value?.weight_kg,
+  maxWork: (data) => data.max_work,
+  labelEachError: (items) => items.length > 1,
 });
+const profilePcSeries = profilePcCurves.series;
+const profilePcWindows = profilePcCurves.windows;
+const profilePcLoadingIds = profilePcCurves.loadingIds;
+const profilePcError = profilePcCurves.error;
 
 const profilePcLegendSeries = computed(() =>
   profilePcSeries.value.map((item) => {
@@ -394,10 +372,6 @@ const profilePcMaxWorks = computed(() => {
   return works;
 });
 
-const profilePcLoadingIds = computed(() =>
-  profilePcSeries.value.filter((item) => item.loading).map((item) => item.id)
-);
-
 const profilePcEffortMax = computed(
   () =>
     profilePcSeries.value.find((item) => item.data?.history_max_work != null)?.data
@@ -414,132 +388,17 @@ const profilePcLoading = computed(
     !profilePcSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
 );
 
-const profilePcError = computed(() =>
-  curveError(profilePcSeries.value, profilePcSeries.value.length > 1)
-);
+const loadProfilePowerCurve = profilePcCurves.loadAll;
 
-/** A single curve keeps the raw error; several curves are named by their dates. */
-function curveError(
-  series: { window: TimeWindow; error: string | null }[],
-  labelEach: boolean
-): string | null {
-  const failed = series.filter((item) => item.error != null);
-  if (failed.length === 0) return null;
-  if (!labelEach) return failed[0]!.error;
-  return failed
-    .map((item) => {
-      const { start, end } = timeWindowRangeLabels(item.window);
-      return `from ${start} to ${end}: ${item.error}`;
-    })
-    .join(" · ");
-}
-
-function applyProfilePcWindows(next: PowerCurveWindow[]) {
-  const prevById = new Map(profilePcSeries.value.map((item) => [item.id, item]));
-  profilePcSeries.value = next.map((item) => {
-    const prev = prevById.get(item.id);
-    const same =
-      prev != null &&
-      windowIdentity(prev.window, prev.afterWork) === windowIdentity(item.window, item.afterWork);
-    return {
-      id: item.id,
-      window: item.window,
-      color: item.color,
-      afterWork: item.afterWork,
-      // Keep the previous curve on screen until the new one arrives.
-      data: prev?.data ?? null,
-      loading: same ? prev.loading : false,
-      error: same ? prev.error : null,
-    };
-  });
-  for (const item of next) {
-    const prev = prevById.get(item.id);
-    if (
-      !prev ||
-      windowIdentity(prev.window, prev.afterWork) !== windowIdentity(item.window, item.afterWork)
-    ) {
-      void loadProfilePowerCurveSeries(item.id);
-    }
-  }
-}
-
-async function loadProfilePowerCurveSeries(id: string) {
-  if (!athlete.value) return;
-  const index = profilePcSeries.value.findIndex((item) => item.id === id);
-  if (index < 0) return;
-  const series = profilePcSeries.value[index];
-  const perKg = powerPerKg.value;
-  const weightKg = athlete.value.weight_kg;
-  const identity = windowIdentity(series.window, series.afterWork);
-  const level = afterWorkToLevel(series.afterWork, perKg, weightKg);
-  const params = {
-    ...timeWindowParams(series.window),
-    perKg,
-    ...effortQueryParams(level, perKg),
-  };
-  if (series.window.preset === "custom" && params.start == null) {
-    profilePcSeries.value[index] = { ...series, loading: false, error: null };
-    return;
-  }
-  profilePcSeries.value[index] = { ...series, loading: true, error: null };
-  try {
-    const data = await api.athletePowerCurve(athlete.value.athlete_id, params);
-    if (params.perKg !== powerPerKg.value) return;
-    const current = profilePcSeries.value.findIndex((item) => item.id === id);
-    if (current < 0) return;
-    const currentItem = profilePcSeries.value[current];
-    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
-    const clamped = clampAfterWorkToMax(currentItem.afterWork, data.max_work, perKg, weightKg);
-    if (clamped != null) {
-      profilePcSeries.value[current] = { ...currentItem, afterWork: clamped };
-      void loadProfilePowerCurveSeries(id);
-      return;
-    }
-    profilePcSeries.value[current] = { ...currentItem, data, loading: false, error: null };
-  } catch (e) {
-    if (params.perKg !== powerPerKg.value) return;
-    const current = profilePcSeries.value.findIndex((item) => item.id === id);
-    if (current < 0) return;
-    const currentItem = profilePcSeries.value[current];
-    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
-    profilePcSeries.value[current] = {
-      ...currentItem,
-      data: null,
-      loading: false,
-      error: (e as Error).message,
-    };
-  }
-}
-
-async function loadProfilePowerCurve() {
-  await Promise.all(profilePcSeries.value.map((item) => loadProfilePowerCurveSeries(item.id)));
-}
-
-type ProfileHrSeries = PowerCurveWindow & {
-  data: AthleteHrCurve | null;
-  loading: boolean;
-  error: string | null;
-};
-
-const profileHrSeries = ref<ProfileHrSeries[]>(
-  defaultPowerCurveWindows().map((item) => ({
-    ...item,
-    data: null,
-    loading: false,
-    error: null,
-  }))
-);
-
-const profileHrWindows = computed({
-  get: (): PowerCurveWindow[] =>
-    profileHrSeries.value.map(({ id, window, color, afterWork }) => ({
-      id,
-      window,
-      color,
-      afterWork,
-    })),
-  set: (next) => applyProfileHrWindows(next),
+const profileHrCurves = useCurveSeries<AthleteHrCurve>({
+  sourceId: () => athlete.value?.athlete_id,
+  fetchCurve: (athleteId, params) => api.athleteHrCurve(athleteId, params),
+  labelEachError: (items) => items.length > 1,
 });
+const profileHrSeries = profileHrCurves.series;
+const profileHrWindows = profileHrCurves.windows;
+const profileHrLoadingIds = profileHrCurves.loadingIds;
+const profileHrError = profileHrCurves.error;
 
 const profileHrLegendSeries = computed(() =>
   profileHrSeries.value.map((item) => ({
@@ -565,10 +424,6 @@ const profileHrRideCounts = computed(() => {
   return counts;
 });
 
-const profileHrLoadingIds = computed(() =>
-  profileHrSeries.value.filter((item) => item.loading).map((item) => item.id)
-);
-
 const profileHrHasChart = computed(() =>
   profileHrSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
 );
@@ -579,80 +434,7 @@ const profileHrLoading = computed(
     !profileHrSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
 );
 
-const profileHrError = computed(() =>
-  curveError(profileHrSeries.value, profileHrSeries.value.length > 1)
-);
-
-function applyProfileHrWindows(next: PowerCurveWindow[]) {
-  const prevById = new Map(profileHrSeries.value.map((item) => [item.id, item]));
-  profileHrSeries.value = next.map((item) => {
-    const prev = prevById.get(item.id);
-    const same =
-      prev != null &&
-      windowIdentity(prev.window, prev.afterWork) === windowIdentity(item.window, item.afterWork);
-    return {
-      id: item.id,
-      window: item.window,
-      color: item.color,
-      afterWork: item.afterWork,
-      // Keep the previous curve on screen until the new one arrives.
-      data: prev?.data ?? null,
-      loading: same ? prev.loading : false,
-      error: same ? prev.error : null,
-    };
-  });
-  for (const item of next) {
-    const prev = prevById.get(item.id);
-    if (
-      !prev ||
-      windowIdentity(prev.window, prev.afterWork) !== windowIdentity(item.window, item.afterWork)
-    ) {
-      void loadProfileHrCurveSeries(item.id);
-    }
-  }
-}
-
-async function loadProfileHrCurveSeries(id: string) {
-  if (!athlete.value) return;
-  const index = profileHrSeries.value.findIndex((item) => item.id === id);
-  if (index < 0) return;
-  const series = profileHrSeries.value[index];
-  const identity = windowIdentity(series.window, series.afterWork);
-  const params = timeWindowParams(series.window);
-  if (series.window.preset === "custom" && params.start == null) {
-    profileHrSeries.value[index] = { ...series, loading: false, error: null };
-    return;
-  }
-  profileHrSeries.value[index] = { ...series, loading: true, error: null };
-  try {
-    const data = await api.athleteHrCurve(athlete.value.athlete_id, params);
-    const current = profileHrSeries.value.findIndex((item) => item.id === id);
-    if (current < 0) return;
-    const currentItem = profileHrSeries.value[current];
-    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
-    profileHrSeries.value[current] = {
-      ...currentItem,
-      data,
-      loading: false,
-      error: null,
-    };
-  } catch (e) {
-    const current = profileHrSeries.value.findIndex((item) => item.id === id);
-    if (current < 0) return;
-    const currentItem = profileHrSeries.value[current];
-    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
-    profileHrSeries.value[current] = {
-      ...currentItem,
-      data: null,
-      loading: false,
-      error: (e as Error).message,
-    };
-  }
-}
-
-async function loadProfileHrCurve() {
-  await Promise.all(profileHrSeries.value.map((item) => loadProfileHrCurveSeries(item.id)));
-}
+const loadProfileHrCurve = profileHrCurves.loadAll;
 
 const profileEstimateWindow = ref<TimeWindow>({ preset: "3m" });
 const profileMapData = ref<AthleteMap | null>(null);
@@ -669,59 +451,10 @@ const profileDurabilityLoading = ref(false);
 const profileDurabilityError = ref<string | null>(null);
 let durabilityRequest = 0;
 const thresholdsSaving = ref(false);
-const THRESHOLD_HISTORY_PAGE_SIZE = 10;
-
-function thresholdHistoryState(metric: ThresholdMetric) {
-  const page = ref<ThresholdHistoryPage>({
-    items: [],
-    total: 0,
-    page: 1,
-    page_size: THRESHOLD_HISTORY_PAGE_SIZE,
-  });
-  const loading = ref(false);
-  const error = ref<string | null>(null);
-  let loadId = 0;
-
-  async function load(next = page.value.page) {
-    const id = ++loadId;
-    loading.value = true;
-    error.value = null;
-    try {
-      const data = await api.thresholdHistory(
-        props.athleteId,
-        metric,
-        next,
-        THRESHOLD_HISTORY_PAGE_SIZE
-      );
-      if (id !== loadId) return;
-      page.value = data;
-    } catch (e) {
-      if (id !== loadId) return;
-      error.value = (e as Error).message;
-    } finally {
-      if (id === loadId) loading.value = false;
-    }
-  }
-
-  function reset() {
-    loadId += 1;
-    page.value = {
-      items: [],
-      total: 0,
-      page: 1,
-      page_size: THRESHOLD_HISTORY_PAGE_SIZE,
-    };
-    loading.value = false;
-    error.value = null;
-  }
-
-  return reactive({ page, loading, error, load, reset });
-}
-
-const ftpHistory = thresholdHistoryState("ftp");
-const mapHistory = thresholdHistoryState("map");
-const hrHistory = thresholdHistoryState("hr_max");
-const weightHistory = thresholdHistoryState("weight_kg");
+const ftpHistory = useThresholdHistory(() => props.athleteId, "ftp");
+const mapHistory = useThresholdHistory(() => props.athleteId, "map");
+const hrHistory = useThresholdHistory(() => props.athleteId, "hr_max");
+const weightHistory = useThresholdHistory(() => props.athleteId, "weight_kg");
 const weightChartEvents = ref<ThresholdEvent[]>([]);
 const weightChartLoading = ref(false);
 const weightChartError = ref<string | null>(null);
@@ -820,12 +553,7 @@ async function loadProfileDurability() {
 }
 
 function clearProfilePowerData() {
-  profilePcSeries.value = profilePcSeries.value.map((item) => ({
-    ...item,
-    data: null,
-    loading: false,
-    error: null,
-  }));
+  profilePcCurves.clear();
   profileMapData.value = null;
   profileMapChartData.value = null;
   profileFtpData.value = null;
@@ -941,12 +669,7 @@ async function loadProfileHrDistribution() {
 }
 
 function clearProfileHrData() {
-  profileHrSeries.value = profileHrSeries.value.map((item) => ({
-    ...item,
-    data: null,
-    loading: false,
-    error: null,
-  }));
+  profileHrCurves.clear();
   profileHrObserved.value = null;
   profileHrObservedLoading.value = false;
   profileHrObservedError.value = null;
@@ -1276,17 +999,29 @@ function loadRecovery(start: string, end: string) {
   return api.recoveryDays(props.athleteId, start, end);
 }
 
-const syncing = ref(false);
-const syncChecked = ref(false);
-const syncError = ref<string | null>(null);
-const syncNotice = ref<string | null>(null);
 const tpReconnectRequest = ref(0);
-const syncLogOpen = ref(false);
-const syncLogRunning = ref(false);
-const syncLogIntegration = ref("TrainingPeaks");
-const syncLogCurrent = ref(0);
-const syncLogTotal = ref(0);
-let syncLogCloseTimer: ReturnType<typeof setTimeout> | null = null;
+const matchAmbiguities = ref<MatchAmbiguity[]>([]);
+
+const sync = useSyncStream({
+  athleteId: () => props.athleteId,
+  refresh: load,
+  onAmbiguities: (ambiguities) => {
+    matchAmbiguities.value = ambiguities;
+  },
+});
+const {
+  syncing,
+  checked: syncChecked,
+  error: syncError,
+  notice: syncNotice,
+  logOpen: syncLogOpen,
+  logRunning: syncLogRunning,
+  logIntegration: syncLogIntegration,
+  logCurrent: syncLogCurrent,
+  logTotal: syncLogTotal,
+} = sync;
+const syncActivities = sync.start;
+const restoreSync = sync.restore;
 
 const showEmptyHome = computed(
   () =>
@@ -1319,87 +1054,6 @@ const syncAction = computed(() => {
   return { icon: "fa-solid fa-rotate", label: "Sync all integrations" };
 });
 
-function applySyncProgress(event: SyncProgressEvent) {
-  if (event.trainingpeaks_error) {
-    syncNotice.value = event.trainingpeaks_error;
-  }
-  if (event.integrations?.length) {
-    syncLogIntegration.value = event.integrations[0];
-  } else if (event.integration) {
-    syncLogIntegration.value = event.integration;
-  }
-  if (event.kind === "listed" || event.kind === "item") {
-    if (event.current != null) syncLogCurrent.value = event.current;
-    if (event.total != null) syncLogTotal.value = event.total;
-  }
-  if (event.kind === "done" && event.ambiguities?.length) {
-    matchAmbiguities.value = event.ambiguities;
-  }
-}
-
-async function syncActivities() {
-  if (syncLogCloseTimer != null) {
-    clearTimeout(syncLogCloseTimer);
-    syncLogCloseTimer = null;
-  }
-  syncing.value = true;
-  syncError.value = null;
-  syncLogOpen.value = true;
-  syncLogRunning.value = true;
-  syncLogCurrent.value = 0;
-  syncLogTotal.value = 0;
-  let sawDone = false;
-  let sawTpError = false;
-  try {
-    await api.syncAthleteStream(props.athleteId, (event) => {
-      applySyncProgress(event);
-      if (event.trainingpeaks_error) sawTpError = true;
-      if (event.kind === "done") sawDone = true;
-      if (event.kind === "error") {
-        syncError.value = event.message;
-      }
-    });
-    if (!sawDone && !syncError.value) {
-      syncError.value = "Lost the sync progress; reload to see its status.";
-      await load();
-      return;
-    }
-    if (syncError.value) {
-      await load();
-      return;
-    }
-    if (!sawTpError) syncNotice.value = null;
-    await load();
-    syncLogCloseTimer = setTimeout(() => {
-      syncLogOpen.value = false;
-      syncLogCloseTimer = null;
-    }, 2500);
-  } catch (e) {
-    syncError.value = (e as Error).message;
-    await load();
-  } finally {
-    syncLogRunning.value = false;
-    syncing.value = false;
-    // The failure is spelled out on the bar button; a frozen bar adds nothing.
-    if (syncError.value) syncLogOpen.value = false;
-  }
-}
-async function restoreSync() {
-  syncChecked.value = false;
-  try {
-    const status = await api.syncStatus(props.athleteId);
-    if (status.status === "running") {
-      void syncActivities();
-    } else if (status.status === "interrupted" || status.status === "error") {
-      syncError.value = status.message;
-    }
-  } catch {
-    // The workspace still loads when no sync status is available.
-  } finally {
-    syncChecked.value = true;
-  }
-}
-
 async function initialize() {
   await load();
   await restoreSync();
@@ -1412,8 +1066,6 @@ function goConnectRides() {
 function goPlanWorkout() {
   void onSelect("planning");
 }
-
-const matchAmbiguities = ref<MatchAmbiguity[]>([]);
 
 function loadWorkouts(start?: string, end?: string) {
   return api.workouts(props.athleteId, start, end);
@@ -1542,9 +1194,14 @@ onMounted(initialize);
 onBeforeUnmount(() => {
   clearCrumb();
   scrollspyObserver?.disconnect();
-  if (syncLogCloseTimer != null) clearTimeout(syncLogCloseTimer);
 });
-watch(() => props.athleteId, initialize);
+watch(
+  () => props.athleteId,
+  () => {
+    sync.stop();
+    void initialize();
+  }
+);
 watch([athlete, viewMode, activeSection, activeBlock], updateCrumb);
 
 watch(

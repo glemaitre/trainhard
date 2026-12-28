@@ -28,10 +28,9 @@ import {
 import {
   POWER_CURVE_WINDOW_COLORS,
   defaultPowerCurveWindows,
-  windowIdentity,
   type PowerCurveWindow,
 } from "../lib/powerCurveWindows";
-import { formatIsoDay, timeWindowParams, timeWindowRangeLabels, todayIso } from "../lib/timeWindow";
+import { formatIsoDay, todayIso } from "../lib/timeWindow";
 import {
   afterWorkToLevel,
   clampAfterWorkToMax,
@@ -69,6 +68,7 @@ import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import { clearCrumb, setCrumb } from "../composables/useBreadcrumb";
 import { usePowerUnit } from "../composables/usePowerUnit";
 import { currentUser, resolveViewMode, viewMode } from "../lib/auth";
+import { useCurveSeries, type CurveSeries } from "./useCurveSeries";
 
 const props = defineProps<{
   workoutId: string;
@@ -176,26 +176,12 @@ const METRIC_CHART_HEIGHT = 240;
 /** The workspace shell has a single, static tab; the cards are its entries. */
 const WORKSPACE_TAB = "workout";
 
-type ComparisonSeries = PowerCurveWindow & {
-  data: AthletePowerCurve | null;
-  loading: boolean;
-  error: string | null;
-};
-
-type CurveQuery = ReturnType<typeof timeWindowParams> & { perKg?: boolean } & EffortQueryParams;
-
-function defaultComparisonSeries(): ComparisonSeries[] {
+function defaultComparisonWindows(): PowerCurveWindow[] {
   return defaultPowerCurveWindows().map((item) => ({
     ...item,
     color: POWER_CURVE_WINDOW_COLORS[1],
-    data: null,
-    loading: false,
-    error: null,
   }));
 }
-
-const powerComparisonSeries = ref<ComparisonSeries[]>(defaultComparisonSeries());
-const hrComparisonSeries = ref<ComparisonSeries[]>(defaultComparisonSeries());
 
 const headline = computed(() => {
   const w = workout.value;
@@ -452,41 +438,34 @@ function mapAthleteHrCurve(curve: AthleteHrCurve): AthletePowerCurve {
   };
 }
 
-function comparisonWindowsModel(target: Ref<ComparisonSeries[]>, loadSeries: (id: string) => void) {
-  return computed({
-    get: (): PowerCurveWindow[] =>
-      target.value.map(({ id, window, color, afterWork }) => ({ id, window, color, afterWork })),
-    set: (next: PowerCurveWindow[]) => {
-      const previous = new Map(target.value.map((item) => [item.id, item]));
-      target.value = next.map((item) => {
-        const existing = previous.get(item.id);
-        const unchanged =
-          existing != null &&
-          windowIdentity(existing.window, existing.afterWork) ===
-            windowIdentity(item.window, item.afterWork);
-        return {
-          ...item,
-          // Keep the previous curve on screen until the new one arrives.
-          data: existing?.data ?? null,
-          loading: unchanged ? existing.loading : false,
-          error: unchanged ? existing.error : null,
-        };
-      });
-      for (const item of next) {
-        const existing = previous.get(item.id);
-        if (
-          !existing ||
-          windowIdentity(existing.window, existing.afterWork) !==
-            windowIdentity(item.window, item.afterWork)
-        ) {
-          loadSeries(item.id);
-        }
-      }
-    },
-  });
-}
+const powerComparisonCurves = useCurveSeries<AthletePowerCurve>({
+  sourceId: () => workout.value?.athlete_id,
+  fetchCurve: (athleteId, params) => api.athletePowerCurve(athleteId, params),
+  initial: defaultComparisonWindows,
+  effort: true,
+  includePerKg: "whenTrue",
+  perKg: () => ridePowerPerKg.value,
+  weightKg: () => workout.value?.weight_kg,
+  maxWork: (data) => data.max_work,
+  labelEachError: () => true,
+});
+const hrComparisonCurves = useCurveSeries<AthletePowerCurve>({
+  sourceId: () => workout.value?.athlete_id,
+  fetchCurve: async (athleteId, params) =>
+    mapAthleteHrCurve(await api.athleteHrCurve(athleteId, params)),
+  initial: defaultComparisonWindows,
+  labelEachError: () => true,
+});
+const powerComparisonSeries = powerComparisonCurves.series;
+const hrComparisonSeries = hrComparisonCurves.series;
+const powerComparisonWindows = powerComparisonCurves.windows;
+const hrComparisonWindows = hrComparisonCurves.windows;
+const powerLoadingIds = powerComparisonCurves.loadingIds;
+const hrLoadingIds = hrComparisonCurves.loadingIds;
+const powerComparisonError = powerComparisonCurves.error;
+const hrComparisonError = hrComparisonCurves.error;
 
-function chartComparisonSeries(series: Ref<ComparisonSeries[]>) {
+function chartComparisonSeries(series: Ref<CurveSeries<AthletePowerCurve>[]>) {
   return computed(() =>
     series.value.map((item) => ({
       id: item.id,
@@ -498,34 +477,8 @@ function chartComparisonSeries(series: Ref<ComparisonSeries[]>) {
   );
 }
 
-function comparisonLoadingIds(series: ComparisonSeries[]): string[] {
-  return series.filter((item) => item.loading).map((item) => item.id);
-}
-
-/** Failed comparison curves are named by their dates, like the profile curves. */
-function comparisonError(series: ComparisonSeries[]): string | null {
-  const failed = series.filter((item) => item.error != null);
-  if (failed.length === 0) return null;
-  return failed
-    .map((item) => {
-      const { start, end } = timeWindowRangeLabels(item.window);
-      return `from ${start} to ${end}: ${item.error}`;
-    })
-    .join(" · ");
-}
-
-const powerComparisonWindows = comparisonWindowsModel(powerComparisonSeries, (id) => {
-  void loadPowerComparisonSeries(id);
-});
-const hrComparisonWindows = comparisonWindowsModel(hrComparisonSeries, (id) => {
-  void loadHrComparisonSeries(id);
-});
 const powerChartComparisonSeries = chartComparisonSeries(powerComparisonSeries);
 const hrChartComparisonSeries = chartComparisonSeries(hrComparisonSeries);
-const powerLoadingIds = computed(() => comparisonLoadingIds(powerComparisonSeries.value));
-const hrLoadingIds = computed(() => comparisonLoadingIds(hrComparisonSeries.value));
-const powerComparisonError = computed(() => comparisonError(powerComparisonSeries.value));
-const hrComparisonError = computed(() => comparisonError(hrComparisonSeries.value));
 
 const rideTypeEditable = computed(() => workout.value?.planned_workout_id == null);
 /** The layout the ride was aligned against: its own override, else the plan's
@@ -747,100 +700,18 @@ const shellProps = computed<Record<string, unknown>>(() =>
       }
 );
 
-async function loadComparisonSeries(
-  target: Ref<ComparisonSeries[]>,
-  id: string,
-  fetchCurve: (athleteId: string, params: CurveQuery) => Promise<AthletePowerCurve>,
-  paramsFor: (series: ComparisonSeries) => CurveQuery = (series) => timeWindowParams(series.window),
-  isCurrent: () => boolean = () => true,
-  reload?: (id: string) => void
-) {
-  const w = workout.value;
-  if (!w) return;
-  const token = pcToken;
-  const index = target.value.findIndex((item) => item.id === id);
-  if (index < 0) return;
-  const series = target.value[index];
-  const identity = windowIdentity(series.window, series.afterWork);
-  const params = paramsFor(series);
-  if (series.window.preset === "custom" && params.start == null) {
-    target.value[index] = { ...series, loading: false, error: null };
-    return;
-  }
-  target.value[index] = { ...series, loading: true, error: null };
-  try {
-    const data = await fetchCurve(w.athlete_id, params);
-    if (token !== pcToken || !isCurrent()) return;
-    const current = target.value.findIndex((item) => item.id === id);
-    if (current < 0) return;
-    const currentItem = target.value[current];
-    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
-    const perKg = params.perKg ?? false;
-    const clamped = clampAfterWorkToMax(
-      currentItem.afterWork,
-      data.max_work,
-      perKg,
-      workout.value?.weight_kg
-    );
-    if (clamped != null) {
-      target.value[current] = { ...currentItem, afterWork: clamped };
-      reload?.(id);
-      return;
-    }
-    target.value[current] = { ...currentItem, data, loading: false, error: null };
-  } catch (e) {
-    if (token !== pcToken || !isCurrent()) return;
-    const current = target.value.findIndex((item) => item.id === id);
-    if (current < 0) return;
-    const currentItem = target.value[current];
-    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
-    target.value[current] = {
-      ...currentItem,
-      data: null,
-      loading: false,
-      error: (e as Error).message,
-    };
-  }
-}
-
-function loadPowerComparisonSeries(id: string) {
-  const perKg = ridePowerPerKg.value;
-  const weightKg = workout.value?.weight_kg ?? null;
-  return loadComparisonSeries(
-    powerComparisonSeries,
-    id,
-    (athleteId, params) => api.athletePowerCurve(athleteId, params),
-    (series) => {
-      const level = afterWorkToLevel(series.afterWork, perKg, weightKg);
-      return {
-        ...timeWindowParams(series.window),
-        ...(perKg ? { perKg: true } : {}),
-        ...effortQueryParams(level, perKg),
-      };
-    },
-    () => perKg === ridePowerPerKg.value,
-    (seriesId) => void loadPowerComparisonSeries(seriesId)
-  );
-}
-
-async function loadHrComparisonSeries(id: string) {
-  await loadComparisonSeries(hrComparisonSeries, id, async (athleteId, params) =>
-    mapAthleteHrCurve(await api.athleteHrCurve(athleteId, params))
-  );
-}
-
 function ensurePowerComparisonCurves() {
   if (powerView.value !== "meanmax" || powerComparisonLoaded.value || !workout.value) return;
   if (tt.loading.value || (!tt.track.value && !tt.error.value)) return;
   powerComparisonLoaded.value = true;
-  for (const item of powerComparisonSeries.value) void loadPowerComparisonSeries(item.id);
+  for (const item of powerComparisonSeries.value) void powerComparisonCurves.loadSeries(item.id);
 }
 
 function ensureHrComparisonCurves() {
   if (heartRateView.value !== "meanmax" || hrComparisonLoaded.value || !workout.value) return;
   if (tt.loading.value || (!tt.track.value && !tt.error.value)) return;
   hrComparisonLoaded.value = true;
-  for (const item of hrComparisonSeries.value) void loadHrComparisonSeries(item.id);
+  for (const item of hrComparisonSeries.value) void hrComparisonCurves.loadSeries(item.id);
 }
 
 function rideEffortParams(): EffortQueryParams {
@@ -1122,8 +993,8 @@ async function load() {
   notesError.value = null;
   cancelLayoutAutosave();
   draftBlockLayout.value = null;
-  powerComparisonSeries.value = defaultComparisonSeries();
-  hrComparisonSeries.value = defaultComparisonSeries();
+  powerComparisonCurves.reset();
+  hrComparisonCurves.reset();
   powerComparisonLoaded.value = false;
   hrComparisonLoaded.value = false;
   pcError.value = null;
@@ -1217,10 +1088,8 @@ watch(ridePowerPerKg, (next) => {
   powerComparisonSeries.value = powerComparisonSeries.value.map((item) => ({
     ...item,
     afterWork: snapAfterWork(item.afterWork, next, weightKg),
-    data: null,
-    loading: false,
-    error: null,
   }));
+  powerComparisonCurves.clear();
   powerComparisonLoaded.value = false;
   if (tt.loading.value || (!tt.track.value && !tt.error.value)) return;
   ensurePowerComparisonCurves();
