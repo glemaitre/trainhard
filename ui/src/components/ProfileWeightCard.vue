@@ -354,6 +354,8 @@ defineExpose({ expand: () => card.value?.expand() });
   overflow: hidden;
   box-sizing: border-box;
   padding: var(--numbers-14) var(--numbers-16) var(--numbers-14);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-md);
   background: var(--background-card);
 }
 
