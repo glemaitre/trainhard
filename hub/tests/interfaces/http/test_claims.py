@@ -10,7 +10,6 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
-
 from trainhard_hub.domain.identity.service import create_workspace
 from trainhard_hub.infrastructure.crypto import encrypt
 from trainhard_hub.infrastructure.database.models import (
@@ -207,9 +206,7 @@ def _blocker_was_kept(kind: str, own_workspace_id: uuid.UUID) -> bool:
         if own is None:
             return False
         if kind == "trainingpeaks":
-            return (
-                own.tp_athlete_id is not None and own.tp_connected_by_user_id is not None
-            )
+            return own.tp_athlete_id is not None and own.tp_connected_by_user_id is not None
         if kind == "polar":
             return own.polar_user_id is not None and own.polar_access_token_encrypted is not None
         model = {
@@ -344,9 +341,7 @@ def test_claim_keeps_history_coach_link_and_connections(
         assert coach_row is not None
         coach_row.first_name = "Sam"
         coach_row.last_name = "Coach"
-    target_id = _unowned_linked_workspace(
-        coach, can_manage_integrations=can_manage_integrations
-    )
+    target_id = _unowned_linked_workspace(coach, can_manage_integrations=can_manage_integrations)
     workout_id = _unique_int()
     polar_user_id = _unique_int() + 10**12
     with session_scope() as session:
@@ -363,9 +358,7 @@ def test_claim_keeps_history_coach_link_and_connections(
         target.tp_athlete_id = TP_ATHLETE_ID
         target.tp_connected_by_user_id = uuid.UUID(coach["id"])
         target.polar_user_id = polar_user_id
-        target.polar_access_token_encrypted = encrypt(
-            "polar-access-token", test_config.secret_key
-        )
+        target.polar_access_token_encrypted = encrypt("polar-access-token", test_config.secret_key)
         target.polar_connected_at = datetime(2026, 1, 1, tzinfo=UTC)
     cookie_response = client.put(
         "/api/users/me/tp-credentials",
@@ -511,9 +504,7 @@ def test_create_claim_on_owned_workspace_is_refused(
     coach = make_user(role="coach")
     workspace_id = uuid.UUID(owner["owned_athlete_id"])
     with session_scope() as session:
-        session.add(
-            CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id)
-        )
+        session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
 
     response = client.post(
         "/api/invitations",
