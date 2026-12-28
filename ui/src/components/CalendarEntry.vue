@@ -38,6 +38,11 @@ const {
 
 const emit = defineEmits<{ open: []; remove: []; duplicate: [] }>();
 
+function onCardClick(e: MouseEvent) {
+  if ((e.target as HTMLElement | null)?.closest('button, a, [role="menu"]')) return;
+  emit("open");
+}
+
 const entryColor = computed(() => templateGroupColor(group));
 
 /** Colour belongs to the group, so the icon alone says planned or done. */
@@ -57,7 +62,7 @@ const removeLabel = computed(() =>
 </script>
 
 <template>
-  <div class="entry" :class="kind">
+  <div class="entry" :class="kind" @click.stop="onCardClick">
     <div class="head">
       <span
         v-if="entryColor"
@@ -139,6 +144,7 @@ const removeLabel = computed(() =>
       </span>
       <span class="stat" :title="`TSS ${fmtNumber(tss)}`">
         <i class="fa-solid fa-bolt" aria-hidden="true" />
+        <span class="sr-only">TSS </span>
         <span class="value">{{ fmtNumber(tss) }}</span>
       </span>
     </div>
@@ -152,7 +158,7 @@ const removeLabel = computed(() =>
   min-width: 0;
   max-width: 100%;
   flex-direction: column;
-  padding: var(--numbers-4) var(--numbers-4);
+  padding: var(--numbers-4) var(--numbers-2);
   border: var(--stroke-width-md) solid var(--border-brand-subtle);
   border-radius: var(--radius-sm);
   background: var(--background-tertiary);
@@ -171,7 +177,7 @@ const removeLabel = computed(() =>
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: var(--numbers-4);
+  gap: var(--numbers-2);
 }
 
 .group-dot {
@@ -223,7 +229,7 @@ const removeLabel = computed(() =>
   flex-wrap: wrap;
   color: var(--content-secondary);
   font-size: var(--text-size-micro-lg);
-  gap: var(--numbers-6);
+  gap: var(--numbers-4);
   line-height: var(--line-height-chip);
 }
 

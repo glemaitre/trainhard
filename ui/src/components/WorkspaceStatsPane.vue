@@ -203,6 +203,15 @@ const recoveryRows = computed<StatRow[]>(() =>
 
 const rows = computed<StatRow[]>(() => [...trainingRows.value, ...recoveryRows.value]);
 
+const groups = computed<{ key: string; label: string; rows: StatRow[] }[]>(() => {
+  const [map, ftp, hrmax, fitness, fatigue, form] = trainingRows.value;
+  return [
+    { key: "thresholds", label: "Thresholds", rows: [map, ftp, hrmax] },
+    { key: "load", label: "Training load", rows: [fitness, fatigue, form] },
+    { key: "recovery", label: "Recovery", rows: recoveryRows.value },
+  ].filter((group) => group.rows.length > 0);
+});
+
 const STRIP_ROWS: { key: string; label: string }[] = [
   { key: "ftp", label: "FTP" },
   { key: "map", label: "MAP" },
@@ -241,18 +250,29 @@ function tooltipText(row: StatRow): string {
     </FloatingTooltip>
   </div>
 
-  <dl v-else class="stats">
-    <div v-for="row in rows" :key="row.key" class="row">
-      <dt>
-        <i :class="['stat-icon', row.icon]" aria-hidden="true" />
-        <span>{{ row.label }}</span>
-      </dt>
-      <dd :class="{ muted: row.muted }">
-        <span class="value" :class="row.tone">{{ row.value }}</span>
-        <MetricHint :metric="row.hint" :note="row.note" />
-      </dd>
+  <div v-else class="stats">
+    <div
+      v-for="group in groups"
+      :key="group.key"
+      class="group"
+      role="group"
+      :aria-label="group.label"
+    >
+      <p class="group-label" aria-hidden="true">{{ group.label }}</p>
+      <dl class="group-list">
+        <div v-for="row in group.rows" :key="row.key" class="row">
+          <dt>
+            <i :class="['stat-icon', row.icon]" aria-hidden="true" />
+            <span>{{ row.label }}</span>
+          </dt>
+          <dd :class="{ muted: row.muted }">
+            <span class="value" :class="row.tone">{{ row.value }}</span>
+            <MetricHint :metric="row.hint" :note="row.note" />
+          </dd>
+        </div>
+      </dl>
     </div>
-  </dl>
+  </div>
 </template>
 
 <style scoped>
@@ -260,7 +280,34 @@ function tooltipText(row: StatRow): string {
   display: flex;
   flex-direction: column;
   margin: 0;
+  gap: var(--numbers-8);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
   gap: var(--numbers-6);
+}
+
+.group-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  gap: var(--numbers-6);
+}
+
+.group + .group {
+  padding-top: var(--numbers-8);
+  border-top: var(--stroke-width-md) solid var(--border-muted);
+}
+
+.group-label {
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-overline-sm);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-overline);
+  text-transform: uppercase;
 }
 
 .stats.rail {
@@ -348,6 +395,16 @@ dd.muted {
 /* Pins the hints into a column flush with the pane's right edge. */
 dd .metric-hint {
   font-size: var(--text-size-tiny);
+}
+
+/* Quiet until pointed at, while staying above the 3:1 UI contrast floor. */
+dd .metric-hint :deep(.info) {
+  opacity: 0.7;
+}
+
+dd .metric-hint :deep(.info:hover),
+dd .metric-hint :deep(.info:focus-visible) {
+  opacity: 1;
 }
 
 .stat-icon.muted {

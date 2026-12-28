@@ -229,7 +229,11 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
   animation: false,
   interaction: { mode: "index", intersect: false },
   // Keeps the plot clear of the corner selector bar, which overhangs the frame.
-  layout: { padding: { top: hasSelectorBar.value ? selectorBarHeight.value : 0 } },
+  layout: {
+    padding: {
+      top: hasSelectorBar.value ? selectorBarHeight.value : 0,
+    },
+  },
   plugins: {
     legend: { display: false },
     tooltip: {
@@ -255,7 +259,8 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
       grid: { display: false },
       ticks: {
         autoSkip: true,
-        maxTicksLimit: 12,
+        maxTicksLimit: isNarrow.value ? 5 : 12,
+        maxRotation: isNarrow.value ? 0 : undefined,
         color: chartTheme.value.axis,
         font: { size: chartTheme.value.fontTick },
         callback: function (_v, idx) {
@@ -404,7 +409,11 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
 
 @media (width <= 800px) {
   .pmc-chart.framed {
-    padding: var(--numbers-8);
+    padding: var(--numbers-6) var(--numbers-4);
+  }
+
+  .pmc-legend {
+    gap: var(--numbers-2) var(--numbers-10);
   }
 }
 </style>

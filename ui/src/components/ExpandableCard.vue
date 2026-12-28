@@ -206,13 +206,24 @@ defineExpose({ expand, collapse });
   padding: 0;
 }
 
+/* Chart wrappers bring their own frame; inside a card that second border is noise. */
+.pane :deep(.pmc-chart.framed),
+.pane :deep(.chart-frame),
+.pane :deep(.metric-chart),
+.pane :deep(.combined-chart) {
+  padding: var(--numbers-8) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 @media (width <= 800px) {
   .header {
     padding: var(--numbers-4) var(--numbers-10);
   }
 
   .pane {
-    padding: var(--numbers-8);
+    padding: var(--numbers-8) var(--numbers-4);
   }
 }
 
@@ -266,13 +277,12 @@ defineExpose({ expand, collapse });
 
 .inner {
   display: grid;
-  overflow: hidden;
   grid-template-rows: 1fr;
 }
 
 .wrapper {
   display: flex;
-  overflow: hidden;
+  min-width: 0;
   min-height: 0;
   flex-direction: column;
 }
@@ -283,6 +293,12 @@ defineExpose({ expand, collapse });
   transition:
     grid-template-rows 0.2s ease-in-out,
     opacity 0.2s ease-in-out;
+}
+
+/* Clip only while collapsing so a sticky descendant can still reach the page. */
+.expand-enter-active .wrapper,
+.expand-leave-active .wrapper {
+  overflow: hidden;
 }
 
 .expand-enter-from,

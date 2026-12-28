@@ -237,6 +237,12 @@ function fullName(athlete: Athlete): string {
 @media (width <= 800px) {
   .athlete-breadcrumb {
     font-size: var(--text-size-compact);
+    gap: var(--numbers-4);
+  }
+
+  .breadcrumb-link,
+  .athlete-trigger {
+    padding: var(--numbers-6);
   }
 
   .breadcrumb-link span {

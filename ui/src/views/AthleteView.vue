@@ -1336,7 +1336,7 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
     },
     {
       key: "forecasting-weekly",
-      label: "Fatigue-Fitness",
+      label: "Fitness-Fatigue",
       parentKey: "forecasting",
     },
     {
@@ -1686,6 +1686,23 @@ async function onSelect(key: string) {
       </template>
 
       <template v-else-if="activeSection === 'planning'">
+        <div class="mobile-stats" data-testid="mobile-stats-planning">
+          <WorkspaceStatsPane
+            strip
+            :map-watts="athlete.map_watts"
+            :ftp-watts="athlete.ftp_watts"
+            :per-kg="powerPerKg"
+            :weight-kg="athlete.weight_kg"
+            :hr-max-bpm="athlete.hr_max_bpm"
+            :ctl="glancePmc?.ctl ?? null"
+            :atl="glancePmc?.atl ?? null"
+            :tsb="glancePmc?.tsb ?? null"
+            :map-set-on="currentThresholds?.map?.effective_on ?? null"
+            :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
+            :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
+            :pmc-day="glancePmc?.day ?? null"
+          />
+        </div>
         <ExpandableCard
           id="block-forecasting"
           ref="forecastingCard"

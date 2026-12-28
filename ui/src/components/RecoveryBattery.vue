@@ -16,6 +16,8 @@ const props = defineProps<{
   status: number;
   /** Calendar cells open the recovery drawer; elsewhere the battery is tooltip-only. */
   clickable?: boolean;
+  /** Show the 0–6 score beside the gauge so it reads as daily recovery at a glance. */
+  showScore?: boolean;
 }>();
 
 const emit = defineEmits<{ open: [] }>();
@@ -52,6 +54,7 @@ const band = computed(() => {
           </span>
           <span class="nub" />
         </span>
+        <span v-if="showScore" class="score" aria-hidden="true">{{ level }}</span>
       </button>
     </template>
   </FloatingTooltip>
@@ -71,6 +74,14 @@ const band = computed(() => {
 
 .battery.clickable {
   cursor: pointer;
+}
+
+.score {
+  margin-left: var(--numbers-2);
+  color: var(--content-secondary);
+  font-family: var(--font-family-mono);
+  font-size: var(--text-size-overline-sm);
+  line-height: var(--line-height-none);
 }
 
 .gauge {

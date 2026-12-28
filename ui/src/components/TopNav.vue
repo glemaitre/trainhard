@@ -35,6 +35,7 @@ const showAthleteBreadcrumb = computed(
       <div class="navbar-trail">
         <RouterLink to="/" class="brand-link" aria-label="#TRAINHARD home">
           <span class="brand-name"> <span class="hash">#</span>TRAINHARD </span>
+          <span class="brand-short" aria-hidden="true"><span class="hash">#</span>TH</span>
         </RouterLink>
 
         <i
@@ -161,6 +162,17 @@ const showAthleteBreadcrumb = computed(
   margin-right: 0.04em;
 }
 
+.brand-short {
+  display: none;
+  align-items: flex-start;
+  color: var(--content-brand);
+  font-family: var(--font-family-display);
+  font-size: var(--text-size-base);
+  letter-spacing: var(--tracking-brand);
+  line-height: var(--line-height-none);
+  text-transform: uppercase;
+}
+
 .breadcrumb-nav {
   display: inline-flex;
   min-width: 0;
@@ -244,14 +256,24 @@ const showAthleteBreadcrumb = computed(
 
 @media (width <= 640px) {
   .navbar-container {
-    gap: var(--numbers-8);
-  }
-
-  .navbar-nav {
     gap: var(--numbers-6);
   }
 
+  .navbar-nav {
+    gap: var(--numbers-4);
+  }
+
   .brand-name {
+    display: none;
+  }
+
+  .brand-short {
+    display: inline-flex;
+  }
+
+  .help-button {
+    width: var(--numbers-32);
+    height: var(--numbers-32);
     font-size: var(--text-size-base);
   }
 }

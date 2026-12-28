@@ -196,15 +196,17 @@ const gridStyle = computed(() => {
   };
 });
 
+// Both layouts title the majority month of the same visible window, so stepping
+// a week gives the same heading on a phone and a desktop.
 const monthLabel = computed(() => {
   const weeks = weekStarts.value;
   if (!weeks.length) return "";
-  const start = Math.min(Math.max(anchorIndex.value, 0), weeks.length - 1);
-  const rows = Math.min(Math.max(1, visibleRows()), weeks.length - start);
+  const index = Math.min(Math.max(anchorIndex.value, 0), weeks.length - 1);
+  const span = isNarrow.value ? 4 : Math.max(1, visibleRows());
   const counts = new Map<string, { year: number; month: number; days: number }>();
-  for (let row = 0; row < rows; row++) {
-    const week = weeks[start + row];
-    if (!week) continue;
+  for (let offset = 0; offset < span; offset++) {
+    const week = weeks[index + offset];
+    if (!week) break;
     for (let day = 0; day < 7; day++) {
       const date = parseIso(addDaysIso(week, day));
       const key = `${date.getFullYear()}-${date.getMonth()}`;
@@ -407,6 +409,12 @@ async function goToday() {
     else await growLater();
     index = weekStarts.value.indexOf(week);
   }
+  anchorIndex.value = index;
+  if (isNarrow.value) {
+    await nextTick();
+    scroller.value?.querySelector(".cell.today")?.scrollIntoView({ block: "center" });
+    return;
+  }
   scrollToIndex(index);
 }
 
@@ -589,9 +597,17 @@ function openActivity(activity: ActivityDescriptor) {
   emit("openActivity", activity, activityDescriptors.value);
 }
 
-function onCellClick(c: Cell) {
+function openPicker(day: string) {
   pickerPrefill.value = null;
-  pickerDay.value = c.iso;
+  pickerDay.value = day;
+}
+
+function onCellClick(c: Cell) {
+  openPicker(c.iso);
+}
+
+function addPlannedForToday() {
+  openPicker(isoToday.value);
 }
 
 function closePicker() {
@@ -673,6 +689,10 @@ defineExpose({ reload: reloadSpan });
         </button>
         <button type="button" class="today-btn" @click="goToday">Today</button>
       </div>
+      <button type="button" class="add-planned-btn" @click="addPlannedForToday">
+        <i class="fa-solid fa-plus" aria-hidden="true" />
+        <span>Add planned workout</span>
+      </button>
     </header>
     <p v-if="initialLoading" class="state-line">Loading calendar…</p>
     <p v-else-if="error" class="state-line error">{{ error }}</p>
@@ -694,6 +714,7 @@ defineExpose({ reload: reloadSpan });
                 v-if="recoveryForDay(c.iso)"
                 :status="recoveryForDay(c.iso)!.nightly_recharge_status ?? 0"
                 clickable
+                show-score
                 @open="openRecovery(recoveryForDay(c.iso)!)"
               />
             </div>
@@ -817,6 +838,26 @@ defineExpose({ reload: reloadSpan });
   color: var(--content-primary);
   cursor: pointer;
   font: inherit;
+}
+
+.add-planned-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--input-padding-y) var(--input-padding-x);
+  border: var(--stroke-width-md) solid var(--background-brand);
+  border-radius: var(--radius-md);
+  background: var(--background-brand);
+  color: var(--content-on-brand);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+  gap: var(--numbers-6);
+}
+
+.add-planned-btn:hover {
+  border-color: var(--background-brand-hover);
+  background: var(--background-brand-hover);
 }
 
 /* The handle sets the viewport; fixed-height weeks scroll inside it. */
@@ -972,6 +1013,34 @@ defineExpose({ reload: reloadSpan });
 }
 
 @media (width <= 800px) {
+  .cal-head {
+    position: sticky;
+    z-index: 5;
+    top: 0;
+    flex-wrap: wrap;
+    padding: var(--numbers-4) 0;
+    background: var(--background-primary);
+  }
+
+  .cal-nav {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .cal-title {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .grid-scroll {
+    overflow: visible;
+    height: auto;
+  }
+
+  .forecast-cal :deep(.resize-handle) {
+    display: none;
+  }
+
   .grid {
     min-width: 0;
     grid-template-columns: 1fr;
