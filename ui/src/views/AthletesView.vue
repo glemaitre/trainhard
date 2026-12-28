@@ -297,13 +297,6 @@ async function declineRequest(request: ReceivedInvitation) {
               </div>
             </div>
             <div class="row-actions">
-              <RouterLink
-                :to="{ name: 'athlete', params: { athleteId: a.athlete_id } }"
-                class="btn-brand open-link"
-              >
-                Open
-                <i class="fa-solid fa-chevron-right" aria-hidden="true" />
-              </RouterLink>
               <template v-if="a.has_owner === false">
                 <button
                   v-if="!pendingClaimFor(a)"
@@ -324,6 +317,13 @@ async function declineRequest(request: ReceivedInvitation) {
                   New link
                 </button>
               </template>
+              <RouterLink
+                :to="{ name: 'athlete', params: { athleteId: a.athlete_id } }"
+                class="btn-brand open-link"
+              >
+                Open
+                <i class="fa-solid fa-chevron-right" aria-hidden="true" />
+              </RouterLink>
             </div>
           </li>
         </ul>

@@ -328,22 +328,17 @@ defineExpose({ expand: () => card.value?.expand() });
 .pill {
   display: inline-flex;
   align-items: center;
-  padding: var(--numbers-2) var(--numbers-8);
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--radius-sm);
-  background: var(--background-card);
   color: var(--content-secondary);
+  font-family: var(--font-family-mono);
   font-size: var(--text-size-caption);
   font-variant-numeric: tabular-nums;
-  font-weight: var(--font-weight-semibold);
+  font-weight: var(--font-weight-medium);
   gap: var(--numbers-4);
   white-space: nowrap;
 }
 
 .pill.ghost {
-  background: transparent;
   color: var(--content-tertiary);
-  font-weight: var(--font-weight-medium);
 }
 
 .warn {

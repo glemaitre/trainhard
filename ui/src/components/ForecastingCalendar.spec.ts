@@ -570,11 +570,14 @@ describe("ForecastingCalendar", () => {
 
     const rows = wrapper.get(".grid").attributes("style") ?? "";
     expect(rows).not.toContain("26px");
-    // 13 seeded weeks x 7 stacked days; empty days are 65px (24px add slot target).
+    // The agenda starts at the anchor week, so the top week matches the title.
+    expect(wrapper.get(".cal-title").text()).toBe("August 2026");
+    expect(wrapper.find('[aria-label="Add workout on 2026-08-17"]').exists()).toBe(true);
+    // 9 weeks from the anchor week x 7 stacked days; empty days are 65px (24px add slot target).
     expect(rows).toContain(Array(4).fill("65px").join(" "));
     const weekdays = wrapper.findAll(".cell-weekday").map((span) => span.text());
     expect(weekdays.slice(0, 7)).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
-    expect(weekdays).toHaveLength(13 * 7);
+    expect(weekdays).toHaveLength(9 * 7);
   });
 
   it("sizes each week by its busiest day", async () => {

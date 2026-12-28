@@ -198,12 +198,6 @@ const removeLabel = computed(() =>
   flex: 1;
 }
 
-.title::after {
-  position: absolute;
-  content: "";
-  inset: 0;
-}
-
 .title {
   display: -webkit-box;
   overflow: hidden;

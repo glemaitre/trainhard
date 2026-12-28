@@ -175,16 +175,19 @@ td {
 
 .delete-btn {
   color: var(--content-tertiary);
+  opacity: 0.55;
 }
 
 .delete-btn:focus-visible {
   box-shadow: var(--focus-ring);
   color: var(--content-negative);
+  opacity: 1;
   outline: none;
 }
 
 .delete-btn:hover:not(:disabled) {
   color: var(--content-negative);
+  opacity: 1;
 }
 
 .pagination button {

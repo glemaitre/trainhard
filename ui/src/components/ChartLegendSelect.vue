@@ -158,11 +158,25 @@ function focusHeader() {
 .header .head,
 .trigger .head {
   max-width: 100%;
-  flex-wrap: wrap;
 }
 
 .header .head {
   width: 100%;
+  flex-wrap: wrap;
+}
+
+.trigger .head {
+  flex-wrap: nowrap;
+}
+
+.trigger .head > span {
+  min-width: 0;
+}
+
+.trigger .head > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .trigger .date,
@@ -176,6 +190,7 @@ function focusHeader() {
 
 .trigger i,
 .header i {
+  flex-shrink: 0;
   font-size: var(--text-size-tiny);
 }
 

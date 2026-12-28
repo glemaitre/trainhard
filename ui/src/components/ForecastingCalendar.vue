@@ -138,10 +138,15 @@ function dayEntryCount(day: string): number {
   return (plannedByDay.value.get(day)?.length ?? 0) + unmatchedWorkouts(day).length;
 }
 
+/** On mobile the agenda starts at the anchor week, so the header matches the list. */
+const renderedWeeks = computed(() =>
+  isNarrow.value ? weekStarts.value.slice(anchorIndex.value) : weekStarts.value
+);
+
 /** Stacked mobile days grow with every entry instead of scrolling in-cell. */
 const dayHeights = computed<number[]>(() => {
   const out: number[] = [];
-  for (const week of weekStarts.value) {
+  for (const week of renderedWeeks.value) {
     for (let i = 0; i < 7; i++) {
       const count = dayEntryCount(addDaysIso(week, i));
       const entries = count * entryHeight.value + Math.max(count - 1, 0) * CHIP_GAP;
@@ -156,13 +161,13 @@ const dayHeights = computed<number[]>(() => {
 /** Every week is as tall as its busiest day, up to the in-cell scroll cap. */
 const rowHeights = computed<number[]>(() => {
   if (isNarrow.value) {
-    return weekStarts.value.map((_, weekIndex) => {
+    return renderedWeeks.value.map((_, weekIndex) => {
       let total = 0;
       for (let i = 0; i < 7; i++) total += dayHeights.value[weekIndex * 7 + i] ?? 0;
       return total + 7 * GRID_GAP;
     });
   }
-  return weekStarts.value.map((week) => {
+  return renderedWeeks.value.map((week) => {
     let busiest = 0;
     for (let i = 0; i < 7; i++) {
       busiest = Math.max(busiest, dayEntryCount(addDaysIso(week, i)));
@@ -236,7 +241,7 @@ interface Cell {
 const cells = computed<Cell[]>(() => {
   const todayIso = isoToday.value;
   const out: Cell[] = [];
-  for (const week of weekStarts.value) {
+  for (const week of renderedWeeks.value) {
     for (let i = 0; i < 7; i++) {
       const date = parseIso(addDaysIso(week, i));
       const day = date.getDate();
