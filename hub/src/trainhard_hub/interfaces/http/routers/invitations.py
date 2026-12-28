@@ -68,6 +68,8 @@ class InvitationPeekOut(BaseModel):
     accepted_at: datetime | None
     declined_at: datetime | None
     can_manage_integrations: bool = False
+    claim_workout_count: int | None = None
+    claim_can_manage_integrations: bool | None = None
 
 
 class ReceivedInvitationOut(BaseModel):

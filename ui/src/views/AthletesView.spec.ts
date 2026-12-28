@@ -24,6 +24,17 @@ const athlete = {
   last_name: "Martin",
   email: "lea@example.com",
   workout_count: 12,
+  has_owner: true,
+};
+
+const importedAthlete = {
+  athlete_id: "athlete-imported",
+  tp_athlete_id: null,
+  first_name: "Marc",
+  last_name: "Dubois",
+  email: null,
+  workout_count: 1204,
+  has_owner: false,
 };
 
 const futureExpiry = new Date(Date.now() + 6 * 86_400_000 - 60_000).toISOString();
@@ -102,7 +113,7 @@ function button(wrapper: ReturnType<typeof mount>, text: string) {
 
 beforeEach(() => {
   currentUser.value = coach;
-  vi.spyOn(api, "athletes").mockResolvedValue([athlete]);
+  vi.spyOn(api, "athletes").mockResolvedValue([athlete, importedAthlete]);
   vi.spyOn(api, "listInvitations").mockResolvedValue([pending, expired, declined, claim, accepted]);
   vi.spyOn(api, "listReceivedInvitations").mockResolvedValue([request]);
   vi.spyOn(api, "createInvitation").mockResolvedValue({
@@ -146,6 +157,9 @@ describe("AthletesView", () => {
     expect(wrapper.text()).toContain("Léa Martin");
     expect(wrapper.text()).toContain("12 workouts synced");
     expect(wrapper.text()).toContain("Open");
+    expect(wrapper.text()).toContain("Marc Dubois");
+    expect(wrapper.text()).toContain("Imported, no account yet");
+    expect(wrapper.text()).toContain("Send claim link");
 
     expect(wrapper.text()).toContain("Waiting for an answer");
     expect(wrapper.text()).toContain("lea@example.com");
@@ -154,7 +168,8 @@ describe("AthletesView", () => {
     expect(wrapper.text()).toContain("Expired");
     expect(wrapper.text()).toContain("tom@example.com");
     expect(wrapper.text()).toContain("Declined");
-    expect(wrapper.text()).not.toContain("claim@example.com");
+    expect(wrapper.text()).toContain("claim@example.com");
+    expect(wrapper.text()).toContain("Claim link");
     expect(wrapper.text()).not.toContain("invite-accepted");
 
     expect(wrapper.text()).toContain("Léa Martin wants you as a coach");
@@ -176,7 +191,9 @@ describe("AthletesView", () => {
     await cancel.trigger("click");
     await flushPromises();
     expect(api.deleteInvitation).toHaveBeenCalledWith(pending.id);
-    expect(wrapper.text()).not.toContain("Expires in 6 days");
+    expect(
+      wrapper.findAll(".waiting-row").some((row) => row.text().includes("lea@example.com"))
+    ).toBe(false);
 
     await button(wrapper, "Remove").trigger("click");
     await flushPromises();
@@ -199,6 +216,29 @@ describe("AthletesView", () => {
     await flushPromises();
     expect(api.acceptInvitationById).toHaveBeenCalledWith(request.id, false);
     expect(again.text()).not.toContain("Léa Martin wants you as a coach");
+  });
+
+  it("sends a claim link for an imported row and shows the copyable link", async () => {
+    const wrapper = await mountView();
+
+    const send = wrapper
+      .findAll(".athlete-row")
+      .find((row) => row.text().includes("Marc Dubois"))!
+      .findAll("button")
+      .find((candidate) => candidate.text() === "Send claim link")!;
+    await send.trigger("click");
+    await flushPromises();
+
+    expect(api.createInvitation).toHaveBeenCalledWith({
+      kind: "coach_invites_athlete",
+      athlete_id: "athlete-imported",
+    });
+    const importedRow = wrapper
+      .findAll(".athlete-row")
+      .find((row) => row.text().includes("Marc Dubois"))!;
+    expect(importedRow.text()).toContain("Imported, no account yet");
+    expect(importedRow.text()).toContain(`${window.location.origin}/invite/abc123`);
+    expect(importedRow.text()).toContain("Copy");
   });
 
   it("shows C3 after inviting an athlete and clears it with Done", async () => {

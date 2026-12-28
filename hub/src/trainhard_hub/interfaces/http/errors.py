@@ -13,5 +13,5 @@ def register_exception_handlers(api: FastAPI) -> None:
     async def domain_error(_request: Request, exc: DomainError) -> JSONResponse:
         return JSONResponse(
             status_code=exc.status_code,
-            content={"detail": exc.message},
+            content={"detail": exc.message, **exc.details},
         )

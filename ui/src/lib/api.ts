@@ -12,6 +12,7 @@ export interface Athlete {
   last_name: string | null;
   email: string | null;
   workout_count: number;
+  has_owner?: boolean;
 }
 
 export interface ZoneRow {
@@ -721,7 +722,8 @@ export interface WorkoutDetail {
 export class ApiError extends Error {
   constructor(
     message: string,
-    readonly status: number
+    readonly status: number,
+    readonly blockers?: Record<string, number>
   ) {
     super(message);
     this.name = "ApiError";
@@ -730,13 +732,17 @@ export class ApiError extends Error {
 
 async function errorFromResponse(resp: Response, method: string, path: string): Promise<ApiError> {
   let msg = `${method} ${path} -> HTTP ${resp.status}`;
+  let blockers: Record<string, number> | undefined;
   try {
-    const j = (await resp.json()) as { detail?: unknown };
+    const j = (await resp.json()) as { detail?: unknown; blockers?: unknown };
     if (typeof j.detail === "string") msg = j.detail;
+    if (j.blockers && typeof j.blockers === "object") {
+      blockers = j.blockers as Record<string, number>;
+    }
   } catch {
     /* ignore parse errors */
   }
-  return new ApiError(msg, resp.status);
+  return new ApiError(msg, resp.status, blockers);
 }
 
 async function get<T>(path: string): Promise<T> {
@@ -870,6 +876,8 @@ export interface InvitationPeek {
   accepted_at: string | null;
   declined_at: string | null;
   can_manage_integrations: boolean;
+  claim_workout_count?: number | null;
+  claim_can_manage_integrations?: boolean | null;
 }
 
 export interface ApiKeySummary {

@@ -17,6 +17,7 @@ const cancelled = ref(false);
 const submitting = ref(false);
 const canManageIntegrations = ref(false);
 const askOpen = ref(false);
+const claimBlockers = ref<Record<string, number> | null>(null);
 
 const state = computed<"accepted" | "declined" | "expired" | "cancelled" | "pending">(() => {
   if (cancelled.value) return "cancelled";
@@ -77,6 +78,43 @@ const athleteName = computed(
     "The athlete"
 );
 const isCoachInvitation = computed(() => peek.value?.kind === "athlete_invites_coach");
+const isClaim = computed(() => peek.value?.is_claim === true);
+const claimWorkoutCount = computed(() => peek.value?.claim_workout_count ?? 0);
+const claimWorkoutLabel = computed(
+  () =>
+    `${claimWorkoutCount.value.toLocaleString("en-US")} ${claimWorkoutCount.value === 1 ? "workout" : "workouts"}`
+);
+const claimCoachCopy = computed(() =>
+  peek.value?.claim_can_manage_integrations
+    ? `${coachName.value} stays your coach and keeps managing your integrations. You can change both in settings.`
+    : `${coachName.value} stays your coach. You can change this in settings.`
+);
+const BLOCKER_NAMES: Record<string, [string, string]> = {
+  planned_workouts: ["a planned workout", "planned workouts"],
+  saved_routes: ["a saved route", "saved routes"],
+  threshold_events: ["a threshold event", "threshold events"],
+  recovery_days: ["a recovery day", "recovery days"],
+  coach_links: ["a coach link", "coach links"],
+  trainingpeaks: ["a TrainingPeaks connection", "TrainingPeaks connections"],
+  polar: ["a Polar connection", "Polar connections"],
+  syncs: ["a sync record", "sync records"],
+  invitations: ["an invitation", "invitations"],
+  polar_oauth_states: ["a Polar connection", "Polar connections"],
+};
+const claimBlockedSentence = computed(() => {
+  const blockers = claimBlockers.value;
+  if (!blockers) return "";
+  const workouts = blockers.workouts ?? 0;
+  const history = `the history ${coachName.value} keeps`;
+  if (workouts > 0) {
+    const label = `${workouts.toLocaleString("en-US")} ${workouts === 1 ? "workout" : "workouts"}`;
+    return `Your account holds ${label}, so we cannot replace it with ${history}. Nothing was changed. Ask ${coachName.value} to coach your current account instead.`;
+  }
+  const [key, count] = Object.entries(blockers)[0] ?? ["data", 1];
+  const names = BLOCKER_NAMES[key] ?? ["existing data", "existing data"];
+  const described = count === 1 ? names[0] : `${count.toLocaleString("en-US")} ${names[1]}`;
+  return `Your account already has ${described}, so we cannot replace it with ${history}. Nothing was changed. Ask ${coachName.value} to coach your current account instead.`;
+});
 
 onMounted(async () => {
   try {
@@ -101,15 +139,28 @@ onMounted(async () => {
 async function acceptLoggedIn() {
   submitting.value = true;
   error.value = null;
+  claimBlockers.value = null;
   try {
-    const body = isCoachInvitation.value
-      ? { raw_token: token.value }
-      : { raw_token: token.value, can_manage_integrations: canManageIntegrations.value };
+    const body =
+      isCoachInvitation.value || isClaim.value
+        ? { raw_token: token.value }
+        : { raw_token: token.value, can_manage_integrations: canManageIntegrations.value };
     const resp = await api.acceptInvitation(body);
     currentUser.value = resp.user;
+    if (isClaim.value && resp.user.owned_athlete_id) {
+      await router.replace({
+        name: "athlete",
+        params: { athleteId: resp.user.owned_athlete_id },
+      });
+      return;
+    }
     await router.replace(defaultRouteForUser(resp.user));
   } catch (e) {
-    error.value = (e as Error).message;
+    if (e instanceof ApiError && e.status === 409 && e.blockers && Object.keys(e.blockers).length) {
+      claimBlockers.value = e.blockers;
+    } else {
+      error.value = (e as Error).message;
+    }
   } finally {
     submitting.value = false;
   }
@@ -197,8 +248,25 @@ function continueWithIdp() {
           </button>
         </div>
       </template>
+      <template v-else-if="claimBlockers">
+        <h1>You already have training data</h1>
+        <p class="copy">{{ claimBlockedSentence }}</p>
+        <div class="actions">
+          <button type="button" class="btn-brand" @click="goToDefaultPage">
+            Back to my calendar
+          </button>
+        </div>
+      </template>
       <template v-else-if="peek">
-        <template v-if="isCoachInvitation">
+        <template v-if="isClaim">
+          <h1>Your training history is ready</h1>
+          <p class="copy">
+            {{ coachName }} already keeps {{ claimWorkoutLabel }} for you. Claim them to become the
+            owner.
+          </p>
+          <p class="copy">{{ claimCoachCopy }}</p>
+        </template>
+        <template v-else-if="isCoachInvitation">
           <CoachInviteCard
             :athlete-name="athleteName"
             :can-manage-integrations="peek.can_manage_integrations"
@@ -221,7 +289,20 @@ function continueWithIdp() {
           />
         </template>
         <p v-if="error" class="state-line error">{{ error }}</p>
-        <div v-if="currentUser" class="actions">
+        <div v-if="currentUser && isClaim" class="actions">
+          <button
+            type="button"
+            class="btn-ghost btn-lg"
+            :disabled="submitting"
+            @click="declineLoggedIn"
+          >
+            Not me
+          </button>
+          <button type="button" class="btn-brand" :disabled="submitting" @click="acceptLoggedIn">
+            Claim my history
+          </button>
+        </div>
+        <div v-else-if="currentUser" class="actions">
           <button
             type="button"
             class="btn-ghost btn-lg"
@@ -236,7 +317,7 @@ function continueWithIdp() {
         </div>
         <div v-else class="actions">
           <button type="button" class="btn-brand" @click="continueWithIdp">
-            Sign in to accept
+            {{ isClaim ? "Sign in to claim" : "Sign in to accept" }}
           </button>
         </div>
       </template>

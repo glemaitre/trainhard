@@ -240,6 +240,15 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   do not load it.
 - **`models.py` is the only schema definition.** Migrations describe how to reach
   it; nothing else declares columns.
+- **Claiming never deletes a workspace that holds data.** `accept_invitation`
+  locks the claimed workspace row and the claimer's own workspace row
+  (`SELECT … FOR UPDATE`), then deletes the own workspace only when every table
+  with a foreign key to `athletes.id` (`coach_athletes`, `invitations`,
+  `workouts`, `planned_workouts`, `saved_routes`, `athlete_threshold_events`,
+  `athlete_recovery_days`, `syncs`, `polar_oauth_states`) has no row for it and it
+  has no TrainingPeaks or Polar connection. The delete and the ownership change
+  commit in one transaction; any row or connection returns 409 with `blockers`
+  counts and leaves both workspaces untouched.
 - **Linked worktrees use separate logical development databases.** The main
   checkout keeps `trainhard`; a linked worktree derives a stable PostgreSQL-safe
   `trainhard_<hash>` name from its resolved path. `docker/scripts/up.sh` creates

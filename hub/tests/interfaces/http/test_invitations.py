@@ -342,12 +342,11 @@ def test_received_invitations_report_is_claim(
     client: TestClient,
     make_user: Callable[..., dict[str, str]],
 ) -> None:
-    athlete = make_user(role="athlete")
     coach = make_user(role="coach")
     invitee = make_user(role="athlete", provision_workspace=False)
     _verify_email(invitee["id"])
-    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
     with session_scope() as session:
+        workspace_id = create_workspace(session, owner_user_id=None).id
         session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
 
     request = _invite(
@@ -361,7 +360,7 @@ def test_received_invitations_report_is_claim(
         client,
         coach,
         kind="coach_invites_athlete",
-        athlete_id=athlete["owned_athlete_id"],
+        athlete_id=str(workspace_id),
         invitee_email=invitee["email"],
         expires_in_days=7,
     )
@@ -378,8 +377,8 @@ def test_peek_reports_is_claim(
 ) -> None:
     athlete = make_user(role="athlete")
     coach = make_user(role="coach")
-    workspace_id = uuid.UUID(athlete["owned_athlete_id"])
     with session_scope() as session:
+        workspace_id = create_workspace(session, owner_user_id=None).id
         session.add(CoachAthlete(coach_user_id=uuid.UUID(coach["id"]), athlete_id=workspace_id))
 
     request = _invite(
@@ -397,7 +396,7 @@ def test_peek_reports_is_claim(
         client,
         coach,
         kind="coach_invites_athlete",
-        athlete_id=athlete["owned_athlete_id"],
+        athlete_id=str(workspace_id),
         invitee_email=athlete["email"],
         expires_in_days=7,
     )
