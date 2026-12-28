@@ -11,6 +11,7 @@ import {
 import { currentUser } from "../lib/auth";
 import { invitationStatus } from "../lib/invitations";
 import { clearCrumb } from "../composables/useBreadcrumb";
+import { fmtWatts } from "../lib/format";
 import CoachInviteCard from "../components/CoachInviteCard.vue";
 import CopyLink from "../components/CopyLink.vue";
 import WelcomeInviteAthletesStep from "../components/WelcomeInviteAthletesStep.vue";
@@ -85,6 +86,42 @@ function initials(a: Athlete): string {
   const f = a.first_name?.[0] ?? "";
   const l = a.last_name?.[0] ?? "";
   return (f + l).toUpperCase() || "?";
+}
+
+function hasTriage(a: Athlete): boolean {
+  return a.last_ride_day != null || a.ftp_watts != null || a.ctl != null || a.tsb != null;
+}
+
+function fmtTriageNumber(value: number | null | undefined): string {
+  return value == null ? "—" : value.toFixed(1);
+}
+
+function fmtTsb(value: number | null | undefined): string {
+  if (value == null) return "—";
+  const rounded = Math.round(value * 10) / 10;
+  const text = rounded.toFixed(1);
+  return rounded > 0 ? `+${text}` : text;
+}
+
+function triageTone(value: number | null | undefined): "positive" | "negative" | "" {
+  if (value == null) return "";
+  const rounded = Math.round(value * 10) / 10;
+  if (rounded > 0) return "positive";
+  if (rounded < 0) return "negative";
+  return "";
+}
+
+function fmtLastRide(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const at = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const sameYear = at.getFullYear() === new Date().getFullYear();
+  return at.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
 }
 
 function requestName(request: ReceivedInvitation): string {
@@ -240,19 +277,38 @@ async function declineRequest(request: ReceivedInvitation) {
                 <div class="sub text-muted">{{ a.email ?? "" }}</div>
                 <div class="count">{{ a.workout_count }} workouts synced</div>
               </template>
+              <div v-if="hasTriage(a)" class="triage">
+                <span class="triage-item">
+                  <span class="triage-label">FTP</span>
+                  <span class="triage-value">{{ fmtWatts(a.ftp_watts) }}</span>
+                </span>
+                <span class="triage-item">
+                  <span class="triage-label">Fitness</span>
+                  <span class="triage-value">{{ fmtTriageNumber(a.ctl) }}</span>
+                </span>
+                <span class="triage-item">
+                  <span class="triage-label">Form</span>
+                  <span class="triage-value" :class="triageTone(a.tsb)">{{ fmtTsb(a.tsb) }}</span>
+                </span>
+                <span class="triage-item">
+                  <span class="triage-label">Last ride</span>
+                  <span class="triage-value">{{ fmtLastRide(a.last_ride_day) }}</span>
+                </span>
+              </div>
             </div>
             <div class="row-actions">
               <RouterLink
                 :to="{ name: 'athlete', params: { athleteId: a.athlete_id } }"
-                class="btn-ghost btn-lg"
+                class="btn-brand open-link"
               >
                 Open
+                <i class="fa-solid fa-chevron-right" aria-hidden="true" />
               </RouterLink>
               <template v-if="a.has_owner === false">
                 <button
                   v-if="!pendingClaimFor(a)"
                   type="button"
-                  class="btn-ghost btn-lg"
+                  class="link-button"
                   :disabled="claimLinkBusyId === a.athlete_id"
                   @click="sendClaimLink(a)"
                 >
@@ -261,7 +317,7 @@ async function declineRequest(request: ReceivedInvitation) {
                 <button
                   v-else
                   type="button"
-                  class="btn-ghost btn-lg"
+                  class="link-button"
                   :disabled="claimLinkBusyId === a.athlete_id"
                   @click="newClaimLink(a)"
                 >
@@ -500,9 +556,45 @@ async function declineRequest(request: ReceivedInvitation) {
 }
 
 .count {
-  color: var(--content-brand);
+  color: var(--content-tertiary);
   font-size: var(--text-size-compact);
   font-weight: var(--font-weight-medium);
+}
+
+.triage {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-top: var(--numbers-4);
+  color: var(--content-secondary);
+  font-family: var(--font-family-mono);
+  font-size: var(--text-size-caption);
+  font-variant-numeric: tabular-nums;
+  gap: var(--numbers-4) var(--numbers-12);
+  line-height: var(--line-height-copy-tight);
+}
+
+.triage-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--numbers-4);
+  white-space: nowrap;
+}
+
+.triage-label {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-micro);
+  letter-spacing: var(--tracking-overline);
+  text-transform: uppercase;
+}
+
+.triage-value.positive {
+  color: var(--content-positive);
+}
+
+.triage-value.negative {
+  color: var(--content-negative);
 }
 
 .invite-panel,
@@ -549,7 +641,39 @@ async function declineRequest(request: ReceivedInvitation) {
   display: flex;
   flex-shrink: 0;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--numbers-8);
+}
+
+.open-link {
+  display: inline-flex;
+  align-items: center;
+  padding: calc(var(--numbers-8) - var(--stroke-width-md)) var(--numbers-14);
+  gap: var(--numbers-4);
+  text-decoration: none;
+}
+
+.open-link:hover {
+  text-decoration: none;
+}
+
+.link-button {
+  padding: var(--numbers-8) var(--numbers-4);
+  border: 0;
+  background: transparent;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-control);
+  text-decoration: underline;
+  text-underline-offset: var(--numbers-2);
+}
+
+.link-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.link-button:hover:not(:disabled) {
+  color: var(--content-primary);
 }
 
 @media (width <= 640px) {

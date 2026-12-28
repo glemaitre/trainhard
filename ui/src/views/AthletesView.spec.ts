@@ -329,4 +329,73 @@ describe("AthletesView", () => {
     expect(wrapper.text()).toContain("TrainingPeaks is not connected.");
     expect(wrapper.find('a[href="/coach/profile"]').exists()).toBe(true);
   });
+
+  it("renders triage metrics with TSB polarity and omits the strip when empty", async () => {
+    const year = new Date().getFullYear();
+    const expectedDay = new Date(year, 7, 23).toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+    });
+    const triaged = {
+      ...athlete,
+      athlete_id: "athlete-triaged",
+      first_name: "Nora",
+      last_name: "Rey",
+      last_ride_day: `${year}-08-23`,
+      ftp_watts: 285,
+      ctl: 52.4,
+      atl: 38.1,
+      tsb: 14.3,
+    };
+    const fatigued = {
+      ...athlete,
+      athlete_id: "athlete-fatigued",
+      first_name: "Owen",
+      last_name: "Blanc",
+      last_ride_day: null,
+      ftp_watts: null,
+      ctl: 40,
+      atl: 55.2,
+      tsb: -15.2,
+    };
+    const empty = {
+      ...athlete,
+      athlete_id: "athlete-empty",
+      first_name: "Pia",
+      last_name: "Vide",
+      last_ride_day: null,
+      ftp_watts: null,
+      ctl: null,
+      atl: null,
+      tsb: null,
+    };
+    vi.mocked(api.athletes).mockResolvedValue([triaged, fatigued, empty]);
+
+    const wrapper = await mountView();
+
+    const triagedRow = wrapper
+      .findAll(".athlete-row")
+      .find((row) => row.text().includes("Nora Rey"))!;
+    expect(triagedRow.text()).toContain("FTP");
+    expect(triagedRow.text()).toContain("285 W");
+    expect(triagedRow.text()).toContain("52.4");
+    expect(triagedRow.find(".triage-value.positive").text()).toBe("+14.3");
+    expect(triagedRow.text()).toContain(expectedDay);
+
+    const fatiguedRow = wrapper
+      .findAll(".athlete-row")
+      .find((row) => row.text().includes("Owen Blanc"))!;
+    expect(fatiguedRow.find(".triage-value.negative").text()).toBe("-15.2");
+    expect(fatiguedRow.findAll(".triage-value").map((item) => item.text())).toEqual([
+      "—",
+      "40.0",
+      "-15.2",
+      "—",
+    ]);
+
+    const emptyRow = wrapper
+      .findAll(".athlete-row")
+      .find((row) => row.text().includes("Pia Vide"))!;
+    expect(emptyRow.find(".triage").exists()).toBe(false);
+  });
 });

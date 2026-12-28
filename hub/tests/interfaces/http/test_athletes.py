@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
 
+import pytest
 from fastapi.testclient import TestClient
 from trainhard_hub.infrastructure.database.models import Ride, Workout
 from trainhard_hub.infrastructure.database.session import session_scope
+
+from trainhard import compute_pmc
 
 
 def test_athletes_requires_auth(client: TestClient) -> None:
@@ -451,3 +454,85 @@ def test_patch_athlete_rejects_tp_athlete_id(
     assert response.status_code == 422, response.text
     detail = client.get(f"/api/athletes/{athlete_id}", headers=headers).json()
     assert detail["tp_athlete_id"] is None
+
+
+def test_athletes_list_reports_triage_metrics(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    today = date.today()
+
+    empty = client.get("/api/athletes", headers=headers)
+    assert empty.status_code == 200, empty.text
+    row = next(item for item in empty.json() if item["athlete_id"] == athlete_id)
+    assert row["last_ride_day"] is None
+    assert row["ftp_watts"] is None
+    assert row["ctl"] is None
+    assert row["atl"] is None
+    assert row["tsb"] is None
+
+    threshold = client.patch(
+        f"/api/athletes/{athlete_id}",
+        headers=headers,
+        json={
+            "ftp_watts": 280,
+            "ftp_source": "manual",
+            "threshold_effective_on": (today - timedelta(days=30)).isoformat(),
+        },
+    )
+    assert threshold.status_code == 200, threshold.text
+
+    with session_scope() as session:
+        session.add_all(
+            [
+                Workout(
+                    workout_id=uuid.uuid4().int % 10**12,
+                    athlete_id=uuid.UUID(athlete_id),
+                    workout_day=today - timedelta(days=10),
+                    completed=True,
+                    tss_actual=100.0,
+                ),
+                Workout(
+                    workout_id=uuid.uuid4().int % 10**12,
+                    athlete_id=uuid.UUID(athlete_id),
+                    workout_day=today - timedelta(days=2),
+                    completed=True,
+                    tss_actual=50.0,
+                ),
+                Workout(
+                    workout_id=uuid.uuid4().int % 10**12,
+                    athlete_id=uuid.UUID(athlete_id),
+                    workout_day=today - timedelta(days=1),
+                    title="Planned only",
+                    completed=False,
+                    tss_planned=30.0,
+                ),
+                Workout(
+                    workout_id=uuid.uuid4().int % 10**12,
+                    athlete_id=uuid.UUID(athlete_id),
+                    workout_day=today + timedelta(days=5),
+                    title="Future plan",
+                    completed=False,
+                    tss_planned=999.0,
+                ),
+            ]
+        )
+
+    listed = client.get("/api/athletes", headers=headers)
+    assert listed.status_code == 200, listed.text
+    row = next(item for item in listed.json() if item["athlete_id"] == athlete_id)
+    expected = compute_pmc(
+        {
+            today - timedelta(days=10): 100.0,
+            today - timedelta(days=2): 50.0,
+            today - timedelta(days=1): 30.0,
+        },
+        start=today - timedelta(days=10),
+        end=today,
+    )[-1]
+    assert row["last_ride_day"] == (today - timedelta(days=2)).isoformat()
+    assert row["ftp_watts"] == 280.0
+    assert row["ctl"] == pytest.approx(expected.ctl)
+    assert row["atl"] == pytest.approx(expected.atl)
+    assert row["tsb"] == pytest.approx(expected.tsb)

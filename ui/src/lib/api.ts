@@ -13,6 +13,11 @@ export interface Athlete {
   email: string | null;
   workout_count: number;
   has_owner?: boolean;
+  last_ride_day?: string | null;
+  ftp_watts?: number | null;
+  ctl?: number | null;
+  atl?: number | null;
+  tsb?: number | null;
 }
 
 export interface ZoneRow {

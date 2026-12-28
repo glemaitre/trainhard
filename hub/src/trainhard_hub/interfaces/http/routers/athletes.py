@@ -19,6 +19,7 @@ from trainhard_hub.domain.athletes.service import (
     threshold_event_effective_on,
     upsert_threshold_events,
 )
+from trainhard_hub.domain.athletes.triage import roster_triage
 from trainhard_hub.domain.identity.service import (
     accessible_athlete_ids,
     integration_permission_state,
@@ -82,6 +83,7 @@ def list_athletes(
             Athlete.last_name,
             Athlete.email,
             Athlete.owner_user_id,
+            Athlete.ftp_watts,
             func.count(Workout.workout_id),
         )
         .outerjoin(Workout, Workout.athlete_id == Athlete.id)
@@ -89,6 +91,7 @@ def list_athletes(
         .group_by(Athlete.id)
         .order_by(Athlete.last_name, Athlete.first_name)
     ).all()
+    triage = roster_triage(session, allowed)
     return [
         AthleteOut(
             athlete_id=aid,
@@ -98,8 +101,13 @@ def list_athletes(
             email=email,
             workout_count=int(count or 0),
             has_owner=owner_id is not None,
+            last_ride_day=triage[aid].last_ride_day,
+            ftp_watts=ftp,
+            ctl=triage[aid].ctl,
+            atl=triage[aid].atl,
+            tsb=triage[aid].tsb,
         )
-        for aid, tp_id, first, last, email, owner_id, count in rows
+        for aid, tp_id, first, last, email, owner_id, ftp, count in rows
     ]
 
 
