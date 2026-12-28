@@ -370,7 +370,7 @@ let scrollIntoView: Mock;
 
 beforeEach(() => {
   usePowerUnit().perKg.value = false;
-  useWorkspaceStats().statsOpen.value = false;
+  useWorkspaceStats().statsOpen.value = true;
   localStorage.clear();
   scrollIntoView = vi.fn();
   Element.prototype.scrollIntoView = scrollIntoView;
@@ -425,7 +425,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  useWorkspaceStats().statsOpen.value = false;
+  useWorkspaceStats().statsOpen.value = true;
   localStorage.clear();
   vi.clearAllMocks();
   clearCrumb();
@@ -909,14 +909,12 @@ describe("WorkoutView", () => {
     expect(cardTitles(wrapper)).toEqual(["Overview", "Power", "Heart rate", "Cadence", "Laps"]);
   });
 
-  it("shows the athlete key stats in the workspace panel", async () => {
+  it("shows the athlete key stats open in the workspace panel", async () => {
     vi.mocked(api.athlete).mockResolvedValue(athleteWithZones());
     const { wrapper } = await mountWorkout();
 
     const stats = wrapper.get(".pane.stats");
     expect(stats.get(".pane-title").text()).toBe("Key stats");
-    expect((stats.get(".stats-content").element as HTMLElement).style.display).toBe("none");
-    await stats.get(".stats-toggle").trigger("click");
     expect((stats.get(".stats-content").element as HTMLElement).style.display).not.toBe("none");
     expect(stats.findAll(".row dt").map((row) => row.text())).toEqual([
       "MAP",

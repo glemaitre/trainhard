@@ -4,10 +4,10 @@ const STORAGE_KEY = "trainhard-workspace-stats-open";
 
 function readStoredStatsOpen(): boolean {
   try {
-    return localStorage.getItem(STORAGE_KEY) === "true";
+    return localStorage.getItem(STORAGE_KEY) !== "false";
   } catch {
     /* storage may be disabled */
-    return false;
+    return true;
   }
 }
 

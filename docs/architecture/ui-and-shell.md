@@ -247,9 +247,10 @@ presentation, chart series, and route guards — no domain logic beyond that.
 20. **The workspace sidebar has one outer scroller.** `WorkspaceLayout` places
     Collapse sidebar above Contents and scrolls the whole left panel rather
     than the Contents independently. `useWorkspaceStats` shares the Key stats
-    chevron state across workspaces and persists it in `localStorage`, closed
-    by default; expanding shows the existing `WorkspaceStatsPane` groups with
-    the same height/opacity and chevron rotation timing as `ExpandableCard`.
+    chevron state across workspaces and persists it in `localStorage`, open
+    by default while preserving an explicit saved choice; expanding shows the
+    existing `WorkspaceStatsPane` groups with the same height/opacity and chevron
+    rotation timing as `ExpandableCard`.
     Folding the whole sidebar still switches the stats slot to its icon rail.
 
 ## Invariants & protected boundaries
