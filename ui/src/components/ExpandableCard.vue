@@ -206,17 +206,6 @@ defineExpose({ expand, collapse });
   padding: 0;
 }
 
-/* Chart wrappers bring their own frame; inside a card that second border is noise. */
-.pane :deep(.pmc-chart.framed),
-.pane :deep(.chart-frame),
-.pane :deep(.metric-chart),
-.pane :deep(.combined-chart) {
-  padding: var(--numbers-8) 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-}
-
 @media (width <= 800px) {
   .header {
     padding: var(--numbers-4) var(--numbers-10);

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, useId } from "vue";
+import { computed } from "vue";
 import { hasPositiveWeight } from "../lib/format";
+import FloatingTooltip from "./FloatingTooltip.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -14,19 +15,13 @@ const emit = defineEmits<{
   "update:perKg": [boolean];
 }>();
 
-const hintId = useId();
 const hasWeight = computed(() => hasPositiveWeight(props.weightKg));
 const activePerKg = computed(() => props.perKg && hasWeight.value);
 </script>
 
 <template>
   <div class="power-unit">
-    <div
-      class="segmented"
-      role="group"
-      aria-label="Power unit"
-      :aria-describedby="hasWeight ? undefined : hintId"
-    >
+    <div class="segmented" role="group" aria-label="Power unit">
       <button
         type="button"
         class="segmented-btn"
@@ -36,20 +31,26 @@ const activePerKg = computed(() => props.perKg && hasWeight.value);
       >
         W
       </button>
-      <button
-        type="button"
-        class="segmented-btn"
-        :class="{ active: activePerKg }"
-        :aria-pressed="activePerKg"
-        :disabled="!hasWeight"
-        @click="emit('update:perKg', true)"
+      <FloatingTooltip
+        text="Set your weight in the profile to use W/kg"
+        :enabled="!hasWeight"
+        placement="top"
       >
-        W/kg
-      </button>
+        <template #default="{ tooltipId, isVisible }">
+          <button
+            type="button"
+            class="segmented-btn"
+            :class="{ active: activePerKg }"
+            :aria-pressed="activePerKg"
+            :aria-describedby="isVisible ? tooltipId : undefined"
+            :aria-disabled="!hasWeight ? 'true' : undefined"
+            @click="hasWeight && emit('update:perKg', true)"
+          >
+            W/kg
+          </button>
+        </template>
+      </FloatingTooltip>
     </div>
-    <span v-if="!hasWeight" :id="hintId" class="hint">
-      Set your weight in the profile to use W/kg
-    </span>
   </div>
 </template>
 
@@ -61,10 +62,11 @@ const activePerKg = computed(() => props.perKg && hasWeight.value);
   gap: var(--numbers-6);
 }
 
-.hint {
-  max-width: calc(var(--numbers-128) * 2);
-  color: var(--content-tertiary);
-  font-size: var(--text-size-annotation);
-  line-height: var(--line-height-snug);
+.power-unit :deep(.floating-tooltip) {
+  display: inline-flex;
+}
+
+.power-unit :deep(.floating-tooltip .segmented-btn) {
+  height: 100%;
 }
 </style>

@@ -56,4 +56,27 @@ describe("FloatingTooltip", () => {
     await wrapper.get(".floating-tooltip").trigger("mouseenter");
     expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
   });
+
+  it("does not retain clicked state while disabled", async () => {
+    const wrapper = mount(FloatingTooltip, {
+      props: { text: "Help", enabled: false },
+      slots: { default: "<button>Help</button>" },
+    });
+    const reference = wrapper.get(".floating-tooltip");
+
+    await reference.trigger("click");
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+
+    await wrapper.setProps({ enabled: true });
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+
+    await reference.trigger("click");
+    expect(document.body.querySelector('[role="tooltip"]')).not.toBeNull();
+
+    await wrapper.setProps({ enabled: false });
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+
+    await wrapper.setProps({ enabled: true });
+    expect(document.body.querySelector('[role="tooltip"]')).toBeNull();
+  });
 });

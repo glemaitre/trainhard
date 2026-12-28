@@ -108,7 +108,13 @@ describe("ComponentsView", () => {
     const { wrapper } = await mountCatalog("#power-unit");
 
     expect(wrapper.text()).toContain("Current weight: 72.4 kg");
-    expect(wrapper.text()).toContain("Set your weight in the profile to use W/kg");
+    expect(wrapper.text()).not.toContain("Set your weight in the profile to use W/kg");
+
+    await wrapper.findAll(".floating-tooltip")[1].trigger("mouseenter");
+    expect(document.body.querySelector('[role="tooltip"]')?.textContent).toBe(
+      "Set your weight in the profile to use W/kg"
+    );
+    wrapper.unmount();
   });
 
   it("shows the inputs playground", async () => {

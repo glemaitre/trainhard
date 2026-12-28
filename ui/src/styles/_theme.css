@@ -584,12 +584,13 @@ textarea::placeholder {
   outline-offset: calc(var(--numbers-2) * -1);
 }
 
-.segmented-btn:disabled {
+.segmented-btn:disabled,
+.segmented-btn[aria-disabled="true"] {
   cursor: not-allowed;
   opacity: 0.45;
 }
 
-.segmented-btn:hover:not(:disabled) {
+.segmented-btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--background-hover);
 }
 
@@ -598,7 +599,7 @@ textarea::placeholder {
   color: var(--content-on-brand);
 }
 
-.segmented-btn.active:hover:not(:disabled) {
+.segmented-btn.active:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--background-brand-hover);
 }
 

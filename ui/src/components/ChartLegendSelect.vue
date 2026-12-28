@@ -12,8 +12,16 @@ export interface ChartLegendSeries {
   chip?: string;
 }
 
-const { title, range, suffix, series } = defineProps<{
+const {
+  title,
+  range,
+  suffix,
+  series,
+  interactive = true,
+} = defineProps<{
   title: string;
+  /** Render only the title when false; range, suffix, series, and slot content are omitted. */
+  interactive?: boolean;
   /** Formatted bounds on the title row when there is only one window. */
   range?: { start: string; end: string };
   /** Trailing note on the title row, e.g. the plotted metric. */
@@ -36,7 +44,8 @@ function focusHeader() {
     <div v-if="$slots.info" class="info">
       <slot name="info" />
     </div>
-    <DropdownMenu align="right" in-place :menu="false" @open="focusHeader">
+    <span v-if="!interactive" class="trigger static-title">{{ title }}</span>
+    <DropdownMenu v-else align="right" in-place :menu="false" @open="focusHeader">
       <template #trigger="{ open, toggle, triggerAttrs, inPanel }">
         <button
           v-bind="triggerAttrs"
@@ -129,6 +138,16 @@ function focusHeader() {
 /* The open panel carries the title instead of showing it twice. */
 .trigger.open {
   visibility: hidden;
+}
+
+.static-title {
+  display: inline-block;
+  overflow: hidden;
+  min-height: var(--numbers-24);
+  cursor: default;
+  line-height: var(--numbers-24);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .header {

@@ -26,6 +26,8 @@ import ChartSelectorBar from "./ChartSelectorBar.vue";
 import ChartSeriesToggle, { type ChartSeriesToggleItem } from "./ChartSeriesToggle.vue";
 import FloatingTooltip from "./FloatingTooltip.vue";
 
+type MetricSmoothing = 1 | 5 | 30;
+
 ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Title, Tooltip, Filler);
 
 const props = withDefaults(
@@ -46,6 +48,8 @@ const props = withDefaults(
     range: { start: number; end: number } | null;
     /** Hide interval cursors when the chart is informational only. */
     selectable?: boolean;
+    /** Show a rolling-average selector when the parent smooths `ys`. */
+    smoothing?: MetricSmoothing;
     fill?: boolean;
     height?: number;
     overlayXs?: number[];
@@ -69,6 +73,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   hover: [t: number | null];
   "update:range": [value: { start: number; end: number } | null];
+  "update:smoothing": [value: MetricSmoothing];
   /** Plot-area insets in px, measured from this component's own box. */
   "plot-area": [insets: { left: number; right: number }];
 }>();
@@ -129,6 +134,9 @@ const legendItems = computed<ChartSeriesToggleItem[]>(() => [
       ]
     : []),
 ]);
+const hasLegendControls = computed(
+  () => hasDistance.value || props.smoothing !== undefined || legendItems.value.length > 1
+);
 
 function onSelectorBarHeight(px: number) {
   selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
@@ -205,7 +213,7 @@ const chartData = computed(() => ({
       pointRadius: 0,
       borderWidth: 0,
       tension: 0.25,
-      hidden: !visibleSeries.value.includes("measured"),
+      hidden: legendItems.value.length > 1 && !visibleSeries.value.includes("measured"),
     },
     {
       label: props.title,
@@ -217,7 +225,7 @@ const chartData = computed(() => ({
       borderWidth: 1.5,
       tension: 0.25,
       spanGaps: true,
-      hidden: !visibleSeries.value.includes("measured"),
+      hidden: legendItems.value.length > 1 && !visibleSeries.value.includes("measured"),
     },
     ...(props.overlayXs?.length && chartOverlayYs.value?.length
       ? [
@@ -438,7 +446,7 @@ watch(
     @mouseleave="emit('hover', null)"
   >
     <ChartSelectorBar @height="onSelectorBarHeight">
-      <ChartLegendSelect :title="title">
+      <ChartLegendSelect :title="title" :interactive="hasLegendControls">
         <template v-if="hint" #info>
           <FloatingTooltip :text="hint" placement="bottom-end">
             <template #default="{ tooltipId }">
@@ -456,6 +464,22 @@ watch(
         <!-- Time is the only domain without distance samples, so there is
              nothing to switch between. -->
         <ChartAxisToggle v-if="hasDistance" v-model="xDomain" />
+        <section v-if="smoothing !== undefined" class="legend-section">
+          <h3 class="legend-heading">Smoothing</h3>
+          <div class="segmented" role="group" :aria-label="`${title} smoothing`">
+            <button
+              v-for="seconds in [1, 5, 30] as const"
+              :key="seconds"
+              type="button"
+              class="segmented-btn"
+              :class="{ active: smoothing === seconds }"
+              :aria-pressed="smoothing === seconds"
+              @click="emit('update:smoothing', seconds)"
+            >
+              {{ seconds }}s
+            </button>
+          </div>
+        </section>
         <ChartSeriesToggle v-model="visibleSeries" :items="legendItems" />
       </ChartLegendSelect>
     </ChartSelectorBar>
@@ -522,6 +546,26 @@ watch(
 /* The legend is a label, so it must not swallow hover over the plot. */
 .metric-chart :deep(.chart-selector-bar) {
   pointer-events: none;
+}
+
+.legend-section {
+  display: flex;
+  min-width: 14rem;
+  flex-direction: column;
+  padding: var(--numbers-10) var(--numbers-12) var(--numbers-12);
+  gap: var(--numbers-8);
+}
+
+.legend-heading {
+  margin: 0;
+  color: var(--content-primary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+}
+
+.legend-section .segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
 }
 
 .legend-info-btn {

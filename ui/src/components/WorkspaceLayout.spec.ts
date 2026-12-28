@@ -1,6 +1,7 @@
 import { enableAutoUnmount, mount } from "@vue/test-utils";
 import { defineComponent, nextTick, ref } from "vue";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useWorkspaceStats } from "../composables/useWorkspaceStats";
 import WorkspaceLayout, { type WorkspaceNavItem } from "./WorkspaceLayout.vue";
 
 // Unmount between cases so the panel's debounced resize notification is cleared
@@ -51,7 +52,14 @@ function mountLayout(props: Partial<InstanceType<typeof WorkspaceLayout>["$props
   });
 }
 
+beforeEach(() => {
+  localStorage.clear();
+  useWorkspaceStats().statsOpen.value = false;
+});
+
 afterEach(() => {
+  useWorkspaceStats().statsOpen.value = false;
+  localStorage.clear();
   vi.restoreAllMocks();
   document.body.innerHTML = "";
 });
@@ -94,7 +102,10 @@ describe("WorkspaceLayout", () => {
     expect(wrapper.find(".panel-title").exists()).toBe(false);
     expect(wrapper.get(".workspace-body").classes()).toContain("with-panel");
     expect(wrapper.find(".workspace-bar .panel-toggle").exists()).toBe(false);
-    expect(wrapper.get(".panel-footer .panel-toggle").attributes("aria-expanded")).toBe("true");
+    expect(wrapper.get(".panel-collapse .panel-toggle").attributes("aria-expanded")).toBe("true");
+    expect(wrapper.get(".panel-card").element.firstElementChild).toBe(
+      wrapper.get(".panel-collapse").element
+    );
     expect(wrapper.find(".workspace-panel").classes()).not.toContain("drawer");
     expect(wrapper.find('[data-testid="workspace-backdrop"]').exists()).toBe(false);
     expect(wrapper.find(".panel-card").exists()).toBe(true);
@@ -138,7 +149,7 @@ describe("WorkspaceLayout", () => {
   it("folds the desktop panel into an icon rail and expands it again", async () => {
     stubViewport(false);
     const wrapper = mountLayout({ activeTab: "profile" });
-    const toggle = wrapper.get(".panel-footer .panel-toggle");
+    const toggle = wrapper.get(".panel-collapse .panel-toggle");
 
     expect(toggle.attributes("aria-expanded")).toBe("true");
     expect(toggle.text()).toBe("Collapse sidebar");
@@ -155,12 +166,65 @@ describe("WorkspaceLayout", () => {
     expect(railItem.attributes("title")).toBe("Overview");
     expect(wrapper.get(".panel-item.nested").isVisible()).toBe(false);
 
-    const expand = wrapper.get(".panel-footer .panel-toggle");
+    const expand = wrapper.get(".panel-collapse .panel-toggle");
     expect(expand.attributes("aria-expanded")).toBe("false");
     expect(expand.attributes("aria-label")).toBe("Expand sidebar");
     await expand.trigger("click");
     expect(wrapper.get(".workspace-panel").classes()).not.toContain("collapsed");
     expect(wrapper.get(".panel-item").text()).toBe("Overview");
+  });
+
+  it("folds key stats by default and toggles the current content", async () => {
+    stubViewport(false);
+    const wrapper = mount(WorkspaceLayout, {
+      attachTo: document.body,
+      props: { activeTab: "profile", items },
+      slots: {
+        default: '<p class="content">Body</p>',
+        "panel-stats": '<p class="glance">MAP 320 W</p>',
+      },
+    });
+
+    const toggle = wrapper.get(".stats-toggle");
+    const content = wrapper.get(".stats-content");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(toggle.attributes("aria-controls")).toBe(content.attributes("id"));
+    expect(toggle.get(".stats-chevron").classes()).toContain("fa-chevron-down");
+    expect(content.isVisible()).toBe(false);
+
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("true");
+    expect(toggle.get(".stats-chevron").classes()).toContain("fa-chevron-down");
+    expect(toggle.get(".stats-chevron").classes()).toContain("open");
+    expect(content.isVisible()).toBe(true);
+    expect(content.get(".glance").text()).toBe("MAP 320 W");
+
+    await toggle.trigger("click");
+    expect(toggle.attributes("aria-expanded")).toBe("false");
+    expect(toggle.get(".stats-chevron").classes()).not.toContain("open");
+    expect(content.isVisible()).toBe(false);
+  });
+
+  it("restores the shared key-stats state when the workspace remounts", async () => {
+    stubViewport(false);
+    const mountStats = () =>
+      mount(WorkspaceLayout, {
+        attachTo: document.body,
+        props: { activeTab: "profile", items },
+        slots: {
+          default: '<p class="content">Body</p>',
+          "panel-stats": '<p class="glance">MAP 320 W</p>',
+        },
+      });
+
+    const first = mountStats();
+    await first.get(".stats-toggle").trigger("click");
+    expect(localStorage.getItem("trainhard-workspace-stats-open")).toBe("true");
+    first.unmount();
+
+    const second = mountStats();
+    expect(second.get(".stats-toggle").attributes("aria-expanded")).toBe("true");
+    expect(second.get(".stats-content").isVisible()).toBe(true);
   });
 
   it("renders the stats pane when slotted and tells it when the rail folds", async () => {
@@ -178,10 +242,17 @@ describe("WorkspaceLayout", () => {
     expect(stats.isVisible()).toBe(true);
     expect(stats.get(".glance").text()).toBe("false");
 
-    // The pane stays on the rail; the slot renders its folded form instead.
-    await wrapper.get(".panel-footer .panel-toggle").trigger("click");
+    // The rail renders outside the full-stats transition.
+    await wrapper.get(".panel-collapse .panel-toggle").trigger("click");
     expect(wrapper.get(".pane.stats").isVisible()).toBe(true);
+    expect(wrapper.find(".pane.stats .stats-content").exists()).toBe(false);
+    expect(wrapper.get(".pane.stats .glance").isVisible()).toBe(true);
     expect(wrapper.get(".pane.stats .glance").text()).toBe("true");
+
+    // Unfolding cannot flash the full table while the closed stats leave.
+    await wrapper.get(".panel-collapse .panel-toggle").trigger("click");
+    expect(wrapper.get(".pane.stats .stats-content").isVisible()).toBe(false);
+    expect(wrapper.get(".pane.stats .glance").text()).toBe("false");
   });
 
   it("titles the contents and stats panes, but not the collapse pane", async () => {
@@ -200,7 +271,7 @@ describe("WorkspaceLayout", () => {
     expect(wrapper.find(".pane.collapse .pane-title").exists()).toBe(false);
 
     // The rail keeps icons only, so both titles drop out of the folded strip.
-    await wrapper.get(".panel-footer .panel-toggle").trigger("click");
+    await wrapper.get(".panel-collapse .panel-toggle").trigger("click");
     expect(wrapper.get(".pane.toc .pane-title").isVisible()).toBe(false);
   });
 
@@ -234,7 +305,7 @@ describe("WorkspaceLayout", () => {
     const dispatch = vi.spyOn(window, "dispatchEvent");
     const wrapper = mountLayout();
 
-    await wrapper.get(".panel-footer .panel-toggle").trigger("click");
+    await wrapper.get(".panel-collapse .panel-toggle").trigger("click");
 
     expect(dispatch.mock.calls.some(([event]) => event.type === "resize")).toBe(true);
   });
@@ -345,12 +416,16 @@ describe("WorkspaceLayout", () => {
     expect(document.activeElement).toBe(tabs[1].element);
   });
 
-  it("exposes the scrollable main pane as scrollElement", () => {
+  it("uses one outer scroller for the left menu and exposes the main scroller", () => {
     stubViewport(false);
     const wrapper = mountLayout();
 
     expect(wrapper.get(".workspace-scroller").attributes("data-simplebar")).toBeDefined();
-    expect(wrapper.find(".panel-scroller").attributes("data-simplebar")).toBeDefined();
+    expect(
+      wrapper.get(".workspace-panel > .panel-scroller").attributes("data-simplebar")
+    ).toBeDefined();
+    expect(wrapper.find(".panel-scroller .panel-card").exists()).toBe(true);
+    expect(wrapper.find(".pane.toc .panel-scroller").exists()).toBe(false);
     expect(wrapper.vm.scrollElement).toBe(
       wrapper.get(".workspace-scroller .simplebar-content-wrapper").element
     );

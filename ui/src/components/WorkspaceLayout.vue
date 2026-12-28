@@ -14,6 +14,7 @@ import {
   watch,
 } from "vue";
 import Simplebar from "simplebar-vue";
+import { useWorkspaceStats } from "../composables/useWorkspaceStats";
 
 export interface WorkspaceBarAction {
   icon: string;
@@ -77,14 +78,16 @@ const slots = defineSlots<{
   default?(): unknown;
   heading?(): unknown;
   detail?(): unknown;
-  /** Pinned pane above the collapse control; folds to icons on the rail. */
+  /** Optional stats pane; folds to icons on the rail. */
   "panel-stats"?(props: { collapsed: boolean }): unknown;
 }>();
+const { statsOpen } = useWorkspaceStats();
 const hasHeading = computed(() => Boolean(props.heading) || Boolean(slots.heading));
 const hasDetail = computed(() => Boolean(props.detail) || Boolean(slots.detail));
 
 const id = `workspace-${useId()}`;
 const panelId = `${id}-panel`;
+const statsId = `${id}-stats`;
 
 const isMobile = ref(matchesMobile());
 const desktopCollapsed = ref(false);
@@ -95,7 +98,7 @@ const tablist = ref<HTMLElement | null>(null);
 const mainScroller = ref<ComponentPublicInstance | null>(null);
 const panelItems = ref<HTMLElement | null>(null);
 const panelStats = ref<HTMLElement | null>(null);
-const panelFooter = ref<HTMLElement | null>(null);
+const panelCollapse = ref<HTMLElement | null>(null);
 const panelWidth = ref<number | null>(null);
 
 const backLabel = computed(() => props.back?.label ?? "Back");
@@ -160,6 +163,11 @@ function panelStatsFilled() {
 
 function tabId(key: string): string {
   return `${id}-tab-${key}`;
+}
+
+function toggleStats() {
+  statsOpen.value = !statsOpen.value;
+  notifyLayoutResize();
 }
 
 function togglePanel() {
@@ -274,7 +282,7 @@ async function measurePanel() {
     Math.max(
       naturalWidth(panelItems.value),
       naturalWidth(panelStats.value),
-      naturalWidth(panelFooter.value)
+      naturalWidth(panelCollapse.value)
     )
   );
   if (width > 0) panelWidth.value = width;
@@ -433,13 +441,28 @@ defineExpose({
         :aria-modal="isMobile && drawerOpen ? 'true' : undefined"
         aria-label="Section contents"
       >
-        <div class="panel-card">
-          <div class="pane toc">
-            <p v-show="!railCollapsed" class="pane-title">
-              <i class="pane-title-icon fa-solid fa-list-ul" aria-hidden="true" />
-              <span>Contents</span>
-            </p>
-            <Simplebar class="panel-scroller">
+        <Simplebar class="panel-scroller">
+          <div class="panel-card">
+            <div ref="panelCollapse" class="pane collapse panel-collapse">
+              <button
+                type="button"
+                class="panel-toggle collapse-toggle"
+                :aria-expanded="panelExpanded"
+                :aria-controls="panelId"
+                :aria-label="toggleLabel"
+                :title="toggleLabel"
+                @click="togglePanel"
+              >
+                <i :class="['fa-solid', toggleIcon]" aria-hidden="true" />
+                <span v-if="!railCollapsed">{{ toggleLabel }}</span>
+              </button>
+            </div>
+
+            <div class="pane toc">
+              <p v-show="!railCollapsed" class="pane-title">
+                <i class="pane-title-icon fa-solid fa-list-ul" aria-hidden="true" />
+                <span>Contents</span>
+              </p>
               <div ref="panelItems" class="panel-items">
                 <button
                   v-for="{ item: child, nested, unfolded } in children"
@@ -462,32 +485,36 @@ defineExpose({
                   <span v-if="!railCollapsed">{{ child.label }}</span>
                 </button>
               </div>
-            </Simplebar>
-          </div>
+            </div>
 
-          <div v-if="panelStatsFilled()" ref="panelStats" class="pane stats">
-            <p v-show="!railCollapsed" class="pane-title">
-              <i class="pane-title-icon fa-solid fa-chart-simple" aria-hidden="true" />
-              <span>Key stats</span>
-            </p>
-            <slot name="panel-stats" :collapsed="railCollapsed" />
+            <div v-if="panelStatsFilled()" ref="panelStats" class="pane stats">
+              <slot v-if="railCollapsed" name="panel-stats" :collapsed="true" />
+              <template v-else>
+                <button
+                  type="button"
+                  class="pane-title stats-toggle"
+                  :aria-expanded="statsOpen"
+                  :aria-controls="statsId"
+                  @click="toggleStats"
+                >
+                  <i class="pane-title-icon fa-solid fa-chart-simple" aria-hidden="true" />
+                  <span>Key stats</span>
+                  <i
+                    :class="['fa-solid', 'fa-chevron-down', 'stats-chevron', { open: statsOpen }]"
+                    aria-hidden="true"
+                  />
+                </button>
+                <Transition name="expand" @after-enter="measurePanel" @after-leave="measurePanel">
+                  <div v-show="statsOpen" :id="statsId" class="stats-content">
+                    <div class="stats-wrapper">
+                      <slot name="panel-stats" :collapsed="false" />
+                    </div>
+                  </div>
+                </Transition>
+              </template>
+            </div>
           </div>
-
-          <div ref="panelFooter" class="pane collapse panel-footer">
-            <button
-              type="button"
-              class="panel-toggle footer-toggle"
-              :aria-expanded="panelExpanded"
-              :aria-controls="panelId"
-              :aria-label="toggleLabel"
-              :title="toggleLabel"
-              @click="togglePanel"
-            >
-              <i :class="['fa-solid', toggleIcon]" aria-hidden="true" />
-              <span v-if="!railCollapsed">{{ toggleLabel }}</span>
-            </button>
-          </div>
-        </div>
+        </Simplebar>
       </nav>
 
       <div class="workspace-main">
@@ -811,15 +838,15 @@ defineExpose({
     minmax(0, 1fr);
 }
 
-/* Content-height card: it hugs its panes and only scrolls the TOC once the
- * whole card would outgrow the body. */
+/* One outer scroller owns the whole left menu; every pane keeps its natural
+ * height instead of scrolling the Contents independently. */
 .workspace-panel {
   display: flex;
   width: 100%;
   min-height: 0;
   max-height: 100%;
   flex-direction: column;
-  align-self: start;
+  align-self: stretch;
   padding: var(--page-padding) 0 var(--page-padding) var(--page-padding);
   overflow-x: hidden;
   transition: width var(--workspace-collapse-duration) var(--workspace-collapse-easing);
@@ -829,7 +856,7 @@ defineExpose({
   display: flex;
   min-width: 0;
   min-height: 0;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   flex-direction: column;
   padding: var(--numbers-4);
   border: var(--stroke-width-md) solid var(--border-primary);
@@ -848,7 +875,7 @@ defineExpose({
 .pane.toc {
   display: flex;
   min-height: 0;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   flex-direction: column;
   padding-top: var(--numbers-10);
 }
@@ -880,16 +907,81 @@ defineExpose({
   padding: 0 var(--numbers-18);
 }
 
-.pane.stats .pane-title {
-  margin-bottom: var(--numbers-8);
-}
-
 .pane-title-icon {
   color: var(--content-tertiary);
   font-size: var(--text-size-tiny);
 }
 
-/* This box, the stats pane, and .panel-footer are measured at their content
+.stats-toggle {
+  position: relative;
+  width: 100%;
+  padding: 0 var(--numbers-16);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.stats-toggle:hover {
+  color: var(--content-primary);
+}
+
+.stats-toggle:focus-visible {
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+
+.stats-chevron {
+  position: absolute;
+  right: 0;
+  font-size: var(--text-size-tiny);
+  transition: transform var(--workspace-collapse-duration) var(--workspace-collapse-easing);
+}
+
+.stats-chevron.open {
+  transform: rotate(180deg);
+}
+
+.stats-content {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.stats-wrapper {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  padding-top: var(--numbers-8);
+}
+
+.expand-enter-active,
+.expand-leave-active {
+  overflow: hidden;
+  transition:
+    grid-template-rows var(--workspace-collapse-duration) var(--workspace-collapse-easing),
+    opacity var(--workspace-collapse-duration) var(--workspace-collapse-easing);
+}
+
+.expand-enter-active .stats-wrapper,
+.expand-leave-active .stats-wrapper {
+  overflow: hidden;
+}
+
+.expand-enter-from,
+.expand-leave-to {
+  grid-template-rows: 0fr;
+  opacity: 0;
+}
+
+.expand-enter-to,
+.expand-leave-from {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+/* This box, the stats pane, and .panel-collapse are measured at their content
  * width and fed back as the panel width, so entries and the toggle always fit. */
 .panel-items {
   display: flex;
@@ -901,7 +993,7 @@ defineExpose({
 .panel-scroller {
   width: 100%;
   min-height: 0;
-  flex: 0 1 auto;
+  flex: 1 1 auto;
 }
 
 .panel-item {
@@ -977,13 +1069,13 @@ defineExpose({
   padding: var(--numbers-8) 0;
 }
 
-.panel-footer {
+.panel-collapse {
   display: flex;
   max-width: var(--workspace-panel-max-width);
   padding: var(--numbers-6) var(--numbers-8);
 }
 
-.footer-toggle {
+.collapse-toggle {
   width: 100%;
   justify-content: flex-start;
   padding: 0 var(--numbers-10);
@@ -1004,7 +1096,7 @@ defineExpose({
   padding: var(--numbers-4);
 }
 
-.workspace-panel.collapsed .footer-toggle {
+.workspace-panel.collapsed .collapse-toggle {
   justify-content: center;
   padding: 0;
 }
