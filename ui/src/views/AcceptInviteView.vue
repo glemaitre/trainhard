@@ -112,9 +112,9 @@ const claimBlockedCopy = computed<{ lead: string; advice: string } | null>(() =>
   }
   if ((blockers.coach_links ?? 0) > 0) {
     return {
-      lead: `Your account is linked to another coach, so we cannot replace it with ${history}.`,
+      lead: `Your account is linked to a coach, so we cannot replace it with ${history}.`,
       advice:
-        "Nothing was changed. Remove the other coach on your current account in settings first.",
+        "Nothing was changed. Remove that coach link from the Coaches card in settings to let the claim go through.",
     };
   }
   const [key, count] = Object.entries(blockers)[0] ?? ["data", 1];

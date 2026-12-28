@@ -270,7 +270,7 @@ describe("AcceptInviteView claim links", () => {
     expect(router.currentRoute.value.path).toBe("/athletes/workspace-1");
   });
 
-  it("shows L2 with coach-link wording when the blocker is another coach", async () => {
+  it("shows L2 with neutral coach-link wording", async () => {
     vi.spyOn(api, "acceptInvitation").mockRejectedValue(
       new ApiError("Your account already holds training data", 409, { coach_links: 1 })
     );
@@ -283,8 +283,8 @@ describe("AcceptInviteView claim links", () => {
     await flushPromises();
 
     expect(wrapper.findAll(".copy").map((p) => p.text())).toEqual([
-      "Your account is linked to another coach, so we cannot replace it with the history Anna Costa keeps.",
-      "Nothing was changed. Remove the other coach on your current account in settings first.",
+      "Your account is linked to a coach, so we cannot replace it with the history Anna Costa keeps.",
+      "Nothing was changed. Remove that coach link from the Coaches card in settings to let the claim go through.",
     ]);
     expect(wrapper.text()).not.toContain("Ask Anna Costa to coach your current account instead.");
     expect(wrapper.text()).not.toContain("38 workouts");

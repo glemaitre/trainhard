@@ -157,11 +157,6 @@ async function refreshClaimLink(a: Athlete, invite: InvitationSummary) {
 }
 
 async function sendClaimLink(a: Athlete) {
-  const pending = pendingClaimFor(a);
-  if (pending) {
-    if (!claimLinks.value[a.athlete_id]) await refreshClaimLink(a, pending);
-    return;
-  }
   await withBusyAction(claimLinkBusyId, a.athlete_id, actionError, async () => {
     const created = await api.createInvitation({
       kind: "coach_invites_athlete",
