@@ -912,7 +912,7 @@ defineExpose({
   padding: var(--numbers-6) var(--numbers-18) var(--numbers-6)
     calc(var(--numbers-18) - var(--numbers-2));
   border: none;
-  border-left: 3px solid transparent;
+  border-left: var(--stroke-width-lg) solid transparent;
   background: transparent;
   color: var(--content-tertiary);
   font: inherit;

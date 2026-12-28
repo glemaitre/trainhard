@@ -1233,7 +1233,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                       class="reset-layout"
                       @click="resetBlockLayout"
                     >
-                      Reset to session layout
+                      Reset to ride-type layout
                     </button>
                   </template>
                 </BlockLayoutEditor>

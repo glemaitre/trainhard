@@ -688,6 +688,10 @@ watch(
   width: var(--numbers-56);
 }
 
+.drag-grip {
+  touch-action: none;
+}
+
 .icon-action {
   display: inline-flex;
   width: var(--numbers-32);

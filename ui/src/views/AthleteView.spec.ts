@@ -358,7 +358,7 @@ describe("AthleteView", () => {
     expect(apiMock.athletePowerCurve).toHaveBeenCalled();
     expect(apiMock.athleteHrCurve).toHaveBeenCalled();
     expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "weight_kg", 1, 100);
-    expect(apiMock.recoveryDays).toHaveBeenCalledTimes(2);
+    expect(apiMock.recoveryDays).toHaveBeenCalledTimes(1);
     expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "ftp", 1, 10);
     expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "map", 1, 10);
     expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "weight_kg", 1, 10);
@@ -1060,7 +1060,7 @@ describe("AthleteView", () => {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
-    await vi.waitFor(() => expect(apiMock.recoveryDays).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(apiMock.recoveryDays).toHaveBeenCalledTimes(1));
     expect(apiMock.recoveryDays).toHaveBeenCalledWith(
       athleteId,
       expect.any(String),

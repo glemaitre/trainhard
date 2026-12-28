@@ -57,7 +57,7 @@ const removeLabel = computed(() =>
 </script>
 
 <template>
-  <div class="entry" :class="kind" @click.stop="emit('open')">
+  <div class="entry" :class="kind">
     <div class="head">
       <span
         v-if="entryColor"
@@ -84,47 +84,49 @@ const removeLabel = computed(() =>
           </button>
         </template>
       </FloatingTooltip>
-      <DropdownMenu align="right" :scrollable="false" @click.stop>
-        <template #trigger="{ open, toggle, triggerAttrs }">
-          <button
-            v-bind="triggerAttrs"
-            type="button"
-            class="menu-trigger"
-            :class="{ open }"
-            aria-label="More actions"
-            @click="toggle"
-          >
-            <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
-          </button>
-        </template>
-        <template #default="{ close }">
-          <button
-            type="button"
-            class="menu-item"
-            role="menuitem"
-            @click="
-              close();
-              emit('duplicate');
-            "
-          >
-            <i class="fa-solid fa-clone" aria-hidden="true" />
-            Duplicate
-          </button>
-          <button
-            type="button"
-            class="menu-item"
-            role="menuitem"
-            :aria-label="removeLabel"
-            @click="
-              close();
-              emit('remove');
-            "
-          >
-            <i class="fa-solid fa-xmark" aria-hidden="true" />
-            {{ removeLabel }}
-          </button>
-        </template>
-      </DropdownMenu>
+      <span class="menu-wrap" @click.stop>
+        <DropdownMenu align="right" :scrollable="false" @click.stop>
+          <template #trigger="{ open, toggle, triggerAttrs }">
+            <button
+              v-bind="triggerAttrs"
+              type="button"
+              class="menu-trigger"
+              :class="{ open }"
+              aria-label="More actions"
+              @click="toggle"
+            >
+              <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
+            </button>
+          </template>
+          <template #default="{ close }">
+            <button
+              type="button"
+              class="menu-item"
+              role="menuitem"
+              @click="
+                close();
+                emit('duplicate');
+              "
+            >
+              <i class="fa-solid fa-clone" aria-hidden="true" />
+              Duplicate
+            </button>
+            <button
+              type="button"
+              class="menu-item"
+              role="menuitem"
+              :aria-label="removeLabel"
+              @click="
+                close();
+                emit('remove');
+              "
+            >
+              <i class="fa-solid fa-xmark" aria-hidden="true" />
+              {{ removeLabel }}
+            </button>
+          </template>
+        </DropdownMenu>
+      </span>
     </div>
     <div class="stats">
       <span v-if="distanceM != null" class="stat" :title="`Distance ${fmtKmValue(distanceM)} km`">
@@ -145,6 +147,7 @@ const removeLabel = computed(() =>
 
 <style scoped>
 .entry {
+  position: relative;
   display: flex;
   min-width: 0;
   max-width: 100%;
@@ -187,6 +190,12 @@ const removeLabel = computed(() =>
 .title-tooltip {
   min-width: 0;
   flex: 1;
+}
+
+.title::after {
+  position: absolute;
+  content: "";
+  inset: 0;
 }
 
 .title {
@@ -236,6 +245,8 @@ const removeLabel = computed(() =>
 }
 
 .head :deep(.dropdown-menu) {
+  position: relative;
+  z-index: 1;
   flex-shrink: 0;
 }
 
@@ -283,5 +294,12 @@ const removeLabel = computed(() =>
 .menu-item:hover {
   background: var(--background-hover);
   color: var(--content-brand);
+}
+
+@media (pointer: coarse), (width <= 800px) {
+  .menu-trigger {
+    min-width: var(--numbers-36);
+    min-height: var(--numbers-36);
+  }
 }
 </style>

@@ -278,7 +278,7 @@ watch(tpConnected, (connected) => {
 
           <template v-else>
             <p class="empty">
-              Connect your TrainingPeaks coach session to sync athlete profiles, zones, and
+              Connect your TrainingPeaks coach account to sync athlete profiles, zones, and
               activities from the app.
             </p>
             <TpCookieHelp />
@@ -477,7 +477,7 @@ watch(tpConnected, (connected) => {
 
 .status-badge {
   padding: var(--numbers-2) var(--numbers-8);
-  border-radius: 999px;
+  border-radius: var(--radius-md);
   font-size: var(--text-size-overline);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-overline);

@@ -126,4 +126,10 @@ function toggle(value: string) {
   border-radius: var(--numbers-2);
   background: currentcolor;
 }
+
+@media (pointer: coarse), (width <= 800px) {
+  .option {
+    min-height: var(--numbers-44);
+  }
+}
 </style>

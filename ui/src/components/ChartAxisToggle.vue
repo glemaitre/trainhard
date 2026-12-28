@@ -102,4 +102,10 @@ function select(value: ChartXDomain) {
   font-size: var(--text-size-tiny);
   text-align: center;
 }
+
+@media (pointer: coarse), (width <= 800px) {
+  .option {
+    min-height: var(--numbers-44);
+  }
+}
 </style>

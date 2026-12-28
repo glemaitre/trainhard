@@ -48,8 +48,14 @@ async function onSave() {
 <template>
   <ExpandableCard title="Roles" icon="fa-solid fa-id-badge">
     <div class="roles">
-      <label><input v-model="isCoach" type="checkbox" /> Coach</label>
-      <label><input v-model="isAthlete" type="checkbox" /> Athlete</label>
+      <div class="role">
+        <label><input v-model="isCoach" type="checkbox" /> Coach</label>
+        <p class="role-help">View and plan workouts for linked athletes.</p>
+      </div>
+      <div class="role">
+        <label><input v-model="isAthlete" type="checkbox" /> Athlete</label>
+        <p class="role-help">Track your own rides, fitness, and plan.</p>
+      </div>
     </div>
     <button type="button" class="action-btn primary" :disabled="saving || !isDirty" @click="onSave">
       {{ saving ? "Saving…" : "Save roles" }}
@@ -66,10 +72,20 @@ async function onSave() {
   gap: var(--numbers-20);
 }
 
+.role {
+  display: grid;
+  gap: var(--numbers-4);
+}
+
 .roles label {
   display: flex;
   align-items: center;
   gap: var(--numbers-6);
+}
+
+.role-help {
+  margin: 0;
+  color: var(--content-tertiary);
 }
 
 .action-btn {
@@ -96,6 +112,13 @@ async function onSave() {
   border-color: var(--color-brand);
   background: var(--background-brand);
   color: var(--content-on-brand);
+}
+
+.action-btn.primary:disabled {
+  border-color: var(--border-primary);
+  background: var(--background-tertiary);
+  color: var(--content-tertiary);
+  opacity: 1;
 }
 
 .action-error {

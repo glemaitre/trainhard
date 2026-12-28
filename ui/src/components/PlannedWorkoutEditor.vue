@@ -276,7 +276,7 @@ defineExpose({
               v-if="editingTitle || modelValue.notes"
               :model-value="modelValue.notes ?? ''"
               :editing="editingTitle"
-              placeholder="What should the athlete know about this session?"
+              placeholder="What should the athlete know about this planned workout?"
               aria-label="Description"
               @update:model-value="update({ notes: $event.trim() ? $event : null })"
             />
@@ -467,7 +467,7 @@ defineExpose({
                   class="reset-layout"
                   @click="emit('reset-layout')"
                 >
-                  Reset to session layout
+                  Reset to ride-type layout
                 </button>
               </template>
             </BlockLayoutEditor>

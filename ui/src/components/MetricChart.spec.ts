@@ -257,6 +257,19 @@ describe("MetricChart", () => {
     window.dispatchEvent(new MouseEvent("mouseup"));
   });
 
+  it("drags with pointer events and ends the drag on blur", async () => {
+    const wrapper = mount(MetricChart, { props: baseProps });
+    stubOverlayWidth(wrapper);
+
+    await wrapper.findAll(".x-cursor")[0].trigger("pointerdown", { pointerId: 1 });
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 50, pointerId: 1 }));
+    expect(wrapper.emitted("update:range")?.[0]).toEqual([{ start: 900, end: 3600 }]);
+
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 100, pointerId: 1 }));
+    expect(wrapper.emitted("update:range")).toHaveLength(1);
+  });
+
   it("supports keyboard changes and clears a full-extent selection", async () => {
     const wrapper = mount(MetricChart, { props: baseProps });
     const start = wrapper.findAll(".x-cursor")[0];

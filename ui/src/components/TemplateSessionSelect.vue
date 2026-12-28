@@ -133,7 +133,7 @@ function clear() {
   padding: var(--numbers-8) var(--numbers-10);
   border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
-  border-left-width: 3px;
+  border-left-width: var(--stroke-width-lg);
   background: var(--background-card);
   color: var(--content-secondary);
   cursor: pointer;

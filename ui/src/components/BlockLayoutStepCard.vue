@@ -291,6 +291,10 @@ function onGripKey(event: KeyboardEvent) {
 
 <style scoped>
 .step-card {
+  .drag-grip {
+    touch-action: none;
+  }
+
   .icon-action {
     display: inline-flex;
     width: var(--numbers-32);

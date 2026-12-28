@@ -585,7 +585,7 @@ tbody tr:hover {
 
 .session {
   padding-left: var(--numbers-9);
-  border-left: 3px solid transparent;
+  border-left: var(--stroke-width-lg) solid transparent;
 }
 
 .session-body {

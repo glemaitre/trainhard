@@ -266,6 +266,8 @@ async function loadProfileRecovery() {
     const days = await api.recoveryDays(props.athleteId, start, end);
     if (request !== recoveryRequest) return;
     profileRecoveryDays.value = days;
+    recoveryLoaded.value = true;
+    if (profileRecoveryWindow.value.preset !== "custom") glanceRecoveryDays.value = days;
   } catch (e) {
     if (request !== recoveryRequest) return;
     profileRecoveryDays.value = [];
@@ -908,10 +910,12 @@ async function load() {
     }
     // The workspace shell renders off the athlete record; the panels below fill in as they land.
     loading.value = false;
+    const recoveryTask =
+      activeSection.value === "profile" ? loadProfileRecovery() : loadGlanceRecovery();
     await Promise.all([
       loadProfilePmc(),
       loadCurrentThresholds(),
-      loadGlanceRecovery(),
+      recoveryTask,
       loadTpCookieState(),
     ]);
     if (isOwnProfile.value) await loadCoaching();
@@ -1231,8 +1235,7 @@ watch(
       if (!weightChartLoading.value && weightChartEvents.value.length === 0) {
         void loadWeightChartHistory();
       }
-      if (!recoveryLoaded.value) {
-        recoveryLoaded.value = true;
+      if (!recoveryLoaded.value && !profileRecoveryLoading.value) {
         void loadProfileRecovery();
       }
       if (!profilePmcData.value && !profilePmcLoading.value) loadProfilePmc();
