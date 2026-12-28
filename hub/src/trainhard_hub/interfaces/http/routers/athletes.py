@@ -81,6 +81,7 @@ def list_athletes(
             Athlete.first_name,
             Athlete.last_name,
             Athlete.email,
+            Athlete.owner_user_id,
             func.count(Workout.workout_id),
         )
         .outerjoin(Workout, Workout.athlete_id == Athlete.id)
@@ -96,8 +97,9 @@ def list_athletes(
             last_name=last,
             email=email,
             workout_count=int(count or 0),
+            has_owner=owner_id is not None,
         )
-        for aid, tp_id, first, last, email, count in rows
+        for aid, tp_id, first, last, email, owner_id, count in rows
     ]
 
 

@@ -42,6 +42,8 @@ const {
 const inviteOpen = ref(false);
 const actionError = ref<string | null>(null);
 const busyId = ref<string | null>(null);
+const claimLinkBusyId = ref<string | null>(null);
+const claimLinks = ref<Record<string, string>>({});
 const replacedLinks = ref<Record<string, string>>({});
 const roster = ref<CoachTpAthlete[]>([]);
 const rosterLoading = ref(false);
@@ -50,7 +52,7 @@ const rosterConnected = ref(false);
 
 const waitingInvites = computed(() =>
   invitations.value.filter(
-    (invite) => invite.kind === "coach_invites_athlete" && !invite.athlete_id && !invite.accepted_at
+    (invite) => invite.kind === "coach_invites_athlete" && !invite.accepted_at
   )
 );
 const coachRequests = computed(() =>
@@ -89,6 +91,27 @@ function requestName(request: ReceivedInvitation): string {
   return request.athlete_display ?? request.inviter_name ?? request.inviter_email ?? "The athlete";
 }
 
+function isClaimInvite(invite: InvitationSummary): boolean {
+  return invite.kind === "coach_invites_athlete" && invite.athlete_id != null;
+}
+
+function claimInviteLabel(invite: InvitationSummary): string {
+  const name = invite.athlete_display ?? invite.invitee_email ?? "an athlete";
+  return `Claim link for ${name} · ${invitationStatus(invite)}`;
+}
+
+function pendingClaimFor(a: Athlete): InvitationSummary | undefined {
+  const now = Date.now();
+  return invitations.value.find(
+    (invite) =>
+      invite.kind === "coach_invites_athlete" &&
+      invite.athlete_id === a.athlete_id &&
+      !invite.accepted_at &&
+      !invite.declined_at &&
+      new Date(invite.expires_at).getTime() > now
+  );
+}
+
 async function loadRoster() {
   rosterLoading.value = true;
   rosterError.value = null;
@@ -121,6 +144,32 @@ async function toggleInvite() {
 async function submitInvitation(payload: { email: string; canManageIntegrations: boolean }) {
   await submitRosterInvitation(payload);
   if (inviteResult.value) inviteOpen.value = false;
+}
+
+async function refreshClaimLink(a: Athlete, invite: InvitationSummary) {
+  await withBusyAction(claimLinkBusyId, a.athlete_id, actionError, async () => {
+    const created = await api.replaceInvitationLink(invite.id);
+    claimLinks.value = { ...claimLinks.value, [a.athlete_id]: created.accept_url };
+    invitations.value = invitations.value.map((row) =>
+      row.id === invite.id ? { ...row, expires_at: created.expires_at } : row
+    );
+  });
+}
+
+async function sendClaimLink(a: Athlete) {
+  await withBusyAction(claimLinkBusyId, a.athlete_id, actionError, async () => {
+    const created = await api.createInvitation({
+      kind: "coach_invites_athlete",
+      athlete_id: a.athlete_id,
+    });
+    claimLinks.value = { ...claimLinks.value, [a.athlete_id]: created.accept_url };
+    invitations.value = await api.listInvitations();
+  });
+}
+
+function newClaimLink(a: Athlete) {
+  const pending = pendingClaimFor(a);
+  if (pending) void refreshClaimLink(a, pending);
 }
 
 function doneInvitation() {
@@ -181,15 +230,45 @@ async function declineRequest(request: ReceivedInvitation) {
             <div class="avatar">{{ initials(a) }}</div>
             <div class="meta">
               <div class="name">{{ fullName(a) }}</div>
-              <div class="sub text-muted">{{ a.email ?? "" }}</div>
-              <div class="count">{{ a.workout_count }} workouts synced</div>
+              <template v-if="a.has_owner === false">
+                <div class="sub text-muted">Imported, no account yet</div>
+                <div v-if="claimLinks[a.athlete_id]" class="claim-link">
+                  <CopyLink :url="claimLinks[a.athlete_id]" />
+                </div>
+              </template>
+              <template v-else>
+                <div class="sub text-muted">{{ a.email ?? "" }}</div>
+                <div class="count">{{ a.workout_count }} workouts synced</div>
+              </template>
             </div>
-            <RouterLink
-              :to="{ name: 'athlete', params: { athleteId: a.athlete_id } }"
-              class="btn-ghost btn-lg"
-            >
-              Open
-            </RouterLink>
+            <div class="row-actions">
+              <RouterLink
+                :to="{ name: 'athlete', params: { athleteId: a.athlete_id } }"
+                class="btn-ghost btn-lg"
+              >
+                Open
+              </RouterLink>
+              <template v-if="a.has_owner === false">
+                <button
+                  v-if="!pendingClaimFor(a)"
+                  type="button"
+                  class="btn-ghost btn-lg"
+                  :disabled="claimLinkBusyId === a.athlete_id"
+                  @click="sendClaimLink(a)"
+                >
+                  Send claim link
+                </button>
+                <button
+                  v-else
+                  type="button"
+                  class="btn-ghost btn-lg"
+                  :disabled="claimLinkBusyId === a.athlete_id"
+                  @click="newClaimLink(a)"
+                >
+                  New link
+                </button>
+              </template>
+            </div>
           </li>
         </ul>
 
@@ -241,8 +320,13 @@ async function declineRequest(request: ReceivedInvitation) {
         <ul v-else class="waiting-list">
           <li v-for="invite in waitingInvites" :key="invite.id" class="waiting-row">
             <div class="waiting-main">
-              <span class="name">{{ invite.invitee_email ?? "Open invitation" }}</span>
-              <span class="sub text-muted">{{ invitationStatus(invite) }}</span>
+              <template v-if="isClaimInvite(invite)">
+                <span class="name">{{ claimInviteLabel(invite) }}</span>
+              </template>
+              <template v-else>
+                <span class="name">{{ invite.invitee_email ?? "Open invitation" }}</span>
+                <span class="sub text-muted">{{ invitationStatus(invite) }}</span>
+              </template>
             </div>
             <div v-if="!invite.declined_at" class="row-actions">
               <button
@@ -395,6 +479,10 @@ async function declineRequest(request: ReceivedInvitation) {
   flex: 1;
   flex-direction: column;
   gap: var(--numbers-2);
+}
+
+.claim-link {
+  margin-top: var(--numbers-6);
 }
 
 .name {

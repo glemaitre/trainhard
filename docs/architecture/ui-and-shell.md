@@ -185,26 +185,42 @@ presentation, chart series, and route guards — no domain logic beyond that.
     profile, not on the athlete profile. `AcceptInviteView` renders the invitee's
     decision from `peek`: S2 for `athlete_invites_coach` (access list, Manage
     integrations only when the invitation carries it; accept sends no
-    `can_manage_integrations`), S3 for any `coach_invites_athlete` invitation today
-    (the view does not read `is_claim`; #158 adds the claim branch; integration
-    toggle sent in the accept body), and an E3
-    wrong-account screen when the signed-in email differs from `invitee_email` (Ask
-    for a new one, Switch account signs out with `logout` and returns through
-    `startLogin`). Expired, declined, accepted, and cancelled (peek 404) links use the
-    same title/copy layout; the accepted state links a signed-in user back to
-    `defaultRouteForUser`, and a signed-out visitor still gets Sign in to accept.
-    Claim links are left for #158. The repeated integration toggle is the shared
+    `can_manage_integrations`), S3 for a `coach_invites_athlete` coaching request
+    (`is_claim` false; integration toggle sent in the accept body), L1 for a claim
+    (`is_claim` true: the coach's name, the claimed workout count, and the
+    "stays your coach" sentence with the integrations clause only when the coach
+    link can manage integrations; Not me declines and Claim my history accepts
+    with only `raw_token`), and an E3 wrong-account screen when the signed-in email
+    differs from `invitee_email` (Ask for a new one, Switch account signs out with
+    `logout` and returns through `startLogin`). A claim accept that returns 409
+    with `blockers` replaces the card with L2 in two paragraphs: the blocker
+    sentence (workout count, another data kind, or a different wording when a coach
+    link is the blocker) and the "Nothing was changed" advice (for a coach link,
+    remove the other coach in settings instead of asking the coach to coach the
+    current account), and Back to my calendar goes to the user's own workspace
+    without changing anything; a successful claim routes to the claimed workspace
+    home. Expired, declined, accepted, and cancelled (peek 404) links use
+    the same title/copy layout; the accepted state links a signed-in user back to
+    `defaultRouteForUser`, and a signed-out visitor still gets Sign in to accept (or
+    Sign in to claim for a claim). The repeated integration toggle is the shared
     `ToggleField` component.
 
 19. **The coach home and the view-only integration state are view-fed.** The coach
-    home (`AthletesView`, `/athletes`) lists `GET /api/athletes` with an Open button,
-    the shared `WelcomeInviteAthletesStep` (`coach_invites_athlete`, no integration
-    toggle) whose email form success shows C3 with `CopyLink` and Done and whose
+    home (`AthletesView`, `/athletes`) lists `GET /api/athletes` with an Open button
+    for workspaces and an "Imported, no account yet" row with Open and Send claim
+    link together for a linked workspace with no owner (`has_owner` false). Send
+    claim link creates a `coach_invites_athlete` invitation with `athlete_id` (no
+    email binding) and shows the copyable link with `CopyLink`; once a claim is
+    pending the row offers New link (replacing the token) instead of creating a
+    second pending claim. The shared
+    `WelcomeInviteAthletesStep` (`coach_invites_athlete`, no integration toggle)
+    whose email form success shows C3 with `CopyLink` and Done and whose
     TrainingPeaks roster shows Linked with Open for athletes the coach already
     coaches, and Invite, or Invited, for every other entry through
     `POST /api/invitations` (and links to the coach profile when no TrainingPeaks
-    cookie is stored), sent coaching
-    requests from `GET /api/invitations` (claims and accepted rows hidden) with New
+    cookie is stored), sent coaching requests and claim links from
+    `GET /api/invitations` (accepted rows hidden; claim rows read "Claim link for
+    <athlete name> · <status>" using the sent list's `athlete_display`) with New
     link, Cancel, or Remove on declined rows, and received `athlete_invites_coach`
     requests from `GET /api/invitations/received` with the shared S2 card, Accept,
     and Decline. The coach profile (`CoachProfileView`) has no Import button: it

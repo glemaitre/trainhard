@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from trainhard_hub.domain.exceptions import (
@@ -29,9 +30,14 @@ from trainhard_hub.domain.identity.service import (
 )
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
+    AthleteRecoveryDay,
+    AthleteThresholdEvent,
     CoachAthlete,
     Invitation,
+    PlannedWorkout,
+    SavedRoute,
     User,
+    Workout,
 )
 
 
@@ -45,6 +51,59 @@ def _locked_invitation(session: Session, invitation_id: uuid.UUID) -> Invitation
     if invitation is None:
         raise NotFoundError("Invitation not found")
     return invitation
+
+
+def _locked_workspace(session: Session, athlete_id: uuid.UUID) -> Athlete:
+    athlete = session.scalar(
+        select(Athlete)
+        .where(Athlete.id == athlete_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if athlete is None:
+        raise NotFoundError("Workspace not found")
+    return athlete
+
+
+def _locked_owned_workspace(session: Session, user_id: uuid.UUID) -> Athlete | None:
+    return session.scalar(
+        select(Athlete)
+        .where(Athlete.owner_user_id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+_WORKSPACE_DATA_TABLES = (
+    ("workouts", Workout),
+    ("planned_workouts", PlannedWorkout),
+    ("saved_routes", SavedRoute),
+    ("threshold_events", AthleteThresholdEvent),
+    ("recovery_days", AthleteRecoveryDay),
+    ("coach_links", CoachAthlete),
+)
+
+
+def _workspace_data_blockers(session: Session, athlete: Athlete) -> dict[str, int]:
+    blockers: dict[str, int] = {}
+    for name, model in _WORKSPACE_DATA_TABLES:
+        count = (
+            session.scalar(
+                select(func.count()).select_from(model).where(model.athlete_id == athlete.id)
+            )
+            or 0
+        )
+        if count:
+            blockers[name] = int(count)
+    if athlete.tp_athlete_id is not None or athlete.tp_connected_by_user_id is not None:
+        blockers["trainingpeaks"] = 1
+    if (
+        athlete.polar_user_id is not None
+        or athlete.polar_access_token_encrypted is not None
+        or athlete.polar_connected_at is not None
+    ):
+        blockers["polar"] = 1
+    return blockers
 
 
 def accept_invitation(
@@ -85,15 +144,25 @@ def accept_invitation(
             locked.athlete_id = athlete.id
             user.is_athlete = True
         else:
-            athlete = session.get(Athlete, locked.athlete_id)
-            if athlete is None:
-                raise NotFoundError("Workspace not found")
-            if athlete.owner_user_id is not None and athlete.owner_user_id != user.id:
+            athlete = _locked_workspace(session, locked.athlete_id)
+            if athlete.owner_user_id is not None:
                 raise ConflictError("This workspace already has an owner")
-            existing_owned = find_athlete_for_user(session, user)
+            existing_owned = _locked_owned_workspace(session, user.id)
             if existing_owned is not None and existing_owned.id != athlete.id:
-                raise ConflictError("You already own a workspace")
+                blockers = _workspace_data_blockers(session, existing_owned)
+                if blockers:
+                    summary = ", ".join(f"{count} {name}" for name, count in blockers.items())
+                    raise ConflictError(
+                        f"Your account already holds training data: {summary}",
+                        details={"blockers": blockers},
+                    )
+                session.delete(existing_owned)
+                session.flush()
             athlete.owner_user_id = user.id
+            try:
+                session.flush()
+            except IntegrityError as exc:
+                raise ConflictError("You already own a different workspace") from exc
             user.is_athlete = True
     elif locked.kind == "athlete_invites_coach":
         if locked.athlete_id is None:
@@ -133,8 +202,12 @@ def create_invitation(
         if not inviter.is_coach:
             raise ForbiddenError("Coach role required")
         # Without a workspace this is a coaching request; with one it is a claim.
-        if athlete_id is not None and not coach_can_manage_workspace(session, inviter, athlete_id):
-            raise ForbiddenError("Cannot invite to this workspace")
+        if athlete_id is not None:
+            if not coach_can_manage_workspace(session, inviter, athlete_id):
+                raise ForbiddenError("Cannot invite to this workspace")
+            target = session.get(Athlete, athlete_id)
+            if target is not None and target.owner_user_id is not None:
+                raise ConflictError("This workspace already has an owner")
     elif kind == "athlete_invites_coach":
         if not inviter.is_athlete:
             raise ForbiddenError("Athlete role required")
@@ -394,16 +467,29 @@ def peek_invitation(session: Session, raw_token: str) -> dict:
     athlete = (
         session.get(Athlete, invitation.athlete_id) if invitation.athlete_id is not None else None
     )
+    is_claim = invitation.kind == "coach_invites_athlete" and invitation.athlete_id is not None
+    claim_workout_count: int | None = None
+    claim_can_manage_integrations: bool | None = None
+    if is_claim and athlete is not None:
+        claim_workout_count = int(
+            session.scalar(
+                select(func.count(Workout.workout_id)).where(Workout.athlete_id == athlete.id)
+            )
+            or 0
+        )
+        link = session.get(CoachAthlete, (invitation.inviter_user_id, athlete.id))
+        claim_can_manage_integrations = bool(link.can_manage_integrations) if link else False
     return {
         "kind": invitation.kind,
         "inviter_name": user_display_name(inviter),
         "inviter_email": inviter.email if inviter else None,
-        "athlete_display": athlete_display_name(athlete),
-        "is_claim": invitation.kind == "coach_invites_athlete"
-        and invitation.athlete_id is not None,
+        "athlete_display": None if is_claim else athlete_display_name(athlete),
+        "is_claim": is_claim,
         "invitee_email": invitation.invitee_email,
         "expires_at": invitation.expires_at,
         "accepted_at": invitation.accepted_at,
         "declined_at": invitation.declined_at,
         "can_manage_integrations": invitation.can_manage_integrations,
+        "claim_workout_count": claim_workout_count,
+        "claim_can_manage_integrations": claim_can_manage_integrations,
     }

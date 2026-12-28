@@ -53,7 +53,10 @@ fixes that: pick the word these tables give you, and never use a bare
   null. It creates no workspace or coach link; accepting it links the inviter to
   the accepting athlete's own workspace, created if missing.
 - **claim**: a `coach_invites_athlete` invitation with `athlete_id` set. It needs
-  a coach link to that workspace and accepting it makes the invitee the owner.
+  a coach link to a workspace with no owner, and accepting it makes the invitee
+  the owner while leaving the coach link, its permission, and the connections in
+  place. It deletes the invitee's own workspace only when that workspace is
+  empty; two histories are never merged.
 - **workout**: what TrainingPeaks reports for one date — planned and actual
   summary numbers, comments, `workout_id` primary key (`workouts`).
 - **ride**: one parsed FIT `session` message belonging to a workout (`rides`).

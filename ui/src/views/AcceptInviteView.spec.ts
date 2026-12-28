@@ -65,6 +65,21 @@ const pendingCoachInvite: InvitationPeek = {
   can_manage_integrations: false,
 };
 
+const pendingClaim: InvitationPeek = {
+  kind: "coach_invites_athlete",
+  inviter_name: "Anna Costa",
+  inviter_email: "anna@example.com",
+  athlete_display: "Marc Dubois",
+  is_claim: true,
+  invitee_email: athlete.email,
+  expires_at: "2099-01-01T00:00:00Z",
+  accepted_at: null,
+  declined_at: null,
+  can_manage_integrations: false,
+  claim_workout_count: 1204,
+  claim_can_manage_integrations: true,
+};
+
 async function mountView(peek: InvitationPeek | Error = pendingRequest) {
   if (peek instanceof Error) {
     vi.spyOn(api, "peekInvitation").mockRejectedValue(peek);
@@ -180,6 +195,149 @@ describe("AcceptInviteView invitation content", () => {
     expect(decline).toHaveBeenCalledWith({ raw_token: "token-abc" });
     expect(wrapper.text()).toContain("This invitation was declined");
     expect(buttonTexts(wrapper)).toEqual(["Ask for a new one"]);
+  });
+});
+
+describe("AcceptInviteView claim links", () => {
+  it("shows L1 with the integrations sentence when the coach can manage integrations", async () => {
+    const { wrapper } = await mountView(pendingClaim);
+
+    expect(wrapper.text()).toContain("Your training history is ready");
+    expect(wrapper.text()).toContain(
+      "Anna Costa already keeps 1,204 workouts for you. Claim them to become the owner."
+    );
+    expect(wrapper.text()).toContain(
+      "Anna Costa stays your coach and keeps managing your integrations. You can change both in settings."
+    );
+    expect(buttonTexts(wrapper)).toEqual(["Not me", "Claim my history"]);
+  });
+
+  it("shows L1 without the integrations sentence when the coach lacks the permission", async () => {
+    const { wrapper } = await mountView({
+      ...pendingClaim,
+      claim_can_manage_integrations: false,
+    });
+
+    expect(wrapper.text()).toContain(
+      "Anna Costa already keeps 1,204 workouts for you. Claim them to become the owner."
+    );
+    expect(wrapper.text()).toContain(
+      "Anna Costa stays your coach. You can change this in settings."
+    );
+    expect(wrapper.text()).not.toContain("keeps managing your integrations");
+  });
+
+  it("claims the history and lands on the claimed athlete home", async () => {
+    const accept = vi.spyOn(api, "acceptInvitation").mockResolvedValue({
+      user: { ...athlete, owned_athlete_id: "claimed-workspace", is_athlete: true },
+    });
+    const { wrapper, router } = await mountView(pendingClaim);
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Claim my history")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(accept).toHaveBeenCalledWith({ raw_token: "token-abc" });
+    expect(router.currentRoute.value.path).toBe("/athletes/claimed-workspace");
+  });
+
+  it("shows L2 with the workout count and returns to the calendar", async () => {
+    vi.spyOn(api, "acceptInvitation").mockRejectedValue(
+      new ApiError("Your account already holds training data", 409, { workouts: 38 })
+    );
+    const { wrapper, router } = await mountView(pendingClaim);
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Claim my history")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("You already have training data");
+    expect(wrapper.findAll(".copy").map((p) => p.text())).toEqual([
+      "Your account holds 38 workouts, so we cannot replace it with the history Anna Costa keeps.",
+      "Nothing was changed. Ask Anna Costa to coach your current account instead.",
+    ]);
+    expect(buttonTexts(wrapper)).toEqual(["Back to my calendar"]);
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Back to my calendar")!
+      .trigger("click");
+    await flushPromises();
+    expect(router.currentRoute.value.path).toBe("/athletes/workspace-1");
+  });
+
+  it("shows L2 with neutral coach-link wording", async () => {
+    vi.spyOn(api, "acceptInvitation").mockRejectedValue(
+      new ApiError("Your account already holds training data", 409, { coach_links: 1 })
+    );
+    const { wrapper } = await mountView(pendingClaim);
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Claim my history")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(wrapper.findAll(".copy").map((p) => p.text())).toEqual([
+      "Your account is linked to a coach, so we cannot replace it with the history Anna Costa keeps.",
+      "Nothing was changed. Remove that coach link from the Coaches card in settings to let the claim go through.",
+    ]);
+    expect(wrapper.text()).not.toContain("Ask Anna Costa to coach your current account instead.");
+    expect(wrapper.text()).not.toContain("38 workouts");
+  });
+
+  it("shows L2 naming another data blocker", async () => {
+    vi.spyOn(api, "acceptInvitation").mockRejectedValue(
+      new ApiError("Your account already holds training data", 409, { planned_workouts: 2 })
+    );
+    const { wrapper } = await mountView(pendingClaim);
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Claim my history")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(wrapper.findAll(".copy").map((p) => p.text())).toEqual([
+      "Your account already has 2 planned workouts, so we cannot replace it with the history Anna Costa keeps.",
+      "Nothing was changed. Ask Anna Costa to coach your current account instead.",
+    ]);
+  });
+
+  it("declines with Not me and shows the declined state", async () => {
+    const decline = vi.spyOn(api, "declineInvitation").mockResolvedValue(undefined);
+    const { wrapper } = await mountView(pendingClaim);
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Not me")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(decline).toHaveBeenCalledWith({ raw_token: "token-abc" });
+    expect(wrapper.text()).toContain("This invitation was declined");
+  });
+
+  it("keeps the sign-in path for a signed-out claim visitor", async () => {
+    currentUser.value = null;
+    const { wrapper } = await mountView(pendingClaim);
+
+    expect(wrapper.text()).toContain("Your training history is ready");
+    expect(buttonTexts(wrapper)).toEqual(["Sign in to claim"]);
+  });
+
+  it("shows the wrong-account screen for a claim link", async () => {
+    const { wrapper } = await mountView({
+      ...pendingClaim,
+      invitee_email: "someone-else@example.com",
+    });
+
+    expect(wrapper.text()).toContain("This invitation is for another address");
+    expect(wrapper.text()).toContain("It was sent to someone-else@example.com");
   });
 });
 

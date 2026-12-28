@@ -50,6 +50,7 @@ class AthleteOut(BaseModel):
     last_name: str | None
     email: str | None
     workout_count: int
+    has_owner: bool
 
 
 class TpConnectedByOut(BaseModel):

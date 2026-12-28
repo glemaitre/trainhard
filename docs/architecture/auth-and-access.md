@@ -142,10 +142,21 @@ passwords and sends no mail of its own — Keycloak owns both.
    **coaching request** (`athlete_id` null) creates no workspace at creation, and on
    acceptance links the coach to the athlete's own workspace (created if missing),
    sets `is_athlete`, and stores that workspace id; a **claim** (`athlete_id` set)
-   needs a coach link to the existing workspace and, on acceptance, claims it as
-   owner and sets `is_athlete`, refusing when it already has an owner or when the
-   invitee owns a different workspace. Acceptance locks the invitation row and
-   refuses declined, expired, already-accepted, or self invitations. An invitation
+   needs a coach link to a workspace with no owner — creation returns 409 once the
+   workspace has an owner — and on acceptance locks the claimed workspace row
+   (`SELECT … FOR UPDATE`) before checking that it still has no owner, so only one
+   claimer can win. The claimer's own workspace row is also locked before it is
+   checked: when that workspace is empty (no workouts, planned workouts, saved
+   routes, threshold events, recovery days, or coach link, and no TrainingPeaks or
+   Polar connection), it is deleted together with any invitations, sync rows, and
+   Polar OAuth states on it (`ON DELETE CASCADE`) and the claimed workspace becomes
+   the invitee's own in the same transaction; a workspace holding any of the listed
+   data returns 409 with `blockers` counts and changes nothing. Two histories are
+   never merged, and the claimed workspace's coach link,
+   its `can_manage_integrations`, and its TrainingPeaks and Polar connections stay
+   untouched. A successful claim sets `is_athlete` and records the claimed
+   workspace id. Acceptance locks the invitation row and refuses declined, expired,
+   already-accepted, or self invitations. An invitation
    can be declined (`declined_at`) by token, or in the app by id, and a declined or
    expired one cannot be declined again. The inviter may replace the token of an
    unaccepted, undeclined invitation (expired is allowed), which resets `expires_at`
@@ -156,7 +167,12 @@ passwords and sends no mail of its own — Keycloak owns both.
    token or by id takes an optional `can_manage_integrations` in the body (default
    false) and stores it on the new link. A claim never touches the coach link,
    so the importing coach keeps whatever permission that link holds. Peek,
-   the sent list, and the received list return `can_manage_integrations`.
+   the sent list, and the received list return `can_manage_integrations`; the sent
+   list also returns the linked workspace's display name as `athlete_display`. For
+   a claim, `GET /api/invitations/peek/{token}` also returns the claim workspace's
+   workout count and whether the inviting coach's link has
+   `can_manage_integrations` (and nothing else from the workspace) so a signed-out
+   visitor can see L1.
    `GET /api/invitations/received` lists
    pending invitations addressed to the caller's email only when
    `users.email_verified` is true; in-app accept and decline by id apply the same
