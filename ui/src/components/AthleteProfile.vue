@@ -363,7 +363,7 @@ function rangeLabel(z: ZoneRow): string {
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
-@media (width <= 860px) {
+@media (width <= 800px) {
   .zones-row {
     grid-template-columns: 1fr;
   }

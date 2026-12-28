@@ -158,9 +158,9 @@ training-load polarity.
 
 ## Layout
 
-A fluid single content column with `--page-padding` stepping at 801px/1025px/1279px (12px → 20px → 24px → 32px), capped around 1200px inside `.container`. The shell is `TopNav` (60px) plus, on `meta.workspace` routes, a non-scrolling full-height workspace with a resizable side panel (272px default, 300–360px range, 48px rail when collapsed).
+A fluid single content column with `--page-padding` stepping at 800px/1024px/1280px (12px → 20px → 24px → 32px), capped around 1200px inside `.container`. The shell is `TopNav` (60px) plus, on `meta.workspace` routes, a non-scrolling full-height workspace with a resizable side panel (272px default, 300–360px range, 48px rail when collapsed).
 
-Workspace content combines a fixed side panel with a scrolling detail column; charts and tables fill the remaining width. Below ~800px the workspace collapses to a single column and the side panel becomes a drawer. Spacing follows `--numbers-N`; keep to the even-number subset (4/8/12/16/20/24/32) and let the odd primitives stay inside component internals.
+Workspace content combines a fixed side panel with a scrolling detail column; charts and tables fill the remaining width. At 800px and below the workspace collapses to a single column and the side panel becomes a drawer. Spacing follows `--numbers-N`; keep to the even-number subset (4/8/12/16/20/24/32) and let the odd primitives stay inside component internals.
 
 ### Named Rules
 **The Numbers Rule.** Every gap, padding, and absolute size uses a `--numbers-N` token; arithmetic like `calc(var(--numbers-16) * 0.5)` is not allowed where a token exists.

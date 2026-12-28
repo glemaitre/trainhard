@@ -192,7 +192,7 @@ watch(
   transform: translateX(100%);
 }
 
-@media (width < 800px) {
+@media (width <= 800px) {
   .surface {
     width: calc(100dvw - var(--numbers-16)) !important;
     max-width: none !important;

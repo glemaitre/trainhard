@@ -2069,7 +2069,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
   color: var(--content-negative);
 }
 
-@media (width <= 860px) {
+@media (width <= 800px) {
   .overview-main {
     grid-template-columns: minmax(0, 1fr);
   }

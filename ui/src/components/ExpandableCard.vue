@@ -205,7 +205,7 @@ defineExpose({ expand, collapse });
   padding: 0;
 }
 
-@media (width <= 768px) {
+@media (width <= 800px) {
   .header {
     padding: var(--numbers-4) var(--numbers-10);
   }

@@ -802,7 +802,7 @@ th.num span {
   color: var(--content-secondary);
 }
 
-@media (width <= 768px) {
+@media (width <= 800px) {
   .section-heading {
     flex-direction: column;
     align-items: stretch;

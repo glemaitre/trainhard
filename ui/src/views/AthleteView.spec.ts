@@ -1401,6 +1401,54 @@ describe("AthleteView", () => {
     wrapper.unmount();
   });
 
+  it("renders the compact mobile stats strip on the Profile tab", async () => {
+    apiMock.athlete.mockResolvedValue({
+      athlete_id: athleteId,
+      tp_athlete_id: 4242,
+      polar_user_id: null,
+      first_name: "Pat",
+      last_name: "Peak",
+      email: "pat@example.com",
+      workout_count: 0,
+      settings: null,
+      hr_source: null,
+      ftp_watts: 250,
+      map_watts: 320,
+      hr_max_bpm: null,
+      thresholds_updated_at: null,
+      weight_kg: 72.4,
+      weight_source: "manual",
+    });
+    apiMock.athletePmc.mockResolvedValue({
+      points: [{ day: "2026-03-08", tss: 40, ctl: 50.2, atl: 54.3, tsb: -4.1 }],
+      ride_count: 3,
+      tau_ctl: 42,
+      tau_atl: 7,
+    });
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: {
+        stubs: { WorkspaceLayout: WorkspaceLayoutStub, WorkspaceStatsPane: false },
+      },
+    });
+    await vi.waitFor(() => expect(apiMock.athletePmc).toHaveBeenCalled());
+    await flushPromises();
+
+    const strip = wrapper.get('[data-testid="mobile-stats"]');
+    const text = strip.text();
+    expect(text).toContain("FTP");
+    expect(text).toContain("250 W");
+    expect(text).toContain("MAP");
+    expect(text).toContain("320 W");
+    expect(text).toContain("CTL");
+    expect(text).toContain("50.2");
+    expect(text).toContain("ATL");
+    expect(text).toContain("54.3");
+    expect(text).toContain("TSB");
+    expect(strip.get(".value.negative").text()).toBe("-4.1");
+    wrapper.unmount();
+  });
+
   describe("AthleteView coaching screens", () => {
     const linkedCoach = {
       coach_user_id: "coach-1",

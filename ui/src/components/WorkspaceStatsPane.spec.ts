@@ -28,6 +28,7 @@ function mountPane(
     pmcDay: string | null;
     recoveryBaselines: RecoveryBaselines | null;
     collapsed: boolean;
+    strip: boolean;
   }> = {}
 ) {
   return mount(WorkspaceStatsPane, {
@@ -48,6 +49,24 @@ function mountPane(
 }
 
 describe("WorkspaceStatsPane", () => {
+  it("renders the compact strip with FTP, MAP, CTL, ATL and TSB", () => {
+    const wrapper = mountPane({ strip: true, tsb: -4.1 });
+    const items = wrapper.findAll(".strip-item");
+
+    expect(items.map((item) => item.get("dt").text())).toEqual(["FTP", "MAP", "CTL", "ATL", "TSB"]);
+    expect(items.map((item) => item.get("dd .value").text())).toEqual([
+      "250 W",
+      "320 W",
+      "50.2",
+      "54.3",
+      "-4.1",
+    ]);
+    expect(items[4].get("dd .value").classes()).toContain("negative");
+    expect(
+      mountPane({ strip: true, tsb: 6 }).get(".strip-item:last-child .value").classes()
+    ).toContain("positive");
+  });
+
   it("renders MAP, FTP, HRmax, Fitness, Fatigue and Form", () => {
     const wrapper = mountPane();
     const text = wrapper.text();

@@ -32,7 +32,7 @@ export interface WorkspaceNavItem {
   parentKey?: string;
 }
 
-const MOBILE_QUERY = "(max-width: 768px)";
+const MOBILE_QUERY = "(max-width: 800px)";
 
 /** True when a named slot renders real nodes. `v-if` on the caller's
  * `<template #slot>` still leaves `slots[name]` defined, so presence alone
@@ -940,7 +940,7 @@ defineExpose({
   font-size: var(--text-size-caption);
 }
 
-@media (width <= 768px) {
+@media (width <= 800px) {
   .panel-item.nested {
     padding-block: var(--numbers-8);
   }

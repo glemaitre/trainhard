@@ -224,7 +224,7 @@ const showAthleteBreadcrumb = computed(
   text-decoration: none;
 }
 
-@media (width <= 768px) {
+@media (width <= 800px) {
   .brand-name {
     font-size: var(--text-size-nav-mobile);
   }
@@ -239,7 +239,7 @@ const showAthleteBreadcrumb = computed(
   }
 }
 
-@media (width <= 480px) {
+@media (width <= 640px) {
   .navbar-container {
     gap: var(--numbers-8);
   }

@@ -713,19 +713,19 @@ textarea::placeholder {
   margin: 0 auto;
 }
 
-@media (width >= 801px) {
+@media (width > 800px) {
   :root {
     --page-padding: var(--numbers-20);
   }
 }
 
-@media (width >= 1025px) {
+@media (width > 1024px) {
   :root {
     --page-padding: var(--numbers-24);
   }
 }
 
-@media (width >= 1279px) {
+@media (width >= 1280px) {
   :root {
     --page-padding: var(--numbers-32);
   }

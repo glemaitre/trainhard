@@ -232,7 +232,7 @@ function fullName(athlete: Athlete): string {
   color: var(--content-negative);
 }
 
-@media (width <= 768px) {
+@media (width <= 800px) {
   .athlete-breadcrumb {
     font-size: var(--text-size-compact);
   }

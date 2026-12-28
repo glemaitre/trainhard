@@ -478,7 +478,7 @@ function closeForNav() {
   font-size: var(--text-size-badge);
 }
 
-@media (width <= 480px) {
+@media (width <= 640px) {
   .user-menu-content {
     min-width: 16.25rem;
   }

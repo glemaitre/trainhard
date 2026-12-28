@@ -690,7 +690,7 @@ th.number span {
   }
 }
 
-@media (width <= 900px) {
+@media (width <= 1024px) {
   table {
     min-width: 56rem;
   }

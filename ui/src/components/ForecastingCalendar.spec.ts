@@ -150,8 +150,21 @@ async function chooseEntryAction(
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
   document.body.querySelectorAll(".confirm-dialog").forEach((node) => node.remove());
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
+
+function stubNarrowViewport(narrow: boolean) {
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (media: string) =>
+      ({
+        matches: narrow,
+        media,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList
+  );
+}
 
 describe("ForecastingCalendar", () => {
   it("shows completed rides and unmatched plans on the seeded weeks", async () => {
@@ -548,6 +561,20 @@ describe("ForecastingCalendar", () => {
     expect(wrapper.get(".grid").attributes("style")).toContain(
       `grid-template-rows: 26px ${Array(13).fill("63px").join(" ")}`
     );
+  });
+
+  it("stacks one column of days with weekday names on narrow screens", async () => {
+    freezeToday();
+    stubNarrowViewport(true);
+    const { wrapper } = await mountCalendar();
+
+    const rows = wrapper.get(".grid").attributes("style") ?? "";
+    expect(rows).not.toContain("26px");
+    // 13 seeded weeks x 7 stacked days; empty days are 65px (24px add slot target).
+    expect(rows).toContain(Array(4).fill("65px").join(" "));
+    const weekdays = wrapper.findAll(".cell-weekday").map((span) => span.text());
+    expect(weekdays.slice(0, 7)).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+    expect(weekdays).toHaveLength(13 * 7);
   });
 
   it("sizes each week by its busiest day", async () => {

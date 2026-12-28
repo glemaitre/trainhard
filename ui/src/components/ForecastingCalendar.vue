@@ -48,6 +48,8 @@ const emit = defineEmits<{
 /** Row geometry, applied to the grid inline so the scroll maths stay exact. */
 const WEEK_HEAD_HEIGHT = 26;
 const GRID_GAP = 1;
+const MOBILE_QUERY = "(width <= 800px)";
+const MOBILE_ADD_SLOT_HEIGHT = 24; // --numbers-24, touch target on the stacked agenda
 /** Day chrome, in pixels, mirroring the cell tokens below. */
 const CELL_PADDING_Y = 6; // --numbers-6, top and bottom
 const CELL_GAP = 4; // --numbers-4, between head, entry list and add slot
@@ -75,7 +77,11 @@ const pickerDay = ref<string | null>(null);
 const pickerPrefill = ref<CalendarDraftPrefill | null>(null);
 const pendingDelete = ref<PendingDelete | null>(null);
 const entryHeight = ref(ENTRY_HEIGHT);
+const isNarrow = ref(
+  typeof window !== "undefined" && window.matchMedia?.(MOBILE_QUERY).matches === true
+);
 const scroller = ref<HTMLElement | null>(null);
+let narrowMql: MediaQueryList | null = null;
 let growing = false;
 let scrollFrame = 0;
 
@@ -132,9 +138,31 @@ function dayEntryCount(day: string): number {
   return (plannedByDay.value.get(day)?.length ?? 0) + unmatchedWorkouts(day).length;
 }
 
+/** Stacked mobile days grow with every entry instead of scrolling in-cell. */
+const dayHeights = computed<number[]>(() => {
+  const out: number[] = [];
+  for (const week of weekStarts.value) {
+    for (let i = 0; i < 7; i++) {
+      const count = dayEntryCount(addDaysIso(week, i));
+      const entries = count * entryHeight.value + Math.max(count - 1, 0) * CHIP_GAP;
+      out.push(
+        2 * CELL_PADDING_Y + DAY_HEAD_HEIGHT + 2 * CELL_GAP + MOBILE_ADD_SLOT_HEIGHT + entries
+      );
+    }
+  }
+  return out;
+});
+
 /** Every week is as tall as its busiest day, up to the in-cell scroll cap. */
-const rowHeights = computed<number[]>(() =>
-  weekStarts.value.map((week) => {
+const rowHeights = computed<number[]>(() => {
+  if (isNarrow.value) {
+    return weekStarts.value.map((_, weekIndex) => {
+      let total = 0;
+      for (let i = 0; i < 7; i++) total += dayHeights.value[weekIndex * 7 + i] ?? 0;
+      return total + 7 * GRID_GAP;
+    });
+  }
+  return weekStarts.value.map((week) => {
     let busiest = 0;
     for (let i = 0; i < 7; i++) {
       busiest = Math.max(busiest, dayEntryCount(addDaysIso(week, i)));
@@ -143,27 +171,30 @@ const rowHeights = computed<number[]>(() =>
     const entries = shown * entryHeight.value + Math.max(shown - 1, 0) * CHIP_GAP;
     const addSlot = ADD_SLOT_HEIGHT;
     return 2 * CELL_PADDING_Y + DAY_HEAD_HEIGHT + 2 * CELL_GAP + addSlot + entries;
-  })
-);
+  });
+});
 
 /** Scroll offset of each week, since the rows no longer share a stride. */
 const rowOffsets = computed<number[]>(() => {
   const out: number[] = [];
-  let acc = GRID_GAP;
+  const narrow = isNarrow.value;
+  let acc = narrow ? 0 : GRID_GAP;
   for (const height of rowHeights.value) {
     out.push(acc);
-    acc += height + GRID_GAP;
+    acc += height + (narrow ? 0 : GRID_GAP);
   }
   return out;
 });
 
-const gridStyle = computed(() => ({
-  gap: `${GRID_GAP}px`,
-  gridTemplateRows: [
-    `${WEEK_HEAD_HEIGHT}px`,
-    ...rowHeights.value.map((height) => `${height}px`),
-  ].join(" "),
-}));
+const gridStyle = computed(() => {
+  const rows = isNarrow.value
+    ? dayHeights.value.map((height) => `${height}px`)
+    : [`${WEEK_HEAD_HEIGHT}px`, ...rowHeights.value.map((height) => `${height}px`)];
+  return {
+    gap: `${GRID_GAP}px`,
+    gridTemplateRows: rows.join(" "),
+  };
+});
 
 const monthLabel = computed(() => {
   const weeks = weekStarts.value;
@@ -196,6 +227,7 @@ const monthLabel = computed(() => {
 interface Cell {
   iso: string;
   label: string;
+  weekday: string;
   isToday: boolean;
   isPast: boolean;
 }
@@ -210,6 +242,7 @@ const cells = computed<Cell[]>(() => {
         iso: isoOf(date),
         // Only the 1st carries a month, since a rolling list has no month header.
         label: day === 1 ? `${MONTH_SHORT[date.getMonth()]} 1` : String(day),
+        weekday: WEEKDAY_LABELS[i],
         isToday: isoOf(date) === todayIso,
         isPast: isoOf(date) < todayIso,
       });
@@ -389,7 +422,16 @@ async function seed() {
   scrollToIndex(SEED_WEEKS_BACK, true);
 }
 
-onMounted(seed);
+function onNarrowChange(event: MediaQueryListEvent) {
+  isNarrow.value = event.matches;
+  void nextTick(() => scrollToIndex(anchorIndex.value, true));
+}
+
+onMounted(() => {
+  narrowMql = window.matchMedia?.(MOBILE_QUERY) ?? null;
+  narrowMql?.addEventListener("change", onNarrowChange);
+  void seed();
+});
 watch(
   () => props.athleteId,
   () => {
@@ -511,6 +553,7 @@ function recoveryForDay(day: string): RecoveryDay | undefined {
 }
 
 onBeforeUnmount(() => {
+  narrowMql?.removeEventListener("change", onNarrowChange);
   if (scrollFrame) {
     cancelAnimationFrame(scrollFrame);
     scrollFrame = 0;
@@ -644,7 +687,9 @@ defineExpose({ reload: reloadSpan });
             :class="{ today: c.isToday, past: c.isPast }"
           >
             <div class="cell-head">
-              <span class="cell-day">{{ c.label }}</span>
+              <span class="cell-day"
+                ><span class="cell-weekday">{{ c.weekday }}&#32;</span>{{ c.label }}</span
+              >
               <RecoveryBattery
                 v-if="recoveryForDay(c.iso)"
                 :status="recoveryForDay(c.iso)!.nightly_recharge_status ?? 0"
@@ -814,6 +859,10 @@ defineExpose({ reload: reloadSpan });
   gap: var(--numbers-4);
 }
 
+.cell-weekday {
+  display: none;
+}
+
 /* An empty slot that only shows up when the day is hovered or focused, so the
  * grid stays quiet until there is somewhere to drop a session. */
 .add-slot {
@@ -920,5 +969,33 @@ defineExpose({ reload: reloadSpan });
 
 .error {
   color: var(--content-negative);
+}
+
+@media (width <= 800px) {
+  .grid {
+    min-width: 0;
+    grid-template-columns: 1fr;
+  }
+
+  .grid-head {
+    display: none;
+  }
+
+  .cell-weekday {
+    display: inline;
+    margin-right: var(--numbers-4);
+    color: var(--content-tertiary);
+    font-size: var(--text-size-caption);
+    font-weight: var(--font-weight-medium);
+  }
+
+  .chips {
+    overflow: visible;
+    flex: 0 0 auto;
+  }
+
+  .add-slot {
+    min-height: var(--numbers-24);
+  }
 }
 </style>

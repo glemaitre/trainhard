@@ -1840,6 +1840,23 @@ async function onSelect(key: string) {
           @plan-workout="goPlanWorkout"
           @submit-invitation="submitCoachInvitation($event, 'home')"
         />
+        <div class="mobile-stats" data-testid="mobile-stats">
+          <WorkspaceStatsPane
+            strip
+            :map-watts="athlete.map_watts"
+            :ftp-watts="athlete.ftp_watts"
+            :per-kg="powerPerKg"
+            :weight-kg="athlete.weight_kg"
+            :hr-max-bpm="athlete.hr_max_bpm"
+            :ctl="glancePmc?.ctl ?? null"
+            :atl="glancePmc?.atl ?? null"
+            :tsb="glancePmc?.tsb ?? null"
+            :map-set-on="currentThresholds?.map?.effective_on ?? null"
+            :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
+            :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
+            :pmc-day="glancePmc?.day ?? null"
+          />
+        </div>
         <ExpandableCard
           id="block-fitness-status"
           ref="fitnessCard"
@@ -2185,6 +2202,10 @@ async function onSelect(key: string) {
   font-size: var(--text-size-chart-title);
 }
 
+.mobile-stats {
+  display: none;
+}
+
 .block {
   scroll-margin-top: var(--numbers-16);
 }
@@ -2197,7 +2218,12 @@ async function onSelect(key: string) {
   margin-top: var(--numbers-20);
 }
 
-@media (width <= 768px) {
+@media (width <= 800px) {
+  .mobile-stats {
+    display: block;
+    margin-bottom: var(--numbers-16);
+  }
+
   .athlete-content {
     padding: var(--numbers-16) 0 var(--numbers-32);
   }

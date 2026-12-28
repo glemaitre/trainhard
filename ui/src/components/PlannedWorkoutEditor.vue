@@ -765,7 +765,7 @@ button {
   color: var(--content-tertiary);
 }
 
-@media (width <= 768px) {
+@media (width <= 800px) {
   .overview-main {
     grid-template-columns: 1fr;
   }

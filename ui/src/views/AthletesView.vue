@@ -552,7 +552,7 @@ async function declineRequest(request: ReceivedInvitation) {
   gap: var(--numbers-8);
 }
 
-@media (width <= 560px) {
+@media (width <= 640px) {
   .row-actions {
     width: 100%;
     justify-content: flex-end;

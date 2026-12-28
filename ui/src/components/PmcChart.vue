@@ -402,7 +402,7 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
   background: var(--background-card);
 }
 
-@media (width <= 768px) {
+@media (width <= 800px) {
   .pmc-chart.framed {
     padding: var(--numbers-8);
   }

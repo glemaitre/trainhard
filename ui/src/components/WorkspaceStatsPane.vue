@@ -26,8 +26,10 @@ const props = withDefaults(
     recoveryBaselines?: RecoveryBaselines | null;
     /** Folded to icons only, with the label and value moved into a tooltip. */
     collapsed?: boolean;
+    /** Compact horizontal strip of the headline metrics for narrow screens. */
+    strip?: boolean;
   }>(),
-  { perKg: false, weightKg: null }
+  { perKg: false, weightKg: null, strip: false }
 );
 
 type HintMetric =
@@ -201,13 +203,37 @@ const recoveryRows = computed<StatRow[]>(() =>
 
 const rows = computed<StatRow[]>(() => [...trainingRows.value, ...recoveryRows.value]);
 
+const STRIP_ROWS: { key: string; label: string }[] = [
+  { key: "ftp", label: "FTP" },
+  { key: "map", label: "MAP" },
+  { key: "fitness", label: "CTL" },
+  { key: "fatigue", label: "ATL" },
+  { key: "form", label: "TSB" },
+];
+
+const stripRows = computed<StatRow[]>(() =>
+  STRIP_ROWS.flatMap(({ key, label }) => {
+    const row = trainingRows.value.find((candidate) => candidate.key === key);
+    return row ? [{ ...row, label }] : [];
+  })
+);
+
 function tooltipText(row: StatRow): string {
   return `${row.label} — ${row.value}${row.note ? ` · ${row.note}` : ""}`;
 }
 </script>
 
 <template>
-  <div v-if="collapsed" class="stats rail">
+  <dl v-if="strip" class="stats strip">
+    <div v-for="row in stripRows" :key="row.key" class="strip-item">
+      <dt>{{ row.label }}</dt>
+      <dd :class="{ muted: row.muted }">
+        <span class="value" :class="row.tone">{{ row.value }}</span>
+      </dd>
+    </div>
+  </dl>
+
+  <div v-else-if="collapsed" class="stats rail">
     <FloatingTooltip v-for="row in rows" :key="row.key" :text="tooltipText(row)" placement="right">
       <span class="badge" role="img" :aria-label="`${row.label} ${row.value}`" tabindex="0">
         <i :class="['stat-icon', row.icon, { muted: row.muted }]" aria-hidden="true" />
@@ -240,6 +266,23 @@ function tooltipText(row: StatRow): string {
 .stats.rail {
   align-items: center;
   gap: var(--numbers-2);
+}
+
+.stats.strip {
+  flex-flow: row wrap;
+  align-items: baseline;
+  padding: var(--numbers-8) var(--numbers-12);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--background-secondary);
+  gap: var(--numbers-8) var(--numbers-12);
+}
+
+.strip-item {
+  display: inline-flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--numbers-4);
 }
 
 .row {
@@ -282,6 +325,16 @@ dd {
 dd.muted {
   color: var(--content-muted);
   font-weight: var(--font-weight-medium);
+}
+
+.stats.strip dt {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-medium);
+}
+
+.stats.strip dd {
+  font-family: var(--font-family-mono);
 }
 
 .value.positive {

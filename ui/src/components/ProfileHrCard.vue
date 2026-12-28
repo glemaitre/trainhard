@@ -639,7 +639,7 @@ function save() {
   }
 }
 
-@media (width <= 768px) {
+@media (width <= 800px) {
   .sources {
     grid-template-columns: 1fr;
   }
