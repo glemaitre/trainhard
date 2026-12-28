@@ -74,8 +74,8 @@ describe("CalendarEntry", () => {
     expect(wrapper.find('[aria-label="Completed as planned"]').exists()).toBe(true);
     expect(wrapper.find('[aria-label="Planned, not ridden yet"]').exists()).toBe(false);
     expect(wrapper.get(".stats").text()).toContain("92");
-    await wrapper.get(".entry").trigger("click");
-    await wrapper.get(".entry").trigger("keydown", { key: "Enter" });
+    await wrapper.get(".title").trigger("click");
+    await wrapper.get(".title").trigger("click");
     expect(wrapper.emitted("open")).toHaveLength(2);
   });
 

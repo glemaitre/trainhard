@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
+import { onSegmentedKeydown } from "../composables/useSegmentedTabs";
 import { useRouter } from "vue-router";
 import {
   api,
@@ -339,6 +340,7 @@ function pointsInRange(range: TrackRange): TrackPoint[] {
 const powerPoints = computed(() => pointsInRange(powerRange.value));
 const heartRatePoints = computed(() => pointsInRange(heartRateRange.value));
 const cadencePoints = computed(() => pointsInRange(cadenceRange.value));
+const cadenceValues = computed(() => cadencePoints.value.map(cadenceSpec.accessor));
 
 function rideMeanMaxCurve(
   accessor: (point: TrackPoint) => number | null,
@@ -1129,6 +1131,8 @@ async function load() {
     workout.value = nextWorkout;
     if (nextWorkout) {
       seedLayoutDraft();
+      // The ride renders from the workout record; sidebar context arrives alongside it.
+      loading.value = false;
       void loadTemplates();
       try {
         // The last two only feed the workspace panel, which embedded hosts drop.
@@ -1369,13 +1373,19 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 :weight-kg="workout.weight_kg"
                 @update:per-kg="storedPowerPerKg = $event"
               />
-              <div class="segmented" role="tablist" aria-label="Power view">
+              <div
+                class="segmented"
+                role="tablist"
+                @keydown="onSegmentedKeydown"
+                aria-label="Power view"
+              >
                 <button
                   id="power-view-ride"
                   type="button"
                   class="segmented-btn"
                   :class="{ active: powerView === 'ride' }"
                   role="tab"
+                  :tabindex="powerView === 'ride' ? 0 : -1"
                   :aria-selected="powerView === 'ride'"
                   aria-controls="power-panel-ride"
                   @click="powerView = 'ride'"
@@ -1388,6 +1398,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   class="segmented-btn"
                   :class="{ active: powerView === 'distribution' }"
                   role="tab"
+                  :tabindex="powerView === 'distribution' ? 0 : -1"
                   :aria-selected="powerView === 'distribution'"
                   aria-controls="power-panel-distribution"
                   @click="powerView = 'distribution'"
@@ -1400,6 +1411,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   class="segmented-btn"
                   :class="{ active: powerView === 'meanmax' }"
                   role="tab"
+                  :tabindex="powerView === 'meanmax' ? 0 : -1"
                   :aria-selected="powerView === 'meanmax'"
                   aria-controls="power-panel-meanmax"
                   @click="powerView = 'meanmax'"
@@ -1548,27 +1560,47 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             />
           </template>
           <template #actions>
-            <div class="segmented" role="tablist" aria-label="Heart-rate view">
+            <div
+              class="segmented"
+              role="tablist"
+              @keydown="onSegmentedKeydown"
+              aria-label="Heart-rate view"
+            >
               <button
+                id="hr-view-ride"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: heartRateView === 'ride' }"
+                role="tab"
+                :tabindex="heartRateView === 'ride' ? 0 : -1"
+                :aria-selected="heartRateView === 'ride'"
+                aria-controls="hr-panel-active"
                 @click="heartRateView = 'ride'"
               >
                 Ride curve
               </button>
               <button
+                id="hr-view-distribution"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: heartRateView === 'distribution' }"
+                role="tab"
+                :tabindex="heartRateView === 'distribution' ? 0 : -1"
+                :aria-selected="heartRateView === 'distribution'"
+                aria-controls="hr-panel-active"
                 @click="heartRateView = 'distribution'"
               >
                 Distribution
               </button>
               <button
+                id="hr-view-meanmax"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: heartRateView === 'meanmax' }"
+                role="tab"
+                :tabindex="heartRateView === 'meanmax' ? 0 : -1"
+                :aria-selected="heartRateView === 'meanmax'"
+                aria-controls="hr-panel-active"
                 @click="heartRateView = 'meanmax'"
               >
                 Mean max
@@ -1576,71 +1608,73 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             </div>
           </template>
 
-          <p v-if="tt.loading.value" class="empty text-muted">Loading heart-rate data…</p>
-          <p v-else-if="tt.error.value" class="empty error">{{ tt.error.value }}</p>
-          <ResizablePlot
-            v-else-if="heartRateView === 'ride' && hasHeartRate"
-            storage-key="workout-heart-rate-ride"
-            label="Resize heart-rate curve height"
-          >
-            <MetricChart
-              :title="heartRateSpec.label"
-              :color-token="heartRateSpec.colorToken"
-              :fill-color-token="heartRateSpec.fillToken"
-              :unit="heartRateSpec.unit"
-              :xs="analysisXs"
-              :distance-xs="analysisDistanceXs"
-              :ys="heartRateYs"
-              :total-duration="tt.totalDuration.value"
-              :range="heartRateRange"
-              :height="METRIC_CHART_HEIGHT"
-              v-model:x-domain="heartRateXDomain"
-              @hover="onChartHover"
-              @update:range="heartRateLap.onRange"
-              @plot-area="heartRatePlotArea = $event"
-            />
-          </ResizablePlot>
-          <p v-else-if="heartRateView === 'ride'" class="empty text-muted">
-            No heart-rate samples for this activity.
-          </p>
-          <template v-else-if="heartRateView === 'distribution'">
-            <p v-if="hrZonesRows.length === 0" class="empty text-muted">
-              No HRmax history is available for this workout date.
-            </p>
-            <PowerZoneDistributionTable
-              v-else
-              :title="heartRateSpec.label"
-              :threshold-label="heartRateDistributionThreshold?.label"
-              :threshold-value="heartRateDistributionThreshold?.value"
-              :threshold-date="heartRateDistributionThreshold?.date"
-              :rows="hrZoneTimeDistribution.rows"
-              :total-seconds="hrZoneTimeDistribution.totalSeconds"
-              range-column-label="Heart-rate range"
-              :bar-color-token="heartRateSpec.colorToken"
-              empty-message="No heart-rate samples with timing in this track window."
-            />
-          </template>
-          <template v-else>
+          <div id="hr-panel-active" role="tabpanel" :aria-labelledby="`hr-view-${heartRateView}`">
+            <p v-if="tt.loading.value" class="empty text-muted">Loading heart-rate data…</p>
+            <p v-else-if="tt.error.value" class="empty error">{{ tt.error.value }}</p>
             <ResizablePlot
-              storage-key="workout-heart-rate-mean-max"
-              label="Resize mean max heart-rate height"
+              v-else-if="heartRateView === 'ride' && hasHeartRate"
+              storage-key="workout-heart-rate-ride"
+              label="Resize heart-rate curve height"
             >
-              <WorkoutMeanMaxChart
-                title="Mean Max Heart Rate"
-                unit="bpm"
-                :ride="rideHrCurve"
-                :ride-range="heartRateRideCurveRange"
-                :windows="hrComparisonWindows"
-                :series="hrChartComparisonSeries"
-                :placeholder="hrCurvePlaceholder"
-                :placeholder-error="Boolean(hrComparisonError)"
-                :error="hrComparisonError"
-                :loading-ids="hrLoadingIds"
-                allow-comparisons
-                @update:windows="hrComparisonWindows = $event"
+              <MetricChart
+                :title="heartRateSpec.label"
+                :color-token="heartRateSpec.colorToken"
+                :fill-color-token="heartRateSpec.fillToken"
+                :unit="heartRateSpec.unit"
+                :xs="analysisXs"
+                :distance-xs="analysisDistanceXs"
+                :ys="heartRateYs"
+                :total-duration="tt.totalDuration.value"
+                :range="heartRateRange"
+                :height="METRIC_CHART_HEIGHT"
+                v-model:x-domain="heartRateXDomain"
+                @hover="onChartHover"
+                @update:range="heartRateLap.onRange"
+                @plot-area="heartRatePlotArea = $event"
               />
             </ResizablePlot>
-          </template>
+            <p v-else-if="heartRateView === 'ride'" class="empty text-muted">
+              No heart-rate samples for this activity.
+            </p>
+            <template v-else-if="heartRateView === 'distribution'">
+              <p v-if="hrZonesRows.length === 0" class="empty text-muted">
+                No HRmax history is available for this workout date.
+              </p>
+              <PowerZoneDistributionTable
+                v-else
+                :title="heartRateSpec.label"
+                :threshold-label="heartRateDistributionThreshold?.label"
+                :threshold-value="heartRateDistributionThreshold?.value"
+                :threshold-date="heartRateDistributionThreshold?.date"
+                :rows="hrZoneTimeDistribution.rows"
+                :total-seconds="hrZoneTimeDistribution.totalSeconds"
+                range-column-label="Heart-rate range"
+                :bar-color-token="heartRateSpec.colorToken"
+                empty-message="No heart-rate samples with timing in this track window."
+              />
+            </template>
+            <template v-else>
+              <ResizablePlot
+                storage-key="workout-heart-rate-mean-max"
+                label="Resize mean max heart-rate height"
+              >
+                <WorkoutMeanMaxChart
+                  title="Mean Max Heart Rate"
+                  unit="bpm"
+                  :ride="rideHrCurve"
+                  :ride-range="heartRateRideCurveRange"
+                  :windows="hrComparisonWindows"
+                  :series="hrChartComparisonSeries"
+                  :placeholder="hrCurvePlaceholder"
+                  :placeholder-error="Boolean(hrComparisonError)"
+                  :error="hrComparisonError"
+                  :loading-ids="hrLoadingIds"
+                  allow-comparisons
+                  @update:windows="hrComparisonWindows = $event"
+                />
+              </ResizablePlot>
+            </template>
+          </div>
 
           <template #expandableContent>
             <section id="block-heart-rate-analysis" class="overview-section">
@@ -1687,19 +1721,34 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             />
           </template>
           <template #actions>
-            <div class="segmented" role="tablist" aria-label="Cadence view">
+            <div
+              class="segmented"
+              role="tablist"
+              @keydown="onSegmentedKeydown"
+              aria-label="Cadence view"
+            >
               <button
+                id="cadence-view-ride"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: cadenceView === 'ride' }"
+                role="tab"
+                :tabindex="cadenceView === 'ride' ? 0 : -1"
+                :aria-selected="cadenceView === 'ride'"
+                aria-controls="cadence-panel-active"
                 @click="cadenceView = 'ride'"
               >
                 Ride curve
               </button>
               <button
+                id="cadence-view-distribution"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: cadenceView === 'distribution' }"
+                role="tab"
+                :tabindex="cadenceView === 'distribution' ? 0 : -1"
+                :aria-selected="cadenceView === 'distribution'"
+                aria-controls="cadence-panel-active"
                 @click="cadenceView = 'distribution'"
               >
                 Distribution
@@ -1707,47 +1756,53 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             </div>
           </template>
 
-          <ResizablePlot
-            v-if="cadenceView === 'ride'"
-            storage-key="workout-cadence-ride"
-            label="Resize cadence curve height"
+          <div
+            id="cadence-panel-active"
+            role="tabpanel"
+            :aria-labelledby="`cadence-view-${cadenceView}`"
           >
-            <MetricChart
-              :title="cadenceSpec.label"
-              :color-token="cadenceSpec.colorToken"
-              :fill-color-token="cadenceSpec.fillToken"
-              :unit="cadenceSpec.unit"
-              :xs="analysisXs"
-              :distance-xs="analysisDistanceXs"
-              :ys="cadenceYs"
-              :overlay-xs="cadenceOverlay?.xs"
-              :overlay-ys="cadenceOverlay?.ys"
-              overlay-label="Planned block layout"
-              :overlay-score="tt.track.value?.layout_match_score"
-              :total-duration="tt.totalDuration.value"
-              :range="cadenceRange"
-              :height="METRIC_CHART_HEIGHT"
-              v-model:x-domain="cadenceXDomain"
-              @hover="onChartHover"
-              @update:range="cadenceLap.onRange"
-              @plot-area="cadencePlotArea = $event"
-            />
-          </ResizablePlot>
-          <ResizablePlot
-            v-else
-            storage-key="workout-cadence-distribution"
-            label="Resize cadence distribution height"
-          >
-            <MetricDistribution
-              :title="cadenceSpec.label"
-              :values="cadencePoints.map(cadenceSpec.accessor)"
-              :color-token="cadenceSpec.colorToken"
-              :fill-color-token="cadenceSpec.strongFillToken"
-              :unit="cadenceSpec.unit"
-              :height="METRIC_CHART_HEIGHT"
-              bin-mode="uniform"
-            />
-          </ResizablePlot>
+            <ResizablePlot
+              v-if="cadenceView === 'ride'"
+              storage-key="workout-cadence-ride"
+              label="Resize cadence curve height"
+            >
+              <MetricChart
+                :title="cadenceSpec.label"
+                :color-token="cadenceSpec.colorToken"
+                :fill-color-token="cadenceSpec.fillToken"
+                :unit="cadenceSpec.unit"
+                :xs="analysisXs"
+                :distance-xs="analysisDistanceXs"
+                :ys="cadenceYs"
+                :overlay-xs="cadenceOverlay?.xs"
+                :overlay-ys="cadenceOverlay?.ys"
+                overlay-label="Planned block layout"
+                :overlay-score="tt.track.value?.layout_match_score"
+                :total-duration="tt.totalDuration.value"
+                :range="cadenceRange"
+                :height="METRIC_CHART_HEIGHT"
+                v-model:x-domain="cadenceXDomain"
+                @hover="onChartHover"
+                @update:range="cadenceLap.onRange"
+                @plot-area="cadencePlotArea = $event"
+              />
+            </ResizablePlot>
+            <ResizablePlot
+              v-else
+              storage-key="workout-cadence-distribution"
+              label="Resize cadence distribution height"
+            >
+              <MetricDistribution
+                :title="cadenceSpec.label"
+                :values="cadenceValues"
+                :color-token="cadenceSpec.colorToken"
+                :fill-color-token="cadenceSpec.strongFillToken"
+                :unit="cadenceSpec.unit"
+                :height="METRIC_CHART_HEIGHT"
+                bin-mode="uniform"
+              />
+            </ResizablePlot>
+          </div>
 
           <template #expandableContent>
             <section id="block-cadence-analysis" class="overview-section">
@@ -1784,24 +1839,35 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           icon="fa-solid fa-flag-checkered"
         >
           <template #actions>
-            <div class="segmented" role="tablist" aria-label="Laps view">
+            <div
+              class="segmented"
+              role="tablist"
+              @keydown="onSegmentedKeydown"
+              aria-label="Laps view"
+            >
               <button
+                id="laps-view-detected"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: activeLapsView === 'detected' }"
                 role="tab"
+                :tabindex="activeLapsView === 'detected' ? 0 : -1"
                 :aria-selected="activeLapsView === 'detected'"
+                aria-controls="laps-panel-active"
                 :disabled="!detectedLaps.length"
                 @click="lapsView = 'detected'"
               >
                 Automatic
               </button>
               <button
+                id="laps-view-device"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: activeLapsView === 'device' }"
                 role="tab"
+                :tabindex="activeLapsView === 'device' ? 0 : -1"
                 :aria-selected="activeLapsView === 'device'"
+                aria-controls="laps-panel-active"
                 :disabled="!deviceLaps.length"
                 @click="lapsView = 'device'"
               >
@@ -1809,12 +1875,18 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               </button>
             </div>
           </template>
-          <LapTable
-            :laps="visibleLaps"
-            :per-kg="ridePowerPerKg"
-            :weight-kg="workout.weight_kg"
-            embedded
-          />
+          <div
+            id="laps-panel-active"
+            role="tabpanel"
+            :aria-labelledby="`laps-view-${activeLapsView}`"
+          >
+            <LapTable
+              :laps="visibleLaps"
+              :per-kg="ridePowerPerKg"
+              :weight-kg="workout.weight_kg"
+              embedded
+            />
+          </div>
         </ExpandableCard>
       </div>
     </div>
@@ -1890,7 +1962,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
 }
 
 .summary-toggle:hover:not(:disabled) {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 /* ---- Overview "See more": map and plots ---- */
@@ -1928,7 +2000,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
 
 .reset-layout:hover {
   border-color: var(--color-brand);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .map-block {
@@ -1960,53 +2032,6 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
   align-items: center;
   justify-content: flex-end;
   gap: var(--numbers-8);
-}
-
-.segmented {
-  display: inline-flex;
-  overflow: hidden;
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--radius-md);
-  background: var(--background-tertiary);
-}
-
-.segmented-btn {
-  padding: var(--numbers-6) var(--numbers-10);
-  border: none;
-  margin: 0;
-  background: transparent;
-  color: var(--content-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-medium);
-  transition:
-    background 0.12s ease,
-    color 0.12s ease;
-}
-
-.segmented-btn:hover {
-  background: var(--background-hover);
-}
-
-.segmented-btn.active {
-  background: var(--color-brand);
-  color: var(--content-inverse);
-}
-
-.segmented-btn.active:hover {
-  background: var(--color-brand);
-  filter: brightness(1.05);
-}
-
-.segmented-btn:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
-.segmented-btn:disabled:not(.active):hover {
-  background: transparent;
-  filter: none;
 }
 
 .empty {

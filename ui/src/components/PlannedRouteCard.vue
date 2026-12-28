@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { onSegmentedKeydown } from "../composables/useSegmentedTabs";
 import L from "leaflet";
 import type {
   PlannedRoute,
@@ -671,11 +672,15 @@ defineExpose({
         class="segmented"
         role="tablist"
         aria-label="Route editor source"
+        @keydown="onSegmentedKeydown"
       >
         <button
           type="button"
           class="segmented-btn"
           :class="{ active: source === 'manual' }"
+          role="tab"
+          :tabindex="source === 'manual' ? 0 : -1"
+          :aria-selected="source === 'manual'"
           @click="setSource('manual')"
         >
           Manual
@@ -684,6 +689,9 @@ defineExpose({
           type="button"
           class="segmented-btn"
           :class="{ active: source === 'library' }"
+          role="tab"
+          :tabindex="source === 'library' ? 0 : -1"
+          :aria-selected="source === 'library'"
           @click="setSource('library')"
         >
           From records
@@ -800,42 +808,7 @@ defineExpose({
 }
 
 .segmented {
-  display: inline-flex;
-  overflow: hidden;
   width: fit-content;
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--radius-md);
-  background: var(--background-tertiary);
-}
-
-.segmented-btn {
-  width: auto;
-  height: auto;
-  padding: var(--numbers-6) var(--numbers-10);
-  border: none;
-  margin: 0;
-  background: transparent;
-  color: var(--content-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-medium);
-}
-
-.segmented-btn:hover:not(:disabled) {
-  background: var(--background-hover);
-  color: var(--content-primary);
-}
-
-.segmented-btn.active {
-  background: var(--color-brand);
-  color: var(--content-inverse);
-}
-
-.segmented-btn.active:hover:not(:disabled) {
-  background: var(--color-brand);
-  color: var(--content-inverse);
-  filter: brightness(1.05);
 }
 
 .status,
@@ -851,7 +824,7 @@ defineExpose({
   margin: 0;
 }
 
-button {
+button:not(.segmented-btn) {
   display: inline-flex;
   width: var(--numbers-32);
   height: var(--numbers-32);
@@ -859,18 +832,24 @@ button {
   justify-content: center;
   padding: 0;
   border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--content-tertiary);
   cursor: pointer;
 }
 
-button:disabled {
+button:not(.segmented-btn):focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+
+button:not(.segmented-btn):disabled {
   color: var(--content-muted);
   cursor: not-allowed;
 }
 
-button:hover:not(:disabled) {
-  color: var(--color-brand);
+button:not(.segmented-btn):hover:not(:disabled) {
+  color: var(--content-brand);
 }
 
 .map {
@@ -942,7 +921,7 @@ button:hover:not(:disabled) {
   border: var(--stroke-width-lg) solid var(--map-marker-border);
   border-radius: 50%;
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-none);
   transition: transform 0.15s ease;
@@ -978,7 +957,7 @@ button:hover:not(:disabled) {
   border: var(--stroke-width-md) solid var(--map-marker-border);
   border-radius: 50%;
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   cursor: pointer;
   font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);

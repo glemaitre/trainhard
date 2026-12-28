@@ -204,7 +204,7 @@ describe("PowerDurability", () => {
     }
   });
 
-  it("draws one fan curve per effort level with a brand-to-dark ramp", () => {
+  it("draws one fan curve per effort level with a brand-to-red ramp", () => {
     const wrapper = mountDurability();
     const datasets = chartDatasets(wrapper, 0);
 
@@ -216,7 +216,7 @@ describe("PowerDurability", () => {
       { x: 3600, y: 250 },
     ]);
     expect(datasets[0]!.borderColor).toBe("#ff6600");
-    expect(datasets[2]!.borderColor).toBe("#cc5200");
+    expect(datasets[2]!.borderColor).toBe("#dc2626");
     expect(chartOptions(wrapper, 0).scales.y.title.text).toBe("Power (W)");
   });
 

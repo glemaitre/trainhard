@@ -311,6 +311,6 @@ dd .metric-hint {
 
 .badge:hover .stat-icon,
 .badge:focus-visible .stat-icon {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 </style>

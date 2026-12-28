@@ -39,7 +39,7 @@ import {
 import { formatEffortLevel } from "../lib/effort";
 import { fmtDurationShort, fmtPower } from "../lib/format";
 import { timeWindowRangeLabels, type TimeWindow } from "../lib/timeWindow";
-import { readThemeToken } from "../lib/theme";
+import { readThemeNumber, readThemeToken } from "../lib/theme";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import ChartSelectorBar, {
   CHART_SELECTOR_BAR_GAP,
@@ -86,8 +86,11 @@ const chartTheme = computed(() => {
   void resolved.value;
   return {
     brand: readThemeToken("--data-brand"),
-    rampEnd: readThemeToken("--data-brand-selected"),
+    rampEnd: readThemeToken("--data-sprint"),
     grid: readThemeToken("--data-grid"),
+    axis: readThemeToken("--content-secondary"),
+    fontTick: readThemeNumber("--chart-font-size-tick"),
+    fontAxis: readThemeNumber("--chart-font-size-axis"),
     methodColors: Object.fromEntries(
       DURABILITY_METHOD_SERIES.map((series) => [series.id, readThemeToken(series.colorToken)])
     ) as Record<DurabilityMethodId, string>,
@@ -137,18 +140,24 @@ const mapOptions = computed<MenuSelectOption[]>(() =>
   }))
 );
 
+const fanPoints = computed(() =>
+  rows.value.map((row) =>
+    row.level.points.map((point) => ({
+      x: point.duration_s,
+      y: point.max_power,
+    }))
+  )
+);
+
 const fanChartData = computed<ChartData<"line">>(() => {
   void chartTheme.value;
   const hovered = hoveredLevel.value;
   return {
-    datasets: rows.value.map((row) => {
+    datasets: rows.value.map((row, index) => {
       const highlighted = hovered != null && row.level.after === hovered;
       return {
         label: row.label,
-        data: row.level.points.map((point) => ({
-          x: point.duration_s,
-          y: point.max_power,
-        })),
+        data: fanPoints.value[index] ?? [],
         borderColor: row.color,
         backgroundColor: "transparent",
         borderWidth: highlighted ? 4 : hovered != null ? 1.2 : 1.8,
@@ -173,9 +182,16 @@ const fanOptions = computed<ChartOptions<"line">>(() => ({
   scales: {
     x: {
       type: "logarithmic",
-      title: { display: true, text: "Duration" },
+      title: {
+        display: true,
+        text: "Duration",
+        color: chartTheme.value.axis,
+        font: { size: chartTheme.value.fontAxis },
+      },
       grid: { color: chartTheme.value.grid },
       ticks: {
+        color: chartTheme.value.axis,
+        font: { size: chartTheme.value.fontTick },
         callback: (value) => {
           const n = Number(value);
           const nice = [1, 5, 10, 30, 60, 120, 300, 600, 1200, 1800, 3600, 7200];
@@ -184,8 +200,14 @@ const fanOptions = computed<ChartOptions<"line">>(() => ({
       },
     },
     y: {
-      title: { display: true, text: `Power (${props.perKg ? "W/kg" : "W"})` },
+      title: {
+        display: true,
+        text: `Power (${props.perKg ? "W/kg" : "W"})`,
+        color: chartTheme.value.axis,
+        font: { size: chartTheme.value.fontAxis },
+      },
       grid: { color: chartTheme.value.grid },
+      ticks: { color: chartTheme.value.axis, font: { size: chartTheme.value.fontTick } },
     },
   },
   plugins: {
@@ -231,9 +253,16 @@ const methodsOptions = computed<ChartOptions<"line">>(() => ({
   scales: {
     x: {
       type: "linear",
-      title: { display: true, text: `Work done (${props.perKg ? "kJ/kg" : "kJ"})` },
+      title: {
+        display: true,
+        text: `Work done (${props.perKg ? "kJ/kg" : "kJ"})`,
+        color: chartTheme.value.axis,
+        font: { size: chartTheme.value.fontAxis },
+      },
       grid: { color: chartTheme.value.grid },
       ticks: {
+        color: chartTheme.value.axis,
+        font: { size: chartTheme.value.fontTick },
         callback: (value) => {
           const n = Number(value);
           return n <= 0 ? "Fresh" : formatEffortLevel(n, props.perKg);
@@ -241,8 +270,14 @@ const methodsOptions = computed<ChartOptions<"line">>(() => ({
       },
     },
     y: {
-      title: { display: true, text: `Power (${props.perKg ? "W/kg" : "W"})` },
+      title: {
+        display: true,
+        text: `Power (${props.perKg ? "W/kg" : "W"})`,
+        color: chartTheme.value.axis,
+        font: { size: chartTheme.value.fontAxis },
+      },
       grid: { color: chartTheme.value.grid },
+      ticks: { color: chartTheme.value.axis, font: { size: chartTheme.value.fontTick } },
     },
   },
   plugins: {

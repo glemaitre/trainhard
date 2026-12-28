@@ -42,11 +42,18 @@
   --palette-brand-50: #ffe6d5;
   --palette-brand-100: #fca;
   --palette-brand-200: #ffb380;
-  --palette-brand-300: #f95;
+  --palette-brand-300: #ffa35c;
+
+  /* Dark-theme unified brand: >=4.6:1 on slate-700..900, 8.0:1 with dark ink. */
+  --palette-brand-350: #ff9242;
   --palette-brand-400: #ff7f2a;
   --palette-brand-500: #f60;
   --palette-brand-600: #e65c00;
   --palette-brand-700: #cc5200;
+
+  /* Light-theme unified brand: 5.5:1 on white, 4.6:1 on brand-50, 5.5:1 with white text. */
+  --palette-brand-800: #b34800;
+  --palette-brand-900: #933a00;
   --palette-slate-50: #f8fafc;
   --palette-slate-100: #f1f5f9;
   --palette-slate-200: #e2e8f0;
@@ -77,6 +84,7 @@
   --palette-emerald-400: #34d399;
   --palette-emerald-500: #10b981;
   --palette-emerald-600: #059669;
+  --palette-emerald-700: #047857;
   --palette-green-600: #16a34a;
   --palette-sky-400: #38bdf8;
   --palette-sky-500: #0ea5e9;
@@ -137,11 +145,13 @@
   --font-weight-bold: 700;
 
   /* Semantic typography scale, aligned to the relative number primitives. */
-  --text-size-micro: var(--numbers-8);
-  --text-size-micro-sm: var(--numbers-9);
-  --text-size-micro-md: var(--numbers-10);
-  --text-size-micro-lg: var(--numbers-10);
-  --text-size-tiny: var(--numbers-10);
+
+  /* 11px floor: calendar and table cells are data, not decoration. */
+  --text-size-micro: var(--numbers-11);
+  --text-size-micro-sm: var(--numbers-11);
+  --text-size-micro-md: var(--numbers-11);
+  --text-size-micro-lg: var(--numbers-11);
+  --text-size-tiny: var(--numbers-11);
   --text-size-tiny-md: var(--numbers-11);
   --text-size-tiny-lg: var(--numbers-11);
   --text-size-overline-sm: var(--numbers-11);
@@ -198,8 +208,8 @@
   --tracking-overline: 0.04em;
   --tracking-badge: 0.05em;
   --tracking-brand: 0.045em;
-  --chart-font-size-tick: 10;
-  --chart-font-size-axis: 11;
+  --chart-font-size-tick: 11;
+  --chart-font-size-axis: 12;
   --chart-font-size-legend: 12;
 
   /* Semantic colors */
@@ -208,25 +218,28 @@
   --background-tertiary: var(--palette-slate-100);
   --background-hover: var(--palette-gray-100);
   --background-card: var(--palette-white);
-  --background-brand: var(--palette-brand-500);
-  --background-brand-hover: var(--palette-brand-600);
+  --background-brand: var(--palette-brand-800);
+  --background-brand-hover: var(--palette-brand-900);
   --background-brand-subtle: var(--palette-brand-50);
   --background-brand-muted: var(--palette-brand-10);
   --background-overlay: var(--palette-overlay);
   --background-error-subtle: var(--palette-red-08);
   --background-error-muted: var(--palette-red-10);
-  --color-brand: var(--palette-brand-500);
-  --color-brand-hover: var(--palette-brand-600);
+  --color-brand: var(--palette-brand-800);
+  --color-brand-hover: var(--palette-brand-900);
   --color-brand-accent: var(--palette-brand-300);
   --content-primary: var(--palette-gray-900);
   --content-secondary: var(--palette-gray-700);
   --content-tertiary: var(--palette-gray-500);
   --content-muted: var(--palette-gray-400);
   --content-inverse: var(--palette-white);
-  --content-brand: var(--palette-brand-500);
-  --content-brand-strong: var(--palette-brand-600);
+
+  /* Text on any brand fill: white on light's #b34800 (5.5:1), dark ink on dark's #ff9242 (8.0:1). */
+  --content-on-brand: var(--palette-white);
+  --content-brand: var(--palette-brand-800);
+  --content-brand-strong: var(--palette-brand-900);
   --content-negative: var(--palette-red-700);
-  --content-positive: var(--palette-emerald-600);
+  --content-positive: var(--palette-emerald-700);
   --content-warning: var(--palette-orange-700);
   --content-amber: var(--palette-amber-700);
   --background-negative-subtle: var(--palette-red-15);
@@ -234,13 +247,13 @@
   --border-primary: var(--palette-gray-200);
   --border-secondary: var(--palette-gray-300);
   --border-muted: var(--palette-gray-100);
-  --border-brand: var(--palette-brand-500);
+  --border-brand: var(--palette-brand-800);
   --border-brand-subtle: var(--palette-brand-100);
   --border-brand-muted: var(--palette-brand-25);
-  --border-focus: var(--palette-brand-300);
+  --border-focus: var(--palette-brand-800);
   --border-inverse: var(--palette-white);
-  --scrollbar-thumb: var(--color-brand);
-  --scrollbar-thumb-hover: var(--color-brand-hover);
+  --scrollbar-thumb: var(--content-muted);
+  --scrollbar-thumb-hover: var(--content-tertiary);
   --scrollbar-track: transparent;
   --shadow-small: 0 1px 2px 0 var(--palette-black-05);
   --shadow-medium: 0 4px 6px -1px var(--palette-black-10), 0 2px 4px -1px var(--palette-black-06);
@@ -248,7 +261,7 @@
   --shadow-card: 0 1px 3px var(--palette-black-08);
   --shadow-popover: 0 4px 14px var(--palette-black-12);
   --shadow-modal: 0 24px 60px var(--palette-black-35);
-  --focus-ring: 0 0 0 2px var(--palette-brand-18);
+  --focus-ring: 0 0 0 2px var(--palette-brand-800);
 
   /* Data visualization semantics */
   --data-brand: var(--palette-brand-500);
@@ -308,17 +321,14 @@
   --map-marker-border: var(--border-inverse);
   --background-brand-gradient: linear-gradient(
     135deg,
-    var(--palette-brand-500) 0%,
-    var(--palette-brand-400) 20%,
-    var(--palette-brand-300) 45%,
-    var(--palette-brand-200) 70%,
-    var(--palette-brand-100) 100%
+    var(--palette-brand-800) 0%,
+    var(--palette-brand-900) 100%
   );
   --navbar-height: var(--numbers-60);
   --workspace-tab-height: var(--numbers-48);
 
   /* Fallback until WorkspaceLayout measures its widest submenu entry. */
-  --workspace-panel-width: 272px;
+  --workspace-panel-width: 300px;
   --workspace-panel-min-width: 300px;
   --workspace-panel-max-width: 360px;
   --workspace-panel-rail-width: var(--numbers-48);
@@ -356,10 +366,27 @@
   --background-tertiary: var(--palette-slate-700);
   --background-hover: var(--palette-slate-600);
   --background-card: var(--palette-slate-800);
+  --background-brand: var(--palette-brand-350);
+  --background-brand-hover: var(--palette-brand-300);
+  --background-brand-subtle: var(--palette-brand-15);
+  --background-brand-gradient: linear-gradient(
+    135deg,
+    var(--palette-brand-350) 0%,
+    var(--palette-brand-400) 100%
+  );
+  --color-brand: var(--palette-brand-350);
+  --color-brand-hover: var(--palette-brand-300);
+  --border-brand: var(--palette-brand-350);
+  --border-brand-subtle: var(--palette-brand-25);
+  --border-focus: var(--palette-brand-350);
+  --focus-ring: 0 0 0 2px var(--palette-brand-350);
   --content-primary: var(--palette-slate-50);
   --content-secondary: var(--palette-slate-200);
   --content-tertiary: var(--palette-slate-300);
   --content-muted: var(--palette-slate-400);
+  --content-on-brand: var(--palette-gray-900);
+  --content-brand: var(--palette-brand-350);
+  --content-brand-strong: var(--palette-brand-300);
   --content-negative: var(--palette-red-400);
   --content-positive: var(--palette-emerald-400);
   --content-warning: var(--palette-orange-400);
@@ -429,12 +456,37 @@ button {
   font: inherit;
 }
 
+input::placeholder,
+textarea::placeholder {
+  color: var(--content-tertiary);
+  opacity: 1;
+}
+
+/* Long-form copy keeps a readable measure on wide cards. */
+.empty,
+.card-copy {
+  max-width: 60ch;
+}
+
+/* Visually hidden, still announced: page headings that have no visible duplicate. */
+.sr-only {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  margin: -1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .btn-brand {
   padding: var(--numbers-8) var(--numbers-14);
   border: none;
   border-radius: var(--radius-sm);
   background: var(--background-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   font-weight: var(--font-weight-medium);
   transition: background 0.15s ease;
 }
@@ -467,6 +519,55 @@ button {
 
 .btn-ghost.btn-lg {
   padding: calc(var(--numbers-8) - var(--stroke-width-md)) var(--numbers-14);
+}
+
+/* Segmented view/unit control shared by cards, charts, and lap bars. */
+.segmented {
+  display: inline-flex;
+  overflow: hidden;
+  border: var(--stroke-width-md) solid var(--border-secondary);
+  border-radius: var(--radius-md);
+  background: var(--background-tertiary);
+}
+
+.segmented-btn {
+  padding: var(--numbers-6) var(--numbers-10);
+  border: none;
+  margin: 0;
+  background: transparent;
+  color: var(--content-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-medium);
+  transition:
+    background 0.12s ease,
+    color 0.12s ease;
+}
+
+.segmented-btn:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: var(--stroke-width-lg) solid var(--border-focus);
+  outline-offset: calc(var(--numbers-2) * -1);
+}
+
+.segmented-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.segmented-btn:hover:not(:disabled) {
+  background: var(--background-hover);
+}
+
+.segmented-btn.active {
+  background: var(--color-brand);
+  color: var(--content-on-brand);
+}
+
+.segmented-btn.active:hover:not(:disabled) {
+  background: var(--background-brand-hover);
 }
 
 /* Icon-only action button: table row actions and card header actions. */
@@ -612,6 +713,16 @@ button {
 @media (width <= 640px) {
   .container {
     padding: var(--numbers-16);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  :root {
+    --workspace-collapse-duration: 0s;
   }
 }
 

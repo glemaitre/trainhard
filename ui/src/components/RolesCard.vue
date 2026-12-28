@@ -78,8 +78,8 @@ async function onSave() {
 
 .action-btn.primary {
   border-color: var(--color-brand);
-  background: var(--color-brand);
-  color: white;
+  background: var(--background-brand);
+  color: var(--content-on-brand);
 }
 
 .action-error {

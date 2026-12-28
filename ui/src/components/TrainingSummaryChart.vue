@@ -494,7 +494,7 @@ watch(
 
 .ts-metric-toggle button.active {
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   font-weight: var(--font-weight-semibold);
 }
 </style>

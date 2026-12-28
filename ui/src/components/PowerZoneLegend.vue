@@ -89,7 +89,7 @@ function select(value: ZoneDisplay, disabled: boolean) {
 }
 
 .option.selected {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .option:disabled {

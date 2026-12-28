@@ -312,7 +312,7 @@ function onGripKey(event: KeyboardEvent) {
   }
 
   .icon-action:hover:not(:disabled) {
-    color: var(--color-brand);
+    color: var(--content-brand);
   }
 
   .icon-action.danger:hover:not(:disabled) {

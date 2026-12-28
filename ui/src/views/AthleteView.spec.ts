@@ -1254,8 +1254,8 @@ describe("AthleteView", () => {
     await flushPromises();
     expect(apiMock.getCoachTpAthletes).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain("Production_tpAuth cookie");
-    expect(wrapper.findAll("h1")).toHaveLength(0);
-    expect(wrapper.get("h2").text()).toBe("Connect TrainingPeaks");
+    expect(wrapper.getComponent(AthleteSettings).findAll("h1")).toHaveLength(0);
+    expect(wrapper.getComponent(AthleteSettings).get("h2").text()).toBe("Connect TrainingPeaks");
 
     await wrapper.get('input[type="text"]').setValue("abcdefghijkl");
     await wrapper.get(".cookie-form").trigger("submit");

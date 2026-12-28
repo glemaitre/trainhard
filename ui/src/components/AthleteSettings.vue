@@ -477,7 +477,7 @@ watch(
                 :class="[
                   'fa-solid',
                   syncActivitiesLoading ? 'fa-circle-notch fa-spin' : 'fa-calendar-days',
-                  'btn-icon',
+                  'action-icon',
                 ]"
                 aria-hidden="true"
               />
@@ -660,7 +660,7 @@ watch(
     background 0.12s ease;
 }
 
-.btn-icon {
+.action-icon {
   font-size: var(--text-size-icon-relative);
 }
 
@@ -672,13 +672,22 @@ watch(
 .action-btn:hover:not(:disabled) {
   border-color: var(--color-brand);
   background: var(--background-tertiary);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .action-btn.primary {
+  align-self: flex-start;
+  padding: var(--input-padding-y) var(--input-padding-x);
   border-color: var(--color-brand);
-  background: var(--background-brand-subtle);
-  color: var(--color-brand);
+  border-radius: var(--radius-md);
+  background: var(--background-brand);
+  color: var(--content-on-brand);
+}
+
+.action-btn.primary:hover:not(:disabled) {
+  border-color: var(--background-brand-hover);
+  background: var(--background-brand-hover);
+  color: var(--content-on-brand);
 }
 
 .action-btn.danger {
@@ -699,6 +708,7 @@ watch(
 
 .info-grid {
   display: flex;
+  max-width: 60ch;
   flex-direction: column;
   margin: 0;
 }
@@ -708,7 +718,7 @@ watch(
   align-items: baseline;
   justify-content: space-between;
   padding: var(--numbers-8) 0;
-  border-bottom: var(--stroke-width-md) solid var(--border-muted);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   gap: var(--numbers-12);
 }
 
@@ -780,7 +790,7 @@ watch(
 
 .status-badge {
   padding: var(--numbers-1) var(--numbers-8);
-  border-radius: 999px;
+  border-radius: var(--radius-sm);
   font-size: var(--text-size-overline);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-overline);
@@ -790,7 +800,7 @@ watch(
 .status-badge.connected {
   border: var(--stroke-width-md) solid var(--border-brand-subtle);
   background: var(--background-brand-subtle);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .status-badge.disconnected {

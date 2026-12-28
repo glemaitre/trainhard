@@ -161,7 +161,7 @@ h2 {
 
 .trigger:hover,
 .trigger.open {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .option {
@@ -182,7 +182,7 @@ h2 {
 
 .option:hover {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .right-row {

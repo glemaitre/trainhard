@@ -216,6 +216,6 @@ function clear() {
 .template:hover,
 .template.active {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 </style>

@@ -102,7 +102,7 @@ const selectedLabel = computed(
 
 .trigger:hover,
 .trigger.open {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .trigger span {
@@ -146,7 +146,7 @@ const selectedLabel = computed(
 .option:hover:not(:disabled),
 .option.selected {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .option.selected {

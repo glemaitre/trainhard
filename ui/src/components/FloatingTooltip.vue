@@ -9,7 +9,7 @@ import {
   type Placement,
   type Strategy,
 } from "@floating-ui/vue";
-import { computed, onUnmounted, ref, useId, useTemplateRef } from "vue";
+import { computed, onBeforeUnmount, ref, useId, useTemplateRef, watch } from "vue";
 
 const {
   placement = "bottom",
@@ -25,7 +25,7 @@ const {
 }>();
 
 defineSlots<{
-  default(props: { tooltipId: string }): unknown;
+  default(props: { tooltipId: string; isVisible: boolean }): unknown;
   tooltipContent?(): unknown;
 }>();
 
@@ -33,6 +33,7 @@ const tooltipId = `floating-tooltip-${useId()}`;
 const reference = useTemplateRef<HTMLElement>("reference");
 const floating = useTemplateRef<HTMLDivElement>("floating");
 const referenceHovered = ref(false);
+const clicked = ref(false);
 const referenceFocused = ref(false);
 const floatingHovered = ref(false);
 const gracePeriodActive = ref(false);
@@ -64,8 +65,47 @@ const isVisible = computed(
     enabled &&
     (referenceHovered.value ||
       referenceFocused.value ||
+      clicked.value ||
       (persist && (floatingHovered.value || gracePeriodActive.value)))
 );
+
+function onReferenceClick() {
+  clicked.value = !clicked.value;
+}
+
+function onDocumentPointerDown(event: PointerEvent) {
+  if (!clicked.value) return;
+  const target = event.target as Node;
+  if (reference.value?.contains(target) || floating.value?.contains(target)) return;
+  clicked.value = false;
+}
+
+function onDocumentKeydown(event: KeyboardEvent) {
+  if (event.key !== "Escape" || !isVisible.value) return;
+  clicked.value = false;
+  referenceHovered.value = false;
+  referenceFocused.value = false;
+  clearGracePeriod();
+}
+
+function detachDocumentListeners() {
+  document.removeEventListener("pointerdown", onDocumentPointerDown);
+  document.removeEventListener("keydown", onDocumentKeydown);
+}
+
+watch(isVisible, (visible) => {
+  if (visible) {
+    document.addEventListener("pointerdown", onDocumentPointerDown);
+    document.addEventListener("keydown", onDocumentKeydown);
+  } else {
+    detachDocumentListeners();
+  }
+});
+
+onBeforeUnmount(() => {
+  detachDocumentListeners();
+  clearGracePeriod();
+});
 
 function clearGracePeriod() {
   if (gracePeriodTimeout) {
@@ -91,8 +131,6 @@ function onFocusOut(event: FocusEvent) {
   const next = event.relatedTarget;
   referenceFocused.value = next instanceof Node && reference.value?.contains(next) === true;
 }
-
-onUnmounted(clearGracePeriod);
 </script>
 
 <template>
@@ -103,8 +141,9 @@ onUnmounted(clearGracePeriod);
     @mouseleave="onReferenceLeave"
     @focusin="referenceFocused = true"
     @focusout="onFocusOut"
+    @click="onReferenceClick"
   >
-    <slot :tooltip-id="tooltipId" />
+    <slot :tooltip-id="tooltipId" :is-visible="isVisible" />
     <Teleport to="body">
       <Transition name="floating-tooltip-fade">
         <div

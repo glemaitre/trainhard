@@ -60,26 +60,25 @@ const removeLabel = computed(() =>
 </script>
 
 <template>
-  <div
-    class="entry"
-    :class="kind"
-    :style="entryStyle"
-    role="button"
-    tabindex="0"
-    @click.stop="emit('open')"
-    @keydown.enter.stop="emit('open')"
-    @keydown.space.prevent.stop="emit('open')"
-  >
+  <div class="entry" :class="kind" :style="entryStyle" @click.stop="emit('open')">
     <div class="head">
       <i
         class="fa-solid status-icon"
         :class="status.icon"
         :title="status.label"
+        role="img"
         :aria-label="status.label"
       />
       <FloatingTooltip :text="label" placement="top" class="title-tooltip">
-        <template #default="{ tooltipId }">
-          <span class="title" :aria-describedby="tooltipId">{{ label }}</span>
+        <template #default="{ tooltipId, isVisible }">
+          <button
+            type="button"
+            class="title"
+            :aria-describedby="isVisible ? tooltipId : undefined"
+            @click.stop="emit('open')"
+          >
+            {{ label }}
+          </button>
         </template>
       </FloatingTooltip>
       <DropdownMenu align="right" :scrollable="false" @click.stop>
@@ -125,7 +124,7 @@ const removeLabel = computed(() =>
       </DropdownMenu>
     </div>
     <div class="stats">
-      <span class="stat" :title="`Distance ${fmtKmValue(distanceM)} km`">
+      <span v-if="distanceM != null" class="stat" :title="`Distance ${fmtKmValue(distanceM)} km`">
         <i class="fa-solid fa-route" aria-hidden="true" />
         <span class="value">{{ fmtKmValue(distanceM) }}</span>
       </span>
@@ -148,8 +147,8 @@ const removeLabel = computed(() =>
   max-width: 100%;
   flex-direction: column;
   padding: var(--numbers-4) var(--numbers-4);
-  border-radius: var(--numbers-1);
-  border-left: 3px solid var(--color-brand);
+  border: var(--stroke-width-md) solid var(--border-brand-subtle);
+  border-radius: var(--radius-sm);
   background: var(--background-tertiary);
   color: var(--content-primary);
   cursor: pointer;
@@ -181,13 +180,22 @@ const removeLabel = computed(() =>
 }
 
 .title {
+  display: -webkit-box;
   overflow: hidden;
   min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  -webkit-box-orient: vertical;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
   font-size: var(--text-size-table-heading);
   font-weight: var(--font-weight-semibold);
+  -webkit-line-clamp: 2;
   line-height: var(--line-height-chip);
+  text-align: left;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .stats {
@@ -222,8 +230,13 @@ const removeLabel = computed(() =>
 }
 
 .menu-trigger {
+  display: inline-flex;
+  min-width: var(--numbers-24);
+  min-height: var(--numbers-24);
   flex-shrink: 0;
-  padding: var(--numbers-2) var(--numbers-6);
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   border: none;
   border-radius: var(--numbers-1);
   background: transparent;
@@ -259,6 +272,6 @@ const removeLabel = computed(() =>
 
 .menu-item:hover {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 </style>

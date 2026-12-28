@@ -70,6 +70,18 @@ const pagedTemplates = computed(() => {
   const start = (page.value - 1) * PAGE_SIZE;
   return filteredTemplates.value.slice(start, start + PAGE_SIZE);
 });
+const pagedRows = computed(() => {
+  const context = {
+    ftpWatts: props.ftpWatts,
+    mapWatts: props.mapWatts,
+    perKg: props.perKg,
+    weightKg: props.weightKg,
+  };
+  return pagedTemplates.value.map((template) => ({
+    template,
+    layout: describeBlockLayout(template.block_layout, context),
+  }));
+});
 const rangeLabel = computed(() => {
   const total = filteredTemplates.value.length;
   if (total === 0) return "0 templates";
@@ -302,7 +314,7 @@ watch(pageCount, (count) => {
               </tr>
             </thead>
             <tbody>
-              <tr v-for="template in pagedTemplates" :key="template.id">
+              <tr v-for="{ template, layout } in pagedRows" :key="template.id">
                 <td
                   class="session"
                   :style="{ borderLeftColor: templateGroupColor(template.group) ?? undefined }"
@@ -316,12 +328,12 @@ watch(pageCount, (count) => {
                         placement="bottom"
                         class="description-tooltip"
                       >
-                        <template #default="{ tooltipId }">
+                        <template #default="{ tooltipId, isVisible }">
                           <button
                             type="button"
                             class="info"
                             :aria-label="`${template.name} description`"
-                            :aria-describedby="tooltipId"
+                            :aria-describedby="isVisible ? tooltipId : undefined"
                           >
                             <i class="fa-solid fa-circle-info" aria-hidden="true" />
                           </button>
@@ -350,29 +362,17 @@ watch(pageCount, (count) => {
                 <td class="number">{{ template.intensity_factor.toFixed(2) }}</td>
                 <td class="block-layout">
                   <FloatingTooltip placement="top" class="block-layout-tooltip">
-                    <template #default="{ tooltipId }">
-                      <span class="block-layout-text" tabindex="0" :aria-describedby="tooltipId">
-                        {{
-                          describeBlockLayout(template.block_layout, {
-                            ftpWatts,
-                            mapWatts,
-                            perKg,
-                            weightKg,
-                          }).summary
-                        }}
+                    <template #default="{ tooltipId, isVisible }">
+                      <span
+                        class="block-layout-text"
+                        tabindex="0"
+                        :aria-describedby="isVisible ? tooltipId : undefined"
+                      >
+                        {{ layout.summary }}
                       </span>
                     </template>
                     <template #tooltipContent>
-                      <MarkdownNote
-                        :model-value="
-                          describeBlockLayout(template.block_layout, {
-                            ftpWatts,
-                            mapWatts,
-                            perKg,
-                            weightKg,
-                          }).markdown
-                        "
-                      />
+                      <MarkdownNote :model-value="layout.markdown" />
                     </template>
                   </FloatingTooltip>
                 </td>
@@ -645,7 +645,7 @@ tbody tr:hover {
 
 .info:hover,
 .info:focus-visible {
-  color: var(--color-brand);
+  color: var(--content-brand);
   outline: none;
 }
 

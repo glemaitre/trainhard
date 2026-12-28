@@ -66,6 +66,7 @@ const polylines = new Map<number, L.Polyline>();
 const badges = new Map<number, L.Marker>();
 let clusters: { ids: number[]; marker: L.Marker }[] = [];
 let sizeObserver: ResizeObserver | null = null;
+let invalidateTimer: number | null = null;
 let fitted = false;
 
 const listedRoutes = computed(() => routesInViewport(routes.value, listedViewport.value));
@@ -118,14 +119,7 @@ function applyHighlight() {
   });
   for (const cluster of clusters) {
     const hovered = hoveredId.value != null && cluster.ids.includes(hoveredId.value);
-    cluster.marker.setIcon(
-      L.divIcon({
-        className: `route-cluster${hovered ? " hovered" : ""}`,
-        html: `<span>${cluster.ids.length}</span>`,
-        iconSize: [28, 28],
-        iconAnchor: [14, 14],
-      })
-    );
+    cluster.marker.getElement()?.classList.toggle("hovered", hovered);
   }
 }
 
@@ -356,7 +350,10 @@ function initializeMap() {
     if (expanded.value) captureListing();
     renderMap();
   });
-  window.setTimeout(() => map?.invalidateSize(), 0);
+  invalidateTimer = window.setTimeout(() => {
+    invalidateTimer = null;
+    map?.invalidateSize();
+  }, 0);
   if (typeof ResizeObserver === "undefined") return;
   sizeObserver = new ResizeObserver(() => map?.invalidateSize());
   sizeObserver.observe(mapEl.value);
@@ -376,6 +373,10 @@ onMounted(() => {
   void load();
 });
 onBeforeUnmount(() => {
+  if (invalidateTimer != null) {
+    clearTimeout(invalidateTimer);
+    invalidateTimer = null;
+  }
   clearLayers();
   sizeObserver?.disconnect();
   sizeObserver = null;
@@ -533,7 +534,7 @@ defineExpose({
   border: var(--stroke-width-md) solid var(--map-marker-border);
   border-radius: 50%;
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);
   line-height: var(--line-height-none);

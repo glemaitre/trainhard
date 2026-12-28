@@ -130,7 +130,7 @@ withDefaults(
   padding: 0 0 var(--numbers-12);
   border-bottom: var(--stroke-width-md) solid var(--border-muted);
   margin: 0;
-  gap: var(--numbers-6) var(--numbers-6);
+  gap: var(--numbers-12) var(--numbers-10);
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
@@ -138,7 +138,7 @@ withDefaults(
   display: grid;
   padding: var(--numbers-12) 0 0;
   margin: 0;
-  gap: var(--numbers-4) var(--numbers-6);
+  gap: var(--numbers-12) var(--numbers-10);
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
@@ -158,7 +158,7 @@ withDefaults(
 }
 
 .stat-big .value.accent {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .stat-big .label,
@@ -195,7 +195,7 @@ withDefaults(
 .stats-inline .stat-big,
 .stats-inline .stat-sub {
   min-width: 0;
-  text-align: center;
+  text-align: left;
 }
 
 .stats-inline .stat-big .value,
@@ -235,7 +235,7 @@ withDefaults(
   padding-bottom: var(--numbers-4);
   border-bottom: var(--stroke-width-md) solid var(--border-primary);
   color: var(--content-tertiary);
-  font-size: var(--text-size-micro);
+  font-size: var(--text-size-table-heading);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-badge);
   text-transform: uppercase;

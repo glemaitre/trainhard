@@ -206,6 +206,7 @@ function onDateBlur() {
 
 .range {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   color: var(--content-secondary);
   font-size: var(--text-size-caption);

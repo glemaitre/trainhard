@@ -52,6 +52,7 @@ onBeforeUnmount(() => {
   top: 0;
   right: 0;
   display: inline-flex;
+  max-width: 100%;
   align-items: flex-start;
   padding: var(--numbers-4) var(--numbers-9);
   border-radius: 0 0 0 var(--radius-md);

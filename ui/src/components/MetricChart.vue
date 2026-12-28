@@ -497,7 +497,7 @@ watch(
 
 .legend-info-btn:hover,
 .legend-info-btn:focus-visible {
-  color: var(--color-brand);
+  color: var(--content-brand);
   outline: none;
 }
 

@@ -60,7 +60,7 @@ const emit = defineEmits<{
 }
 
 .legend-emphasis {
-  color: var(--color-brand);
+  color: var(--content-brand);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -91,7 +91,7 @@ const emit = defineEmits<{
 
 .legend-info-btn:hover,
 .legend-info-btn:focus-visible {
-  color: var(--color-brand);
+  color: var(--content-brand);
   outline: none;
 }
 </style>

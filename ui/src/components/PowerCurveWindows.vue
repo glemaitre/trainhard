@@ -382,7 +382,7 @@ function toggle(id: string) {
 
 .curve-title:not(.static):hover .date,
 .curve-title:not(.static):hover i {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .loading {
@@ -423,7 +423,7 @@ function toggle(id: string) {
 }
 
 .remove:hover:not(:disabled) {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .editor {
@@ -471,7 +471,7 @@ function toggle(id: string) {
   border: 0;
   border-top: var(--stroke-width-md) solid var(--border-primary);
   background: transparent;
-  color: var(--color-brand);
+  color: var(--content-brand);
   cursor: pointer;
   font: inherit;
   text-align: left;

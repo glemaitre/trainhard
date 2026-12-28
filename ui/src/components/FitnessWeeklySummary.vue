@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
+import { onSegmentedKeydown } from "../composables/useSegmentedTabs";
 import { Bar } from "vue-chartjs";
 import {
   BarController,
@@ -371,11 +372,18 @@ watch(window, load, { deep: true, immediate: true });
     <div class="section-heading">
       <h2 id="fitness-weekly-title">Weekly summary</h2>
       <div class="heading-controls">
-        <div class="segmented" role="tablist" aria-label="Weekly summary view">
+        <div
+          class="segmented"
+          role="tablist"
+          aria-label="Weekly summary view"
+          @keydown="onSegmentedKeydown"
+        >
           <button
             id="weekly-view-chart"
             type="button"
+            class="segmented-btn"
             role="tab"
+            :tabindex="view === 'chart' ? 0 : -1"
             :class="{ active: view === 'chart' }"
             :aria-selected="view === 'chart'"
             aria-controls="weekly-panel-chart"
@@ -386,7 +394,9 @@ watch(window, load, { deep: true, immediate: true });
           <button
             id="weekly-view-table"
             type="button"
+            class="segmented-btn"
             role="tab"
+            :tabindex="view === 'table' ? 0 : -1"
             :class="{ active: view === 'table' }"
             :aria-selected="view === 'table'"
             aria-controls="weekly-panel-table"
@@ -535,7 +545,6 @@ watch(window, load, { deep: true, immediate: true });
 
 .section-heading,
 .heading-controls,
-.segmented,
 .pagination,
 .page-actions {
   display: flex;
@@ -569,31 +578,6 @@ watch(window, load, { deep: true, immediate: true });
 .heading-controls {
   flex-wrap: wrap;
   gap: var(--numbers-10);
-}
-
-.segmented {
-  width: fit-content;
-  padding: var(--numbers-4);
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--radius-md);
-  background: var(--background-secondary);
-}
-
-.segmented button {
-  padding: var(--numbers-6) var(--numbers-12);
-  border: none;
-  border-radius: calc(var(--radius-md) - var(--numbers-1));
-  background: transparent;
-  color: var(--content-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-size-supporting);
-}
-
-.segmented button.active {
-  background: var(--color-brand);
-  color: var(--content-inverse);
-  font-weight: var(--font-weight-semibold);
 }
 
 .state {
@@ -707,7 +691,7 @@ watch(window, load, { deep: true, immediate: true });
 .metric-option:hover,
 .metric-option.selected {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .table-wrap {

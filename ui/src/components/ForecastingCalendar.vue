@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type {
   PlannedWorkout,
   PlannedWorkoutCreate,
@@ -436,9 +436,21 @@ const deleteMessage = computed(() => {
   }
   return `Are you sure you want to remove "${pending.label}"?`;
 });
+const workoutsById = computed(() => {
+  const map = new Map<number, WorkoutSummary>();
+  for (const w of workouts.value) map.set(w.workout_id, w);
+  return map;
+});
+
+const recoveryByDay = computed(() => {
+  const map = new Map<string, RecoveryDay>();
+  for (const row of recoveryDays.value) map.set(row.date, row);
+  return map;
+});
+
 function workoutById(id: number | null): WorkoutSummary | undefined {
   if (id == null) return undefined;
-  return workouts.value.find((w) => w.workout_id === id);
+  return workoutsById.value.get(id);
 }
 function rideDistance(w: WorkoutSummary | undefined): number | null {
   return w?.distance_actual_m ?? w?.distance_planned_m ?? null;
@@ -474,8 +486,15 @@ function matchedPlans(day: string): PlannedWorkout[] {
 }
 
 function recoveryForDay(day: string): RecoveryDay | undefined {
-  return recoveryDays.value.find((row) => row.date === day);
+  return recoveryByDay.value.get(day);
 }
+
+onBeforeUnmount(() => {
+  if (scrollFrame) {
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = 0;
+  }
+});
 
 function recoveryActivity(row: RecoveryDay): ActivityDescriptor {
   return {
@@ -584,7 +603,7 @@ defineExpose({ reload: reloadSpan });
         <button type="button" class="nav-btn" aria-label="Previous week" @click="shiftWeek(-1)">
           ‹
         </button>
-        <h3 class="cal-title">{{ monthLabel }}</h3>
+        <h2 class="cal-title">{{ monthLabel }}</h2>
         <button type="button" class="nav-btn" aria-label="Next week" @click="shiftWeek(1)">
           ›
         </button>
@@ -736,12 +755,12 @@ defineExpose({ reload: reloadSpan });
 
 /* The handle sets the viewport; fixed-height weeks scroll inside it. */
 .grid-scroll {
+  overflow: auto;
   height: var(--chart-height, clamp(420px, 60vh, 640px));
   box-sizing: border-box;
   border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--border-primary);
-  overflow-y: auto;
   overscroll-behavior: contain;
   scroll-behavior: smooth;
 }
@@ -750,6 +769,7 @@ defineExpose({ reload: reloadSpan });
  * and the layout cannot drift apart. */
 .grid {
   display: grid;
+  min-width: 44rem;
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 
@@ -796,12 +816,22 @@ defineExpose({ reload: reloadSpan });
   border-color: var(--border-brand);
   color: var(--content-primary);
   opacity: 1;
+}
+
+.add-slot:focus-visible {
+  box-shadow: var(--focus-ring);
   outline: none;
 }
 
 .cell:hover .add-slot,
 .cell:focus-within .add-slot {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .add-slot {
+    opacity: 1;
+  }
 }
 
 .cell {

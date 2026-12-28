@@ -36,5 +36,9 @@ describe("PmcChart", () => {
         .props("data")
         .datasets.map((d: any) => d.label)
     ).toEqual(["TSS", "Form (TSB)"]);
+    expect(wrapper.findAll(".pmc-legend-item").map((el) => el.text())).toEqual([
+      "TSS",
+      "Form (TSB)",
+    ]);
   });
 });

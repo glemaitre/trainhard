@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter, type RouteLocationRaw } from "vue-router";
+import ConfirmDialog from "../../components/ConfirmDialog.vue";
 import DateInput from "../../components/DateInput.vue";
 import DrawerToolbar from "../../components/DrawerToolbar.vue";
 import SideDrawer from "../../components/SideDrawer.vue";
@@ -76,26 +77,39 @@ const canonicalRoute = computed<RouteLocationRaw | null>(() => {
   return { name: "workout", params: { workoutId: activity.workoutId } };
 });
 
-function confirmLeave(): boolean {
-  if (!dirty.value) return true;
-  return window.confirm("Discard unsaved changes?");
+const pendingLeave = ref<(() => void) | null>(null);
+
+function runOrConfirmLeave(action: () => void) {
+  if (!dirty.value) {
+    action();
+    return;
+  }
+  pendingLeave.value = action;
+}
+
+function confirmPendingLeave() {
+  const action = pendingLeave.value;
+  pendingLeave.value = null;
+  action?.();
 }
 
 function selectOffset(offset: number) {
-  if (!confirmLeave()) return;
   const next = props.activities[index.value + offset];
-  if (next) emit("select", next);
+  if (!next) return;
+  runOrConfirmLeave(() => emit("select", next));
 }
 
 function expand() {
-  if (!canonicalRoute.value || !confirmLeave()) return;
-  void router.push(canonicalRoute.value);
-  emit("close");
+  const route = canonicalRoute.value;
+  if (!route) return;
+  runOrConfirmLeave(() => {
+    void router.push(route);
+    emit("close");
+  });
 }
 
 function close() {
-  if (!confirmLeave()) return;
-  emit("close");
+  runOrConfirmLeave(() => emit("close"));
 }
 
 function onHeadingClick() {
@@ -107,7 +121,11 @@ async function copyLink() {
   if (!canonicalRoute.value) return;
   const resolved = router.resolve(canonicalRoute.value);
   const url = new URL(resolved.href, document.baseURI).href;
-  await navigator.clipboard.writeText(url);
+  try {
+    await navigator.clipboard.writeText(url);
+  } catch {
+    return;
+  }
   copied.value = true;
   if (copyTimer) clearTimeout(copyTimer);
   copyTimer = setTimeout(() => {
@@ -183,7 +201,15 @@ onBeforeUnmount(() => {
           :value="detailTitle"
           @input="detail?.setTitle(($event.target as HTMLInputElement).value)"
         />
-        <strong v-else :class="{ editable }" @click="onHeadingClick">
+        <strong
+          v-else
+          :class="{ editable }"
+          :role="editable ? 'button' : undefined"
+          :tabindex="editable ? 0 : undefined"
+          @click="onHeadingClick"
+          @keydown.enter.prevent="onHeadingClick"
+          @keydown.space.prevent="onHeadingClick"
+        >
           {{ headingTitle }}
         </strong>
         <DateInput
@@ -236,6 +262,15 @@ onBeforeUnmount(() => {
       :date="activity.date"
     />
   </SideDrawer>
+  <ConfirmDialog
+    :open="pendingLeave != null"
+    title="Discard unsaved changes"
+    title-icon="fa-solid fa-triangle-exclamation"
+    message="Discard unsaved changes?"
+    confirm-text="Discard"
+    @cancel="pendingLeave = null"
+    @confirm="confirmPendingLeave"
+  />
 </template>
 
 <style scoped>

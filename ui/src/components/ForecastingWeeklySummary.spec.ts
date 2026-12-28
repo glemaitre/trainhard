@@ -48,7 +48,16 @@ function mountSummary() {
       loadPlanned: vi.fn().mockResolvedValue([planned]),
       loadPmc: vi.fn().mockResolvedValue(pmc),
     },
-    global: { stubs: { PmcChart: true } },
+    global: {
+      stubs: {
+        PmcChart: {
+          name: "PmcChart",
+          props: ["points", "forecastStart", "series"],
+          template:
+            '<pmc-chart-stub><slot name="selectors" /><slot name="placeholder" /></pmc-chart-stub>',
+        },
+      },
+    },
   });
 }
 

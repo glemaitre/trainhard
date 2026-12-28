@@ -174,7 +174,7 @@ button:hover:not(:disabled) {
 button.primary {
   border: var(--stroke-width-md) solid var(--color-brand);
   background: var(--background-brand-subtle);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 button.primary:disabled {

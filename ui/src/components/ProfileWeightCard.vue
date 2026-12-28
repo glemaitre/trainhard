@@ -15,9 +15,18 @@ import {
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
 import type { ThresholdEvent, ThresholdHistoryPage } from "../lib/api";
-import { readThemeToken } from "../lib/theme";
-import { timeWindowBounds, timeWindowRangeLabels, type TimeWindow } from "../lib/timeWindow";
+import { readThemeNumber, readThemeToken } from "../lib/theme";
+import {
+  timeWindowBounds,
+  timeWindowRangeLabels,
+  todayIso,
+  type TimeWindow,
+} from "../lib/timeWindow";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
+import ChartSelectorBar, {
+  CHART_SELECTOR_BAR_GAP,
+  CHART_SELECTOR_BAR_PADDING,
+} from "./ChartSelectorBar.vue";
 import ExpandableCard from "./ExpandableCard.vue";
 import NumericInput from "./NumericInput.vue";
 import ResizablePlot from "./ResizablePlot.vue";
@@ -27,9 +36,6 @@ import TimeWindowSelect from "./TimeWindowSelect.vue";
 ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Title, Tooltip);
 
 const UNSET_HINT = "Weight is not set. Open See more, then save your weight.";
-const TODAY = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
-  .toISOString()
-  .slice(0, 10);
 
 const props = defineProps<{
   storedWeight: number | null;
@@ -61,8 +67,13 @@ const emit = defineEmits<{
 const { resolved } = useTheme();
 
 const draftWeight = ref<number | null>(props.storedWeight);
-const effectiveOn = ref(TODAY);
+const effectiveOn = ref(todayIso());
 const card = ref<InstanceType<typeof ExpandableCard> | null>(null);
+const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
+
+function onSelectorBarHeight(px: number) {
+  selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
+}
 
 const windowModel = computed({
   get: () => props.window,
@@ -87,6 +98,10 @@ const chartTheme = computed(() => {
     line: readThemeToken("--data-brand"),
     grid: readThemeToken("--data-grid"),
     gridSubtle: readThemeToken("--data-grid-subtle"),
+    axis: readThemeToken("--content-secondary"),
+    axisMuted: readThemeToken("--content-tertiary"),
+    fontTick: readThemeNumber("--chart-font-size-tick"),
+    fontAxis: readThemeNumber("--chart-font-size-axis"),
   };
 });
 
@@ -127,6 +142,14 @@ const options = computed<ChartOptions<"line">>(() => ({
   maintainAspectRatio: false,
   animation: false,
   interaction: { mode: "nearest", intersect: true },
+  layout: {
+    padding: {
+      top: selectorBarHeight.value,
+      right: 10,
+      left: 4,
+      bottom: 4,
+    },
+  },
   scales: {
     x: {
       type: "linear",
@@ -135,12 +158,20 @@ const options = computed<ChartOptions<"line">>(() => ({
       grid: { color: chartTheme.value.gridSubtle },
       ticks: {
         callback: (value) => formatDay(value),
+        color: chartTheme.value.axisMuted,
+        font: { size: chartTheme.value.fontTick },
         maxTicksLimit: 6,
       },
     },
     y: {
-      title: { display: true, text: "Weight (kg)" },
+      title: {
+        display: true,
+        text: "Weight (kg)",
+        color: chartTheme.value.axis,
+        font: { size: chartTheme.value.fontAxis },
+      },
       grid: { color: chartTheme.value.grid },
+      ticks: { color: chartTheme.value.axisMuted, font: { size: chartTheme.value.fontTick } },
       grace: "15%",
     },
   },
@@ -192,22 +223,24 @@ defineExpose({ expand: () => card.value?.expand() });
             :title="UNSET_HINT"
             :aria-label="UNSET_HINT"
           />
-          {{ storedWeight != null ? `${storedWeight.toFixed(1)} kg` : "not set" }}
+          Weight {{ storedWeight != null ? `${storedWeight.toFixed(1)} kg` : "not set" }}
         </span>
-        <ChartLegendSelect title="Time of interest" :range="timeWindowRangeLabels(window)">
-          <TimeWindowSelect v-model="windowModel" />
-        </ChartLegendSelect>
       </div>
     </template>
 
-    <p v-if="loading" class="state-line">Loading weight history…</p>
-    <p v-else-if="error" class="state-line error">{{ error }}</p>
-    <p v-else-if="chartEvents.length === 0" class="state-line">
-      No weight entries in this time of interest.
-    </p>
-    <ResizablePlot v-else storage-key="profile-weight" label="Resize weight chart height">
-      <div class="chart">
-        <Line :data="chartData" :options="options" />
+    <ResizablePlot storage-key="profile-weight" label="Resize weight chart height">
+      <div class="chart framed">
+        <ChartSelectorBar @height="onSelectorBarHeight">
+          <ChartLegendSelect title="Time of interest" :range="timeWindowRangeLabels(window)">
+            <TimeWindowSelect v-model="windowModel" />
+          </ChartLegendSelect>
+        </ChartSelectorBar>
+        <p v-if="loading" class="state-line chart-placeholder">Loading weight history…</p>
+        <p v-else-if="error" class="state-line chart-placeholder error">{{ error }}</p>
+        <p v-else-if="chartEvents.length === 0" class="state-line chart-placeholder">
+          No weight entries in this time of interest.
+        </p>
+        <Line v-else :data="chartData" :options="options" />
       </div>
     </ResizablePlot>
 
@@ -239,7 +272,7 @@ defineExpose({ expand: () => card.value?.expand() });
             <input
               v-model="effectiveOn"
               type="date"
-              :max="TODAY"
+              :max="todayIso()"
               required
               aria-label="Weight effective date"
             />
@@ -296,11 +329,12 @@ defineExpose({ expand: () => card.value?.expand() });
   display: inline-flex;
   align-items: center;
   padding: var(--numbers-1) var(--numbers-8);
-  border: var(--stroke-width-md) solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
-  background: var(--background-tertiary);
+  background: var(--background-card);
   color: var(--content-secondary);
-  font-size: var(--text-size-supporting);
+  font-size: var(--text-size-caption);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-semibold);
   gap: var(--numbers-4);
   white-space: nowrap;
@@ -317,7 +351,18 @@ defineExpose({ expand: () => card.value?.expand() });
 }
 
 .chart {
+  position: relative;
   height: var(--chart-height, calc(var(--numbers-128) * 2));
+}
+
+/* Frame matching PmcChart and PowerCurveCompare, so the corner bar has a border to sit on. */
+.chart.framed {
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: var(--numbers-14) var(--numbers-16) var(--numbers-14);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--background-card);
 }
 
 .state-line {
@@ -366,6 +411,8 @@ h2 {
 }
 
 .field :deep(input) {
+  height: var(--numbers-36);
+  box-sizing: border-box;
   padding: var(--input-padding-y) var(--input-padding-x);
   border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
@@ -379,11 +426,16 @@ h2 {
 }
 
 .save {
-  padding: var(--numbers-8) var(--numbers-16);
-  border: 0;
-  border-radius: var(--radius-sm);
+  display: inline-flex;
+  height: var(--numbers-36);
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--numbers-16);
+  border: var(--stroke-width-md) solid transparent;
+  border-radius: var(--radius-md);
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   cursor: pointer;
   font: inherit;
   font-weight: var(--font-weight-medium);
@@ -392,5 +444,9 @@ h2 {
 .save:disabled {
   cursor: not-allowed;
   opacity: 0.45;
+}
+
+.save:hover:not(:disabled) {
+  background: var(--color-brand-hover);
 }
 </style>

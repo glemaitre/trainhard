@@ -477,7 +477,7 @@ const options = computed<ChartOptions<"line">>(() => ({
 
 .pc-info-btn:hover,
 .pc-info-btn:focus-visible {
-  color: var(--color-brand);
+  color: var(--content-brand);
   outline: none;
 }
 

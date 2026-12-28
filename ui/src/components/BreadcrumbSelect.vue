@@ -68,7 +68,7 @@ defineProps<{
 .breadcrumb-trigger:hover,
 .breadcrumb-trigger.open {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .breadcrumb-trigger span {
@@ -120,11 +120,11 @@ defineProps<{
 
 .breadcrumb-option:hover:not(:disabled) {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .breadcrumb-option.selected {
-  color: var(--color-brand);
+  color: var(--content-brand);
   font-weight: var(--font-weight-semibold);
 }
 </style>

@@ -710,7 +710,7 @@ watch(
 }
 
 .icon-action:hover:not(:disabled) {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .icon-action.danger:hover:not(:disabled) {
@@ -736,7 +736,7 @@ watch(
 
 .add-option:hover {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .add-menu {

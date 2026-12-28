@@ -89,6 +89,7 @@ const panelId = `${id}-panel`;
 const isMobile = ref(matchesMobile());
 const desktopCollapsed = ref(false);
 const drawerOpen = ref(false);
+const menuToggle = ref<HTMLButtonElement | null>(null);
 
 const tablist = ref<HTMLElement | null>(null);
 const mainScroller = ref<ComponentPublicInstance | null>(null);
@@ -100,14 +101,32 @@ const panelWidth = ref<number | null>(null);
 const backLabel = computed(() => props.back?.label ?? "Back");
 const tabs = computed(() => props.items.filter((item) => item.parentKey == null));
 // Each child of the active tab, followed by its own entries indented under it.
+// Only the section currently in view stays unfolded, so the panel stays scannable.
+const unfoldedKey = computed(
+  () =>
+    props.items.find(
+      (item) =>
+        item.key === props.activeAnchor &&
+        props.items.some(
+          (child) => child.key === item.parentKey && child.parentKey === props.activeTab
+        )
+    )?.parentKey ??
+    props.items.find(
+      (child) => child.parentKey === props.activeTab && child.key === props.activeAnchor
+    )?.key
+);
 const children = computed(() =>
   props.items
     .filter((item) => item.parentKey === props.activeTab)
     .flatMap((child) => [
-      { item: child, nested: false },
+      { item: child, nested: false, unfolded: true },
       ...props.items
         .filter((entry) => entry.parentKey === child.key)
-        .map((entry) => ({ item: entry, nested: true })),
+        .map(({ ...entry }) => ({
+          item: entry,
+          nested: true,
+          unfolded: child.key === unfoldedKey.value,
+        })),
     ])
 );
 const hasChildren = computed(() => children.value.length > 0);
@@ -144,13 +163,23 @@ function tabId(key: string): string {
 }
 
 function togglePanel() {
-  if (isMobile.value) drawerOpen.value = !drawerOpen.value;
-  else desktopCollapsed.value = !desktopCollapsed.value;
+  if (isMobile.value) {
+    drawerOpen.value = !drawerOpen.value;
+    if (drawerOpen.value) {
+      void nextTick(() =>
+        panelItems.value?.querySelector<HTMLElement>(".panel-item:not(:disabled)")?.focus()
+      );
+    }
+  } else {
+    desktopCollapsed.value = !desktopCollapsed.value;
+  }
   notifyLayoutResize();
 }
 
 function closePanel() {
+  const wasOpen = drawerOpen.value;
   drawerOpen.value = false;
+  if (wasOpen && isMobile.value) void nextTick(() => menuToggle.value?.focus());
 }
 
 function selectTab(item: WorkspaceNavItem) {
@@ -187,10 +216,35 @@ function onViewportChange(event: MediaQueryListEvent) {
   notifyLayoutResize();
 }
 
+function drawerFocusables(): HTMLElement[] {
+  const panel = panelItems.value?.closest<HTMLElement>(".workspace-panel");
+  if (!panel) return [];
+  return Array.from(
+    panel.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    )
+  ).filter((el) => el.offsetParent !== null);
+}
+
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape" && isMobile.value && drawerOpen.value) {
+  if (!isMobile.value || !drawerOpen.value) return;
+  if (event.key === "Escape") {
     event.preventDefault();
     closePanel();
+    return;
+  }
+  if (event.key !== "Tab") return;
+  // The drawer is modal: keep Tab inside it instead of walking the page behind it.
+  const items = drawerFocusables();
+  if (items.length === 0) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
   }
 }
 
@@ -226,7 +280,10 @@ async function measurePanel() {
   if (width > 0) panelWidth.value = width;
 }
 
-watch([children, panelVisible, railCollapsed], () => void measurePanel());
+watch(
+  [() => props.items, () => props.activeTab, unfoldedKey, panelVisible, railCollapsed],
+  () => void measurePanel()
+);
 
 function notifyLayoutResize() {
   void nextTick(() => window.dispatchEvent(new Event("resize")));
@@ -278,6 +335,7 @@ defineExpose({
       <button
         v-if="hasChildren && isMobile"
         type="button"
+        ref="menuToggle"
         class="panel-toggle mobile-menu-toggle"
         :class="{ open: drawerOpen }"
         :aria-expanded="drawerOpen"
@@ -371,6 +429,8 @@ defineExpose({
         :id="panelId"
         class="workspace-panel"
         :class="{ drawer: isMobile, collapsed: railCollapsed }"
+        :role="isMobile && drawerOpen ? 'dialog' : undefined"
+        :aria-modal="isMobile && drawerOpen ? 'true' : undefined"
         aria-label="Section contents"
       >
         <div class="panel-card">
@@ -382,9 +442,9 @@ defineExpose({
             <Simplebar class="panel-scroller">
               <div ref="panelItems" class="panel-items">
                 <button
-                  v-for="{ item: child, nested } in children"
+                  v-for="{ item: child, nested, unfolded } in children"
                   :key="child.key"
-                  v-show="!nested || !railCollapsed"
+                  v-show="!nested || (unfolded && !railCollapsed)"
                   type="button"
                   class="panel-item"
                   :class="{ active: child.key === activeAnchor, nested }"
@@ -430,17 +490,17 @@ defineExpose({
         </div>
       </nav>
 
-      <main
-        class="workspace-main"
-        :role="tabs.length ? 'tabpanel' : undefined"
-        :aria-labelledby="tabs.length ? tabId(activeTab) : undefined"
-      >
+      <div class="workspace-main">
         <Simplebar ref="mainScroller" class="workspace-scroller">
-          <div class="workspace-content">
+          <div
+            class="workspace-content"
+            :role="tabs.length ? 'tabpanel' : undefined"
+            :aria-labelledby="tabs.length ? tabId(activeTab) : undefined"
+          >
             <slot />
           </div>
         </Simplebar>
-      </main>
+      </div>
     </div>
   </div>
 </template>
@@ -460,10 +520,11 @@ defineExpose({
   display: flex;
   min-height: var(--workspace-tab-height);
   flex: 0 0 auto;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 0 var(--page-padding);
+  padding: var(--numbers-4) var(--page-padding);
   border-bottom: var(--stroke-width-md) solid var(--border-primary);
-  gap: var(--numbers-8);
+  gap: var(--numbers-4) var(--numbers-8);
 }
 
 /* Heading mode: the bar takes the body columns, so the heading sits above the
@@ -510,6 +571,11 @@ defineExpose({
   color: var(--content-primary);
 }
 
+.panel-toggle:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+
 .bar-back {
   display: inline-flex;
   min-height: var(--workspace-tab-height);
@@ -529,6 +595,11 @@ defineExpose({
 
 .bar-back:hover {
   color: var(--content-brand);
+}
+
+.bar-back:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
 }
 
 .workspace-bar.aligned .bar-back {
@@ -654,6 +725,11 @@ defineExpose({
   cursor: default;
 }
 
+.bar-action:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+
 .bar-action:hover:not(:disabled) {
   background: var(--background-hover);
   color: var(--content-brand);
@@ -683,6 +759,11 @@ defineExpose({
   cursor: default;
 }
 
+.tab:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+
 .tab:hover:not(:disabled) {
   color: var(--content-brand);
 }
@@ -702,7 +783,7 @@ defineExpose({
 }
 
 .tab.active .tab-icon {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .workspace-body {
@@ -760,8 +841,7 @@ defineExpose({
 
 .pane {
   min-width: 0;
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--background-card);
 }
 
@@ -827,6 +907,7 @@ defineExpose({
 .panel-item {
   display: flex;
   width: 100%;
+  min-height: var(--numbers-24);
   align-items: center;
   padding: var(--numbers-6) var(--numbers-18) var(--numbers-6)
     calc(var(--numbers-18) - var(--numbers-1));
@@ -853,13 +934,26 @@ defineExpose({
 
 /* Entries of a submenu entry, e.g. the sections behind a card's "See more". */
 .panel-item.nested {
+  padding-top: var(--numbers-4);
+  padding-bottom: var(--numbers-4);
   padding-left: calc(var(--numbers-36) - var(--numbers-1));
-  font-size: var(--text-size-supporting);
+  font-size: var(--text-size-caption);
+}
+
+@media (width <= 768px) {
+  .panel-item.nested {
+    padding-block: var(--numbers-8);
+  }
 }
 
 .panel-item:disabled {
   color: var(--content-muted);
   cursor: default;
+}
+
+.panel-item:focus-visible {
+  box-shadow: var(--focus-ring);
+  outline: none;
 }
 
 .panel-item:hover:not(:disabled) {
@@ -874,7 +968,7 @@ defineExpose({
 }
 
 .panel-item.active .panel-icon {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 /* Folded rail: only the icons remain, so entries centre inside the 48px strip. */
@@ -944,7 +1038,7 @@ defineExpose({
   );
   max-width: 80vw;
   background: var(--background-secondary);
-  box-shadow: var(--shadow-large);
+  box-shadow: var(--shadow-modal);
 }
 
 .workspace-backdrop {

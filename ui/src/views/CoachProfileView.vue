@@ -177,7 +177,7 @@ watch(tpConnected, (connected) => {
   <div class="coach-profile page">
     <header class="page-header">
       <h1>Profile</h1>
-      <p class="text-muted">Manage your coach account and TrainingPeaks connection.</p>
+      <p class="text-muted card-copy">Manage your coach account and TrainingPeaks connection.</p>
     </header>
 
     <p v-if="loading" class="text-muted">Loading…</p>
@@ -360,7 +360,7 @@ watch(tpConnected, (connected) => {
   justify-content: center;
   border-radius: 50%;
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   font-size: var(--text-size-card-title);
   font-weight: var(--font-weight-bold);
 }
@@ -402,13 +402,13 @@ watch(tpConnected, (connected) => {
 .action-btn:hover:not(:disabled) {
   border-color: var(--color-brand);
   background: var(--background-tertiary);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .action-btn.primary {
   border-color: var(--color-brand);
   background: var(--background-brand-subtle);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .action-btn.danger {
@@ -487,7 +487,7 @@ watch(tpConnected, (connected) => {
 .status-badge.connected {
   border: var(--stroke-width-md) solid var(--border-brand-subtle);
   background: var(--background-brand-subtle);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .status-badge.disconnected {
@@ -497,6 +497,7 @@ watch(tpConnected, (connected) => {
 }
 
 .empty {
+  max-width: 60ch;
   margin: 0;
   color: var(--content-tertiary);
   font-size: var(--text-size-control);

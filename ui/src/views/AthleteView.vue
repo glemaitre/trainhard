@@ -50,6 +50,7 @@ import ForecastingWeeklySummary from "../components/ForecastingWeeklySummary.vue
 import WorkoutSessionsCard from "../components/WorkoutSessionsCard.vue";
 import RouteRecordsCard from "../components/RouteRecordsCard.vue";
 import PlanMatchModal from "../components/PlanMatchModal.vue";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
 import {
   timeWindowBounds,
   timeWindowLabel,
@@ -91,6 +92,12 @@ const router = useRouter();
 const { perKg: storedPowerPerKg } = usePowerUnit();
 
 const athlete = ref<AthleteDetail | null>(null);
+
+const pageHeading = computed(() => {
+  const who = [athlete.value?.first_name, athlete.value?.last_name].filter(Boolean).join(" ");
+  const section = workspaceItems.value.find((i) => i.key === activeSection.value)?.label;
+  return [who || "Athlete", section].filter(Boolean).join(" — ");
+});
 const loading = ref(true);
 const error = ref<string | null>(null);
 const activeSection = ref<string>("profile");
@@ -902,6 +909,10 @@ async function saveThresholds(body: {
   try {
     athlete.value = await api.editAthlete(props.athleteId, body);
     await Promise.all([ftpHistory.load(1), mapHistory.load(1), loadCurrentThresholds()]);
+  } catch (e) {
+    const message = (e as Error).message;
+    ftpHistory.error = message;
+    mapHistory.error = message;
   } finally {
     thresholdsSaving.value = false;
   }
@@ -916,6 +927,8 @@ async function saveHrMax(body: {
   try {
     athlete.value = await api.editAthlete(props.athleteId, body);
     await Promise.all([hrHistory.load(1), loadCurrentThresholds()]);
+  } catch (e) {
+    hrHistory.error = (e as Error).message;
   } finally {
     thresholdsSaving.value = false;
   }
@@ -930,19 +943,35 @@ async function saveWeight(body: {
   try {
     athlete.value = await api.editAthlete(props.athleteId, body);
     await Promise.all([weightHistory.load(1), loadWeightChartHistory(), loadCurrentThresholds()]);
+  } catch (e) {
+    weightHistory.error = (e as Error).message;
   } finally {
     thresholdsSaving.value = false;
   }
 }
 
-async function deleteThresholdHistory(event: ThresholdEvent) {
+const pendingHistoryDelete = ref<ThresholdEvent | null>(null);
+
+const pendingHistoryDeleteMessage = computed(() => {
+  const event = pendingHistoryDelete.value;
+  if (!event) return "";
   const label =
     event.metric === "hr_max"
       ? "HRmax"
       : event.metric === "weight_kg"
         ? "Weight"
         : event.metric.toUpperCase();
-  if (!confirm(`Delete the ${label} entry effective on ${event.effective_on}?`)) return;
+  return `Delete the ${label} entry effective on ${event.effective_on}?`;
+});
+
+function deleteThresholdHistory(event: ThresholdEvent) {
+  pendingHistoryDelete.value = event;
+}
+
+async function confirmDeleteThresholdHistory() {
+  const event = pendingHistoryDelete.value;
+  pendingHistoryDelete.value = null;
+  if (!event) return;
   const history = {
     ftp: ftpHistory,
     map: mapHistory,
@@ -961,6 +990,8 @@ async function deleteThresholdHistory(event: ThresholdEvent) {
       loadCurrentThresholds(),
       event.metric === "weight_kg" ? loadWeightChartHistory() : Promise.resolve(),
     ]);
+  } catch (e) {
+    history.error = (e as Error).message;
   } finally {
     deletingHistoryId.value = null;
   }
@@ -1021,6 +1052,8 @@ async function load() {
     if (athlete.value?.hr_source) {
       profileHrEstimateWindow.value = hrEstimateWindowFromSource(athlete.value.hr_source);
     }
+    // The workspace shell renders off the athlete record; the panels below fill in as they land.
+    loading.value = false;
     await Promise.all([
       ftpHistory.load(1),
       mapHistory.load(1),
@@ -1579,6 +1612,7 @@ async function onSelect(key: string) {
 </script>
 
 <template>
+  <h1 class="sr-only">{{ pageHeading }}</h1>
   <p v-if="loading" class="state">Loading…</p>
   <p v-else-if="error" class="state error">{{ error }}</p>
 
@@ -1669,12 +1703,12 @@ async function onSelect(key: string) {
                 >
                   <template v-if="profilePmcData" #info>
                     <FloatingTooltip placement="bottom-end">
-                      <template #default="{ tooltipId }">
+                      <template #default="{ tooltipId, isVisible }">
                         <button
                           type="button"
                           class="model-info-button"
                           aria-label="Model details"
-                          :aria-describedby="tooltipId"
+                          :aria-describedby="isVisible ? tooltipId : undefined"
                         >
                           <i class="fa-solid fa-circle-info" aria-hidden="true" />
                         </button>
@@ -1961,6 +1995,14 @@ async function onSelect(key: string) {
     @select="selectedActivity = $event"
     @changed="onPlannedChanged"
   />
+  <ConfirmDialog
+    :open="pendingHistoryDelete != null"
+    title="Delete threshold entry"
+    :message="pendingHistoryDeleteMessage"
+    confirm-text="Delete"
+    @cancel="pendingHistoryDelete = null"
+    @confirm="confirmDeleteThresholdHistory"
+  />
 </template>
 
 <style scoped>
@@ -1990,8 +2032,7 @@ async function onSelect(key: string) {
   margin-bottom: var(--numbers-20);
 }
 
-.block + .block,
-.pc-toolbar + .block {
+.block + .block {
   margin-top: var(--numbers-20);
 }
 
@@ -2001,137 +2042,13 @@ async function onSelect(key: string) {
   }
 }
 
-.back-bar {
-  margin-bottom: var(--numbers-14);
-}
-
-.breadcrumb-back {
-  display: inline-block;
-  padding: var(--numbers-6) var(--numbers-10);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  background: var(--background-primary);
-  color: var(--content-secondary);
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-semibold);
-  text-decoration: none;
-  transition:
-    color 0.12s ease,
-    border-color 0.12s ease,
-    background 0.12s ease;
-}
-
-.breadcrumb-back:hover {
-  border-color: var(--color-brand);
-  background: var(--background-tertiary);
-  color: var(--color-brand);
-}
-
-.pc-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  margin-top: var(--numbers-20);
-}
-
-.zones-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--numbers-10) var(--numbers-16);
-}
-
-.manual-input {
-  width: var(--numbers-72);
-  padding: var(--numbers-4) var(--numbers-6);
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--radius-sm);
-  margin-left: var(--numbers-6);
-  background: var(--background-primary);
-  color: var(--content-primary);
-  font: inherit;
-  font-size: var(--text-size-control);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.manual-input:focus {
-  border-color: var(--color-brand);
-  box-shadow: var(--focus-ring);
-  outline: none;
-}
-
-.manual-unit {
-  margin-left: var(--numbers-4);
-  color: var(--content-tertiary);
-  font-size: var(--text-size-compact);
-}
-
-.hr-window-grid {
-  display: grid;
-  gap: var(--numbers-14);
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-}
-
-.hr-window-card {
-  display: flex;
-  flex-direction: column;
-  padding: var(--numbers-14) var(--numbers-16);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-md);
-  background: var(--background-tertiary);
-  gap: var(--numbers-4);
-}
-
-.hr-window-label {
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
-  letter-spacing: var(--tracking-overline);
-  text-transform: uppercase;
-}
-
-.hr-window-value {
-  color: var(--content-primary);
-  font-size: var(--text-size-page-stat);
-  font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-tight);
-}
-
-.hr-window-value.muted {
-  color: var(--content-tertiary);
-  font-weight: var(--font-weight-medium);
-}
-
-.hr-window-unit {
-  margin-left: var(--numbers-4);
-  color: var(--content-tertiary);
-  font-size: var(--text-size-control);
-  font-weight: var(--font-weight-medium);
-}
-
-.hr-window-meta {
-  color: var(--content-secondary);
-  font-size: var(--text-size-caption);
-}
-
-.hr-window-meta .muted {
-  color: var(--content-tertiary);
-}
-
-.hr-best-link {
-  color: var(--color-brand);
-  font-weight: var(--font-weight-semibold);
-  text-decoration: none;
-}
-
-.hr-best-link:hover {
-  text-decoration: underline;
-}
-
 .model-info-button {
   display: grid;
+  min-width: var(--numbers-24);
+  min-height: var(--numbers-24);
   padding: 0;
   border: none;
+  border-radius: var(--radius-sm);
   margin: 0;
   background: transparent;
   color: var(--content-tertiary);
@@ -2148,8 +2065,11 @@ async function onSelect(key: string) {
 
 .model-info-button:hover,
 .model-info-button:focus-visible {
-  color: var(--color-brand);
-  outline: none;
+  color: var(--content-brand);
+}
+
+.model-info-button:focus-visible {
+  box-shadow: var(--focus-ring);
 }
 
 .sync-notice {

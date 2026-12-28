@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { onSegmentedKeydown } from "../composables/useSegmentedTabs";
 import type { AthleteHrCurvePoint, HrSource, ThresholdEvent } from "../lib/api";
 import type { PowerCurveWindow } from "../lib/powerCurveWindows";
 import type { ThemeToken } from "../lib/theme";
-import { formatIsoDay, timeWindowRangeLabels, type TimeWindow } from "../lib/timeWindow";
+import { formatIsoDay, timeWindowRangeLabels, todayIso, type TimeWindow } from "../lib/timeWindow";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import ExpandableCard from "./ExpandableCard.vue";
 import HrZoneDistribution from "./HrZoneDistribution.vue";
@@ -19,9 +20,6 @@ type HrView = "curve" | "zones";
 const UNSET_HINT =
   "HRmax is not set. Open See more, pick a time of interest, then save the observed max.";
 const UNSAVED_HINT = "This HRmax differs from the saved value. Save to update the badge and zones.";
-const TODAY = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
-  .toISOString()
-  .slice(0, 10);
 
 const props = defineProps<{
   storedHrMax: number | null;
@@ -78,7 +76,7 @@ const card = ref<InstanceType<typeof ExpandableCard> | null>(null);
 defineExpose({ expand: () => card.value?.expand() });
 
 const view = ref<HrView>("curve");
-const effectiveOn = ref(TODAY);
+const effectiveOn = ref(todayIso());
 
 const estimateWindowModel = computed({
   get: () => props.estimateWindow,
@@ -158,25 +156,19 @@ function save() {
   >
     <template #actions>
       <div class="header-actions">
-        <div class="pills" aria-label="Saved heart-rate threshold">
-          <span class="pill" :class="{ ghost: storedHrMax == null }">
-            <i
-              v-if="storedHrMax == null"
-              class="fa-solid fa-triangle-exclamation warn"
-              role="img"
-              :title="UNSET_HINT"
-              :aria-label="UNSET_HINT"
-            />
-            HRmax {{ storedHrMax != null ? `${Math.round(storedHrMax)} bpm` : "not set" }}
-          </span>
-        </div>
-        <div class="segmented" role="tablist" aria-label="Heart rate view">
+        <div
+          class="segmented"
+          role="tablist"
+          @keydown="onSegmentedKeydown"
+          aria-label="Heart rate view"
+        >
           <button
             id="hr-view-curve"
             type="button"
             class="segmented-btn"
             :class="{ active: view === 'curve' }"
             role="tab"
+            :tabindex="view === 'curve' ? 0 : -1"
             :aria-selected="view === 'curve'"
             aria-controls="hr-panel-curve"
             @click="view = 'curve'"
@@ -189,12 +181,25 @@ function save() {
             class="segmented-btn"
             :class="{ active: view === 'zones' }"
             role="tab"
+            :tabindex="view === 'zones' ? 0 : -1"
             :aria-selected="view === 'zones'"
             aria-controls="hr-panel-zones"
             @click="view = 'zones'"
           >
             Zones
           </button>
+        </div>
+        <div class="pills" aria-label="Saved heart-rate threshold">
+          <span class="pill" :class="{ ghost: storedHrMax == null }">
+            <i
+              v-if="storedHrMax == null"
+              class="fa-solid fa-triangle-exclamation warn"
+              role="img"
+              :title="UNSET_HINT"
+              :aria-label="UNSET_HINT"
+            />
+            HRmax {{ storedHrMax != null ? `${Math.round(storedHrMax)} bpm` : "not set" }}
+          </span>
         </div>
       </div>
     </template>
@@ -309,7 +314,7 @@ function save() {
                 <input
                   v-model="effectiveOn"
                   type="date"
-                  :max="TODAY"
+                  :max="todayIso()"
                   required
                   aria-label="HRmax effective date"
                 />
@@ -367,38 +372,6 @@ function save() {
   gap: var(--numbers-8) var(--numbers-12);
 }
 
-.segmented {
-  display: inline-flex;
-  overflow: hidden;
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--radius-md);
-  background: var(--background-tertiary);
-}
-
-.segmented-btn {
-  padding: var(--numbers-6) var(--numbers-10);
-  border: none;
-  margin: 0;
-  background: transparent;
-  color: var(--content-secondary);
-  cursor: pointer;
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-medium);
-  transition:
-    background 0.12s ease,
-    color 0.12s ease;
-}
-
-.segmented-btn:hover {
-  background: var(--background-hover);
-}
-
-.segmented-btn.active,
-.segmented-btn.active:hover {
-  background: var(--color-brand);
-  color: var(--content-inverse);
-}
-
 .pills {
   display: inline-flex;
   flex-wrap: wrap;
@@ -409,11 +382,12 @@ function save() {
   display: inline-flex;
   align-items: center;
   padding: var(--numbers-1) var(--numbers-8);
-  border: var(--stroke-width-md) solid var(--border-primary);
+  border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
-  background: var(--background-tertiary);
+  background: var(--background-card);
   color: var(--content-secondary);
-  font-size: var(--text-size-supporting);
+  font-size: var(--text-size-caption);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-semibold);
   gap: var(--numbers-4);
   white-space: nowrap;
@@ -577,7 +551,7 @@ function save() {
   padding: var(--numbers-1) var(--numbers-6);
   border-radius: var(--radius-sm);
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   font-size: var(--text-size-tiny);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-overline);
@@ -611,12 +585,12 @@ function save() {
 }
 
 .threshold-date {
-  color: var(--color-brand);
+  color: var(--content-brand);
   font-weight: var(--font-weight-semibold);
 }
 
 .warn {
-  color: var(--color-brand);
+  color: var(--content-brand);
   cursor: help;
   font-size: var(--text-size-control);
 }
@@ -630,7 +604,7 @@ function save() {
   border: var(--stroke-width-md) solid transparent;
   border-radius: var(--radius-md);
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   cursor: pointer;
   font: inherit;
   font-size: var(--text-size-control);
@@ -655,7 +629,13 @@ function save() {
   background: var(--color-brand-hover);
 }
 
-@media (width <= 760px) {
+@media (width <= 1024px) {
+  .sources {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (width <= 768px) {
   .sources {
     grid-template-columns: 1fr;
   }

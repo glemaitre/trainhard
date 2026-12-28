@@ -19,21 +19,55 @@ const props = withDefaults(
 const emit = defineEmits<{ close: [] }>();
 
 const surface = ref<HTMLElement | null>(null);
+let previousFocus: HTMLElement | null = null;
+
+function focusables(): HTMLElement[] {
+  if (!surface.value) return [];
+  return Array.from(
+    surface.value.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+    )
+  ).filter((el) => el.offsetParent !== null);
+}
 
 function close() {
   emit("close");
 }
 
 function onKeydown(event: KeyboardEvent) {
-  if (event.key !== "Escape") return;
-  event.preventDefault();
-  close();
+  if (event.key === "Escape") {
+    event.preventDefault();
+    close();
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const items = focusables();
+  if (items.length === 0) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (
+    event.shiftKey &&
+    (document.activeElement === first || document.activeElement === surface.value)
+  ) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 watch(
   () => props.open,
-  (open) => {
-    if (open) void nextTick(() => surface.value?.focus());
+  (open, wasOpen) => {
+    if (open) {
+      previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      void nextTick(() => surface.value?.focus());
+    } else if (wasOpen) {
+      const target = previousFocus;
+      previousFocus = null;
+      void nextTick(() => target?.focus());
+    }
   },
   { immediate: true }
 );
@@ -161,7 +195,7 @@ watch(
 @media (width < 800px) {
   .surface {
     width: calc(100dvw - var(--numbers-16)) !important;
-    max-width: none;
+    max-width: none !important;
     height: calc(100dvh - var(--numbers-16));
     margin: var(--numbers-8);
   }

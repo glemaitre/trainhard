@@ -332,13 +332,13 @@ function rangeLabel(z: ZoneRow): string {
 .action-btn:hover:not(:disabled) {
   border-color: var(--color-brand);
   background: var(--background-tertiary);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .action-btn.primary {
   border-color: var(--color-brand);
   background: var(--background-brand-subtle);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .action-error {
@@ -386,7 +386,7 @@ function rangeLabel(z: ZoneRow): string {
   border: var(--stroke-width-md) solid var(--border-brand-subtle);
   border-radius: 999px;
   background: var(--background-brand-subtle);
-  color: var(--color-brand-hover);
+  color: var(--content-brand);
   font-size: var(--text-size-annotation);
   font-weight: var(--font-weight-semibold);
 }
@@ -425,7 +425,7 @@ function rangeLabel(z: ZoneRow): string {
 
 .zone-num {
   width: var(--numbers-32);
-  color: var(--color-brand);
+  color: var(--content-brand);
   font-weight: var(--font-weight-bold);
 }
 

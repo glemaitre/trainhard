@@ -117,6 +117,7 @@ defineExpose({ expand, collapse });
 .header {
   display: flex;
   min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: var(--numbers-4) var(--numbers-16);
@@ -155,8 +156,10 @@ defineExpose({ expand, collapse });
 
 .actions {
   display: flex;
-  flex-shrink: 0;
+  min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--numbers-8);
 }
 
@@ -179,7 +182,8 @@ defineExpose({ expand, collapse });
 
 .actions :deep(.drag-grip:hover),
 .actions :deep(.drag-grip:focus-visible) {
-  color: var(--color-brand);
+  box-shadow: var(--focus-ring);
+  color: var(--content-brand);
   outline: none;
 }
 
@@ -192,8 +196,7 @@ defineExpose({ expand, collapse });
   min-height: 0;
   flex: 1 1 auto;
   padding: var(--numbers-16) var(--numbers-18);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--background-card);
 }
 
@@ -202,11 +205,22 @@ defineExpose({ expand, collapse });
   padding: 0;
 }
 
+@media (width <= 768px) {
+  .header {
+    padding: var(--numbers-4) var(--numbers-10);
+  }
+
+  .pane {
+    padding: var(--numbers-8);
+  }
+}
+
 .more {
   display: inline-flex;
+  min-height: var(--numbers-24);
   align-items: center;
   align-self: flex-start;
-  padding: var(--numbers-1) 0;
+  padding: var(--numbers-2) var(--numbers-4);
   border: none;
   margin-left: var(--numbers-16);
   background: transparent;
@@ -218,6 +232,12 @@ defineExpose({ expand, collapse });
 
 .more:hover {
   color: var(--content-brand-strong);
+}
+
+.more:focus-visible {
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
+  outline: none;
 }
 
 .label {
