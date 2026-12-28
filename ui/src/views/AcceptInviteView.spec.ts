@@ -256,9 +256,10 @@ describe("AcceptInviteView claim links", () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain("You already have training data");
-    expect(wrapper.text()).toContain(
-      "Your account holds 38 workouts, so we cannot replace it with the history Anna Costa keeps. Nothing was changed. Ask Anna Costa to coach your current account instead."
-    );
+    expect(wrapper.findAll(".copy").map((p) => p.text())).toEqual([
+      "Your account holds 38 workouts, so we cannot replace it with the history Anna Costa keeps.",
+      "Nothing was changed. Ask Anna Costa to coach your current account instead.",
+    ]);
     expect(buttonTexts(wrapper)).toEqual(["Back to my calendar"]);
 
     await wrapper
@@ -269,7 +270,7 @@ describe("AcceptInviteView claim links", () => {
     expect(router.currentRoute.value.path).toBe("/athletes/workspace-1");
   });
 
-  it("shows L2 naming another blocker", async () => {
+  it("shows L2 with coach-link wording when the blocker is another coach", async () => {
     vi.spyOn(api, "acceptInvitation").mockRejectedValue(
       new ApiError("Your account already holds training data", 409, { coach_links: 1 })
     );
@@ -281,10 +282,30 @@ describe("AcceptInviteView claim links", () => {
       .trigger("click");
     await flushPromises();
 
-    expect(wrapper.text()).toContain(
-      "Your account already has a coach link, so we cannot replace it with the history Anna Costa keeps. Nothing was changed. Ask Anna Costa to coach your current account instead."
-    );
+    expect(wrapper.findAll(".copy").map((p) => p.text())).toEqual([
+      "Your account is linked to another coach, so we cannot replace it with the history Anna Costa keeps.",
+      "Nothing was changed. Remove the other coach on your current account in settings first.",
+    ]);
+    expect(wrapper.text()).not.toContain("Ask Anna Costa to coach your current account instead.");
     expect(wrapper.text()).not.toContain("38 workouts");
+  });
+
+  it("shows L2 naming another data blocker", async () => {
+    vi.spyOn(api, "acceptInvitation").mockRejectedValue(
+      new ApiError("Your account already holds training data", 409, { planned_workouts: 2 })
+    );
+    const { wrapper } = await mountView(pendingClaim);
+
+    await wrapper
+      .findAll("button")
+      .find((button) => button.text() === "Claim my history")!
+      .trigger("click");
+    await flushPromises();
+
+    expect(wrapper.findAll(".copy").map((p) => p.text())).toEqual([
+      "Your account already has 2 planned workouts, so we cannot replace it with the history Anna Costa keeps.",
+      "Nothing was changed. Ask Anna Costa to coach your current account instead.",
+    ]);
   });
 
   it("declines with Not me and shows the declined state", async () => {

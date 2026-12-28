@@ -846,6 +846,7 @@ export interface InvitationSummary {
   id: string;
   kind: InvitationKind;
   athlete_id: string | null;
+  athlete_display?: string | null;
   invitee_email: string | null;
   expires_at: string;
   accepted_at: string | null;

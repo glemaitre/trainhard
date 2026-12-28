@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from trainhard_hub.domain.exceptions import (
@@ -34,9 +35,7 @@ from trainhard_hub.infrastructure.database.models import (
     CoachAthlete,
     Invitation,
     PlannedWorkout,
-    PolarOauthState,
     SavedRoute,
-    Sync,
     User,
     Workout,
 )
@@ -82,9 +81,6 @@ _WORKSPACE_DATA_TABLES = (
     ("threshold_events", AthleteThresholdEvent),
     ("recovery_days", AthleteRecoveryDay),
     ("coach_links", CoachAthlete),
-    ("syncs", Sync),
-    ("invitations", Invitation),
-    ("polar_oauth_states", PolarOauthState),
 )
 
 
@@ -163,6 +159,10 @@ def accept_invitation(
                 session.delete(existing_owned)
                 session.flush()
             athlete.owner_user_id = user.id
+            try:
+                session.flush()
+            except IntegrityError as exc:
+                raise ConflictError("You already own a different workspace") from exc
             user.is_athlete = True
     elif locked.kind == "athlete_invites_coach":
         if locked.athlete_id is None:

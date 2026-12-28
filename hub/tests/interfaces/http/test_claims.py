@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 
 import httpx
 import pytest
+import trainhard_hub.domain.invitations.service as invitations_service
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import Engine
@@ -216,14 +218,26 @@ def _blocker_was_kept(kind: str, own_workspace_id: uuid.UUID) -> bool:
             "threshold_events": AthleteThresholdEvent,
             "recovery_days": AthleteRecoveryDay,
             "coach_links": CoachAthlete,
-            "syncs": Sync,
-            "invitations": Invitation,
-            "polar_oauth_states": PolarOauthState,
         }[kind]
         count = session.scalar(
             select(func.count()).select_from(model).where(model.athlete_id == own_workspace_id)
         )
         return bool(count)
+
+
+def _row_count(kind: str, athlete_id: uuid.UUID) -> int:
+    model = {
+        "syncs": Sync,
+        "invitations": Invitation,
+        "polar_oauth_states": PolarOauthState,
+    }[kind]
+    with session_scope() as session:
+        return int(
+            session.scalar(
+                select(func.count()).select_from(model).where(model.athlete_id == athlete_id)
+            )
+            or 0
+        )
 
 
 BLOCKER_KINDS = [
@@ -235,9 +249,6 @@ BLOCKER_KINDS = [
     "coach_links",
     "trainingpeaks",
     "polar",
-    "syncs",
-    "invitations",
-    "polar_oauth_states",
 ]
 
 
@@ -283,6 +294,84 @@ def test_claim_refuses_to_delete_workspace_with_data(
         assert invitation.declined_at is None
         assert invitation.accepted_by_user_id is None
     assert _blocker_was_kept(kind, own_workspace_id)
+
+
+@pytest.mark.parametrize("kind", ["syncs", "invitations", "polar_oauth_states"])
+def test_claim_deletes_cascaded_rows_on_empty_own_workspace(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    kind: str,
+) -> None:
+    coach = make_user(role="coach")
+    claimer = make_user(role="athlete")
+    extra_coach = make_user(role="coach")
+    own_workspace_id = uuid.UUID(claimer["owned_athlete_id"])
+    target_id = _unowned_linked_workspace(coach)
+    _seed_blocker(
+        kind,
+        claimer=claimer,
+        own_workspace_id=own_workspace_id,
+        extra_coach=extra_coach,
+    )
+    assert _row_count(kind, own_workspace_id) == 1
+    claim = _create_claim(client, coach, target_id, invitee_email=claimer["email"])
+
+    accepted = client.post(
+        "/api/invitations/accept",
+        headers=_headers(claimer),
+        json={"raw_token": claim["raw_token"]},
+    )
+
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["user"]["owned_athlete_id"] == str(target_id)
+    with session_scope() as session:
+        assert session.get(Athlete, own_workspace_id) is None
+        target = session.get(Athlete, target_id)
+        assert target is not None
+        assert target.owner_user_id == uuid.UUID(claimer["id"])
+    assert _row_count(kind, own_workspace_id) == 0
+
+
+@pytest.mark.parametrize("invitation_state", ["pending", "declined"])
+def test_e2_athlete_invites_coach_then_claims_imported_workspace(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    invitation_state: str,
+) -> None:
+    coach = make_user(role="coach")
+    claimer = make_user(role="athlete")
+    own_workspace_id = uuid.UUID(claimer["owned_athlete_id"])
+    target_id = _unowned_linked_workspace(coach)
+    invited = client.post(
+        "/api/invitations",
+        headers=_headers(claimer),
+        json={"kind": "athlete_invites_coach", "invitee_email": coach["email"]},
+    )
+    assert invited.status_code == 200, invited.text
+    invitation_id = uuid.UUID(invited.json()["invitation_id"])
+    if invitation_state == "declined":
+        declined = client.post(
+            "/api/invitations/decline",
+            headers=_headers(coach),
+            json={"raw_token": invited.json()["raw_token"]},
+        )
+        assert declined.status_code == 204, declined.text
+    claim = _create_claim(client, coach, target_id, invitee_email=claimer["email"])
+
+    accepted = client.post(
+        "/api/invitations/accept",
+        headers=_headers(claimer),
+        json={"raw_token": claim["raw_token"]},
+    )
+
+    assert accepted.status_code == 200, accepted.text
+    with session_scope() as session:
+        assert session.get(Athlete, own_workspace_id) is None
+        assert session.get(Invitation, invitation_id) is None
+        target = session.get(Athlete, target_id)
+        assert target is not None
+        assert target.owner_user_id == uuid.UUID(claimer["id"])
+    assert _row_count("invitations", own_workspace_id) == 0
 
 
 def test_claim_deletes_empty_own_workspace_and_succeeds(
@@ -440,46 +529,135 @@ def test_second_claimer_gets_409_and_owner_is_unchanged(
         assert invitation.accepted_at is None
 
 
-def test_concurrent_claims_leave_one_owner(
-    client: TestClient,
-    make_user: Callable[..., dict[str, str]],
-) -> None:
-    _ = client
-    coach = make_user(role="coach")
-    first = make_user(role="athlete", provision_workspace=False)
-    second = make_user(role="athlete", provision_workspace=False)
-    target_id = _unowned_linked_workspace(coach)
-    first_claim = _create_claim(client, coach, target_id, invitee_email=first["email"])
-    second_claim = _create_claim(client, coach, target_id, invitee_email=second["email"])
+def _concurrent_claim_responses(
+    monkeypatch: pytest.MonkeyPatch,
+    requests: list[tuple[dict[str, str], str]],
+) -> list[httpx.Response]:
+    barrier = threading.Barrier(len(requests), timeout=10)
+    original = invitations_service._locked_workspace
+
+    def synchronized(session, athlete_id):
+        barrier.wait()
+        return original(session, athlete_id)
+
+    monkeypatch.setattr(invitations_service, "_locked_workspace", synchronized)
 
     async def run() -> list[httpx.Response]:
         app = create_app()
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://testserver"
         ) as async_client:
-            return await asyncio.gather(
-                async_client.post(
-                    "/api/invitations/accept",
-                    headers=_headers(first),
-                    json={"raw_token": first_claim["raw_token"]},
-                ),
-                async_client.post(
-                    "/api/invitations/accept",
-                    headers=_headers(second),
-                    json={"raw_token": second_claim["raw_token"]},
-                ),
+            return list(
+                await asyncio.gather(
+                    *[
+                        async_client.post(
+                            "/api/invitations/accept",
+                            headers=_headers(user),
+                            json={"raw_token": raw_token},
+                        )
+                        for user, raw_token in requests
+                    ]
+                )
             )
 
-    responses = asyncio.run(run())
-    statuses = sorted(response.status_code for response in responses)
-    assert statuses == [200, 409], [response.text for response in responses]
+    return asyncio.run(run())
+
+
+def test_concurrent_claims_leave_one_owner(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coach = make_user(role="coach")
+    first = make_user(role="athlete")
+    second = make_user(role="athlete")
+    first_own = uuid.UUID(first["owned_athlete_id"])
+    second_own = uuid.UUID(second["owned_athlete_id"])
+    target_id = _unowned_linked_workspace(coach)
+    first_claim = _create_claim(client, coach, target_id, invitee_email=first["email"])
+    second_claim = _create_claim(client, coach, target_id, invitee_email=second["email"])
+
+    responses = _concurrent_claim_responses(
+        monkeypatch,
+        [
+            (first, first_claim["raw_token"]),
+            (second, second_claim["raw_token"]),
+        ],
+    )
+
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    if responses[0].status_code == 200:
+        winner, loser = first, second
+        winner_own, loser_own = first_own, second_own
+    else:
+        winner, loser = second, first
+        winner_own, loser_own = second_own, first_own
+    assert responses[0 if winner is first else 1].status_code == 200
+    assert responses[0 if loser is first else 1].json()["detail"] == (
+        "This workspace already has an owner"
+    )
     with session_scope() as session:
         target = session.get(Athlete, target_id)
         assert target is not None
-        assert target.owner_user_id in {
-            uuid.UUID(first["id"]),
-            uuid.UUID(second["id"]),
-        }
+        assert target.owner_user_id == uuid.UUID(winner["id"])
+        assert session.get(Athlete, winner_own) is None
+        loser_workspace = session.get(Athlete, loser_own)
+        assert loser_workspace is not None
+        assert loser_workspace.owner_user_id == uuid.UUID(loser["id"])
+        accepted = session.scalar(
+            select(func.count())
+            .select_from(Invitation)
+            .where(
+                Invitation.id.in_(
+                    [
+                        uuid.UUID(first_claim["invitation_id"]),
+                        uuid.UUID(second_claim["invitation_id"]),
+                    ]
+                ),
+                Invitation.accepted_at.is_not(None),
+            )
+        )
+        assert accepted == 1
+
+
+def test_concurrent_claims_by_same_user_return_409(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    coach = make_user(role="coach")
+    claimer = make_user(role="athlete")
+    own_workspace_id = uuid.UUID(claimer["owned_athlete_id"])
+    first_target = _unowned_linked_workspace(coach)
+    second_target = _unowned_linked_workspace(coach)
+    first_claim = _create_claim(client, coach, first_target, invitee_email=claimer["email"])
+    second_claim = _create_claim(client, coach, second_target, invitee_email=claimer["email"])
+    second_key = client.post(
+        "/api/users/me/api-keys",
+        headers=_headers(claimer),
+        json={"name": "claim-two"},
+    )
+    assert second_key.status_code == 200, second_key.text
+    second_headers = {**claimer, "token": second_key.json()["api_key"]}
+
+    responses = _concurrent_claim_responses(
+        monkeypatch,
+        [
+            (claimer, first_claim["raw_token"]),
+            (second_headers, second_claim["raw_token"]),
+        ],
+    )
+
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    refused = next(response for response in responses if response.status_code == 409)
+    assert refused.json()["detail"] == "You already own a different workspace"
+    with session_scope() as session:
+        assert session.get(Athlete, own_workspace_id) is None
+        owners = [
+            session.get(Athlete, target).owner_user_id for target in (first_target, second_target)
+        ]
+        assert owners.count(uuid.UUID(claimer["id"])) == 1
+        assert owners.count(None) == 1
         accepted = session.scalar(
             select(func.count())
             .select_from(Invitation)
@@ -596,6 +774,26 @@ def test_peek_returns_claim_fields_only_for_claims(
     assert request_peek.json()["is_claim"] is False
     assert request_peek.json()["claim_workout_count"] is None
     assert request_peek.json()["claim_can_manage_integrations"] is None
+
+
+def test_sent_invitations_include_the_claim_workspace_display_name(
+    client: TestClient,
+    make_user: Callable[..., dict[str, str]],
+) -> None:
+    coach = make_user(role="coach")
+    target_id = _unowned_linked_workspace(coach)
+    with session_scope() as session:
+        target = session.get(Athlete, target_id)
+        assert target is not None
+        target.first_name = "Marc"
+        target.last_name = "Dubois"
+    claim = _create_claim(client, coach, target_id)
+
+    sent = client.get("/api/invitations", headers=_headers(coach))
+
+    assert sent.status_code == 200, sent.text
+    row = next(item for item in sent.json() if item["id"] == claim["invitation_id"])
+    assert row["athlete_display"] == "Marc Dubois"
 
 
 def test_claim_can_be_declined(

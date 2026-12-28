@@ -97,23 +97,33 @@ const BLOCKER_NAMES: Record<string, [string, string]> = {
   coach_links: ["a coach link", "coach links"],
   trainingpeaks: ["a TrainingPeaks connection", "TrainingPeaks connections"],
   polar: ["a Polar connection", "Polar connections"],
-  syncs: ["a sync record", "sync records"],
-  invitations: ["an invitation", "invitations"],
-  polar_oauth_states: ["a Polar connection", "Polar connections"],
 };
-const claimBlockedSentence = computed(() => {
+const claimBlockedCopy = computed<{ lead: string; advice: string } | null>(() => {
   const blockers = claimBlockers.value;
-  if (!blockers) return "";
-  const workouts = blockers.workouts ?? 0;
+  if (!blockers) return null;
   const history = `the history ${coachName.value} keeps`;
+  const workouts = blockers.workouts ?? 0;
   if (workouts > 0) {
     const label = `${workouts.toLocaleString("en-US")} ${workouts === 1 ? "workout" : "workouts"}`;
-    return `Your account holds ${label}, so we cannot replace it with ${history}. Nothing was changed. Ask ${coachName.value} to coach your current account instead.`;
+    return {
+      lead: `Your account holds ${label}, so we cannot replace it with ${history}.`,
+      advice: `Nothing was changed. Ask ${coachName.value} to coach your current account instead.`,
+    };
+  }
+  if ((blockers.coach_links ?? 0) > 0) {
+    return {
+      lead: `Your account is linked to another coach, so we cannot replace it with ${history}.`,
+      advice:
+        "Nothing was changed. Remove the other coach on your current account in settings first.",
+    };
   }
   const [key, count] = Object.entries(blockers)[0] ?? ["data", 1];
   const names = BLOCKER_NAMES[key] ?? ["existing data", "existing data"];
   const described = count === 1 ? names[0] : `${count.toLocaleString("en-US")} ${names[1]}`;
-  return `Your account already has ${described}, so we cannot replace it with ${history}. Nothing was changed. Ask ${coachName.value} to coach your current account instead.`;
+  return {
+    lead: `Your account already has ${described}, so we cannot replace it with ${history}.`,
+    advice: `Nothing was changed. Ask ${coachName.value} to coach your current account instead.`,
+  };
 });
 
 onMounted(async () => {
@@ -248,9 +258,10 @@ function continueWithIdp() {
           </button>
         </div>
       </template>
-      <template v-else-if="claimBlockers">
+      <template v-else-if="claimBlockedCopy">
         <h1>You already have training data</h1>
-        <p class="copy">{{ claimBlockedSentence }}</p>
+        <p class="copy">{{ claimBlockedCopy.lead }}</p>
+        <p class="copy">{{ claimBlockedCopy.advice }}</p>
         <div class="actions">
           <button type="button" class="btn-brand" @click="goToDefaultPage">
             Back to my calendar

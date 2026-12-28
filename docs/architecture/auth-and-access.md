@@ -147,11 +147,12 @@ passwords and sends no mail of its own — Keycloak owns both.
    (`SELECT … FOR UPDATE`) before checking that it still has no owner, so only one
    claimer can win. The claimer's own workspace row is also locked before it is
    checked: when that workspace is empty (no workouts, planned workouts, saved
-   routes, threshold events, recovery days, coach link, invitation, sync,
-   Polar OAuth state, TrainingPeaks connection, or Polar connection), it is deleted
-   and the claimed workspace becomes the invitee's own in the same transaction; a
-   workspace holding any such data returns 409 with `blockers` counts and changes
-   nothing. Two histories are never merged, and the claimed workspace's coach link,
+   routes, threshold events, recovery days, or coach link, and no TrainingPeaks or
+   Polar connection), it is deleted together with any invitations, sync rows, and
+   Polar OAuth states on it (`ON DELETE CASCADE`) and the claimed workspace becomes
+   the invitee's own in the same transaction; a workspace holding any of the listed
+   data returns 409 with `blockers` counts and changes nothing. Two histories are
+   never merged, and the claimed workspace's coach link,
    its `can_manage_integrations`, and its TrainingPeaks and Polar connections stay
    untouched. A successful claim sets `is_athlete` and records the claimed
    workspace id. Acceptance locks the invitation row and refuses declined, expired,
@@ -166,8 +167,9 @@ passwords and sends no mail of its own — Keycloak owns both.
    token or by id takes an optional `can_manage_integrations` in the body (default
    false) and stores it on the new link. A claim never touches the coach link,
    so the importing coach keeps whatever permission that link holds. Peek,
-   the sent list, and the received list return `can_manage_integrations`; for a
-   claim, `GET /api/invitations/peek/{token}` also returns the claim workspace's
+   the sent list, and the received list return `can_manage_integrations`; the sent
+   list also returns the linked workspace's display name as `athlete_display`. For
+   a claim, `GET /api/invitations/peek/{token}` also returns the claim workspace's
    workout count and whether the inviting coach's link has
    `can_manage_integrations` (and nothing else from the workspace) so a signed-out
    visitor can see L1.

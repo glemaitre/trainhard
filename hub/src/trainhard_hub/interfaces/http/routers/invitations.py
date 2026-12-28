@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from trainhard_hub.domain.identity.service import (
     InvitationKind,
     UserSummary,
+    athlete_display_name,
     hash_invite_token,
 )
 from trainhard_hub.domain.invitations.service import (
@@ -24,7 +25,7 @@ from trainhard_hub.domain.invitations.service import (
     peek_invitation,
     replace_invitation_link,
 )
-from trainhard_hub.infrastructure.database.models import Invitation, User
+from trainhard_hub.infrastructure.database.models import Athlete, Invitation, User
 from trainhard_hub.interfaces.http.deps import get_current_active_user, get_session
 
 router = APIRouter(prefix="/api/invitations", tags=["invitations"])
@@ -49,6 +50,7 @@ class InvitationOut(BaseModel):
     id: uuid.UUID
     kind: InvitationKind
     athlete_id: uuid.UUID | None
+    athlete_display: str | None = None
     invitee_email: str | None
     expires_at: datetime
     accepted_at: datetime | None
@@ -156,11 +158,25 @@ def list_invitations(
         .where(Invitation.inviter_user_id == current_user.id)
         .order_by(Invitation.expires_at.desc())
     ).all()
+    athlete_ids = {row.athlete_id for row in rows if row.athlete_id is not None}
+    athletes = (
+        {
+            athlete.id: athlete
+            for athlete in session.scalars(select(Athlete).where(Athlete.id.in_(athlete_ids))).all()
+        }
+        if athlete_ids
+        else {}
+    )
     return [
         InvitationOut(
             id=row.id,
             kind=row.kind,  # type: ignore[arg-type]
             athlete_id=row.athlete_id,
+            athlete_display=(
+                athlete_display_name(athletes.get(row.athlete_id))
+                if row.athlete_id is not None
+                else None
+            ),
             invitee_email=row.invitee_email,
             expires_at=row.expires_at,
             accepted_at=row.accepted_at,

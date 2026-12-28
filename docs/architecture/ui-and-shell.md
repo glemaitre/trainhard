@@ -193,10 +193,13 @@ presentation, chart series, and route guards — no domain logic beyond that.
     with only `raw_token`), and an E3 wrong-account screen when the signed-in email
     differs from `invitee_email` (Ask for a new one, Switch account signs out with
     `logout` and returns through `startLogin`). A claim accept that returns 409
-    with `blockers` replaces the card with L2: the workout sentence with the count,
-    or one naming the other blocker, and Back to my calendar goes to the user's own
-    workspace without changing anything; a successful claim routes to the claimed
-    workspace home. Expired, declined, accepted, and cancelled (peek 404) links use
+    with `blockers` replaces the card with L2 in two paragraphs: the blocker
+    sentence (workout count, another data kind, or a different wording when a coach
+    link is the blocker) and the "Nothing was changed" advice (for a coach link,
+    remove the other coach in settings instead of asking the coach to coach the
+    current account), and Back to my calendar goes to the user's own workspace
+    without changing anything; a successful claim routes to the claimed workspace
+    home. Expired, declined, accepted, and cancelled (peek 404) links use
     the same title/copy layout; the accepted state links a signed-in user back to
     `defaultRouteForUser`, and a signed-out visitor still gets Sign in to accept (or
     Sign in to claim for a claim). The repeated integration toggle is the shared
@@ -204,20 +207,23 @@ presentation, chart series, and route guards — no domain logic beyond that.
 
 19. **The coach home and the view-only integration state are view-fed.** The coach
     home (`AthletesView`, `/athletes`) lists `GET /api/athletes` with an Open button
-    for owned workspaces and an "Imported, no account yet" row with Send claim link
-    for a linked workspace with no owner (`has_owner` false) that creates a
-    `coach_invites_athlete` invitation with `athlete_id` (no email binding) and
-    shows the copyable link with `CopyLink`, the shared
+    for workspaces and an "Imported, no account yet" row with Open and Send claim
+    link together for a linked workspace with no owner (`has_owner` false). Send
+    claim link creates a `coach_invites_athlete` invitation with `athlete_id` (no
+    email binding) and shows the copyable link with `CopyLink`; once a claim is
+    pending the row offers New link (replacing the token) instead of creating a
+    second pending claim. The shared
     `WelcomeInviteAthletesStep` (`coach_invites_athlete`, no integration toggle)
     whose email form success shows C3 with `CopyLink` and Done and whose
     TrainingPeaks roster shows Linked with Open for athletes the coach already
     coaches, and Invite, or Invited, for every other entry through
     `POST /api/invitations` (and links to the coach profile when no TrainingPeaks
     cookie is stored), sent coaching requests and claim links from
-    `GET /api/invitations` (accepted rows hidden; claims labelled "Claim link")
-    with New link, Cancel, or Remove on declined rows, and received
-    `athlete_invites_coach` requests from `GET /api/invitations/received` with the
-    shared S2 card, Accept, and Decline. The coach profile (`CoachProfileView`) has no Import button: it
+    `GET /api/invitations` (accepted rows hidden; claim rows read "Claim link for
+    <athlete name> · <status>" using the sent list's `athlete_display`) with New
+    link, Cancel, or Remove on declined rows, and received `athlete_invites_coach`
+    requests from `GET /api/invitations/received` with the shared S2 card, Accept,
+    and Decline. The coach profile (`CoachProfileView`) has no Import button: it
     uses the same `WelcomeInviteAthletesStep` and shows E1 with Reconnect when the
     coach's own cookie was rejected. `AthleteSettings` and the workspace sync action
     treat `can_manage_integrations === false` as view-only: the status badges carry

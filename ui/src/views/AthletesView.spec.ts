@@ -69,7 +69,16 @@ const claim: InvitationSummary = {
   ...pending,
   id: "invite-claim",
   athlete_id: "athlete-1",
+  athlete_display: "Léa Martin",
   invitee_email: "claim@example.com",
+};
+
+const importedClaim: InvitationSummary = {
+  ...pending,
+  id: "claim-imported",
+  athlete_id: "athlete-imported",
+  athlete_display: "Marc Dubois",
+  invitee_email: null,
 };
 
 const accepted: InvitationSummary = {
@@ -168,8 +177,7 @@ describe("AthletesView", () => {
     expect(wrapper.text()).toContain("Expired");
     expect(wrapper.text()).toContain("tom@example.com");
     expect(wrapper.text()).toContain("Declined");
-    expect(wrapper.text()).toContain("claim@example.com");
-    expect(wrapper.text()).toContain("Claim link");
+    expect(wrapper.text()).toContain("Claim link for Léa Martin · Expires in 6 days");
     expect(wrapper.text()).not.toContain("invite-accepted");
 
     expect(wrapper.text()).toContain("Léa Martin wants you as a coach");
@@ -218,6 +226,17 @@ describe("AthletesView", () => {
     expect(again.text()).not.toContain("Léa Martin wants you as a coach");
   });
 
+  it("shows Open and Send claim link on an imported row", async () => {
+    const wrapper = await mountView();
+
+    const importedRow = wrapper
+      .findAll(".athlete-row")
+      .find((row) => row.text().includes("Marc Dubois"))!;
+    expect(importedRow.text()).toContain("Imported, no account yet");
+    expect(importedRow.find("a").text()).toBe("Open");
+    expect(importedRow.findAll("button").map((b) => b.text())).toEqual(["Send claim link"]);
+  });
+
   it("sends a claim link for an imported row and shows the copyable link", async () => {
     const wrapper = await mountView();
 
@@ -239,6 +258,25 @@ describe("AthletesView", () => {
     expect(importedRow.text()).toContain("Imported, no account yet");
     expect(importedRow.text()).toContain(`${window.location.origin}/invite/abc123`);
     expect(importedRow.text()).toContain("Copy");
+  });
+
+  it("offers New link instead of a second pending claim for an imported athlete", async () => {
+    vi.spyOn(api, "listInvitations").mockResolvedValue([importedClaim]);
+    const wrapper = await mountView();
+
+    const importedRow = wrapper
+      .findAll(".athlete-row")
+      .find((row) => row.text().includes("Marc Dubois"))!;
+    expect(importedRow.find("a").text()).toBe("Open");
+    expect(importedRow.text()).not.toContain("Send claim link");
+    const newLink = importedRow.findAll("button").find((b) => b.text() === "New link")!;
+    await newLink.trigger("click");
+    await flushPromises();
+
+    expect(api.createInvitation).not.toHaveBeenCalled();
+    expect(api.replaceInvitationLink).toHaveBeenCalledWith("claim-imported");
+    expect(importedRow.text()).toContain(`${window.location.origin}/invite/newlink`);
+    expect(wrapper.text()).toContain("Claim link for Marc Dubois · Expires in 6 days");
   });
 
   it("shows C3 after inviting an athlete and clears it with Done", async () => {
