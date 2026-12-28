@@ -117,6 +117,7 @@ const heartRateView = ref<MetricView>("ride");
 const heartRateSmoothing = ref<MetricSmoothing>(1);
 const cadenceView = ref<CadenceView>("ride");
 const cadenceSmoothing = ref<MetricSmoothing>(1);
+const elevationSmoothing = ref<MetricSmoothing>(1);
 const lapsView = ref<LapsView>("detected");
 const powerRange = ref<TrackRange>(null);
 const heartRateRange = ref<TrackRange>(null);
@@ -135,6 +136,7 @@ const cadencePlotArea = ref<PlotArea>(null);
 const powerXDomain = ref<ChartXDomain>("distance");
 const heartRateXDomain = ref<ChartXDomain>("distance");
 const cadenceXDomain = ref<ChartXDomain>("distance");
+const elevationXDomain = ref<ChartXDomain>("distance");
 const activeCard = ref<string | null>("overview");
 const ridePc = ref<RidePowerCurve | null>(null);
 /** Total work of the ride, normalized to canonical kJ. */
@@ -148,6 +150,8 @@ const rideLoading = ref(false);
 let loadToken = 0;
 let pcToken = 0;
 let rideToken = 0;
+let selectToken = 0;
+let cancelExpansionWait: (() => void) | null = null;
 let scrollspyObserver: IntersectionObserver | null = null;
 let scrollspyScrollRoot: HTMLElement | null = null;
 let scrollspyVisible = new Set<Element>();
@@ -262,6 +266,7 @@ const visibleLaps = computed(() =>
 const powerSpec = METRIC_SPECS.find((spec) => spec.key === "power")!;
 const heartRateSpec = METRIC_SPECS.find((spec) => spec.key === "hr")!;
 const cadenceSpec = METRIC_SPECS.find((spec) => spec.key === "cadence")!;
+const elevationSpec = METRIC_SPECS.find((spec) => spec.key === "alt")!;
 const fullTrackPoints = computed(() => tt.track.value?.points ?? []);
 const trackSeries = computed(() => tt.series.value);
 const analysisXs = computed(() => trackSeries.value.times);
@@ -284,9 +289,16 @@ const smoothedCadenceYs = computed(() =>
     ? cadenceYs.value
     : rollingMean(analysisXs.value, cadenceYs.value, cadenceSmoothing.value)
 );
+const elevationYs = computed(() => trackSeries.value.alt);
+const smoothedElevationYs = computed(() =>
+  elevationSmoothing.value === 1
+    ? elevationYs.value
+    : rollingMean(analysisXs.value, elevationYs.value, elevationSmoothing.value)
+);
 const hasPower = computed(() => tt.track.value?.available_metrics.includes("power") ?? false);
 const hasHeartRate = computed(() => tt.track.value?.available_metrics.includes("hr") ?? false);
 const hasCadence = computed(() => tt.track.value?.available_metrics.includes("cadence") ?? false);
+const hasElevation = computed(() => tt.track.value?.available_metrics.includes("alt") ?? false);
 
 function analysisLapsFor(source: LapSource): LapAnalysisSegment[] {
   const detected = detectedAnalysisLaps.value;
@@ -673,16 +685,22 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       disabled: !workout.value || props.omitOverview,
     },
     {
+      key: "overview-layout",
+      label: "Block layout",
+      parentKey: "overview",
+      disabled: props.omitOverview || !layoutVisible.value,
+    },
+    {
       key: "overview-map",
       label: "Map",
       parentKey: "overview",
       disabled: props.omitOverview || !workout.value,
     },
     {
-      key: "overview-layout",
-      label: "Block layout",
+      key: "overview-elevation",
+      label: "Elevation",
       parentKey: "overview",
-      disabled: props.omitOverview || !layoutVisible.value,
+      disabled: props.omitOverview || !hasRide || !hasElevation.value,
     },
     {
       key: "power",
@@ -840,14 +858,68 @@ function goBack() {
   void router.back();
 }
 
+function stopExpansionWait() {
+  cancelExpansionWait?.();
+}
+
+function waitForExpansion(card: HTMLElement | null): Promise<boolean> {
+  const inner = card?.querySelector<HTMLElement>(":scope > .inner");
+  if (!inner) return Promise.resolve(true);
+  const style = getComputedStyle(inner);
+  const properties = style.transitionProperty.split(",").map((property) => property.trim());
+  const durations = style.transitionDuration
+    .split(",")
+    .map((duration) => Number.parseFloat(duration));
+  const index = properties.indexOf("grid-template-rows");
+  const hasTransition =
+    index >= 0 && durations.length > 0 && durations[index % durations.length] > 0;
+  if (!hasTransition) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const cleanup = () => {
+      inner.removeEventListener("transitionend", onTransitionEnd);
+      inner.removeEventListener("transitioncancel", onTransitionCancel);
+      if (cancelExpansionWait === cancel) cancelExpansionWait = null;
+    };
+    const finish = (expanded: boolean) => {
+      cleanup();
+      resolve(expanded);
+    };
+    const onTransitionEnd = (event: TransitionEvent) => {
+      if (event.target === inner && event.propertyName === "grid-template-rows") finish(true);
+    };
+    const onTransitionCancel = (event: TransitionEvent) => {
+      if (event.target === inner && event.propertyName === "grid-template-rows") finish(false);
+    };
+    const cancel = () => finish(false);
+    cancelExpansionWait = cancel;
+    inner.addEventListener("transitionend", onTransitionEnd);
+    inner.addEventListener("transitioncancel", onTransitionCancel);
+  });
+}
+
 async function onCardSelect(key: string) {
+  const token = ++selectToken;
+  stopExpansionWait();
   if (key === WORKSPACE_TAB) return;
   activeCard.value = key;
   const parentKey = workspaceItems.value.find((item) => item.key === key)?.parentKey;
   // Submenu entries are sections of their card's expandable pane.
   if (parentKey && parentKey !== WORKSPACE_TAB) {
-    expandableCards.value[parentKey]?.expand();
+    const card = cards.value?.querySelector<HTMLElement>(`#card-${parentKey}`) ?? null;
+    const cardRef = expandableCards.value[parentKey];
+    const collapsed =
+      card?.querySelector(":scope > .more")?.getAttribute("aria-expanded") === "false";
+    cardRef?.expand();
     await nextTick();
+    if (token !== selectToken) return;
+    const entering = card
+      ?.querySelector<HTMLElement>(":scope > .inner")
+      ?.classList.contains("expand-enter-active");
+    // The entering pane clips overflow, so scrolling now would scroll that pane too.
+    if (collapsed || entering) {
+      const expanded = await waitForExpansion(card);
+      if (!expanded || token !== selectToken) return;
+    }
     refreshScrollspy();
     cards.value
       ?.querySelector<HTMLElement>(`#block-${key}`)
@@ -1082,6 +1154,8 @@ function onEditToggle() {
 
 async function load() {
   const token = ++loadToken;
+  selectToken += 1;
+  stopExpansionWait();
   disconnectScrollspy();
   pcToken += 1;
   rideToken += 1;
@@ -1111,6 +1185,7 @@ async function load() {
   heartRateSmoothing.value = 1;
   cadenceView.value = "ride";
   cadenceSmoothing.value = 1;
+  elevationSmoothing.value = 1;
   lapsView.value = "detected";
   powerRange.value = null;
   heartRateRange.value = null;
@@ -1178,6 +1253,8 @@ function onChartHover(t: number | null) {
 
 onMounted(load);
 onBeforeUnmount(() => {
+  selectToken += 1;
+  stopExpansionWait();
   if (layoutSaveTimer != null) {
     cancelLayoutAutosave();
     void saveLayoutOverride();
@@ -1315,24 +1392,6 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           <template #expandableContent>
             <div class="overview-details">
               <section
-                id="block-overview-map"
-                class="overview-section"
-                data-block-key="overview-map"
-              >
-                <h2>Map</h2>
-                <div class="map-block">
-                  <RouteMap
-                    v-if="tt.track.value && tt.track.value.has_gps"
-                    :points="tt.track.value.points"
-                    :bounds="tt.track.value.bounds"
-                    :cursor-point="tt.hoverPoint.value"
-                  />
-                  <p v-else-if="tt.loading.value" class="map-state text-muted">Loading map…</p>
-                  <p v-else class="map-state text-muted">No GPS data for this activity.</p>
-                </div>
-              </section>
-
-              <section
                 v-if="layoutVisible"
                 id="block-overview-layout"
                 class="overview-section"
@@ -1364,6 +1423,55 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                     </button>
                   </template>
                 </BlockLayoutEditor>
+              </section>
+
+              <section
+                id="block-overview-map"
+                class="overview-section"
+                data-block-key="overview-map"
+              >
+                <h2>Map</h2>
+                <div class="map-block">
+                  <RouteMap
+                    v-if="tt.track.value && tt.track.value.has_gps"
+                    :points="tt.track.value.points"
+                    :bounds="tt.track.value.bounds"
+                    :cursor-point="tt.hoverPoint.value"
+                  />
+                  <p v-else-if="tt.loading.value" class="map-state text-muted">Loading map…</p>
+                  <p v-else class="map-state text-muted">No GPS data for this activity.</p>
+                </div>
+              </section>
+
+              <section
+                v-if="workout.ride && hasElevation"
+                id="block-overview-elevation"
+                class="overview-section"
+                data-block-key="overview-elevation"
+              >
+                <h2>Elevation</h2>
+                <ResizablePlot
+                  storage-key="workout-elevation-ride"
+                  label="Resize elevation curve height"
+                >
+                  <MetricChart
+                    :title="elevationSpec.label"
+                    :color-token="elevationSpec.colorToken"
+                    :fill-color-token="elevationSpec.fillToken"
+                    :unit="elevationSpec.unit"
+                    :xs="analysisXs"
+                    :distance-xs="analysisDistanceXs"
+                    :ys="smoothedElevationYs"
+                    v-model:smoothing="elevationSmoothing"
+                    :total-duration="tt.totalDuration.value"
+                    :range="null"
+                    :selectable="false"
+                    fill
+                    :height="METRIC_CHART_HEIGHT"
+                    v-model:x-domain="elevationXDomain"
+                    @hover="onChartHover"
+                  />
+                </ResizablePlot>
               </section>
             </div>
           </template>
