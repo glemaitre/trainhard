@@ -369,6 +369,8 @@ const options = computed<ChartOptions<"line">>(() => ({
   box-sizing: border-box;
   flex-direction: column;
   padding: var(--numbers-14) var(--numbers-16) var(--numbers-14);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-md);
   background: var(--background-card);
 }
 
