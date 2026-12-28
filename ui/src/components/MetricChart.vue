@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { Line } from "vue-chartjs";
 import {
   CategoryScale,
@@ -14,6 +14,7 @@ import {
   Tooltip,
   type TooltipItem,
 } from "chart.js";
+import { useChartRangeDrag } from "../composables/useChartRangeDrag";
 import { useTheme } from "../composables/useTheme";
 import { fmtPower, hasPositiveWeight, scalePower } from "../lib/format";
 import { fmtChartDistance, fmtChartTime } from "../lib/metrics";
@@ -27,6 +28,7 @@ import ChartSeriesToggle, { type ChartSeriesToggleItem } from "./ChartSeriesTogg
 import FloatingTooltip from "./FloatingTooltip.vue";
 
 type MetricSmoothing = 1 | 5 | 30;
+type MetricPoint = { x: number; y: number | null };
 
 ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Title, Tooltip, Filler);
 
@@ -81,6 +83,26 @@ const emit = defineEmits<{
 const xDomain = defineModel<ChartXDomain>("xDomain", { default: "distance" });
 
 const { resolved } = useTheme();
+const {
+  dragging,
+  brushRange,
+  brushing,
+  gestureActive,
+  displayRange,
+  startDrag,
+  startBrush,
+  cancel,
+} = useChartRangeDrag({
+  overlay: () => overlay.value,
+  selectable: () => props.selectable,
+  axisSpan: () => axisSpan.value,
+  bounds: () => viewBounds.value,
+  effectiveRange: () => effectiveRange.value,
+  timeAtRatio: (ratio) => timeAtPlotX(plotXAtTime(viewBounds.value.start) + ratio * axisSpan.value),
+  moveCursor: (which, time) => moveCursor(which, time),
+  commitRange: (range) => emitRange(range.start, range.end),
+  onBrushActivate: () => emit("hover", null),
+});
 
 const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
 const root = ref<HTMLDivElement | null>(null);
@@ -89,9 +111,8 @@ const chartRightInsetPx = ref(0);
 const chartTopPx = ref(0);
 const chartBottomInsetPx = ref(0);
 const overlay = ref<HTMLDivElement | null>(null);
-const dragging = ref<"start" | "end" | null>(null);
-let activePointerId: number | null = null;
 const visibleSeries = ref(["measured", "planned"]);
+const zoomRange = ref<{ start: number; end: number } | null>(null);
 
 const displayPerKg = computed(() => props.perKg && hasPositiveWeight(props.weightKg));
 const displayUnit = computed(() => (displayPerKg.value ? "W/kg" : props.unit));
@@ -105,15 +126,28 @@ const chartOverlayYs = computed(() =>
 );
 
 const effectiveRange = computed(() => props.range ?? { start: 0, end: props.totalDuration });
+const viewBounds = computed(() => zoomRange.value ?? { start: 0, end: props.totalDuration });
+const canZoomIn = computed(() => {
+  const range = props.range;
+  if (!props.selectable || !range) return false;
+  const view = viewBounds.value;
+  return range.end > range.start && (range.start > view.start + 0.5 || range.end < view.end - 0.5);
+});
 const filledDistance = computed(() =>
   props.distanceXs?.length === props.xs.length ? forwardFill(props.distanceXs) : []
 );
 const hasDistance = computed(() => (props.distanceXs ?? []).some((value) => value != null));
 const plottingDistance = computed(() => xDomain.value === "distance" && hasDistance.value);
-const totalDistance = computed(() => filledDistance.value.at(-1) ?? 0);
-const axisSpan = computed(() =>
-  plottingDistance.value ? totalDistance.value : props.totalDuration
-);
+const axisSpan = computed(() => {
+  const { start, end } = viewBounds.value;
+  return Math.max(0, plotXAtTime(end) - plotXAtTime(start));
+});
+const brushReadoutLeft = computed(() => {
+  if (!brushRange.value) return 50;
+  const start = pct(brushRange.value.start);
+  const end = pct(brushRange.value.end);
+  return Math.max(12, Math.min(88, (start + end) / 2));
+});
 const hasOverlay = computed(() => Boolean(props.overlayXs?.length && props.overlayYs?.length));
 const legendItems = computed<ChartSeriesToggleItem[]>(() => [
   {
@@ -174,18 +208,43 @@ function formatAxis(value: number | string): string {
   return plottingDistance.value ? fmtChartDistance(value) : fmtChartTime(value);
 }
 
-/** Value of the curve between two samples, so a filled area ends on the cursor. */
-function valueAt(t: number): number | null {
-  for (let i = 0; i < props.xs.length - 1; i++) {
-    if (t < props.xs[i] || t > props.xs[i + 1]) continue;
-    const from = chartYs.value[i];
-    const to = chartYs.value[i + 1];
+/** Interpolate within the requested side of repeated step boundaries. */
+function valueAt(
+  t: number,
+  side: "start" | "end",
+  xs = props.xs,
+  ys = chartYs.value
+): number | null {
+  for (let i = 0; i < xs.length - 1; i++) {
+    const inside = side === "start" ? xs[i] <= t && t < xs[i + 1] : xs[i] < t && t <= xs[i + 1];
+    if (!inside) continue;
+    const from = ys[i];
+    const to = ys[i + 1];
     if (from == null || to == null) return from ?? to ?? null;
-    const span = props.xs[i + 1] - props.xs[i];
+    const span = xs[i + 1] - xs[i];
     if (span <= 0) return from;
-    return from + ((to - from) * (t - props.xs[i])) / span;
+    return from + ((to - from) * (t - xs[i])) / span;
   }
-  return null;
+  const index = side === "start" ? xs.lastIndexOf(t) : xs.indexOf(t);
+  return index >= 0 ? (ys[index] ?? null) : null;
+}
+
+function visiblePoints(points: MetricPoint[], xs: number[], ys: (number | null)[]): MetricPoint[] {
+  if (!points.length || !xs.length || !ys.length) return [];
+  if (!zoomRange.value) return points;
+  const { start, end } = viewBounds.value;
+  return [
+    { x: plotXAtTime(start), y: valueAt(start, "start", xs, ys) },
+    ...points.filter((_, i) => xs[i] > start && xs[i] < end),
+    { x: plotXAtTime(end), y: valueAt(end, "end", xs, ys) },
+  ];
+}
+
+function visibleTimes(xs: number[]): number[] {
+  if (!xs.length) return [];
+  if (!zoomRange.value) return xs;
+  const { start, end } = viewBounds.value;
+  return [start, ...xs.filter((t) => t > start && t < end), end];
 }
 
 const selectedArea = computed(() => {
@@ -196,9 +255,9 @@ const selectedArea = computed(() => {
     .filter((point) => point.t > start && point.t < end)
     .map(({ x, y }) => ({ x, y }));
   return [
-    { x: plotXAtTime(start), y: valueAt(start) },
+    { x: plotXAtTime(start), y: valueAt(start, "start") },
     ...inside,
-    { x: plotXAtTime(end), y: valueAt(end) },
+    { x: plotXAtTime(end), y: valueAt(end, "end") },
   ];
 });
 
@@ -217,7 +276,11 @@ const chartData = computed(() => ({
     },
     {
       label: props.title,
-      data: props.xs.map((_, i) => ({ x: samplePlotX(i), y: chartYs.value[i] })),
+      data: visiblePoints(
+        props.xs.map((_, i) => ({ x: samplePlotX(i), y: chartYs.value[i] })),
+        props.xs,
+        chartYs.value
+      ),
       borderColor: chartTheme.value.color,
       backgroundColor: props.fill ? chartTheme.value.fill : "transparent",
       fill: props.fill,
@@ -231,10 +294,14 @@ const chartData = computed(() => ({
       ? [
           {
             label: props.overlayLabel,
-            data: props.overlayXs.map((t, i) => ({
-              x: plotXAtTime(t),
-              y: chartOverlayYs.value![i],
-            })),
+            data: visiblePoints(
+              props.overlayXs.map((t, i) => ({
+                x: plotXAtTime(t),
+                y: chartOverlayYs.value![i],
+              })),
+              props.overlayXs,
+              chartOverlayYs.value!
+            ),
             borderColor: chartTheme.value.overlay,
             backgroundColor: "transparent",
             fill: false,
@@ -254,22 +321,36 @@ const chartData = computed(() => ({
   ],
 }));
 
+const chartTimes = computed(() => {
+  const range = props.range;
+  const selected = range
+    ? [range.start, ...props.xs.filter((t) => t > range.start && t < range.end), range.end]
+    : [];
+  const times = [selected, visibleTimes(props.xs)];
+  if (props.overlayXs?.length && chartOverlayYs.value?.length) {
+    times.push(visibleTimes(props.overlayXs));
+  }
+  return times;
+});
+
 const options = computed(() => ({
   responsive: true,
   maintainAspectRatio: false,
   animation: false as const,
-  interaction: { mode: "index" as const, intersect: false },
+  interaction: { mode: "nearest" as const, axis: "x" as const, intersect: false },
   // Keeps the plot clear of the corner legend, which overhangs the frame.
   layout: { padding: { top: selectorBarHeight.value } },
-  onHover: (_event: unknown, elements: { index: number }[]) => {
-    if (elements.length === 0) return;
-    const idx = elements[0].index;
-    const dp = props.xs[idx];
-    if (typeof dp === "number") emit("hover", dp);
+  onHover: (_event: unknown, elements: { datasetIndex: number; index: number }[]) => {
+    if (gestureActive.value) return;
+    const element = elements.find((item) => item.datasetIndex === 1) ?? elements[0];
+    if (!element) return;
+    const t = chartTimes.value[element.datasetIndex]?.[element.index];
+    if (typeof t === "number") emit("hover", t);
   },
   plugins: {
     legend: { display: false },
     tooltip: {
+      enabled: !(brushing.value || dragging.value !== null),
       callbacks: {
         title: (items: TooltipItem<"line">[]) => formatAxis(items[0].parsed.x ?? 0),
         label: (ctx: TooltipItem<"line">) => {
@@ -281,12 +362,24 @@ const options = computed(() => ({
           return `${label}: ${value}`;
         },
       },
-      filter: (item: TooltipItem<"line">) => item.datasetIndex === 1 || item.datasetIndex === 2,
+      filter: (item: TooltipItem<"line">, _index: number, items: TooltipItem<"line">[]) => {
+        if (item.datasetIndex === 1 || item.datasetIndex === 2) return true;
+        return (
+          item.datasetIndex === 0 &&
+          !items.some((other) => other.datasetIndex === 1 || other.datasetIndex === 2)
+        );
+      },
     },
   },
   scales: {
     x: {
       type: "linear" as const,
+      ...(zoomRange.value
+        ? {
+            min: plotXAtTime(viewBounds.value.start),
+            max: plotXAtTime(viewBounds.value.end),
+          }
+        : {}),
       bounds: "data" as const,
       title: { display: false },
       grid: { color: chartTheme.value.gridSubtle },
@@ -338,7 +431,17 @@ function reportPlotArea(chart: ChartType<"line">) {
 
 function pct(time: number): number {
   if (axisSpan.value <= 0) return 0;
-  return Math.max(0, Math.min(100, (plotXAtTime(time) / axisSpan.value) * 100));
+  const start = plotXAtTime(viewBounds.value.start);
+  return Math.max(0, Math.min(100, ((plotXAtTime(time) - start) / axisSpan.value) * 100));
+}
+
+function zoomToRange() {
+  if (!canZoomIn.value || !props.range) return;
+  zoomRange.value = { ...props.range };
+}
+
+function resetZoom() {
+  zoomRange.value = null;
 }
 
 function emitRange(start: number, end: number) {
@@ -348,87 +451,48 @@ function emitRange(start: number, end: number) {
 
 function moveCursor(which: "start" | "end", time: number) {
   const current = effectiveRange.value;
-  const minSpan = Math.max(1, props.totalDuration * 0.005);
+  const view = viewBounds.value;
+  const minSpan = Math.max(1, (view.end - view.start) * 0.005);
   if (which === "start") {
-    emitRange(Math.max(0, Math.min(time, current.end - minSpan)), current.end);
+    emitRange(Math.max(view.start, Math.min(time, current.end - minSpan)), current.end);
   } else {
-    emitRange(
-      current.start,
-      Math.min(props.totalDuration, Math.max(time, current.start + minSpan))
-    );
+    emitRange(current.start, Math.min(view.end, Math.max(time, current.start + minSpan)));
   }
-}
-
-function startDrag(which: "start" | "end", event: PointerEvent | MouseEvent) {
-  if ("button" in event && event.button !== 0) return;
-  event.preventDefault();
-  event.stopPropagation();
-  if (dragging.value === which) return;
-  endDrag();
-  dragging.value = which;
-  const isPointer = "pointerId" in event;
-  if (isPointer) {
-    activePointerId = (event as PointerEvent).pointerId;
-    const target = event.currentTarget as HTMLElement | null;
-    target?.setPointerCapture?.(event.pointerId);
-    window.addEventListener("pointermove", onDrag);
-    window.addEventListener("pointerup", onDragEnd);
-    window.addEventListener("pointercancel", onDragEnd);
-    window.addEventListener("lostpointercapture", onDragEnd);
-  } else {
-    window.addEventListener("mousemove", onDrag);
-    window.addEventListener("mouseup", onDragEnd);
-  }
-  window.addEventListener("blur", onDragEnd);
-}
-
-function onDrag(event: PointerEvent | MouseEvent) {
-  if ("pointerId" in event && activePointerId !== null && event.pointerId !== activePointerId)
-    return;
-  if (!dragging.value || !overlay.value) return;
-  const rect = overlay.value.getBoundingClientRect();
-  if (rect.width <= 0) return;
-  const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
-  moveCursor(dragging.value, timeAtPlotX(ratio * axisSpan.value));
 }
 
 function onCursorKey(which: "start" | "end", event: KeyboardEvent) {
   const current = effectiveRange.value[which];
-  const step = Math.max(1, props.totalDuration * 0.005);
+  const view = viewBounds.value;
+  const step = Math.max(1, (view.end - view.start) * 0.005);
   let next: number | null = null;
   if (event.key === "ArrowLeft" || event.key === "ArrowDown") next = current - step;
   else if (event.key === "ArrowRight" || event.key === "ArrowUp") next = current + step;
-  else if (event.key === "Home") next = 0;
-  else if (event.key === "End") next = props.totalDuration;
+  else if (event.key === "Home") next = view.start;
+  else if (event.key === "End") next = view.end;
   if (next == null) return;
   event.preventDefault();
   moveCursor(which, next);
 }
 
-function onDragEnd(event: Event) {
-  if (
-    "pointerId" in event &&
-    activePointerId !== null &&
-    (event as PointerEvent).pointerId !== activePointerId
-  )
-    return;
-  endDrag();
-}
-
-function endDrag() {
-  dragging.value = null;
-  activePointerId = null;
-  window.removeEventListener("pointermove", onDrag);
-  window.removeEventListener("pointerup", onDragEnd);
-  window.removeEventListener("pointercancel", onDragEnd);
-  window.removeEventListener("lostpointercapture", onDragEnd);
-  window.removeEventListener("mousemove", onDrag);
-  window.removeEventListener("mouseup", onDragEnd);
-  window.removeEventListener("blur", onDragEnd);
-}
-
-onBeforeUnmount(endDrag);
-
+watch(
+  () => props.selectable,
+  (selectable) => {
+    if (!selectable) zoomRange.value = null;
+  }
+);
+watch(
+  () => props.range,
+  (range) => {
+    const zoom = zoomRange.value;
+    if (!zoom) return;
+    if (!range || range.start < zoom.start || range.end > zoom.end) zoomRange.value = null;
+  }
+);
+watch([() => props.totalDuration, () => props.xs], () => {
+  cancel();
+  zoomRange.value = null;
+});
+watch([viewBounds, axisSpan], () => cancel());
 watch(
   hasDistance,
   (ok) => {
@@ -446,6 +510,28 @@ watch(
     @mouseleave="emit('hover', null)"
   >
     <ChartSelectorBar @height="onSelectorBarHeight">
+      <div v-if="selectable && (canZoomIn || zoomRange)" class="zoom-controls">
+        <button
+          v-if="canZoomIn"
+          type="button"
+          class="zoom-button"
+          aria-label="Zoom interval"
+          title="Zoom interval"
+          @click="zoomToRange"
+        >
+          <i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true" />
+        </button>
+        <button
+          v-if="zoomRange"
+          type="button"
+          class="zoom-button"
+          aria-label="Reset zoom"
+          title="Reset zoom"
+          @click="resetZoom"
+        >
+          <i class="fa-solid fa-magnifying-glass-minus" aria-hidden="true" />
+        </button>
+      </div>
       <ChartLegendSelect :title="title" :interactive="hasLegendControls">
         <template v-if="hint" #info>
           <FloatingTooltip :text="hint" placement="bottom-end">
@@ -483,7 +569,12 @@ watch(
         <ChartSeriesToggle v-model="visibleSeries" :items="legendItems" />
       </ChartLegendSelect>
     </ChartSelectorBar>
-    <div class="plot">
+    <div
+      class="plot"
+      :class="{ selectable: selectable && axisSpan > 0, brushing }"
+      @pointerdown="startBrush"
+      @mousedown="startBrush"
+    >
       <Line :data="chartData" :options="options" :plugins="chartPlugins" />
       <div
         v-if="selectable"
@@ -497,22 +588,34 @@ watch(
         }"
       >
         <div
+          v-if="brushRange"
+          class="brush-band"
+          :style="{
+            left: `${pct(brushRange.start)}%`,
+            width: `${pct(brushRange.end) - pct(brushRange.start)}%`,
+          }"
+        />
+        <div v-if="brushRange" class="brush-readout" :style="{ left: `${brushReadoutLeft}%` }">
+          {{ formatAxis(plotXAtTime(brushRange.start)) }} –
+          {{ formatAxis(plotXAtTime(brushRange.end)) }}
+        </div>
+        <div
           v-for="which in ['start', 'end'] as const"
           :key="which"
           class="x-cursor"
           :class="{
-            active: dragging === which,
-            'at-start': effectiveRange[which] <= 0.5,
-            'at-end': effectiveRange[which] >= totalDuration - 0.5,
+            active: dragging === which || brushing,
+            'at-start': displayRange[which] <= viewBounds.start + 0.5,
+            'at-end': displayRange[which] >= viewBounds.end - 0.5,
           }"
-          :style="{ left: `${pct(effectiveRange[which])}%` }"
+          :style="{ left: `${pct(displayRange[which])}%` }"
           role="slider"
           tabindex="0"
           :aria-label="`${which === 'start' ? 'Minimum' : 'Maximum'} elapsed time`"
-          :aria-valuemin="0"
-          :aria-valuemax="totalDuration"
-          :aria-valuenow="effectiveRange[which]"
-          :aria-valuetext="fmtChartTime(effectiveRange[which])"
+          :aria-valuemin="viewBounds.start"
+          :aria-valuemax="viewBounds.end"
+          :aria-valuenow="displayRange[which]"
+          :aria-valuetext="fmtChartTime(displayRange[which])"
           @pointerdown="startDrag(which, $event)"
           @mousedown="startDrag(which, $event)"
           @keydown="onCursorKey(which, $event)"
@@ -541,6 +644,81 @@ watch(
   border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
+
+  & .zoom-controls {
+    display: inline-flex;
+    min-height: var(--numbers-24);
+    flex-shrink: 0;
+    align-items: center;
+    padding-right: var(--numbers-12);
+    border-right: var(--stroke-width-md) solid var(--border-primary);
+    gap: var(--numbers-4);
+    pointer-events: auto;
+  }
+
+  & .zoom-button {
+    display: grid;
+    width: var(--numbers-24);
+    height: var(--numbers-24);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--content-tertiary);
+    line-height: var(--line-height-none);
+    place-items: center;
+  }
+
+  & .zoom-button:hover {
+    background: var(--background-hover);
+    color: var(--content-brand);
+  }
+
+  & .zoom-button:focus-visible {
+    outline: var(--stroke-width-lg) solid var(--border-focus);
+    outline-offset: var(--numbers-2);
+  }
+
+  & .plot {
+    position: relative;
+    min-height: 0;
+    flex: 1 1 auto;
+  }
+
+  & .plot.selectable {
+    cursor: crosshair;
+    touch-action: pan-y;
+  }
+
+  & .plot.brushing {
+    cursor: col-resize;
+    user-select: none;
+  }
+
+  & .brush-band {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-top: var(--stroke-width-lg) solid var(--border-focus);
+    background: var(--data-brand-fill-soft);
+    pointer-events: none;
+  }
+
+  & .brush-readout {
+    position: absolute;
+    z-index: 1;
+    top: var(--numbers-4);
+    padding: var(--numbers-4) var(--numbers-8);
+    border: var(--stroke-width-md) solid var(--border-primary);
+    border-radius: var(--radius-sm);
+    background: var(--background-card);
+    color: var(--content-primary);
+    font-size: var(--text-size-caption);
+    line-height: var(--line-height-snug);
+    pointer-events: none;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
 }
 
 /* The legend is a label, so it must not swallow hover over the plot. */
@@ -585,12 +763,6 @@ watch(
 .legend-info-btn:focus-visible {
   color: var(--content-brand);
   outline: none;
-}
-
-.plot {
-  position: relative;
-  min-height: 0;
-  flex: 1 1 auto;
 }
 
 .x-cursors {
@@ -664,5 +836,9 @@ watch(
 
 .x-cursor.at-end .handle {
   transform: translate(-100%, -50%);
+}
+
+.metric-chart .plot.brushing .x-cursor {
+  pointer-events: none;
 }
 </style>
