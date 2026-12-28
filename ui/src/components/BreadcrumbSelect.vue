@@ -51,7 +51,8 @@ defineProps<{
 <style scoped>
 .breadcrumb-trigger {
   display: inline-flex;
-  max-width: min(14rem, 25vw);
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   padding: var(--numbers-6) var(--numbers-8);
   border: 0;

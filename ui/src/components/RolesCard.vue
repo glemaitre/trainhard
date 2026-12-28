@@ -82,6 +82,16 @@ async function onSave() {
   cursor: pointer;
 }
 
+.action-btn:focus-visible {
+  outline: var(--stroke-width-lg) solid var(--border-focus);
+  outline-offset: var(--numbers-2);
+}
+
+.action-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 .action-btn.primary {
   border-color: var(--color-brand);
   background: var(--background-brand);

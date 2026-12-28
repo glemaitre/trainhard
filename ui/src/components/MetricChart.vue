@@ -143,6 +143,7 @@ const chartTheme = computed(() => {
     overlay: readThemeToken(props.overlayColorToken),
     grid: readThemeToken("--data-grid"),
     gridSubtle: readThemeToken("--data-grid-subtle"),
+    axis: readThemeToken("--content-secondary"),
   };
 });
 
@@ -281,13 +282,19 @@ const options = computed(() => ({
       title: { display: false },
       grid: { color: chartTheme.value.gridSubtle },
       ticks: {
+        color: chartTheme.value.axis,
         callback: (v: number | string) => formatAxis(v),
         maxTicksLimit: 8,
       },
     },
     y: {
-      title: { display: !!displayUnit.value, text: displayUnit.value },
+      title: {
+        display: !!displayUnit.value,
+        text: displayUnit.value,
+        color: chartTheme.value.axis,
+      },
       grid: { color: chartTheme.value.grid },
+      ticks: { color: chartTheme.value.axis },
     },
   },
 }));

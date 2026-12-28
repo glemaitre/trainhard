@@ -124,8 +124,9 @@ function fullName(athlete: Athlete): string {
 
 <style scoped>
 .athlete-breadcrumb {
-  display: flex;
+  display: inline-flex;
   min-width: 0;
+  max-width: 100%;
   align-items: center;
   font-size: var(--text-size-nav);
   gap: var(--numbers-6);
@@ -148,7 +149,8 @@ function fullName(athlete: Athlete): string {
 }
 
 .athlete-trigger {
-  max-width: min(18rem, 35vw);
+  min-width: 0;
+  max-width: 100%;
   padding: var(--numbers-6) var(--numbers-8);
   border: 0;
   background: transparent;
@@ -239,10 +241,6 @@ function fullName(athlete: Athlete): string {
 
   .breadcrumb-link span {
     display: none;
-  }
-
-  .athlete-trigger {
-    max-width: min(11rem, 25vw);
   }
 
   .breadcrumb-current,

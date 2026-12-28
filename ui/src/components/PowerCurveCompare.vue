@@ -99,6 +99,7 @@ const chartTheme = computed(() => {
     ride: readThemeToken("--data-brand"),
     rideFill: readThemeToken("--data-brand-fill"),
     grid: readThemeToken("--data-grid"),
+    axis: readThemeToken("--content-secondary"),
     ink: readThemeToken("--data-ink"),
     zoneFills: ZONE_COLOR_TOKENS.map((token) => readThemeToken(token)),
   };
@@ -262,9 +263,10 @@ const options = computed<ChartOptions<"line">>(() => ({
   scales: {
     x: {
       type: "logarithmic",
-      title: { display: true, text: "Duration" },
+      title: { display: true, text: "Duration", color: chartTheme.value.axis },
       grid: { color: chartTheme.value.grid },
       ticks: {
+        color: chartTheme.value.axis,
         callback: (v) => {
           const n = Number(v);
           // Only label "nice" durations on the log axis.
@@ -275,8 +277,9 @@ const options = computed<ChartOptions<"line">>(() => ({
     },
     y: {
       min: zoneBands.value.length > 0 ? 0 : undefined,
-      title: { display: true, text: yAxisTitle.value },
+      title: { display: true, text: yAxisTitle.value, color: chartTheme.value.axis },
       grid: { color: chartTheme.value.grid },
+      ticks: { color: chartTheme.value.axis },
     },
   },
   plugins: {
@@ -361,15 +364,11 @@ const options = computed<ChartOptions<"line">>(() => ({
 .pc-chart {
   position: relative;
   display: flex;
-
-  /* Clips the corner bar to the rounded border it is flush with. */
   overflow: hidden;
   height: var(--chart-height, clamp(320px, 60vh, 480px));
   box-sizing: border-box;
   flex-direction: column;
   padding: var(--numbers-14) var(--numbers-16) var(--numbers-14);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-md);
   background: var(--background-card);
 }
 
@@ -502,5 +501,11 @@ const options = computed<ChartOptions<"line">>(() => ({
   margin-top: var(--numbers-2);
   color: var(--content-tertiary);
   text-align: center;
+}
+
+@media (width <= 800px) {
+  .pc-chart {
+    padding: var(--numbers-8);
+  }
 }
 </style>

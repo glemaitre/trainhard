@@ -70,6 +70,7 @@
   --palette-gray-300: #d1d5db;
   --palette-gray-400: #9ca3af;
   --palette-gray-500: #6b7280;
+  --palette-gray-600: #525b68;
   --palette-gray-700: #374151;
   --palette-gray-900: #111827;
   --palette-red-400: #f87171;
@@ -230,7 +231,7 @@
   --color-brand-accent: var(--palette-brand-300);
   --content-primary: var(--palette-gray-900);
   --content-secondary: var(--palette-gray-700);
-  --content-tertiary: var(--palette-gray-500);
+  --content-tertiary: var(--palette-gray-600);
   --content-muted: var(--palette-gray-400);
   --content-inverse: var(--palette-white);
 
@@ -440,6 +441,16 @@ body,
 body {
   background: var(--background-secondary);
   color: var(--content-primary);
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 a {
@@ -761,7 +772,7 @@ textarea::placeholder {
 }
 
 .text-muted {
-  color: var(--content-muted);
+  color: var(--content-tertiary);
 }
 
 .text-brand {

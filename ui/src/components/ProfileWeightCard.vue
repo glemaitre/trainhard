@@ -355,13 +355,10 @@ defineExpose({ expand: () => card.value?.expand() });
   height: var(--chart-height, calc(var(--numbers-128) * 2));
 }
 
-/* Frame matching PmcChart and PowerCurveCompare, so the corner bar has a border to sit on. */
 .chart.framed {
   overflow: hidden;
   box-sizing: border-box;
   padding: var(--numbers-14) var(--numbers-16) var(--numbers-14);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-md);
   background: var(--background-card);
 }
 
@@ -448,5 +445,11 @@ h2 {
 
 .save:hover:not(:disabled) {
   background: var(--color-brand-hover);
+}
+
+@media (width <= 800px) {
+  .chart.framed {
+    padding: var(--numbers-8);
+  }
 }
 </style>

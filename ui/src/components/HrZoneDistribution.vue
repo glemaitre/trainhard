@@ -34,6 +34,7 @@ const chartTheme = computed(() => {
   return {
     color: readThemeToken("--color-brand"),
     grid: readThemeToken("--data-grid"),
+    axis: readThemeToken("--content-secondary"),
     fontTick: readThemeNumber("--chart-font-size-tick"),
     fontAxis: readThemeNumber("--chart-font-size-axis"),
   };
@@ -129,9 +130,11 @@ const options = computed(() => ({
       title: {
         display: true,
         text: "Share of recorded time",
+        color: chartTheme.value.axis,
         font: { size: chartTheme.value.fontAxis },
       },
       ticks: {
+        color: chartTheme.value.axis,
         callback: (v: string | number) => `${Math.round(Number(v) * 100)}%`,
         maxTicksLimit: 6,
       },
@@ -143,9 +146,14 @@ const options = computed(() => ({
       title: {
         display: true,
         text: "Heart rate (bpm)",
+        color: chartTheme.value.axis,
         font: { size: chartTheme.value.fontAxis },
       },
-      ticks: { autoSkip: false, font: { size: chartTheme.value.fontTick } },
+      ticks: {
+        color: chartTheme.value.axis,
+        autoSkip: false,
+        font: { size: chartTheme.value.fontTick },
+      },
       grid: { display: false },
     },
   },

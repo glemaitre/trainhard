@@ -107,4 +107,20 @@ h1 {
   font-size: var(--text-size-page-title);
   font-weight: var(--font-weight-semibold);
 }
+
+@media (width <= 800px) {
+  .workspace :deep(.tabs) {
+    flex-flow: row nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .workspace :deep(.tabs)::-webkit-scrollbar {
+    display: none;
+  }
+
+  .workspace :deep(.tab-slot) {
+    flex: 0 0 auto;
+  }
+}
 </style>

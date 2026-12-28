@@ -120,9 +120,10 @@ const showAthleteBreadcrumb = computed(
 /* The wordmark is the first crumb: it shares the trail's separator rhythm
  * instead of sitting in its own block. */
 .navbar-trail {
-  display: flex;
+  display: inline-flex;
   overflow: hidden;
   min-width: 0;
+  max-width: 100%;
   flex-shrink: 1;
   align-items: center;
   gap: var(--numbers-6);
@@ -161,8 +162,9 @@ const showAthleteBreadcrumb = computed(
 }
 
 .breadcrumb-nav {
-  display: flex;
+  display: inline-flex;
   min-width: 0;
+  max-width: 100%;
   align-items: center;
   font-size: var(--text-size-nav);
   gap: var(--numbers-6);
@@ -187,6 +189,7 @@ const showAthleteBreadcrumb = computed(
 
 .breadcrumb-current {
   overflow: hidden;
+  min-width: 0;
   color: var(--content-primary);
   font-weight: var(--font-weight-semibold);
   text-overflow: ellipsis;

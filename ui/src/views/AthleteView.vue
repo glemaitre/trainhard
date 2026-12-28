@@ -248,7 +248,7 @@ const powerCardLoaded = ref(false);
 const durabilityLoaded = ref(false);
 const weightCardLoaded = ref(false);
 const hrCardLoaded = ref(false);
-const recoveryCardLoaded = ref(false);
+const recoveryLoaded = ref(false);
 
 // The Recovery card averages whatever window the reader picks in its header.
 const profileRecoveryWindow = ref<TimeWindow>({ preset: "1m" });
@@ -577,10 +577,8 @@ watch(powerPerKg, (next) => {
   }));
   clearProfilePowerData();
   if (activeSection.value !== "profile" || !athlete.value) return;
-  if (powerCardLoaded.value) {
-    void loadProfilePowerCurve();
-    void loadProfileEstimates();
-  }
+  void loadProfilePowerCurve();
+  if (powerCardLoaded.value) void loadProfileEstimates();
   if (durabilityLoaded.value) void loadProfileDurability();
 });
 
@@ -685,7 +683,7 @@ function resetProfileCardState() {
   durabilityLoaded.value = false;
   weightCardLoaded.value = false;
   hrCardLoaded.value = false;
-  recoveryCardLoaded.value = false;
+  recoveryLoaded.value = false;
   clearProfilePowerData();
   clearProfileHrData();
   ftpHistory.reset();
@@ -707,7 +705,6 @@ function ensurePowerCardLoaded() {
   powerCardLoaded.value = true;
   void ftpHistory.load(1);
   void mapHistory.load(1);
-  void loadProfilePowerCurve();
   void loadProfileEstimates();
 }
 
@@ -727,7 +724,6 @@ function ensureWeightCardLoaded() {
   if (!athlete.value || activeSection.value !== "profile" || weightCardLoaded.value) return;
   weightCardLoaded.value = true;
   void weightHistory.load(1);
-  void loadWeightChartHistory();
 }
 
 function onWeightExpanded(expanded: boolean) {
@@ -740,7 +736,6 @@ function ensureHrCardLoaded() {
   if (!athlete.value || activeSection.value !== "profile" || hrCardLoaded.value) return;
   hrCardLoaded.value = true;
   void hrHistory.load(1);
-  void loadProfileHrCurve();
   void loadProfileHrObserved();
   void loadProfileHrDistribution();
 }
@@ -749,18 +744,6 @@ function onHrExpanded(expanded: boolean) {
   onCardExpanded();
   if (!expanded) return;
   ensureHrCardLoaded();
-}
-
-function ensureRecoveryCardLoaded() {
-  if (!athlete.value || activeSection.value !== "profile" || recoveryCardLoaded.value) return;
-  recoveryCardLoaded.value = true;
-  void loadProfileRecovery();
-}
-
-function onRecoveryExpanded(expanded: boolean) {
-  onCardExpanded();
-  if (!expanded) return;
-  ensureRecoveryCardLoaded();
 }
 
 watch(profileHrEstimateWindow, () => {
@@ -1225,19 +1208,19 @@ watch(
   ([section, ath]) => {
     if (!ath) return;
     if (section === "profile") {
-      if (powerCardLoaded.value) {
-        if (!profilePcSeries.value.some((item) => item.data || item.loading)) {
-          void loadProfilePowerCurve();
-        }
-        if (!profileMapData.value && !profileMapLoading.value) void loadProfileEstimates();
+      if (!profilePcSeries.value.some((item) => item.data || item.loading)) {
+        void loadProfilePowerCurve();
+      }
+      if (powerCardLoaded.value && !profileMapData.value && !profileMapLoading.value) {
+        void loadProfileEstimates();
       }
       if (durabilityLoaded.value && !profileDurability.value && !profileDurabilityLoading.value) {
         void loadProfileDurability();
       }
+      if (!profileHrSeries.value.some((item) => item.data || item.loading)) {
+        void loadProfileHrCurve();
+      }
       if (hrCardLoaded.value) {
-        if (!profileHrSeries.value.some((item) => item.data || item.loading)) {
-          void loadProfileHrCurve();
-        }
         if (!profileHrObservedLoading.value && profileHrObserved.value == null) {
           void loadProfileHrObserved();
         }
@@ -1245,12 +1228,12 @@ watch(
           void loadProfileHrDistribution();
         }
       }
-      if (
-        weightCardLoaded.value &&
-        !weightChartLoading.value &&
-        weightChartEvents.value.length === 0
-      ) {
+      if (!weightChartLoading.value && weightChartEvents.value.length === 0) {
         void loadWeightChartHistory();
+      }
+      if (!recoveryLoaded.value) {
+        recoveryLoaded.value = true;
+        void loadProfileRecovery();
       }
       if (!profilePmcData.value && !profilePmcLoading.value) loadProfilePmc();
     }
@@ -1259,7 +1242,7 @@ watch(
 );
 
 watch(profileRecoveryWindow, () => {
-  if (activeSection.value === "profile" && recoveryCardLoaded.value) void loadProfileRecovery();
+  if (activeSection.value === "profile") void loadProfileRecovery();
 });
 
 const workspaceItems = computed<WorkspaceNavItem[]>(() => {
@@ -1413,10 +1396,10 @@ async function onSelect(key: string) {
   const switched = activeSection.value !== section;
   activeSection.value = section;
   activeBlock.value = key;
-  if (key === "power") ensurePowerCardLoaded();
-  if (key === "weight") ensureWeightCardLoaded();
-  if (key === "heart-rate") ensureHrCardLoaded();
-  if (key === "recovery") ensureRecoveryCardLoaded();
+  const cardKey = item.parentKey === "profile" ? key : item.parentKey;
+  if (cardKey === "power") ensurePowerCardLoaded();
+  if (cardKey === "weight") ensureWeightCardLoaded();
+  if (cardKey === "heart-rate") ensureHrCardLoaded();
   await router.replace({
     query: { ...route.query, section },
     hash: `#${key}`,
@@ -1695,7 +1678,6 @@ async function onSelect(key: string) {
             :days="profileRecoveryDays"
             :loading="profileRecoveryLoading"
             :error="profileRecoveryError"
-            @expanded="onRecoveryExpanded"
           />
         </div>
       </template>

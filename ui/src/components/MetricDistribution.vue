@@ -49,6 +49,7 @@ const chartTheme = computed(() => {
     color: readThemeToken(props.colorToken),
     fill: readThemeToken(props.fillColorToken),
     grid: readThemeToken("--data-grid"),
+    axis: readThemeToken("--content-secondary"),
     fontTick: readThemeNumber("--chart-font-size-tick"),
     fontAxis: readThemeNumber("--chart-font-size-axis"),
   };
@@ -276,9 +277,11 @@ const options = computed(() => ({
       title: {
         display: true,
         text: "Proportion",
+        color: chartTheme.value.axis,
         font: { size: chartTheme.value.fontAxis },
       },
       ticks: {
+        color: chartTheme.value.axis,
         callback: (v: string | number) => `${Math.round(Number(v) * 100)}%`,
         maxTicksLimit: 6,
       },
@@ -290,10 +293,12 @@ const options = computed(() => ({
       title: {
         display: true,
         text: yAxisTitle.value,
+        color: chartTheme.value.axis,
         font: { size: chartTheme.value.fontAxis },
       },
       ticks: {
         // Render every zone — never drop labels.
+        color: chartTheme.value.axis,
         autoSkip: false,
         font: { size: chartTheme.value.fontTick },
       },

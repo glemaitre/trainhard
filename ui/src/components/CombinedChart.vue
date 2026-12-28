@@ -77,6 +77,7 @@ const chartTheme = computed(() => {
   return {
     grid: readThemeToken("--data-grid"),
     gridSubtle: readThemeToken("--data-grid-subtle"),
+    axis: readThemeToken("--content-secondary"),
   };
 });
 
@@ -157,9 +158,14 @@ const options = computed<ChartOptions<"line">>(() => {
     x: {
       type: "linear" as const,
       bounds: "data" as const,
-      title: { display: true, text: plottingDistance.value ? "Distance" : "Time" },
+      title: {
+        display: true,
+        text: plottingDistance.value ? "Distance" : "Time",
+        color: chartTheme.value.axis,
+      },
       grid: { color: chartTheme.value.gridSubtle },
       ticks: {
+        color: chartTheme.value.axis,
         callback: (v: number | string) => formatAxis(v),
         maxTicksLimit: 10,
       },
@@ -171,7 +177,7 @@ const options = computed<ChartOptions<"line">>(() => {
       position: i % 2 === 0 ? "left" : "right",
       display: "auto",
       grid: { display: i === 0, color: chartTheme.value.grid },
-      title: { display: true, text: spec.label },
+      title: { display: true, text: spec.label, color: chartTheme.value.axis },
       ticks: { color: readThemeToken(spec.colorToken) },
     };
   });

@@ -52,7 +52,7 @@ defineExpose({ expand, collapse });
 <template>
   <section class="expandable-card">
     <header class="header">
-      <div class="title">
+      <h2 class="title">
         <i class="title-icon" :class="icon" aria-hidden="true" />
         <span class="title-text">
           <slot name="title">
@@ -60,7 +60,7 @@ defineExpose({ expand, collapse });
           </slot>
           <slot name="title-extra" />
         </span>
-      </div>
+      </h2>
       <div class="actions">
         <slot name="actions" />
       </div>
@@ -128,6 +128,7 @@ defineExpose({ expand, collapse });
   display: flex;
   min-width: 0;
   align-items: center;
+  margin: 0;
   gap: var(--numbers-16);
 }
 

@@ -1177,7 +1177,12 @@ describe("WorkoutView", () => {
 
     await overview.find(".more").trigger("click");
 
-    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual(["Map"]);
+    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual([
+      "Overview",
+      "Map",
+      "Z3 · Tempo",
+      "New block",
+    ]);
     expect(overview.get("#block-overview-layout h3").text()).toBe("Block layout");
     expect(overview.get("#block-overview-layout .step-card .title-text").text()).toContain(
       "Z3 · Tempo"
@@ -1438,7 +1443,7 @@ describe("WorkoutView", () => {
 
     expect(overview.find(".map-block").exists()).toBe(true);
     expect(overview.find("#block-overview-analysis").exists()).toBe(false);
-    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual(["Map"]);
+    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual(["Overview", "Map"]);
     expect(overview.text()).not.toContain("Click a legend entry");
     expect(overview.text()).not.toContain("Single chart");
     expect(overview.text()).not.toContain("Multiple charts");

@@ -8,7 +8,6 @@ import ProfileHrCard from "../components/ProfileHrCard.vue";
 import TimeWindowSelect from "../components/TimeWindowSelect.vue";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
 import ProfileWeightCard from "../components/ProfileWeightCard.vue";
-import ProfileRecoveryCard from "../components/ProfileRecoveryCard.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import type { SyncProgressEvent } from "../lib/api";
 import { currentUser, type UserSummary } from "../lib/auth";
@@ -348,7 +347,7 @@ describe("AthleteView", () => {
     wrapper.unmount();
   });
 
-  it("defers collapsed-card and durability requests until the card opens or its tab is selected", async () => {
+  it("loads visible summary charts on mount but defers collapsed details and durability", async () => {
     const wrapper = shallowMount(AthleteView, {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
@@ -356,52 +355,43 @@ describe("AthleteView", () => {
     await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
     await flushPromises();
 
-    expect(apiMock.thresholdHistory).not.toHaveBeenCalled();
-    expect(apiMock.athletePowerCurve).not.toHaveBeenCalled();
+    expect(apiMock.athletePowerCurve).toHaveBeenCalled();
+    expect(apiMock.athleteHrCurve).toHaveBeenCalled();
+    expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "weight_kg", 1, 100);
+    expect(apiMock.recoveryDays).toHaveBeenCalledTimes(2);
+    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "ftp", 1, 10);
+    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "map", 1, 10);
+    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "weight_kg", 1, 10);
+    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "hr_max", 1, 10);
     expect(apiMock.athleteMap).not.toHaveBeenCalled();
     expect(apiMock.athleteFtp).not.toHaveBeenCalled();
-    expect(apiMock.athleteDurability).not.toHaveBeenCalled();
-    expect(apiMock.athleteHrCurve).not.toHaveBeenCalled();
     expect(apiMock.athleteHrMax).not.toHaveBeenCalled();
     expect(apiMock.athleteHrDistribution).not.toHaveBeenCalled();
+    expect(apiMock.athleteDurability).not.toHaveBeenCalled();
 
     await expandCard(wrapper, ProfilePowerCard);
     await vi.waitFor(() => {
-      expect(apiMock.athletePowerCurve).toHaveBeenCalled();
       expect(apiMock.athleteMap).toHaveBeenCalled();
       expect(apiMock.athleteFtp).toHaveBeenCalled();
       expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "ftp", 1, 10);
       expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "map", 1, 10);
     });
     expect(apiMock.athleteDurability).not.toHaveBeenCalled();
-    expect(apiMock.athleteHrCurve).not.toHaveBeenCalled();
     expect(apiMock.athleteHrMax).not.toHaveBeenCalled();
     expect(apiMock.athleteHrDistribution).not.toHaveBeenCalled();
-    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(
-      athleteId,
-      "weight_kg",
-      expect.anything(),
-      expect.anything()
-    );
-    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(
-      athleteId,
-      "hr_max",
-      expect.anything(),
-      expect.anything()
-    );
+    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "weight_kg", 1, 10);
+    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "hr_max", 1, 10);
 
     await selectDurabilityTab(wrapper);
     await vi.waitFor(() => expect(apiMock.athleteDurability).toHaveBeenCalled());
 
     await expandCard(wrapper, ProfileWeightCard);
-    await vi.waitFor(() => {
-      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "weight_kg", 1, 10);
-      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "weight_kg", 1, 100);
-    });
+    await vi.waitFor(() =>
+      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "weight_kg", 1, 10)
+    );
 
     await expandCard(wrapper, ProfileHrCard);
     await vi.waitFor(() => {
-      expect(apiMock.athleteHrCurve).toHaveBeenCalled();
       expect(apiMock.athleteHrMax).toHaveBeenCalled();
       expect(apiMock.athleteHrDistribution).toHaveBeenCalled();
       expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "hr_max", 1, 10);
@@ -1045,7 +1035,7 @@ describe("AthleteView", () => {
     expect(card.props("durabilityData")).toBeNull();
     expect(card.props("ftpData")).toBeNull();
     expect(card.props("mapData")).toBeNull();
-    expect(card.props("powerCurveChartWindows")[0].points).toEqual([]);
+    expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(350);
 
     await expandCard(wrapper, ProfilePowerCard);
     await selectDurabilityTab(wrapper);
@@ -1065,18 +1055,17 @@ describe("AthleteView", () => {
     wrapper.unmount();
   });
 
-  it("defers loading recovery profile data until the card is expanded", async () => {
+  it("loads recovery profile data on mount without expanding the card", async () => {
     const wrapper = shallowMount(AthleteView, {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
-    await vi.waitFor(() => expect(apiMock.recoveryDays).toHaveBeenCalled());
-    await flushPromises();
-    expect(apiMock.recoveryDays).toHaveBeenCalledTimes(1);
-    apiMock.recoveryDays.mockClear();
-
-    await expandCard(wrapper, ProfileRecoveryCard);
-    await vi.waitFor(() => expect(apiMock.recoveryDays).toHaveBeenCalled());
+    await vi.waitFor(() => expect(apiMock.recoveryDays).toHaveBeenCalledTimes(2));
+    expect(apiMock.recoveryDays).toHaveBeenCalledWith(
+      athleteId,
+      expect.any(String),
+      expect.any(String)
+    );
     wrapper.unmount();
   });
 
@@ -1368,7 +1357,9 @@ describe("AthleteView", () => {
     expect(apiMock.getCoachTpAthletes).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain("Production_tpAuth cookie");
     expect(wrapper.getComponent(AthleteSettings).findAll("h1")).toHaveLength(0);
-    expect(wrapper.getComponent(AthleteSettings).get("h2").text()).toBe("Connect TrainingPeaks");
+    expect(wrapper.getComponent(AthleteSettings).get(".welcome-tp-connect-step h2").text()).toBe(
+      "Connect TrainingPeaks"
+    );
 
     await wrapper.get('input[type="text"]').setValue("abcdefghijkl");
     await wrapper.get(".cookie-form").trigger("submit");

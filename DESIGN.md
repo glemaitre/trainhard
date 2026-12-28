@@ -12,7 +12,7 @@ colors:
   surface-sunken: "#f1f5f9"
   ink: "#111827"
   ink-secondary: "#374151"
-  ink-muted: "#6b7280"
+  ink-muted: "#525b68"
   hairline: "#e5e7eb"
   hairline-strong: "#d1d5db"
   positive: "#059669"
@@ -125,7 +125,7 @@ training-load polarity.
 - **Canvas** (#ffffff): cards, inputs, drawer surfaces.
 - **Subtle Canvas** (#f8fafc): app background and page gutters.
 - **Sunken Surface** (#f1f5f9): table headers, inactive tabs, grouped blocks.
-- **Ink** (#111827) / **Ink Secondary** (#374151) / **Ink Muted** (#6b7280): body, supporting text, and de-emphasised metadata.
+- **Ink** (#111827) / **Ink Secondary** (#374151) / **Ink Muted** (#525b68): body, supporting text, and de-emphasised metadata.
 - **Hairline** (#e5e7eb) / **Hairline Strong** (#d1d5db): card borders and control outlines.
 
 ### Status

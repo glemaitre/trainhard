@@ -128,6 +128,10 @@ function choose() {
     font-size: var(--text-size-supporting);
   }
 
+  .role-option.selected .role-sub {
+    color: var(--content-secondary);
+  }
+
   .form-error {
     margin: 0;
     color: var(--content-negative);

@@ -42,6 +42,7 @@ const chartTheme = computed(() => {
     fill: readThemeToken("--data-slate-fill-soft"),
     grid: readThemeToken("--data-grid"),
     gridSubtle: readThemeToken("--data-grid-subtle"),
+    axis: readThemeToken("--content-secondary"),
     fontTick: readThemeNumber("--chart-font-size-tick"),
     fontAxis: readThemeNumber("--chart-font-size-axis"),
   };
@@ -87,9 +88,11 @@ const options = computed(() => ({
       title: {
         display: true,
         text: "Distance",
+        color: chartTheme.value.axis,
         font: { size: chartTheme.value.fontAxis },
       },
       ticks: {
+        color: chartTheme.value.axis,
         callback: (value: string | number) => fmtChartDistance(value),
         maxTicksLimit: 8,
         font: { size: chartTheme.value.fontTick },
@@ -101,9 +104,11 @@ const options = computed(() => ({
       title: {
         display: true,
         text: "Elevation (m)",
+        color: chartTheme.value.axis,
         font: { size: chartTheme.value.fontAxis },
       },
       ticks: {
+        color: chartTheme.value.axis,
         callback: (value: string | number) => `${Math.round(Number(value))} m`,
         font: { size: chartTheme.value.fontTick },
       },
