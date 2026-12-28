@@ -910,7 +910,7 @@ defineExpose({
   min-height: var(--numbers-24);
   align-items: center;
   padding: var(--numbers-6) var(--numbers-18) var(--numbers-6)
-    calc(var(--numbers-18) - var(--numbers-1));
+    calc(var(--numbers-18) - var(--numbers-2));
   border: none;
   border-left: 3px solid transparent;
   background: transparent;
@@ -936,7 +936,7 @@ defineExpose({
 .panel-item.nested {
   padding-top: var(--numbers-4);
   padding-bottom: var(--numbers-4);
-  padding-left: calc(var(--numbers-36) - var(--numbers-1));
+  padding-left: calc(var(--numbers-36) - var(--numbers-2));
   font-size: var(--text-size-caption);
 }
 

@@ -279,6 +279,7 @@ function confirmRemove() {
   .invite-email {
     color: var(--content-primary);
     font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
   }
 
   .coach-since,

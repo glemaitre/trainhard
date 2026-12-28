@@ -78,7 +78,7 @@ onMounted(async () => {
 });
 
 function fullName(a: Athlete): string {
-  return [a.first_name, a.last_name].filter(Boolean).join(" ") || `Athlete #${a.athlete_id}`;
+  return [a.first_name, a.last_name].filter(Boolean).join(" ") || "Unnamed athlete";
 }
 
 function initials(a: Athlete): string {

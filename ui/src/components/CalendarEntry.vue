@@ -38,10 +38,7 @@ const {
 
 const emit = defineEmits<{ open: []; remove: []; duplicate: [] }>();
 
-const entryStyle = computed(() => {
-  const color = templateGroupColor(group);
-  return color ? { borderLeftColor: color } : undefined;
-});
+const entryColor = computed(() => templateGroupColor(group));
 
 /** Colour belongs to the group, so the icon alone says planned or done. */
 const status = computed(() =>
@@ -60,8 +57,14 @@ const removeLabel = computed(() =>
 </script>
 
 <template>
-  <div class="entry" :class="kind" :style="entryStyle" @click.stop="emit('open')">
+  <div class="entry" :class="kind" @click.stop="emit('open')">
     <div class="head">
+      <span
+        v-if="entryColor"
+        class="group-dot"
+        :style="{ background: entryColor }"
+        aria-hidden="true"
+      />
       <i
         class="fa-solid status-icon"
         :class="status.icon"
@@ -152,13 +155,13 @@ const removeLabel = computed(() =>
   background: var(--background-tertiary);
   color: var(--content-primary);
   cursor: pointer;
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
   text-decoration: none;
 }
 
 .entry:focus-visible {
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: calc(var(--numbers-1) * -1);
+  outline-offset: calc(var(--numbers-2) * -1);
 }
 
 .head {
@@ -166,6 +169,13 @@ const removeLabel = computed(() =>
   min-width: 0;
   align-items: center;
   gap: var(--numbers-4);
+}
+
+.group-dot {
+  width: var(--numbers-6);
+  height: var(--numbers-6);
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
 }
 
 .status-icon {
@@ -212,7 +222,7 @@ const removeLabel = computed(() =>
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
 }
 
 .stat i {
@@ -238,7 +248,7 @@ const removeLabel = computed(() =>
   justify-content: center;
   padding: 0;
   border: none;
-  border-radius: var(--numbers-1);
+  border-radius: var(--numbers-2);
   background: transparent;
   color: var(--content-tertiary);
   cursor: pointer;

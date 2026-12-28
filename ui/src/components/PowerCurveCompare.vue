@@ -434,7 +434,7 @@ const options = computed<ChartOptions<"line">>(() => ({
 .legend-swatch {
   display: inline-block;
   width: var(--numbers-18);
-  height: var(--numbers-1);
+  height: var(--numbers-2);
   flex-shrink: 0;
   vertical-align: middle;
 }
@@ -499,7 +499,7 @@ const options = computed<ChartOptions<"line">>(() => ({
 .pc-tip-line i {
   width: var(--numbers-16);
   flex-shrink: 0;
-  margin-top: var(--numbers-1);
+  margin-top: var(--numbers-2);
   color: var(--content-tertiary);
   text-align: center;
 }

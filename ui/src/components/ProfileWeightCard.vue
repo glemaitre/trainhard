@@ -328,7 +328,7 @@ defineExpose({ expand: () => card.value?.expand() });
 .pill {
   display: inline-flex;
   align-items: center;
-  padding: var(--numbers-1) var(--numbers-8);
+  padding: var(--numbers-2) var(--numbers-8);
   border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-card);

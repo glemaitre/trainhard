@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import type { UserSummary } from "../lib/auth";
 import ExpandableCard from "./ExpandableCard.vue";
 
@@ -8,8 +8,8 @@ const props = defineProps<{
   saveRoles: (body: { is_coach: boolean; is_athlete: boolean }) => Promise<void>;
 }>();
 
-const isCoach = ref(false);
-const isAthlete = ref(false);
+const isCoach = ref(props.user?.is_coach ?? false);
+const isAthlete = ref(props.user?.is_athlete ?? false);
 const saving = ref(false);
 const error = ref<string | null>(null);
 const successMsg = ref<string | null>(null);
@@ -20,6 +20,12 @@ function syncFromUser() {
     isAthlete.value = props.user.is_athlete;
   }
 }
+
+const isDirty = computed(
+  () =>
+    props.user != null &&
+    (isCoach.value !== props.user.is_coach || isAthlete.value !== props.user.is_athlete)
+);
 
 onMounted(syncFromUser);
 watch(() => props.user, syncFromUser);
@@ -45,11 +51,11 @@ async function onSave() {
       <label><input v-model="isCoach" type="checkbox" /> Coach</label>
       <label><input v-model="isAthlete" type="checkbox" /> Athlete</label>
     </div>
-    <button type="button" class="action-btn primary" :disabled="saving" @click="onSave">
+    <button type="button" class="action-btn primary" :disabled="saving || !isDirty" @click="onSave">
       {{ saving ? "Saving…" : "Save roles" }}
     </button>
     <p v-if="successMsg" class="text-muted">{{ successMsg }}</p>
-    <p v-if="error" class="action-error">{{ error }}</p>
+    <p v-if="error" class="action-error" role="alert">{{ error }}</p>
   </ExpandableCard>
 </template>
 

@@ -186,7 +186,7 @@ function focusHeader() {
 .stroke {
   display: inline-block;
   width: var(--numbers-14);
-  height: var(--numbers-1);
+  height: var(--numbers-2);
   flex-shrink: 0;
   background: var(--content-muted);
 }
@@ -205,13 +205,13 @@ function focusHeader() {
 .trigger:focus-visible {
   border-radius: var(--radius-sm);
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: var(--numbers-1);
+  outline-offset: var(--numbers-2);
 }
 
 .header:focus-visible {
   border-radius: var(--radius-sm);
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: calc(var(--numbers-1) * -1);
+  outline-offset: calc(var(--numbers-2) * -1);
 }
 
 .info {

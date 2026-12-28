@@ -107,7 +107,7 @@ const band = computed(() => {
   display: block;
   width: var(--numbers-2);
   height: var(--numbers-4);
-  border-radius: 0 var(--numbers-1) var(--numbers-1) 0;
+  border-radius: 0 var(--numbers-2) var(--numbers-2) 0;
   background: var(--content-primary);
 }
 

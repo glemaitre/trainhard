@@ -52,7 +52,7 @@ const GRID_GAP = 1;
 const CELL_PADDING_Y = 6; // --numbers-6, top and bottom
 const CELL_GAP = 4; // --numbers-4, between head, entry list and add slot
 const DAY_HEAD_HEIGHT = 21; // --text-size-control line box
-const CHIP_GAP = 2; // --numbers-1, between entries
+const CHIP_GAP = 2; // --numbers-2, between entries
 const ADD_SLOT_HEIGHT = 22; // --numbers-22
 /** One CalendarEntry; remeasured from the DOM once entries are on screen. */
 const ENTRY_HEIGHT = 40;
@@ -166,10 +166,31 @@ const gridStyle = computed(() => ({
 }));
 
 const monthLabel = computed(() => {
-  const week = weekStarts.value[anchorIndex.value];
-  if (!week) return "";
-  const date = parseIso(week);
-  return `${MONTH_NAMES[date.getMonth()]} ${date.getFullYear()}`;
+  const weeks = weekStarts.value;
+  if (!weeks.length) return "";
+  const start = Math.min(Math.max(anchorIndex.value, 0), weeks.length - 1);
+  const rows = Math.min(Math.max(1, visibleRows()), weeks.length - start);
+  const counts = new Map<string, { year: number; month: number; days: number }>();
+  for (let row = 0; row < rows; row++) {
+    const week = weeks[start + row];
+    if (!week) continue;
+    for (let day = 0; day < 7; day++) {
+      const date = parseIso(addDaysIso(week, day));
+      const key = `${date.getFullYear()}-${date.getMonth()}`;
+      const bucket = counts.get(key) ?? {
+        year: date.getFullYear(),
+        month: date.getMonth(),
+        days: 0,
+      };
+      bucket.days++;
+      counts.set(key, bucket);
+    }
+  }
+  let best: { year: number; month: number; days: number } | null = null;
+  for (const bucket of counts.values()) {
+    if (!best || bucket.days > best.days) best = bucket;
+  }
+  return best ? `${MONTH_NAMES[best.month]} ${best.year}` : "";
 });
 
 interface Cell {
@@ -849,7 +870,7 @@ defineExpose({ reload: reloadSpan });
 
 .cell.today {
   outline: var(--stroke-width-lg) solid var(--color-brand);
-  outline-offset: calc(var(--numbers-1) * -1);
+  outline-offset: calc(var(--numbers-2) * -1);
 }
 
 /* A busy day scrolls inside its cell rather than stretching the whole grid;
@@ -860,7 +881,7 @@ defineExpose({ reload: reloadSpan });
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
 }
 
 /* Native scrollbars, tinted to match the SimpleBar ones elsewhere. */

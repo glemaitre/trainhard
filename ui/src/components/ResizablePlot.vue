@@ -121,6 +121,6 @@ function onKeydown(event: KeyboardEvent) {
 .resize-handle:focus-visible {
   border-radius: var(--radius-sm);
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: calc(var(--numbers-1) * -1);
+  outline-offset: calc(var(--numbers-2) * -1);
 }
 </style>

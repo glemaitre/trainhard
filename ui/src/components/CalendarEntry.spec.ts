@@ -150,8 +150,8 @@ describe("CalendarEntry", () => {
     });
 
     expect(wrapper.get(".entry").classes()).toContain("matched");
-    expect(wrapper.get(".entry").attributes("style")).toContain(
-      "border-left-color: var(--workout-group-sprint)"
+    expect(wrapper.get(".group-dot").attributes("style")).toContain(
+      "background: var(--workout-group-sprint)"
     );
   });
 
@@ -162,8 +162,8 @@ describe("CalendarEntry", () => {
       group: "endurance",
     });
 
-    expect(wrapper.get(".entry").attributes("style")).toContain(
-      "border-left-color: var(--workout-group-endurance)"
+    expect(wrapper.get(".group-dot").attributes("style")).toContain(
+      "background: var(--workout-group-endurance)"
     );
     expect(wrapper.get('[aria-label="Planned, not ridden yet"]').classes()).toContain(
       "fa-calendar-day"
@@ -174,6 +174,7 @@ describe("CalendarEntry", () => {
     const wrapper = mountEntry({ kind: "planned", label: "Legacy", group: null });
 
     expect(wrapper.get(".entry").attributes("style")).toBeUndefined();
+    expect(wrapper.find(".group-dot").exists()).toBe(false);
     expect(wrapper.get(".entry").classes()).toContain("planned");
   });
 });

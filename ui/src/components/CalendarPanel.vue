@@ -498,7 +498,7 @@ const cardIcon = computed(() =>
 <style scoped>
 .header-eyebrow {
   display: inline-block;
-  padding: var(--numbers-1) var(--numbers-8);
+  padding: var(--numbers-2) var(--numbers-8);
   border-radius: var(--radius-sm);
   margin-right: var(--numbers-9);
   background: var(--background-brand-subtle);
@@ -599,7 +599,7 @@ const cardIcon = computed(() =>
   display: flex;
   overflow: hidden;
   align-items: center;
-  padding: var(--numbers-1) var(--numbers-6);
+  padding: var(--numbers-2) var(--numbers-6);
   border: var(--stroke-width-md) solid var(--border-brand-subtle);
   border-radius: var(--radius-sm);
   background: var(--background-brand-subtle);
@@ -756,7 +756,7 @@ const cardIcon = computed(() =>
 
   .cal-cell {
     padding: var(--numbers-4) var(--numbers-4) var(--numbers-4);
-    gap: var(--numbers-1);
+    gap: var(--numbers-2);
   }
 
   .cal-head-cell {
@@ -771,7 +771,7 @@ const cardIcon = computed(() =>
   }
 
   .workout-chip {
-    padding: var(--numbers-1) var(--numbers-4);
+    padding: var(--numbers-2) var(--numbers-4);
     font-size: var(--text-size-micro-lg);
     gap: var(--numbers-4);
   }
@@ -794,7 +794,7 @@ const cardIcon = computed(() =>
   }
 
   .header-eyebrow {
-    padding: var(--numbers-1) var(--numbers-6);
+    padding: var(--numbers-2) var(--numbers-6);
     font-size: var(--text-size-micro-lg);
   }
 }

@@ -476,7 +476,7 @@ watch(tpConnected, (connected) => {
 }
 
 .status-badge {
-  padding: var(--numbers-1) var(--numbers-8);
+  padding: var(--numbers-2) var(--numbers-8);
   border-radius: 999px;
   font-size: var(--text-size-overline);
   font-weight: var(--font-weight-semibold);

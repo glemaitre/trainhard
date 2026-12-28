@@ -575,7 +575,7 @@ function toggleMethod(id: DurabilityMethodId) {
 
 .chip:focus-visible {
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: var(--numbers-1);
+  outline-offset: var(--numbers-2);
 }
 
 .chip-swatch {

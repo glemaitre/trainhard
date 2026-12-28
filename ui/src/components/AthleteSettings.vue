@@ -87,7 +87,7 @@ const askButtonLabel = computed(() => {
 
 function fullName(a: AthleteDetail): string {
   const parts = [a.first_name, a.last_name].filter(Boolean);
-  return parts.length ? parts.join(" ") : `Athlete #${a.athlete_id}`;
+  return parts.length ? parts.join(" ") : "Unnamed athlete";
 }
 
 function formatTimestamp(iso: string | null | undefined): string {
@@ -414,7 +414,7 @@ watch(
           <input v-model="draftUnits" type="text" placeholder="e.g. metric" />
         </label>
       </form>
-      <p v-if="personalError" class="action-error">{{ personalError }}</p>
+      <p v-if="personalError" class="action-error" role="alert">{{ personalError }}</p>
     </ExpandableCard>
 
     <ExpandableCard
@@ -517,7 +517,9 @@ watch(
           />
           <form v-else-if="!viewOnly" class="connect-form" @submit.prevent="connectTp">
             <p v-if="tpRosterLoading" class="empty">Loading your TrainingPeaks roster…</p>
-            <p v-else-if="tpRosterError" class="action-error">{{ tpRosterError }}</p>
+            <p v-else-if="tpRosterError" class="action-error" role="alert">
+              {{ tpRosterError }}
+            </p>
             <template v-else>
               <p v-if="!isOwner" class="connect-hint">
                 Choose {{ ownerLabel }} in your own TrainingPeaks roster. Syncs will use your
@@ -618,7 +620,7 @@ watch(
           </button>
         </div>
       </div>
-      <p v-if="integrationError" class="action-error">{{ integrationError }}</p>
+      <p v-if="integrationError" class="action-error" role="alert">{{ integrationError }}</p>
     </ExpandableCard>
   </div>
 </template>
@@ -789,7 +791,7 @@ watch(
 }
 
 .status-badge {
-  padding: var(--numbers-1) var(--numbers-8);
+  padding: var(--numbers-2) var(--numbers-8);
   border-radius: var(--radius-sm);
   font-size: var(--text-size-overline);
   font-weight: var(--font-weight-semibold);

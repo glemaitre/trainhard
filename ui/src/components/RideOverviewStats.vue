@@ -145,7 +145,7 @@ withDefaults(
 .stat-big {
   display: flex;
   flex-direction: column;
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
 }
 
 .stat-big .value {
@@ -179,7 +179,7 @@ withDefaults(
 .stat-sub {
   display: flex;
   flex-direction: column;
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
 }
 
 .stat-sub .value {

@@ -218,7 +218,9 @@ const chartData = computed<ChartData<"bar" | "line">>(() => {
 
 const visibleLegend = computed(() => {
   const active = new Set(props.series);
-  return PMC_SERIES.filter((item) => active.has(item.value));
+  return PMC_SERIES.filter((item) => active.has(item.value)).map((item) =>
+    isNarrow.value && item.value === "TSS" ? { ...item, label: "TSS (tooltip)" } : item
+  );
 });
 
 const options = computed<ChartOptions<"bar" | "line">>(() => ({
@@ -386,7 +388,7 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
 .pmc-swatch.bar {
   width: var(--numbers-8);
   height: var(--numbers-10);
-  border-radius: var(--numbers-1);
+  border-radius: var(--numbers-2);
   background: currentcolor;
 }
 

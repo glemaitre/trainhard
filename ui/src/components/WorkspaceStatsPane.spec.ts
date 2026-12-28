@@ -92,6 +92,14 @@ describe("WorkspaceStatsPane", () => {
     expect(mountPane({ tsb: 6 }).text()).toContain("+6.0");
   });
 
+  it("colors positive and negative form values", () => {
+    expect(mountPane({ tsb: 6 }).get("dd .value.positive").text()).toBe("+6.0");
+    expect(mountPane({ tsb: -4.1 }).get("dd .value.negative").text()).toBe("-4.1");
+    expect(mountPane({ tsb: 0 }).find("dd .value.positive, dd .value.negative").exists()).toBe(
+      false
+    );
+  });
+
   it("puts every hint after the value rather than beside the label", () => {
     const wrapper = mountPane();
 

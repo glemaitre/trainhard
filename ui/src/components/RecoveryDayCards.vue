@@ -343,7 +343,7 @@ defineExpose({ expandOverview });
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
   text-align: center;
 }
 

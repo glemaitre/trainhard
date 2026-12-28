@@ -402,9 +402,9 @@ watch(
   align-items: center;
   justify-content: center;
   border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--numbers-1);
+  border-radius: var(--numbers-2);
   background: var(--background-primary);
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
   transform: translate(-50%, -50%);
 }
 

@@ -5,7 +5,7 @@
  * `useTheme.ts` applies `[data-theme='dark']` to <html> when needed. */
 :root {
   /* Relative number primitives (pixel-equivalent at a 16px root). */
-  --numbers-1: 0.125rem;
+  --numbers-1: 0.0625rem;
   --numbers-2: 0.125rem;
   --numbers-4: 0.25rem;
   --numbers-6: 0.375rem;
@@ -456,6 +456,16 @@ button {
   font: inherit;
 }
 
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--color-brand);
+}
+
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: var(--stroke-width-lg) solid var(--border-focus);
+  outline-offset: var(--numbers-2);
+}
+
 input::placeholder,
 textarea::placeholder {
   color: var(--content-tertiary);
@@ -484,7 +494,7 @@ textarea::placeholder {
 .btn-brand {
   padding: var(--numbers-8) var(--numbers-14);
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-md);
   background: var(--background-brand);
   color: var(--content-on-brand);
   font-weight: var(--font-weight-medium);
@@ -492,8 +502,8 @@ textarea::placeholder {
 }
 
 .btn-brand:focus-visible {
-  box-shadow: var(--focus-ring);
-  outline: none;
+  outline: var(--stroke-width-lg) solid var(--border-focus);
+  outline-offset: var(--numbers-2);
 }
 
 .btn-brand:disabled {
@@ -734,6 +744,19 @@ textarea::placeholder {
 
   :root {
     --workspace-collapse-duration: 0s;
+  }
+
+  .fa-spin {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
   }
 }
 

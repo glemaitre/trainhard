@@ -50,6 +50,7 @@ interface StatRow {
   value: string;
   note: string | null;
   muted: boolean;
+  tone?: "positive" | "negative";
 }
 
 /** The recovery metrics compact enough for a glance; the rest stay on the day page. */
@@ -174,6 +175,8 @@ const trainingRows = computed<StatRow[]>(() => [
     value: fmtSigned(props.tsb),
     note: asOf(props.tsb, props.pmcDay),
     muted: props.tsb == null,
+    tone:
+      props.tsb == null || props.tsb === 0 ? undefined : props.tsb > 0 ? "positive" : "negative",
   },
 ]);
 
@@ -219,7 +222,7 @@ function tooltipText(row: StatRow): string {
         <span>{{ row.label }}</span>
       </dt>
       <dd :class="{ muted: row.muted }">
-        <span class="value">{{ row.value }}</span>
+        <span class="value" :class="row.tone">{{ row.value }}</span>
         <MetricHint :metric="row.hint" :note="row.note" />
       </dd>
     </div>
@@ -279,6 +282,14 @@ dd {
 dd.muted {
   color: var(--content-muted);
   font-weight: var(--font-weight-medium);
+}
+
+.value.positive {
+  color: var(--content-positive);
+}
+
+.value.negative {
+  color: var(--content-negative);
 }
 
 /* Pins the hints into a column flush with the pane's right edge. */

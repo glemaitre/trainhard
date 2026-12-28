@@ -195,6 +195,15 @@ describe("ForecastingCalendar", () => {
     expect(wrapper.get(".cal-title").text()).toBe("August 2026");
   });
 
+  it("picks the month holding most visible days when a week straddles a boundary", async () => {
+    freezeToday();
+    const { wrapper } = await mountCalendar();
+
+    // Aug 31 -> Sep 6 starts in August but has six September days.
+    await clickWeeks(wrapper, "Next week", 2);
+    expect(wrapper.get(".cal-title").text()).toBe("September 2026");
+  });
+
   it("stops a stepped week clear of the pinned weekday row", async () => {
     freezeToday();
     const { wrapper } = await mountCalendar();
@@ -493,8 +502,8 @@ describe("ForecastingCalendar", () => {
       .findAll(".entry")
       .find((candidate) => candidate.text().includes("Cadence"))!;
 
-    expect(entry.attributes("style")).toContain(
-      "border-left-color: var(--workout-group-cadence-force)"
+    expect(entry.get(".group-dot").attributes("style")).toContain(
+      "background: var(--workout-group-cadence-force)"
     );
   });
 
@@ -513,8 +522,8 @@ describe("ForecastingCalendar", () => {
       .find((candidate) => candidate.text().includes("Maximal Aerobic Power"))!;
 
     expect(entry.classes()).toContain("actual");
-    expect(entry.attributes("style")).toContain(
-      "border-left-color: var(--workout-group-power-interval)"
+    expect(entry.get(".group-dot").attributes("style")).toContain(
+      "background: var(--workout-group-power-interval)"
     );
   });
 

@@ -382,7 +382,7 @@ function rangeLabel(z: ZoneRow): string {
 }
 
 .threshold-pill {
-  padding: var(--numbers-1) var(--numbers-9);
+  padding: var(--numbers-2) var(--numbers-9);
   border: var(--stroke-width-md) solid var(--border-brand-subtle);
   border-radius: 999px;
   background: var(--background-brand-subtle);

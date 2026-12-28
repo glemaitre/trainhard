@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import { api, type ApiKeySummary } from "../lib/api";
 import { currentUser, loadCurrentUser, patchRoles } from "../lib/auth";
+import { clearCrumb, setCrumb } from "../composables/useBreadcrumb";
 import ExpandableCard from "../components/ExpandableCard.vue";
 import RolesCard from "../components/RolesCard.vue";
 
@@ -73,7 +74,12 @@ async function load() {
   }
 }
 
-onMounted(load);
+onMounted(() => {
+  setCrumb({ current: "Account" });
+  void load();
+});
+
+onBeforeUnmount(clearCrumb);
 </script>
 
 <template>
@@ -110,7 +116,7 @@ onMounted(load);
           </button>
         </form>
         <p v-if="apiKeysLoading" class="text-muted">Loading keys…</p>
-        <ul v-else class="api-key-list">
+        <ul v-else-if="apiKeys.length > 0" class="api-key-list">
           <li v-for="key in apiKeys" :key="key.id">
             <span>{{ key.name || `Key #${key.id}` }}</span>
             <button
@@ -123,6 +129,7 @@ onMounted(load);
             </button>
           </li>
         </ul>
+        <p v-else class="empty">No API keys yet.</p>
       </ExpandableCard>
     </template>
   </div>
@@ -162,7 +169,7 @@ onMounted(load);
   }
 
   .help-box code {
-    padding: var(--numbers-1) var(--numbers-4);
+    padding: var(--numbers-2) var(--numbers-4);
     border: var(--stroke-width-md) solid var(--border-muted);
     border-radius: var(--radius-sm);
     background: var(--background-primary);
@@ -189,6 +196,12 @@ onMounted(load);
       background 0.12s ease;
   }
 
+  .action-btn:focus-visible {
+    border-color: var(--border-focus);
+    outline: var(--stroke-width-lg) solid var(--border-focus);
+    outline-offset: var(--numbers-2);
+  }
+
   .action-btn:disabled {
     cursor: not-allowed;
     opacity: 0.55;
@@ -212,6 +225,7 @@ onMounted(load);
 
   .api-key-form {
     display: flex;
+    flex-wrap: wrap;
     margin: var(--numbers-12) 0;
     gap: var(--numbers-8);
   }

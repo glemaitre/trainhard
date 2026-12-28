@@ -198,7 +198,7 @@ function clear() {
   color: var(--content-primary);
   cursor: pointer;
   font: inherit;
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
   text-align: left;
   white-space: nowrap;
 }
@@ -210,7 +210,7 @@ function clear() {
 
 .option-profile {
   width: var(--numbers-128);
-  margin-top: var(--numbers-1);
+  margin-top: var(--numbers-2);
 }
 
 .template:hover,

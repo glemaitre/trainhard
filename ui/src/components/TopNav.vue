@@ -24,7 +24,9 @@ const emit = defineEmits<{
 
 const { crumb } = useBreadcrumb();
 
-const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
+const showAthleteBreadcrumb = computed(
+  () => props.viewMode === "coach" && !(crumb.value && !crumb.value.athlete)
+);
 </script>
 
 <template>

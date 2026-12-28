@@ -131,7 +131,7 @@ const open = ref(false);
   }
 
   .help-box code {
-    padding: var(--numbers-1) var(--numbers-4);
+    padding: var(--numbers-2) var(--numbers-4);
     border: var(--stroke-width-md) solid var(--border-muted);
     border-radius: var(--radius-sm);
     background: var(--background-primary);

@@ -229,12 +229,16 @@ function save() {
             </ChartLegendSelect>
           </template>
           <template v-if="hrCurvePlaceholder" #placeholder>
-            <p class="state-line chart-placeholder" :class="{ error: hrCurveError }">
+            <p
+              class="state-line chart-placeholder"
+              :class="{ error: hrCurveError }"
+              :role="hrCurveError ? 'alert' : undefined"
+            >
               {{ hrCurvePlaceholder }}
             </p>
           </template>
           <template v-else-if="hrCurveError" #notice>
-            <p class="state-line chart-notice error" :title="hrCurveError">
+            <p class="state-line chart-notice error" :title="hrCurveError" role="alert">
               {{ hrCurveError }}
             </p>
           </template>
@@ -265,7 +269,7 @@ function save() {
             </ChartLegendSelect>
           </div>
         </div>
-        <p v-if="observedError" class="state-line error">{{ observedError }}</p>
+        <p v-if="observedError" class="state-line error" role="alert">{{ observedError }}</p>
         <div class="sources">
           <HrZoneDistribution
             :seconds-per-bpm="hrDistributionSeconds"
@@ -381,7 +385,7 @@ function save() {
 .pill {
   display: inline-flex;
   align-items: center;
-  padding: var(--numbers-1) var(--numbers-8);
+  padding: var(--numbers-2) var(--numbers-8);
   border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-card);
@@ -548,7 +552,7 @@ function save() {
 }
 
 .threshold-flag {
-  padding: var(--numbers-1) var(--numbers-6);
+  padding: var(--numbers-2) var(--numbers-6);
   border-radius: var(--radius-sm);
   background: var(--color-brand);
   color: var(--content-on-brand);
@@ -590,7 +594,7 @@ function save() {
 }
 
 .warn {
-  color: var(--content-brand);
+  color: var(--content-warning);
   cursor: help;
   font-size: var(--text-size-control);
 }

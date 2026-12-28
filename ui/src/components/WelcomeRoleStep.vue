@@ -33,7 +33,14 @@ function choose() {
         :aria-pressed="selected === 'athlete'"
         @click="selected = 'athlete'"
       >
-        <span class="role-title">I am an athlete</span>
+        <span class="role-title">
+          I am an athlete
+          <i
+            v-if="selected === 'athlete'"
+            class="fa-solid fa-check role-check"
+            aria-hidden="true"
+          />
+        </span>
         <span class="role-sub">See my own rides, fitness, and plan.</span>
       </button>
       <button
@@ -43,7 +50,10 @@ function choose() {
         :aria-pressed="selected === 'coach'"
         @click="selected = 'coach'"
       >
-        <span class="role-title">I am a coach</span>
+        <span class="role-title">
+          I am a coach
+          <i v-if="selected === 'coach'" class="fa-solid fa-check role-check" aria-hidden="true" />
+        </span>
         <span class="role-sub">Follow and plan for athletes who accept me.</span>
       </button>
     </div>
@@ -102,7 +112,15 @@ function choose() {
   }
 
   .role-title {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
     font-weight: var(--font-weight-semibold);
+    gap: var(--numbers-6);
+  }
+
+  .role-check {
+    color: var(--content-brand);
   }
 
   .role-sub {

@@ -405,12 +405,16 @@ function save() {
             </ChartLegendSelect>
           </template>
           <template v-if="powerCurvePlaceholder" #placeholder>
-            <p class="state-line chart-placeholder" :class="{ error: powerCurveError }">
+            <p
+              class="state-line chart-placeholder"
+              :class="{ error: powerCurveError }"
+              :role="powerCurveError ? 'alert' : undefined"
+            >
               {{ powerCurvePlaceholder }}
             </p>
           </template>
           <template v-else-if="powerCurveError" #notice>
-            <p class="state-line chart-notice error" :title="powerCurveError">
+            <p class="state-line chart-notice error" :title="powerCurveError" role="alert">
               {{ powerCurveError }}
             </p>
           </template>
@@ -644,7 +648,7 @@ function save() {
             aria-labelledby="estimate-view-ftp"
           >
             <p v-if="ftpLoading" class="state-line">Loading FTP estimate…</p>
-            <p v-else-if="ftpError" class="state-line error">{{ ftpError }}</p>
+            <p v-else-if="ftpError" class="state-line error" role="alert">{{ ftpError }}</p>
             <ResizablePlot
               v-else-if="ftpChartData && ftpChartData.fit_points.length >= 2"
               storage-key="profile-power-estimate"
@@ -659,7 +663,7 @@ function save() {
 
           <div v-else id="estimate-panel-map" role="tabpanel" aria-labelledby="estimate-view-map">
             <p v-if="mapLoading" class="state-line">Loading MAP regression…</p>
-            <p v-else-if="mapError" class="state-line error">{{ mapError }}</p>
+            <p v-else-if="mapError" class="state-line error" role="alert">{{ mapError }}</p>
             <ResizablePlot
               v-else-if="mapChartData && mapChartData.fit_points.length >= 3"
               storage-key="profile-power-estimate"
@@ -740,7 +744,7 @@ function save() {
 .pill {
   display: inline-flex;
   align-items: center;
-  padding: var(--numbers-1) var(--numbers-8);
+  padding: var(--numbers-2) var(--numbers-8);
   border: var(--stroke-width-md) solid var(--border-secondary);
   border-radius: var(--radius-sm);
   background: var(--background-card);
@@ -932,7 +936,7 @@ function save() {
 }
 
 .threshold-flag {
-  padding: var(--numbers-1) var(--numbers-6);
+  padding: var(--numbers-2) var(--numbers-6);
   border-radius: var(--radius-sm);
   background: var(--color-brand);
   color: var(--content-on-brand);
@@ -1009,7 +1013,7 @@ function save() {
 }
 
 .warn {
-  color: var(--content-brand);
+  color: var(--content-warning);
   cursor: help;
   font-size: var(--text-size-control);
 }

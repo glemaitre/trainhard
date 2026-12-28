@@ -26,7 +26,7 @@ const emit = defineEmits<{
   display: inline-flex;
   min-height: var(--numbers-24);
   align-items: center;
-  padding: var(--numbers-1) var(--numbers-4) var(--numbers-1) var(--numbers-9);
+  padding: var(--numbers-2) var(--numbers-4) var(--numbers-2) var(--numbers-9);
   border: var(--stroke-width-md) solid var(--border-brand-subtle);
   border-radius: var(--radius-lg);
   background: var(--background-brand-subtle);

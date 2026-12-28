@@ -16,14 +16,34 @@ const user: UserSummary = {
 };
 
 describe("RolesCard", () => {
-  it("saves the checked roles through the loader prop", async () => {
+  it("disables Save roles until a role changes, then saves the change", async () => {
     const saveRoles = vi.fn().mockResolvedValue(undefined);
     const wrapper = mount(RolesCard, {
       props: { user, saveRoles },
     });
-    await wrapper.get("button.primary").trigger("click");
+    const save = wrapper.get("button.primary");
+    expect(save.attributes("disabled")).toBeDefined();
+
+    const checkboxes = wrapper.findAll('input[type="checkbox"]');
+    await checkboxes[1].setValue(false);
+    expect(save.attributes("disabled")).toBeUndefined();
+
+    await save.trigger("click");
     await flushPromises();
-    expect(saveRoles).toHaveBeenCalledWith({ is_coach: true, is_athlete: true });
+    expect(saveRoles).toHaveBeenCalledWith({ is_coach: true, is_athlete: false });
     expect(wrapper.text()).toContain("Roles updated.");
+  });
+
+  it("disables Save roles again when the selection matches the saved user", async () => {
+    const wrapper = mount(RolesCard, {
+      props: { user, saveRoles: vi.fn() },
+    });
+    const save = wrapper.get("button.primary");
+    const checkboxes = wrapper.findAll('input[type="checkbox"]');
+
+    await checkboxes[0].setValue(false);
+    expect(save.attributes("disabled")).toBeUndefined();
+    await checkboxes[0].setValue(true);
+    expect(save.attributes("disabled")).toBeDefined();
   });
 });

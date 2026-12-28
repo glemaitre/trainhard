@@ -211,10 +211,11 @@ function isInvited(entry: CoachTpAthlete): boolean {
   .roster-email {
     color: var(--content-tertiary);
     font-size: var(--text-size-caption);
+    overflow-wrap: anywhere;
   }
 
   .status-badge {
-    padding: var(--numbers-1) var(--numbers-8);
+    padding: var(--numbers-2) var(--numbers-8);
     border: var(--stroke-width-md) solid var(--border-primary);
     border-radius: var(--radius-sm);
     background: var(--background-primary);
@@ -241,6 +242,7 @@ function isInvited(entry: CoachTpAthlete): boolean {
     color: var(--content-secondary);
     font-size: var(--text-size-caption);
     font-weight: var(--font-weight-semibold);
+    overflow-wrap: anywhere;
   }
 
   .actions {

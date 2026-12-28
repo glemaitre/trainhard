@@ -322,7 +322,7 @@ function closeForNav() {
 }
 
 .user-view-label {
-  margin-top: var(--numbers-1);
+  margin-top: var(--numbers-2);
   color: var(--content-tertiary);
   font-size: var(--text-size-badge);
 }

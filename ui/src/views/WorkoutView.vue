@@ -1250,7 +1250,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
     </template>
     <div class="workout" :class="{ page: !embedded }">
       <p v-if="loading" class="state">Loading…</p>
-      <p v-else-if="error" class="state error">{{ error }}</p>
+      <p v-else-if="error" class="state error" role="alert">{{ error }}</p>
 
       <div v-else-if="workout && m" ref="cards" class="cards">
         <ExpandableCard
@@ -1425,7 +1425,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           <p v-if="powerView !== 'meanmax' && tt.loading.value" class="empty text-muted">
             Loading power data…
           </p>
-          <p v-else-if="powerView !== 'meanmax' && tt.error.value" class="empty error">
+          <p v-else-if="powerView !== 'meanmax' && tt.error.value" class="empty error" role="alert">
             {{ tt.error.value }}
           </p>
           <div
@@ -1610,7 +1610,9 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
 
           <div id="hr-panel-active" role="tabpanel" :aria-labelledby="`hr-view-${heartRateView}`">
             <p v-if="tt.loading.value" class="empty text-muted">Loading heart-rate data…</p>
-            <p v-else-if="tt.error.value" class="empty error">{{ tt.error.value }}</p>
+            <p v-else-if="tt.error.value" class="empty error" role="alert">
+              {{ tt.error.value }}
+            </p>
             <ResizablePlot
               v-else-if="heartRateView === 'ride' && hasHeartRate"
               storage-key="workout-heart-rate-ride"
