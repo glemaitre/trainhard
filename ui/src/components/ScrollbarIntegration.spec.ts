@@ -5,6 +5,7 @@ import LapTable from "./LapTable.vue";
 import TemplatePickerModal from "./TemplatePickerModal.vue";
 import dropdownSource from "./DropdownMenu.vue?raw";
 import forecastingCalendarSource from "./ForecastingCalendar.vue?raw";
+import themeSource from "../styles/_theme.css?raw";
 
 const wrappers: VueWrapper[] = [];
 
@@ -18,6 +19,14 @@ afterEach(() => {
 });
 
 describe("scrollbar integrations", () => {
+  it("uses brand tokens and inherits native scrollbar colors from the root", () => {
+    expect(themeSource).toContain("--scrollbar-thumb: var(--color-brand);");
+    expect(themeSource).toContain("--scrollbar-thumb-hover: var(--color-brand-hover);");
+    expect(themeSource).toMatch(
+      /:root\s*\{[^}]*scrollbar-color:\s*var\(--scrollbar-thumb\)\s+var\(--scrollbar-track\);[^}]*\}/
+    );
+  });
+
   it("uses SimpleBar for the drawer and horizontal content regions", () => {
     remember(
       mount(TemplatePickerModal, {

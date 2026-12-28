@@ -253,8 +253,8 @@
   --border-brand-muted: var(--palette-brand-25);
   --border-focus: var(--palette-brand-800);
   --border-inverse: var(--palette-white);
-  --scrollbar-thumb: var(--content-muted);
-  --scrollbar-thumb-hover: var(--content-tertiary);
+  --scrollbar-thumb: var(--color-brand);
+  --scrollbar-thumb-hover: var(--color-brand-hover);
   --scrollbar-track: transparent;
   --shadow-small: 0 1px 2px 0 var(--palette-black-05);
   --shadow-medium: 0 4px 6px -1px var(--palette-black-10), 0 2px 4px -1px var(--palette-black-06);
@@ -359,6 +359,7 @@
   color: var(--content-primary);
   color-scheme: light;
   font-family: var(--font-family-base);
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 [data-theme="dark"] {
