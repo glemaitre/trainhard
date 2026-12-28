@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { onSegmentedKeydown } from "../composables/useSegmentedTabs";
 import type {
   AthleteDurability,
   AthleteFtp,
@@ -15,7 +16,7 @@ import type { PowerCurveWindow } from "../lib/powerCurveWindows";
 import type { ThemeToken } from "../lib/theme";
 import { FTP_METHOD_LABELS } from "../lib/durability";
 import { fmtPowerWithWeight, hasPositiveWeight } from "../lib/format";
-import { timeWindowRangeLabels, type TimeWindow } from "../lib/timeWindow";
+import { timeWindowRangeLabels, todayIso, type TimeWindow } from "../lib/timeWindow";
 import { MAP_FROM_FTP_RATIO } from "../lib/zones";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import ExpandableCard from "./ExpandableCard.vue";
@@ -43,9 +44,6 @@ const FTP_UNSET_HINT =
 const MAP_UNSET_HINT =
   "MAP is not set. Open See more, pick an estimation method, then save MAP and FTP.";
 const METHOD_HINT = "using the following method";
-const TODAY = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000)
-  .toISOString()
-  .slice(0, 10);
 
 const props = defineProps<{
   storedFtp: number | null;
@@ -102,6 +100,7 @@ const EMPTY_HISTORY: ThresholdHistoryPage = { items: [], total: 0, page: 1, page
 
 const emit = defineEmits<{
   expanded: [boolean];
+  "view-change": [view: PowerView];
   "update:perKg": [boolean];
   "update:estimateWindow": [TimeWindow];
   "update:durabilityWindow": [TimeWindow];
@@ -125,11 +124,13 @@ defineExpose({ expand: () => card.value?.expand() });
 
 const view = ref<PowerView>("curve");
 const estimateView = ref<EstimateView>("ftp");
+watch(view, (next) => emit("view-change", next));
+
 const ftpSource = ref<FtpSource | null>(props.storedFtpSource);
 const mapSource = ref<MapSource>(props.storedMapSource ?? "estimate");
 const ftpManual = ref<number | null>(props.storedFtpSource === "manual" ? props.storedFtp : null);
 const mapManual = ref<number | null>(props.storedMapSource === "manual" ? props.storedMap : null);
-const effectiveOn = ref(TODAY);
+const effectiveOn = ref(todayIso());
 
 const estimateWindowModel = computed({
   get: () => props.estimateWindow,
@@ -312,6 +313,47 @@ function save() {
           :weight-kg="weightKg"
           @update:per-kg="emit('update:perKg', $event)"
         />
+        <div class="segmented" role="tablist" @keydown="onSegmentedKeydown" aria-label="Power view">
+          <button
+            id="power-view-curve"
+            type="button"
+            class="segmented-btn"
+            :class="{ active: view === 'curve' }"
+            role="tab"
+            :tabindex="view === 'curve' ? 0 : -1"
+            :aria-selected="view === 'curve'"
+            aria-controls="power-panel-curve"
+            @click="view = 'curve'"
+          >
+            Curve
+          </button>
+          <button
+            id="power-view-durability"
+            type="button"
+            class="segmented-btn"
+            :class="{ active: view === 'durability' }"
+            role="tab"
+            :tabindex="view === 'durability' ? 0 : -1"
+            :aria-selected="view === 'durability'"
+            aria-controls="power-panel-durability"
+            @click="view = 'durability'"
+          >
+            Durability
+          </button>
+          <button
+            id="power-view-zones"
+            type="button"
+            class="segmented-btn"
+            :class="{ active: view === 'zones' }"
+            role="tab"
+            :tabindex="view === 'zones' ? 0 : -1"
+            :aria-selected="view === 'zones'"
+            aria-controls="power-panel-zones"
+            @click="view = 'zones'"
+          >
+            Zones
+          </button>
+        </div>
         <div class="pills" aria-label="Saved power thresholds">
           <span class="pill" :class="{ ghost: storedFtp == null }">
             <i
@@ -333,44 +375,6 @@ function save() {
             />
             MAP {{ powerLabel(storedMap) }}
           </span>
-        </div>
-        <div class="segmented" role="tablist" aria-label="Power view">
-          <button
-            id="power-view-curve"
-            type="button"
-            class="segmented-btn"
-            :class="{ active: view === 'curve' }"
-            role="tab"
-            :aria-selected="view === 'curve'"
-            aria-controls="power-panel-curve"
-            @click="view = 'curve'"
-          >
-            Curve
-          </button>
-          <button
-            id="power-view-durability"
-            type="button"
-            class="segmented-btn"
-            :class="{ active: view === 'durability' }"
-            role="tab"
-            :aria-selected="view === 'durability'"
-            aria-controls="power-panel-durability"
-            @click="view = 'durability'"
-          >
-            Durability
-          </button>
-          <button
-            id="power-view-zones"
-            type="button"
-            class="segmented-btn"
-            :class="{ active: view === 'zones' }"
-            role="tab"
-            :aria-selected="view === 'zones'"
-            aria-controls="power-panel-zones"
-            @click="view = 'zones'"
-          >
-            Zones
-          </button>
         </div>
       </div>
     </template>
@@ -404,12 +408,16 @@ function save() {
             </ChartLegendSelect>
           </template>
           <template v-if="powerCurvePlaceholder" #placeholder>
-            <p class="state-line chart-placeholder" :class="{ error: powerCurveError }">
+            <p
+              class="state-line chart-placeholder"
+              :class="{ error: powerCurveError }"
+              :role="powerCurveError ? 'alert' : undefined"
+            >
               {{ powerCurvePlaceholder }}
             </p>
           </template>
           <template v-else-if="powerCurveError" #notice>
-            <p class="state-line chart-notice error" :title="powerCurveError">
+            <p class="state-line chart-notice error" :title="powerCurveError" role="alert">
               {{ powerCurveError }}
             </p>
           </template>
@@ -570,7 +578,7 @@ function save() {
                 <input
                   v-model="effectiveOn"
                   type="date"
-                  :max="TODAY"
+                  :max="todayIso()"
                   required
                   aria-label="Power thresholds effective date"
                 />
@@ -601,13 +609,19 @@ function save() {
         >
           <div class="section-heading">
             <h2 id="power-estimates-title">Estimation approach</h2>
-            <div class="segmented" role="tablist" aria-label="Power estimation approach">
+            <div
+              class="segmented"
+              role="tablist"
+              @keydown="onSegmentedKeydown"
+              aria-label="Power estimation approach"
+            >
               <button
                 id="estimate-view-ftp"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: estimateView === 'ftp' }"
                 role="tab"
+                :tabindex="estimateView === 'ftp' ? 0 : -1"
                 :aria-selected="estimateView === 'ftp'"
                 aria-controls="estimate-panel-ftp"
                 @click="estimateView = 'ftp'"
@@ -620,6 +634,7 @@ function save() {
                 class="segmented-btn"
                 :class="{ active: estimateView === 'map' }"
                 role="tab"
+                :tabindex="estimateView === 'map' ? 0 : -1"
                 :aria-selected="estimateView === 'map'"
                 aria-controls="estimate-panel-map"
                 @click="estimateView = 'map'"
@@ -636,7 +651,7 @@ function save() {
             aria-labelledby="estimate-view-ftp"
           >
             <p v-if="ftpLoading" class="state-line">Loading FTP estimate…</p>
-            <p v-else-if="ftpError" class="state-line error">{{ ftpError }}</p>
+            <p v-else-if="ftpError" class="state-line error" role="alert">{{ ftpError }}</p>
             <ResizablePlot
               v-else-if="ftpChartData && ftpChartData.fit_points.length >= 2"
               storage-key="profile-power-estimate"
@@ -651,7 +666,7 @@ function save() {
 
           <div v-else id="estimate-panel-map" role="tabpanel" aria-labelledby="estimate-view-map">
             <p v-if="mapLoading" class="state-line">Loading MAP regression…</p>
-            <p v-else-if="mapError" class="state-line error">{{ mapError }}</p>
+            <p v-else-if="mapError" class="state-line error" role="alert">{{ mapError }}</p>
             <ResizablePlot
               v-else-if="mapChartData && mapChartData.fit_points.length >= 3"
               storage-key="profile-power-estimate"
@@ -723,69 +738,27 @@ function save() {
   gap: var(--numbers-8) var(--numbers-12);
 }
 
-.segmented {
-  display: inline-flex;
-  overflow: hidden;
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--radius-md);
-  background: var(--background-tertiary);
-}
-
-.segmented-btn {
-  padding: var(--numbers-6) var(--numbers-10);
-  border: none;
-  margin: 0;
-  background: transparent;
-  color: var(--content-secondary);
-  cursor: pointer;
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-medium);
-  transition:
-    background 0.12s ease,
-    color 0.12s ease;
-}
-
-.segmented-btn:hover {
-  background: var(--background-hover);
-}
-
-.segmented-btn.active,
-.segmented-btn.active:hover {
-  background: var(--color-brand);
-  color: var(--content-inverse);
-}
-
-.segmented-btn:focus-visible {
-  position: relative;
-  z-index: 1;
-  outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: calc(var(--numbers-1) * -1);
-}
-
 .pills {
   display: inline-flex;
   flex-wrap: wrap;
-  gap: var(--numbers-6);
+  align-items: center;
+  gap: var(--numbers-4) var(--numbers-12);
 }
 
 .pill {
   display: inline-flex;
   align-items: center;
-  padding: var(--numbers-1) var(--numbers-8);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  background: var(--background-tertiary);
   color: var(--content-secondary);
-  font-size: var(--text-size-supporting);
-  font-weight: var(--font-weight-semibold);
+  font-family: var(--font-family-mono);
+  font-size: var(--text-size-caption);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--font-weight-medium);
   gap: var(--numbers-4);
   white-space: nowrap;
 }
 
 .pill.ghost {
-  background: transparent;
   color: var(--content-tertiary);
-  font-weight: var(--font-weight-medium);
 }
 
 .curve-view,
@@ -962,10 +935,10 @@ function save() {
 }
 
 .threshold-flag {
-  padding: var(--numbers-1) var(--numbers-6);
+  padding: var(--numbers-2) var(--numbers-6);
   border-radius: var(--radius-sm);
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   font-size: var(--text-size-tiny);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-overline);
@@ -1007,7 +980,7 @@ function save() {
 }
 
 .threshold-date {
-  color: var(--color-brand);
+  color: var(--content-brand);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -1039,7 +1012,7 @@ function save() {
 }
 
 .warn {
-  color: var(--color-brand);
+  color: var(--content-warning);
   cursor: help;
   font-size: var(--text-size-control);
 }
@@ -1053,7 +1026,7 @@ function save() {
   border: var(--stroke-width-md) solid transparent;
   border-radius: var(--radius-md);
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   cursor: pointer;
   font: inherit;
   font-size: var(--text-size-control);
@@ -1078,7 +1051,7 @@ function save() {
   background: var(--color-brand-hover);
 }
 
-@media (width <= 760px) {
+@media (width <= 1024px) {
   .sources,
   .history-grid {
     grid-template-columns: 1fr;

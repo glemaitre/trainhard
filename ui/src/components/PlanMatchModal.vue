@@ -173,7 +173,7 @@ async function save() {
 .primary {
   border-color: transparent;
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
 }
 
 .close {

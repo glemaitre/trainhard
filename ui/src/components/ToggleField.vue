@@ -35,6 +35,11 @@ function onChange(event: Event) {
   background: var(--background-tertiary);
   gap: var(--numbers-10);
 
+  &:has(:focus-visible) {
+    border-color: var(--border-focus);
+    box-shadow: var(--focus-ring);
+  }
+
   input {
     margin-top: var(--numbers-2);
   }

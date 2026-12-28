@@ -62,7 +62,7 @@ describe("ProfileWeightCard", () => {
   it("shows the current weight and filters the step chart to the time of interest", async () => {
     const wrapper = mountCard();
 
-    expect(wrapper.get(".pill").text()).toBe("72.4 kg");
+    expect(wrapper.get(".pill").text()).toBe("Weight 72.4 kg");
     const chart = wrapper.getComponent(Line);
     expect(chart.props("data").datasets[0].data).toHaveLength(2);
     expect(chart.props("data").datasets[0].stepped).toBe("after");
@@ -111,7 +111,7 @@ describe("ProfileWeightCard", () => {
       history: { ...history, items: [], total: 0 },
     });
 
-    expect(wrapper.get(".pill").text()).toBe("not set");
+    expect(wrapper.get(".pill").text()).toBe("Weight not set");
     expect(wrapper.get(".pill .warn").attributes("title")).toContain("Weight is not set");
 
     await wrapper.get('[aria-label="Time of interest"]').trigger("click");

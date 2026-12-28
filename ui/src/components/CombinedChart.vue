@@ -65,6 +65,7 @@ const chartTopPx = ref(0);
 const chartBottomInsetPx = ref(0);
 const overlay = ref<HTMLDivElement | null>(null);
 const dragging = ref<"start" | "end" | null>(null);
+let activePointerId: number | null = null;
 
 function onSelectorBarHeight(px: number) {
   selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
@@ -77,6 +78,7 @@ const chartTheme = computed(() => {
   return {
     grid: readThemeToken("--data-grid"),
     gridSubtle: readThemeToken("--data-grid-subtle"),
+    axis: readThemeToken("--content-secondary"),
   };
 });
 
@@ -157,9 +159,14 @@ const options = computed<ChartOptions<"line">>(() => {
     x: {
       type: "linear" as const,
       bounds: "data" as const,
-      title: { display: true, text: plottingDistance.value ? "Distance" : "Time" },
+      title: {
+        display: true,
+        text: plottingDistance.value ? "Distance" : "Time",
+        color: chartTheme.value.axis,
+      },
       grid: { color: chartTheme.value.gridSubtle },
       ticks: {
+        color: chartTheme.value.axis,
         callback: (v: number | string) => formatAxis(v),
         maxTicksLimit: 10,
       },
@@ -171,7 +178,7 @@ const options = computed<ChartOptions<"line">>(() => {
       position: i % 2 === 0 ? "left" : "right",
       display: "auto",
       grid: { display: i === 0, color: chartTheme.value.grid },
-      title: { display: true, text: spec.label },
+      title: { display: true, text: spec.label, color: chartTheme.value.axis },
       ticks: { color: readThemeToken(spec.colorToken) },
     };
   });
@@ -231,15 +238,32 @@ function moveCursor(which: "start" | "end", time: number) {
   }
 }
 
-function startDrag(which: "start" | "end", event: MouseEvent) {
+function startDrag(which: "start" | "end", event: PointerEvent | MouseEvent) {
+  if ("button" in event && event.button !== 0) return;
   event.preventDefault();
   event.stopPropagation();
+  if (dragging.value === which) return;
+  endDrag();
   dragging.value = which;
-  window.addEventListener("mousemove", onDrag);
-  window.addEventListener("mouseup", endDrag);
+  const isPointer = "pointerId" in event;
+  if (isPointer) {
+    activePointerId = (event as PointerEvent).pointerId;
+    const target = event.currentTarget as HTMLElement | null;
+    target?.setPointerCapture?.(event.pointerId);
+    window.addEventListener("pointermove", onDrag);
+    window.addEventListener("pointerup", onDragEnd);
+    window.addEventListener("pointercancel", onDragEnd);
+    window.addEventListener("lostpointercapture", onDragEnd);
+  } else {
+    window.addEventListener("mousemove", onDrag);
+    window.addEventListener("mouseup", onDragEnd);
+  }
+  window.addEventListener("blur", onDragEnd);
 }
 
-function onDrag(event: MouseEvent) {
+function onDrag(event: PointerEvent | MouseEvent) {
+  if ("pointerId" in event && activePointerId !== null && event.pointerId !== activePointerId)
+    return;
   if (!dragging.value || !overlay.value) return;
   const rect = overlay.value.getBoundingClientRect();
   if (rect.width <= 0) return;
@@ -260,10 +284,26 @@ function onCursorKey(which: "start" | "end", event: KeyboardEvent) {
   moveCursor(which, next);
 }
 
+function onDragEnd(event: Event) {
+  if (
+    "pointerId" in event &&
+    activePointerId !== null &&
+    (event as PointerEvent).pointerId !== activePointerId
+  )
+    return;
+  endDrag();
+}
+
 function endDrag() {
   dragging.value = null;
+  activePointerId = null;
+  window.removeEventListener("pointermove", onDrag);
+  window.removeEventListener("pointerup", onDragEnd);
+  window.removeEventListener("pointercancel", onDragEnd);
+  window.removeEventListener("lostpointercapture", onDragEnd);
   window.removeEventListener("mousemove", onDrag);
-  window.removeEventListener("mouseup", endDrag);
+  window.removeEventListener("mouseup", onDragEnd);
+  window.removeEventListener("blur", onDragEnd);
 }
 
 onBeforeUnmount(endDrag);
@@ -322,6 +362,7 @@ watch(
           :aria-valuemax="duration"
           :aria-valuenow="effectiveRange[which]"
           :aria-valuetext="fmtChartTime(effectiveRange[which])"
+          @pointerdown="startDrag(which, $event)"
           @mousedown="startDrag(which, $event)"
           @keydown="onCursorKey(which, $event)"
         >
@@ -374,6 +415,7 @@ watch(
   width: var(--numbers-14);
   cursor: grab;
   pointer-events: auto;
+  touch-action: none;
   transform: translateX(-50%);
 }
 
@@ -401,10 +443,10 @@ watch(
   box-sizing: border-box;
   align-items: center;
   justify-content: center;
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--numbers-1);
-  background: var(--background-primary);
-  gap: var(--numbers-1);
+  border: var(--stroke-width-md) solid var(--content-secondary);
+  border-radius: var(--numbers-2);
+  background: var(--background-tertiary);
+  gap: var(--numbers-2);
   transform: translate(-50%, -50%);
 }
 

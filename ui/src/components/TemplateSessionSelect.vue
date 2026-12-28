@@ -133,7 +133,7 @@ function clear() {
   padding: var(--numbers-8) var(--numbers-10);
   border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
-  border-left-width: 3px;
+  border-left-width: var(--stroke-width-lg);
   background: var(--background-card);
   color: var(--content-secondary);
   cursor: pointer;
@@ -198,7 +198,7 @@ function clear() {
   color: var(--content-primary);
   cursor: pointer;
   font: inherit;
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
   text-align: left;
   white-space: nowrap;
 }
@@ -210,12 +210,12 @@ function clear() {
 
 .option-profile {
   width: var(--numbers-128);
-  margin-top: var(--numbers-1);
+  margin-top: var(--numbers-2);
 }
 
 .template:hover,
 .template.active {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 </style>

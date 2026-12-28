@@ -24,7 +24,9 @@ const emit = defineEmits<{
 
 const { crumb } = useBreadcrumb();
 
-const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
+const showAthleteBreadcrumb = computed(
+  () => props.viewMode === "coach" && !(crumb.value && !crumb.value.athlete)
+);
 </script>
 
 <template>
@@ -33,6 +35,7 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
       <div class="navbar-trail">
         <RouterLink to="/" class="brand-link" aria-label="#TRAINHARD home">
           <span class="brand-name"> <span class="hash">#</span>TRAINHARD </span>
+          <span class="brand-short" aria-hidden="true"><span class="hash">#</span>TH</span>
         </RouterLink>
 
         <i
@@ -61,21 +64,21 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
           <span v-if="crumb.parent && crumb.current" class="breadcrumb-sep">/</span>
           <span v-if="crumb.current" class="breadcrumb-current">{{ crumb.current }}</span>
           <template v-if="crumb.tab">
-            <span class="breadcrumb-sep">/</span>
+            <span class="breadcrumb-sep" aria-hidden="true">/</span>
             <BreadcrumbSelect :select="crumb.tab" label="Section" />
           </template>
           <template v-if="crumb.block">
-            <span class="breadcrumb-sep block-separator">/</span>
+            <span class="breadcrumb-sep block-separator" aria-hidden="true">/</span>
             <BreadcrumbSelect class="breadcrumb-block" :select="crumb.block" label="Subsection" />
           </template>
           <template v-if="crumb.entry">
-            <span class="breadcrumb-sep block-separator">/</span>
+            <span class="breadcrumb-sep block-separator" aria-hidden="true">/</span>
             <BreadcrumbSelect class="breadcrumb-block" :select="crumb.entry" label="Detail" />
           </template>
         </nav>
       </div>
 
-      <nav class="navbar-nav">
+      <nav class="navbar-nav" aria-label="Account and help">
         <a href="/help" class="help-button" title="Help" aria-label="Help">
           <i class="fa-solid fa-circle-question" aria-hidden="true" />
         </a>
@@ -118,8 +121,10 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
 /* The wordmark is the first crumb: it shares the trail's separator rhythm
  * instead of sitting in its own block. */
 .navbar-trail {
-  display: flex;
+  display: inline-flex;
+  overflow: hidden;
   min-width: 0;
+  max-width: 100%;
   flex-shrink: 1;
   align-items: center;
   gap: var(--numbers-6);
@@ -145,7 +150,7 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
 .brand-name {
   display: inline-flex;
   align-items: flex-start;
-  color: var(--color-brand);
+  color: var(--content-brand);
   font-family: var(--font-family-display);
   font-size: var(--text-size-brand);
   letter-spacing: var(--tracking-brand);
@@ -157,9 +162,21 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
   margin-right: 0.04em;
 }
 
+.brand-short {
+  display: none;
+  align-items: flex-start;
+  color: var(--content-brand);
+  font-family: var(--font-family-display);
+  font-size: var(--text-size-base);
+  letter-spacing: var(--tracking-brand);
+  line-height: var(--line-height-none);
+  text-transform: uppercase;
+}
+
 .breadcrumb-nav {
-  display: flex;
+  display: inline-flex;
   min-width: 0;
+  max-width: 100%;
   align-items: center;
   font-size: var(--text-size-nav);
   gap: var(--numbers-6);
@@ -173,7 +190,7 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
 }
 
 .breadcrumb-back:hover {
-  color: var(--color-brand);
+  color: var(--content-brand);
   text-decoration: none;
 }
 
@@ -184,6 +201,7 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
 
 .breadcrumb-current {
   overflow: hidden;
+  min-width: 0;
   color: var(--content-primary);
   font-weight: var(--font-weight-semibold);
   text-overflow: ellipsis;
@@ -217,11 +235,11 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
 .help-button:hover {
   border-color: var(--border-secondary);
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
   text-decoration: none;
 }
 
-@media (width <= 768px) {
+@media (width <= 800px) {
   .brand-name {
     font-size: var(--text-size-nav-mobile);
   }
@@ -236,16 +254,26 @@ const showAthleteBreadcrumb = computed(() => props.viewMode === "coach");
   }
 }
 
-@media (width <= 480px) {
+@media (width <= 640px) {
   .navbar-container {
-    gap: var(--numbers-8);
-  }
-
-  .navbar-nav {
     gap: var(--numbers-6);
   }
 
+  .navbar-nav {
+    gap: var(--numbers-4);
+  }
+
   .brand-name {
+    display: none;
+  }
+
+  .brand-short {
+    display: inline-flex;
+  }
+
+  .help-button {
+    width: var(--numbers-32);
+    height: var(--numbers-32);
     font-size: var(--text-size-base);
   }
 }

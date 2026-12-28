@@ -59,12 +59,12 @@ const hint = computed(() => HINTS[metric].hint);
 
 <template>
   <FloatingTooltip :text="hint" placement="bottom" class="metric-hint">
-    <template #default="{ tooltipId }">
+    <template #default="{ tooltipId, isVisible }">
       <button
         type="button"
         class="info"
         :aria-label="`${label} definition`"
-        :aria-describedby="tooltipId"
+        :aria-describedby="isVisible ? tooltipId : undefined"
       >
         <i class="fa-solid fa-circle-info" aria-hidden="true" />
       </button>
@@ -95,8 +95,11 @@ const hint = computed(() => HINTS[metric].hint);
 
 .info {
   display: grid;
+  min-width: var(--numbers-24);
+  min-height: var(--numbers-24);
   padding: 0;
   border: none;
+  border-radius: var(--radius-sm);
   margin: 0;
   background: transparent;
   color: var(--content-tertiary);
@@ -113,7 +116,10 @@ const hint = computed(() => HINTS[metric].hint);
 
 .info:hover,
 .info:focus-visible {
-  color: var(--color-brand);
-  outline: none;
+  color: var(--content-brand);
+}
+
+.info:focus-visible {
+  box-shadow: var(--focus-ring);
 }
 </style>

@@ -67,6 +67,7 @@ describe("WelcomeRoleStep", () => {
       .findAll("button")
       .find((b) => b.text().includes("I am an athlete"))!
       .trigger("click");
+    expect(wrapper.find(".role-option.selected .role-check").exists()).toBe(true);
     await wrapper
       .findAll("button")
       .find((b) => b.text() === "Continue")!

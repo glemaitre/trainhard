@@ -191,7 +191,7 @@ p {
   display: flex;
   max-width: 20rem;
   flex-direction: column;
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
 }
 
 .day.narrow {

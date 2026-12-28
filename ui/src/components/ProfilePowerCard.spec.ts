@@ -257,6 +257,7 @@ describe("ProfilePowerCard", () => {
     await wrapper.get("#power-view-durability").trigger("click");
 
     expect(wrapper.get("#power-view-durability").attributes("aria-selected")).toBe("true");
+    expect(wrapper.emitted("view-change")?.[0]).toEqual(["durability"]);
     expect(wrapper.findComponent(PowerCurveCompare).exists()).toBe(false);
     await wrapper.get('#power-panel-durability button[aria-label="Durability"]').trigger("click");
     await wrapper

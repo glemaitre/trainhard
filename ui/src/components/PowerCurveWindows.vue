@@ -349,13 +349,13 @@ function toggle(id: string) {
 .curve-title:focus-visible {
   border-radius: var(--radius-sm);
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: calc(var(--numbers-1) * -1);
+  outline-offset: calc(var(--numbers-2) * -1);
 }
 
 .swatch {
   display: inline-block;
   width: var(--numbers-14);
-  height: var(--numbers-1);
+  height: var(--numbers-2);
   flex-shrink: 0;
   background: var(--content-muted);
 }
@@ -382,7 +382,7 @@ function toggle(id: string) {
 
 .curve-title:not(.static):hover .date,
 .curve-title:not(.static):hover i {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .loading {
@@ -419,11 +419,11 @@ function toggle(id: string) {
 .remove:focus-visible {
   border-radius: var(--radius-sm);
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: calc(var(--numbers-1) * -1);
+  outline-offset: calc(var(--numbers-2) * -1);
 }
 
 .remove:hover:not(:disabled) {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .editor {
@@ -471,7 +471,7 @@ function toggle(id: string) {
   border: 0;
   border-top: var(--stroke-width-md) solid var(--border-primary);
   background: transparent;
-  color: var(--color-brand);
+  color: var(--content-brand);
   cursor: pointer;
   font: inherit;
   text-align: left;
@@ -484,6 +484,6 @@ function toggle(id: string) {
 .add:focus-visible {
   border-radius: var(--radius-sm);
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: calc(var(--numbers-1) * -1);
+  outline-offset: calc(var(--numbers-2) * -1);
 }
 </style>

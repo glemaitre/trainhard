@@ -51,7 +51,8 @@ defineProps<{
 <style scoped>
 .breadcrumb-trigger {
   display: inline-flex;
-  max-width: min(14rem, 25vw);
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   padding: var(--numbers-6) var(--numbers-8);
   border: 0;
@@ -68,7 +69,7 @@ defineProps<{
 .breadcrumb-trigger:hover,
 .breadcrumb-trigger.open {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .breadcrumb-trigger span {
@@ -120,11 +121,11 @@ defineProps<{
 
 .breadcrumb-option:hover:not(:disabled) {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .breadcrumb-option.selected {
-  color: var(--color-brand);
+  color: var(--content-brand);
   font-weight: var(--font-weight-semibold);
 }
 </style>

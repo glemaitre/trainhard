@@ -24,7 +24,7 @@ const items: WorkspaceNavItem[] = [
 
 type Listener = (event: MediaQueryListEvent) => void;
 
-/** Drives the component's `(max-width: 768px)` check and returns a trigger for
+/** Drives the component's `(max-width: 800px)` check and returns a trigger for
  * viewport changes. */
 function stubViewport(mobile: boolean) {
   const listeners = new Set<Listener>();

@@ -15,6 +15,11 @@
   },
   "dependencies": {
     "@floating-ui/vue": "^2.0.1",
+    "@fontsource/inter": "^6.0.1",
+    "@fontsource/jetbrains-mono": "^6.0.1",
+    "@fontsource/plus-jakarta-sans": "^6.0.1",
+    "@fontsource/saira-stencil-one": "^6.0.1",
+    "@fortawesome/fontawesome-free": "^7.3.1",
     "chart.js": "^4.4.6",
     "dompurify": "^3.5.2",
     "leaflet": "^1.9.4",

@@ -28,6 +28,7 @@ function mountPane(
     pmcDay: string | null;
     recoveryBaselines: RecoveryBaselines | null;
     collapsed: boolean;
+    strip: boolean;
   }> = {}
 ) {
   return mount(WorkspaceStatsPane, {
@@ -48,6 +49,24 @@ function mountPane(
 }
 
 describe("WorkspaceStatsPane", () => {
+  it("renders the compact strip with FTP, MAP, CTL, ATL and TSB", () => {
+    const wrapper = mountPane({ strip: true, tsb: -4.1 });
+    const items = wrapper.findAll(".strip-item");
+
+    expect(items.map((item) => item.get("dt").text())).toEqual(["FTP", "MAP", "CTL", "ATL", "TSB"]);
+    expect(items.map((item) => item.get("dd .value").text())).toEqual([
+      "250 W",
+      "320 W",
+      "50.2",
+      "54.3",
+      "-4.1",
+    ]);
+    expect(items[4].get("dd .value").classes()).toContain("negative");
+    expect(
+      mountPane({ strip: true, tsb: 6 }).get(".strip-item:last-child .value").classes()
+    ).toContain("positive");
+  });
+
   it("renders MAP, FTP, HRmax, Fitness, Fatigue and Form", () => {
     const wrapper = mountPane();
     const text = wrapper.text();
@@ -90,6 +109,14 @@ describe("WorkspaceStatsPane", () => {
 
   it("signs a non-negative form value", () => {
     expect(mountPane({ tsb: 6 }).text()).toContain("+6.0");
+  });
+
+  it("colors positive and negative form values", () => {
+    expect(mountPane({ tsb: 6 }).get("dd .value.positive").text()).toBe("+6.0");
+    expect(mountPane({ tsb: -4.1 }).get("dd .value.negative").text()).toBe("-4.1");
+    expect(mountPane({ tsb: 0 }).find("dd .value.positive, dd .value.negative").exists()).toBe(
+      false
+    );
   });
 
   it("puts every hint after the value rather than beside the label", () => {

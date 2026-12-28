@@ -8,6 +8,21 @@ import {
 } from "./lib/auth";
 import { router } from "./router";
 
+vi.mock("./views/LandingView.vue", () => ({ default: { template: "<div />" } }));
+vi.mock("./views/RegisterView.vue", () => ({ default: { template: "<div />" } }));
+vi.mock("./views/AcceptInviteView.vue", () => ({ default: { template: "<div />" } }));
+vi.mock("./views/WelcomeView.vue", () => ({ default: { template: "<div />" } }));
+vi.mock("./views/AccountView.vue", () => ({ default: { template: "<div />" } }));
+vi.mock("./views/CoachProfileView.vue", () => ({ default: { template: "<div />" } }));
+vi.mock("./views/AthletesView.vue", () => ({ default: { template: "<div />" } }));
+vi.mock("./views/AthleteView.vue", () => ({ default: { template: "<div />" } }));
+vi.mock("./views/WorkoutView.vue", () => ({ default: { template: "<div />" } }));
+vi.mock("./views/PlannedSessionView.vue", () => ({ default: { template: "<div />" } }));
+vi.mock("./views/RecoveryView.vue", () => ({ default: { template: "<div />" } }));
+vi.mock("./views/components/ComponentsView.vue", () => ({
+  default: { template: "<div />" },
+}));
+
 describe("workspace routes", () => {
   it("uses the fixed workspace shell for athlete, workout, and the components library", () => {
     expect(router.resolve("/athletes/athlete-1").meta.workspace).toBe(true);

@@ -1,5 +1,6 @@
 <template>
   <div class="app-shell" :class="{ 'workspace-active': isWorkspace }">
+    <a href="#main-content" class="skip-link">Skip to main content</a>
     <TopNav
       :user="currentUser"
       :view-mode="shellViewMode"
@@ -11,7 +12,7 @@
       @view-mode="onViewMode"
       @open-athletes="ensureRoster"
     />
-    <main class="main" :class="{ workspace: isWorkspace }">
+    <main id="main-content" tabindex="-1" class="main" :class="{ workspace: isWorkspace }">
       <router-view />
     </main>
   </div>
@@ -45,6 +46,23 @@ const {
   min-height: 100vh;
   flex-direction: column;
   background: var(--background-primary);
+}
+
+.skip-link {
+  position: absolute;
+  z-index: 2000;
+  top: var(--numbers-8);
+  left: var(--numbers-8);
+  padding: var(--numbers-8) var(--numbers-12);
+  border-radius: var(--radius-sm);
+  background: var(--background-brand);
+  color: var(--content-on-brand);
+  font-weight: var(--font-weight-medium);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus-visible {
+  transform: translateY(0);
 }
 
 .app-shell.workspace-active {

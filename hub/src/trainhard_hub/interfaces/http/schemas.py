@@ -51,6 +51,11 @@ class AthleteOut(BaseModel):
     email: str | None
     workout_count: int
     has_owner: bool
+    last_ride_day: date | None = None
+    ftp_watts: float | None = None
+    ctl: float | None = None
+    atl: float | None = None
+    tsb: float | None = None
 
 
 class TpConnectedByOut(BaseModel):

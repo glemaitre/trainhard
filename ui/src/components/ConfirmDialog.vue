@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted } from "vue";
+import { nextTick, onMounted, onUnmounted, ref, useId, watch } from "vue";
 
 const props = withDefaults(
   defineProps<{
@@ -19,12 +19,56 @@ const props = withDefaults(
 );
 const emit = defineEmits<{ confirm: []; cancel: [] }>();
 
-function onKeyDown(event: KeyboardEvent) {
-  if (!props.open || event.key !== "Escape") return;
-  event.preventDefault();
-  event.stopPropagation();
-  emit("cancel");
+const messageId = `confirm-message-${useId()}`;
+const dialog = ref<HTMLElement | null>(null);
+const cancelButton = ref<HTMLButtonElement | null>(null);
+let previousFocus: HTMLElement | null = null;
+
+function focusables(): HTMLElement[] {
+  if (!dialog.value) return [];
+  return Array.from(
+    dialog.value.querySelectorAll<HTMLElement>(
+      'button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+    )
+  );
 }
+
+function onKeyDown(event: KeyboardEvent) {
+  if (!props.open) return;
+  if (event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    emit("cancel");
+    return;
+  }
+  if (event.key !== "Tab") return;
+  const items = focusables();
+  if (items.length === 0) return;
+  const first = items[0];
+  const last = items[items.length - 1];
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+watch(
+  () => props.open,
+  (open, wasOpen) => {
+    if (open) {
+      previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      void nextTick(() => cancelButton.value?.focus());
+    } else if (wasOpen) {
+      const target = previousFocus;
+      previousFocus = null;
+      void nextTick(() => target?.focus());
+    }
+  },
+  { immediate: true }
+);
 
 onMounted(() => document.addEventListener("keydown", onKeyDown, true));
 onUnmounted(() => document.removeEventListener("keydown", onKeyDown, true));
@@ -34,11 +78,12 @@ onUnmounted(() => document.removeEventListener("keydown", onKeyDown, true));
   <Teleport to="body">
     <div v-if="open" class="confirm-dialog" @click.self="emit('cancel')">
       <div
+        ref="dialog"
         class="dialog"
         role="alertdialog"
         aria-modal="true"
         :aria-label="title"
-        aria-describedby="confirm-message"
+        :aria-describedby="messageId"
       >
         <header class="head">
           <div class="title">
@@ -52,11 +97,13 @@ onUnmounted(() => document.removeEventListener("keydown", onKeyDown, true));
           </button>
         </header>
         <div class="body">
-          <p id="confirm-message" class="message">{{ message }}</p>
+          <p :id="messageId" class="message">{{ message }}</p>
           <p v-if="detail" class="detail">{{ detail }}</p>
         </div>
         <footer class="actions">
-          <button type="button" class="ghost" @click="emit('cancel')">{{ cancelText }}</button>
+          <button ref="cancelButton" type="button" class="ghost" @click="emit('cancel')">
+            {{ cancelText }}
+          </button>
           <button type="button" class="confirm" @click="emit('confirm')">{{ confirmText }}</button>
         </footer>
       </div>
@@ -79,7 +126,7 @@ onUnmounted(() => document.removeEventListener("keydown", onKeyDown, true));
 .dialog {
   width: min(480px, 100%);
   border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--background-primary);
   box-shadow: var(--shadow-modal);
 }

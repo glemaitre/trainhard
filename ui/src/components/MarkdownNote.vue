@@ -137,7 +137,7 @@ function insertLink() {
 }
 
 .toolbar button:hover {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 textarea {
@@ -171,7 +171,7 @@ textarea {
 }
 
 .prose :deep(a) {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .prose :deep(ul),

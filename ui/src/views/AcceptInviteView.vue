@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { api, ApiError, type InvitationPeek } from "../lib/api";
 import { currentUser, defaultRouteForUser, loadCurrentUser, logout, startLogin } from "../lib/auth";
@@ -126,25 +126,41 @@ const claimBlockedCopy = computed<{ lead: string; advice: string } | null>(() =>
   };
 });
 
-onMounted(async () => {
-  try {
-    peek.value = await api.peekInvitation(token.value);
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 404) {
-      cancelled.value = true;
-    } else {
-      error.value = (e as Error).message;
+let loadSeq = 0;
+
+watch(
+  token,
+  async (currentToken) => {
+    const seq = ++loadSeq;
+    loading.value = true;
+    error.value = null;
+    cancelled.value = false;
+    askOpen.value = false;
+    claimBlockers.value = null;
+    peek.value = null;
+    try {
+      const result = await api.peekInvitation(currentToken);
+      if (seq !== loadSeq) return;
+      peek.value = result;
+    } catch (e) {
+      if (seq !== loadSeq) return;
+      if (e instanceof ApiError && e.status === 404) {
+        cancelled.value = true;
+      } else {
+        error.value = (e as Error).message;
+      }
+      loading.value = false;
+      return;
     }
-    loading.value = false;
-    return;
-  }
-  try {
-    await loadCurrentUser();
-  } catch {
-    /* the page still renders for a signed-out visitor */
-  }
-  loading.value = false;
-});
+    try {
+      await loadCurrentUser();
+    } catch {
+      /* the page still renders for a signed-out visitor */
+    }
+    if (seq === loadSeq) loading.value = false;
+  },
+  { immediate: true }
+);
 
 async function acceptLoggedIn() {
   submitting.value = true;
@@ -219,7 +235,7 @@ function continueWithIdp() {
   <div class="container auth-page">
     <div class="card auth-card">
       <p v-if="loading" class="state-line">Loading invitation…</p>
-      <p v-else-if="error && !peek" class="state-line error">{{ error }}</p>
+      <p v-else-if="error && !peek" class="state-line error" role="alert">{{ error }}</p>
       <template v-else-if="terminalCopy">
         <h1>{{ terminalCopy.title }}</h1>
         <p class="copy">{{ terminalCopy.sentence }}</p>
@@ -248,7 +264,7 @@ function continueWithIdp() {
         <p v-if="askOpen" class="explanation">
           The person who sent this invitation can create a new link. Ask them for a new one.
         </p>
-        <p v-if="error" class="state-line error">{{ error }}</p>
+        <p v-if="error" class="state-line error" role="alert">{{ error }}</p>
         <div class="actions">
           <button type="button" class="btn-ghost btn-lg" @click="askOpen = true">
             Ask for a new one
@@ -299,7 +315,7 @@ function continueWithIdp() {
             hint="You can change this later in settings."
           />
         </template>
-        <p v-if="error" class="state-line error">{{ error }}</p>
+        <p v-if="error" class="state-line error" role="alert">{{ error }}</p>
         <div v-if="currentUser && isClaim" class="actions">
           <button
             type="button"

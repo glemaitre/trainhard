@@ -206,6 +206,7 @@ function onDateBlur() {
 
 .range {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   color: var(--content-secondary);
   font-size: var(--text-size-caption);
@@ -232,6 +233,6 @@ function onDateBlur() {
 .segment:focus-visible,
 .range input:focus-visible {
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: calc(var(--numbers-1) * -1);
+  outline-offset: calc(var(--numbers-2) * -1);
 }
 </style>

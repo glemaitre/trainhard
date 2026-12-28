@@ -2,6 +2,7 @@ import { flushPromises, mount } from "@vue/test-utils";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "../lib/api";
 import { currentUser, type UserSummary } from "../lib/auth";
+import { clearCrumb, useBreadcrumb } from "../composables/useBreadcrumb";
 import AccountView from "./AccountView.vue";
 
 const athlete: UserSummary = {
@@ -30,6 +31,7 @@ const coach: UserSummary = {
 
 afterEach(() => {
   currentUser.value = null;
+  clearCrumb();
   vi.restoreAllMocks();
 });
 
@@ -52,6 +54,30 @@ describe("AccountView", () => {
     const checkboxes = wrapper.findAll('input[type="checkbox"]');
     expect((checkboxes[0].element as HTMLInputElement).checked).toBe(user.is_coach);
     expect((checkboxes[1].element as HTMLInputElement).checked).toBe(user.is_athlete);
+  });
+
+  it("sets the Account breadcrumb while mounted and clears it on unmount", async () => {
+    vi.spyOn(api, "listApiKeys").mockResolvedValue([]);
+    currentUser.value = athlete;
+    const { crumb } = useBreadcrumb();
+
+    const wrapper = mount(AccountView);
+    await flushPromises();
+
+    expect(crumb.value).toEqual({ current: "Account" });
+    wrapper.unmount();
+    expect(crumb.value).toBeNull();
+  });
+
+  it("shows an empty state when the account has no API keys", async () => {
+    vi.spyOn(api, "listApiKeys").mockResolvedValue([]);
+    currentUser.value = athlete;
+
+    const wrapper = mount(AccountView);
+    await flushPromises();
+
+    expect(wrapper.text()).toContain("No API keys yet.");
+    expect(wrapper.find(".api-key-list").exists()).toBe(false);
   });
 
   it("creates and revokes API keys on the account page", async () => {

@@ -111,7 +111,10 @@ function updateCrumb() {
   });
 }
 
+let loadSeq = 0;
+
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   error.value = null;
   try {
@@ -119,36 +122,40 @@ async function load() {
       api.recoveryDay(props.athleteId, props.date),
       api.athlete(props.athleteId),
     ]);
+    if (seq !== loadSeq) return;
     day.value = recovery;
     athlete.value = profile;
     updateCrumb();
   } catch (e) {
+    if (seq !== loadSeq) return;
     error.value = (e as Error).message;
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
-  void loadBaselines();
-  if (!props.embedded) void loadGlanceStats();
+  void loadBaselines(seq);
+  if (!props.embedded) void loadGlanceStats(seq);
 }
 
 /** The month behind this night, not the month behind today, is what it is compared with. */
-async function loadBaselines() {
+async function loadBaselines(seq: number) {
   try {
-    baselineDays.value = await api.recoveryDays(
+    const days = await api.recoveryDays(
       props.athleteId,
       addDaysIso(props.date, -timeWindowPresetDays("1m")),
       props.date
     );
+    if (seq === loadSeq) baselineDays.value = days;
   } catch {
-    baselineDays.value = [];
+    if (seq === loadSeq) baselineDays.value = [];
   }
 }
 
-async function loadGlanceStats() {
+async function loadGlanceStats(seq: number) {
   const [pmc, thresholds] = await Promise.allSettled([
     api.athletePmc(props.athleteId, { period: "3m", forecastDays: 0 }),
     api.effectiveThresholds(props.athleteId, todayIso()),
   ]);
+  if (seq !== loadSeq) return;
   glancePmcData.value = pmc.status === "fulfilled" ? pmc.value : null;
   currentThresholds.value = thresholds.status === "fulfilled" ? thresholds.value : null;
 }

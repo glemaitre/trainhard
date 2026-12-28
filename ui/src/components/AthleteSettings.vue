@@ -87,7 +87,7 @@ const askButtonLabel = computed(() => {
 
 function fullName(a: AthleteDetail): string {
   const parts = [a.first_name, a.last_name].filter(Boolean);
-  return parts.length ? parts.join(" ") : `Athlete #${a.athlete_id}`;
+  return parts.length ? parts.join(" ") : "Unnamed athlete";
 }
 
 function formatTimestamp(iso: string | null | undefined): string {
@@ -414,7 +414,7 @@ watch(
           <input v-model="draftUnits" type="text" placeholder="e.g. metric" />
         </label>
       </form>
-      <p v-if="personalError" class="action-error">{{ personalError }}</p>
+      <p v-if="personalError" class="action-error" role="alert">{{ personalError }}</p>
     </ExpandableCard>
 
     <ExpandableCard
@@ -477,7 +477,7 @@ watch(
                 :class="[
                   'fa-solid',
                   syncActivitiesLoading ? 'fa-circle-notch fa-spin' : 'fa-calendar-days',
-                  'btn-icon',
+                  'action-icon',
                 ]"
                 aria-hidden="true"
               />
@@ -517,7 +517,9 @@ watch(
           />
           <form v-else-if="!viewOnly" class="connect-form" @submit.prevent="connectTp">
             <p v-if="tpRosterLoading" class="empty">Loading your TrainingPeaks roster…</p>
-            <p v-else-if="tpRosterError" class="action-error">{{ tpRosterError }}</p>
+            <p v-else-if="tpRosterError" class="action-error" role="alert">
+              {{ tpRosterError }}
+            </p>
             <template v-else>
               <p v-if="!isOwner" class="connect-hint">
                 Choose {{ ownerLabel }} in your own TrainingPeaks roster. Syncs will use your
@@ -618,7 +620,7 @@ watch(
           </button>
         </div>
       </div>
-      <p v-if="integrationError" class="action-error">{{ integrationError }}</p>
+      <p v-if="integrationError" class="action-error" role="alert">{{ integrationError }}</p>
     </ExpandableCard>
   </div>
 </template>
@@ -660,7 +662,7 @@ watch(
     background 0.12s ease;
 }
 
-.btn-icon {
+.action-icon {
   font-size: var(--text-size-icon-relative);
 }
 
@@ -672,13 +674,22 @@ watch(
 .action-btn:hover:not(:disabled) {
   border-color: var(--color-brand);
   background: var(--background-tertiary);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .action-btn.primary {
+  align-self: flex-start;
+  padding: var(--input-padding-y) var(--input-padding-x);
   border-color: var(--color-brand);
-  background: var(--background-brand-subtle);
-  color: var(--color-brand);
+  border-radius: var(--radius-md);
+  background: var(--background-brand);
+  color: var(--content-on-brand);
+}
+
+.action-btn.primary:hover:not(:disabled) {
+  border-color: var(--background-brand-hover);
+  background: var(--background-brand-hover);
+  color: var(--content-on-brand);
 }
 
 .action-btn.danger {
@@ -699,6 +710,7 @@ watch(
 
 .info-grid {
   display: flex;
+  max-width: 60ch;
   flex-direction: column;
   margin: 0;
 }
@@ -708,7 +720,7 @@ watch(
   align-items: baseline;
   justify-content: space-between;
   padding: var(--numbers-8) 0;
-  border-bottom: var(--stroke-width-md) solid var(--border-muted);
+  border-bottom: var(--stroke-width-md) solid var(--border-primary);
   gap: var(--numbers-12);
 }
 
@@ -779,8 +791,8 @@ watch(
 }
 
 .status-badge {
-  padding: var(--numbers-1) var(--numbers-8);
-  border-radius: 999px;
+  padding: var(--numbers-2) var(--numbers-8);
+  border-radius: var(--radius-sm);
   font-size: var(--text-size-overline);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-overline);
@@ -790,7 +802,7 @@ watch(
 .status-badge.connected {
   border: var(--stroke-width-md) solid var(--border-brand-subtle);
   background: var(--background-brand-subtle);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .status-badge.disconnected {

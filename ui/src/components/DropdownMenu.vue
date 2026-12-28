@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, useId } from "vue";
 
 const props = withDefaults(
   defineProps<{
@@ -87,6 +87,50 @@ function anchorElement(): HTMLElement | null {
   return trigger?.closest<HTMLElement>("[data-dropdown-anchor]") ?? trigger;
 }
 
+function panelNaturalHeight(el: HTMLElement): number {
+  const style = window.getComputedStyle(el);
+  const border =
+    (Number.parseFloat(style.borderTopWidth) || 0) +
+    (Number.parseFloat(style.borderBottomWidth) || 0);
+  const body = el.querySelector<HTMLElement>(".dropdown-body");
+  return body ? body.offsetTop + body.scrollHeight + border : el.scrollHeight;
+}
+
+function findScrollParent(el: HTMLElement): HTMLElement | null {
+  let node = el.parentElement;
+  while (node && node !== document.body) {
+    const overflowY = window.getComputedStyle(node).overflowY;
+    if ((overflowY === "auto" || overflowY === "scroll") && node.scrollHeight > node.clientHeight) {
+      return node;
+    }
+    node = node.parentElement;
+  }
+  return document.scrollingElement instanceof HTMLElement ? document.scrollingElement : null;
+}
+
+/**
+ * Scroll just enough when an in-place legend opens near the bottom of the
+ * viewport so the panel stays anchored to the plot corner instead of floating
+ * detached above the chart.
+ */
+function scrollInPlaceAnchorIntoView() {
+  if (!props.inPlace || !open.value || !panel.value) return;
+  const anchor = anchorElement();
+  if (!anchor) return;
+  const viewportPadding = 16;
+  const topClearance = 76;
+  const anchorRect = anchor.getBoundingClientRect();
+  const natural = panelNaturalHeight(panel.value);
+  const overflow = anchorRect.top + natural - (window.innerHeight - viewportPadding);
+  if (overflow <= 0) return;
+  const scroller = findScrollParent(anchor);
+  if (!scroller) return;
+  const maxScrollDown = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+  const safeShift = Math.max(0, anchorRect.top - topClearance);
+  const delta = Math.min(overflow, maxScrollDown, safeShift);
+  if (delta > 0) scroller.scrollTop += delta;
+}
+
 function positionPanel() {
   if (!open.value || !panel.value) return;
   const anchor = anchorElement();
@@ -99,20 +143,33 @@ function positionPanel() {
   // page scrollbar; `innerWidth` covers environments without a layout box.
   const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
   let top = props.inPlace ? anchorRect.top : anchorRect.bottom + gap;
+  // An in-place panel replaces its anchor's corner: grow it over the frame border
+  // so one edge shows instead of the panel and the frame drawing two.
+  let edgeBleed = 0;
   if (props.inPlace) {
-    // Open at the legend, but keep the panel usable when the legend sits near
-    // the bottom of the viewport: lift it just enough to fit its header and body.
-    const style = window.getComputedStyle(panel.value);
-    const border =
-      (Number.parseFloat(style.borderTopWidth) || 0) +
-      (Number.parseFloat(style.borderBottomWidth) || 0);
-    const body = panel.value.querySelector<HTMLElement>(".dropdown-body");
-    const natural = body ? body.offsetTop + body.scrollHeight + border : panel.value.scrollHeight;
+    const frame = anchor.parentElement;
+    const frameStyle = frame ? window.getComputedStyle(frame) : null;
+    if (frameStyle) {
+      top -= Number.parseFloat(frameStyle.borderTopWidth) || 0;
+      edgeBleed = Number.parseFloat(frameStyle.borderRightWidth) || 0;
+    }
+  }
+  if (props.inPlace) {
+    // Fallback when no scroll room remains: lift just enough to fit header + body.
+    const natural = panelNaturalHeight(panel.value);
     const maxTop =
       window.innerHeight -
       viewportPadding -
       Math.min(natural, window.innerHeight - viewportPadding * 2);
     top = Math.max(viewportPadding, Math.min(top, maxTop));
+  } else {
+    // Flip above the anchor when the menu would run off the bottom of the viewport
+    // and there is room above it.
+    const natural = panel.value.offsetHeight;
+    const below = anchorRect.bottom + gap + natural;
+    const fitsBelow = below <= window.innerHeight - viewportPadding;
+    const above = anchorRect.top - gap - natural;
+    if (!fitsBelow && above >= viewportPadding) top = above;
   }
   const availableHeight = Math.max(0, window.innerHeight - top - viewportPadding);
 
@@ -124,7 +181,10 @@ function positionPanel() {
     // shows and pushes the menu clear of the edge it should line up with. The
     // width only comes back in to keep a wide panel on screen.
     const maxRight = Math.max(viewportPadding, viewportWidth - panelWidth - viewportPadding);
-    const right = Math.min(Math.max(viewportWidth - anchorRect.right, viewportPadding), maxRight);
+    const right = Math.min(
+      Math.max(viewportWidth - anchorRect.right - edgeBleed, viewportPadding),
+      maxRight
+    );
     panelPosition.value = { left: null, right, top, availableHeight };
     return;
   }
@@ -133,6 +193,17 @@ function positionPanel() {
   const left = Math.min(Math.max(anchorRect.left, viewportPadding), maxLeft);
 
   panelPosition.value = { left, right: null, top, availableHeight };
+}
+
+let positionFrame = 0;
+
+/** Coalesce scroll/resize bursts into one layout read per frame. */
+function schedulePosition() {
+  if (positionFrame) return;
+  positionFrame = requestAnimationFrame(() => {
+    positionFrame = 0;
+    positionPanel();
+  });
 }
 
 function stopObserving() {
@@ -157,6 +228,27 @@ function startObserving() {
   }
 }
 
+function cancelPositionFrame() {
+  if (!positionFrame) return;
+  cancelAnimationFrame(positionFrame);
+  positionFrame = 0;
+}
+
+function attachListeners() {
+  document.addEventListener("pointerdown", onPointerDown);
+  document.addEventListener("keydown", onKeydown);
+  window.addEventListener("resize", positionPanel);
+  window.addEventListener("scroll", schedulePosition, true);
+}
+
+function detachListeners() {
+  cancelPositionFrame();
+  document.removeEventListener("pointerdown", onPointerDown);
+  document.removeEventListener("keydown", onKeydown);
+  window.removeEventListener("resize", positionPanel);
+  window.removeEventListener("scroll", schedulePosition, true);
+}
+
 function toggle(event?: Event) {
   event?.stopPropagation();
   if (open.value) close({ restoreFocus: props.inPlace });
@@ -164,7 +256,9 @@ function toggle(event?: Event) {
     panelPosition.value = { left: 0, right: null, top: 0, availableHeight: null };
     open.value = true;
     emit("open");
+    attachListeners();
     void nextTick(() => {
+      scrollInPlaceAnchorIntoView();
       positionPanel();
       startObserving();
     });
@@ -180,6 +274,7 @@ function close(options: { restoreFocus?: boolean; commitFocus?: boolean } = {}) 
   }
   open.value = false;
   stopObserving();
+  detachListeners();
   emit("close");
   if (options.restoreFocus) {
     void nextTick(() => triggerElement()?.focus());
@@ -190,27 +285,51 @@ function onPointerDown(event: PointerEvent) {
   if (root.value && !root.value.contains(event.target as Node)) close();
 }
 
+function menuItems(): HTMLElement[] {
+  if (!panel.value) return [];
+  return Array.from(panel.value.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'));
+}
+
 function onKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape" && open.value) {
+  if (!open.value) return;
+  if (event.key === "Escape") {
     event.preventDefault();
     // Escape cancels an uncommitted edit instead of committing it.
     close({ restoreFocus: true, commitFocus: false });
+    return;
+  }
+  if (!props.menu) return;
+  if (
+    event.key !== "ArrowDown" &&
+    event.key !== "ArrowUp" &&
+    event.key !== "Home" &&
+    event.key !== "End"
+  ) {
+    return;
+  }
+  const items = menuItems();
+  if (items.length === 0) return;
+  event.preventDefault();
+  const current = items.indexOf(document.activeElement as HTMLElement);
+  if (event.key === "Home") {
+    items[0].focus();
+  } else if (event.key === "End") {
+    items[items.length - 1].focus();
+  } else {
+    const step = event.key === "ArrowDown" ? 1 : -1;
+    const next =
+      current === -1
+        ? step > 0
+          ? 0
+          : items.length - 1
+        : (current + step + items.length) % items.length;
+    items[next].focus();
   }
 }
 
-onMounted(() => {
-  document.addEventListener("pointerdown", onPointerDown);
-  document.addEventListener("keydown", onKeydown);
-  window.addEventListener("resize", positionPanel);
-  window.addEventListener("scroll", positionPanel, true);
-});
-
 onBeforeUnmount(() => {
   stopObserving();
-  document.removeEventListener("pointerdown", onPointerDown);
-  document.removeEventListener("keydown", onKeydown);
-  window.removeEventListener("resize", positionPanel);
-  window.removeEventListener("scroll", positionPanel, true);
+  detachListeners();
 });
 
 defineExpose({ close, open });

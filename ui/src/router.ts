@@ -8,16 +8,6 @@ import {
   requestLogin,
   resolveViewMode,
 } from "./lib/auth";
-import LandingView from "./views/LandingView.vue";
-import AthletesView from "./views/AthletesView.vue";
-import AthleteView from "./views/AthleteView.vue";
-import WorkoutView from "./views/WorkoutView.vue";
-import RegisterView from "./views/RegisterView.vue";
-import AcceptInviteView from "./views/AcceptInviteView.vue";
-import CoachProfileView from "./views/CoachProfileView.vue";
-import WelcomeView from "./views/WelcomeView.vue";
-import AccountView from "./views/AccountView.vue";
-import PlannedSessionView from "./views/PlannedSessionView.vue";
 
 const publicRouteNames = new Set(["register", "invite", "components"]);
 
@@ -36,31 +26,40 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     ...devOnlyRoutes,
-    { path: "/", name: "landing", component: LandingView },
-    { path: "/register", name: "register", component: RegisterView },
-    { path: "/invite/:token", name: "invite", component: AcceptInviteView, props: true },
-    { path: "/welcome", name: "welcome", component: WelcomeView },
-    { path: "/account", name: "account", component: AccountView },
-    { path: "/coach/profile", name: "coach-profile", component: CoachProfileView },
-    { path: "/athletes", name: "athletes", component: AthletesView },
+    { path: "/", name: "landing", component: () => import("./views/LandingView.vue") },
+    { path: "/register", name: "register", component: () => import("./views/RegisterView.vue") },
+    {
+      path: "/invite/:token",
+      name: "invite",
+      component: () => import("./views/AcceptInviteView.vue"),
+      props: true,
+    },
+    { path: "/welcome", name: "welcome", component: () => import("./views/WelcomeView.vue") },
+    { path: "/account", name: "account", component: () => import("./views/AccountView.vue") },
+    {
+      path: "/coach/profile",
+      name: "coach-profile",
+      component: () => import("./views/CoachProfileView.vue"),
+    },
+    { path: "/athletes", name: "athletes", component: () => import("./views/AthletesView.vue") },
     {
       path: "/athletes/:athleteId",
       name: "athlete",
-      component: AthleteView,
+      component: () => import("./views/AthleteView.vue"),
       props: true,
       meta: { workspace: true },
     },
     {
       path: "/workouts/:workoutId",
       name: "workout",
-      component: WorkoutView,
+      component: () => import("./views/WorkoutView.vue"),
       props: true,
       meta: { workspace: true },
     },
     {
       path: "/athletes/:athleteId/planned-workouts/:plannedId",
       name: "planned-session",
-      component: PlannedSessionView,
+      component: () => import("./views/PlannedSessionView.vue"),
       props: true,
       meta: { workspace: true },
     },

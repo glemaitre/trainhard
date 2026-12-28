@@ -96,9 +96,12 @@ watch(pagedRoutes, (routes) => emit("visible", routes), { immediate: true });
             v-for="(route, index) in pagedRoutes"
             :key="route.id"
             :class="{ hovered: hoveredId === route.id, selectable }"
+            :tabindex="selectable ? 0 : undefined"
             @mouseenter="emit('hover', route.id)"
             @mouseleave="emit('hover', null)"
             @click="selectable && emit('select', route)"
+            @keydown.enter.self.prevent="selectable && emit('select', route)"
+            @keydown.space.self.prevent="selectable && emit('select', route)"
           >
             <td>
               <span v-if="numbered" class="route-number">{{ index + 1 }}</span>
@@ -231,6 +234,10 @@ td {
   white-space: nowrap;
 }
 
+.number {
+  font-variant-numeric: tabular-nums;
+}
+
 .number,
 .actions {
   text-align: right;
@@ -244,7 +251,7 @@ td {
   justify-content: center;
   border-radius: 50%;
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   font-size: var(--text-size-caption);
   font-weight: var(--font-weight-semibold);
 }

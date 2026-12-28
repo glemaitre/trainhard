@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2025-01-01T00:00:00.000Z",
+  "title": "Design System: trainhard",
+  "extensions": {
+    "colorMeta": {
+      "brand-orange": {
+        "role": "primary",
+        "displayName": "Brand Orange",
+        "canonical": "#ff6600",
+        "tonalRamp": [
+          "#3d1800",
+          "#6b2900",
+          "#9a3c00",
+          "#ff6600",
+          "#ff8c33",
+          "#ffb380",
+          "#ffd6b3",
+          "#ffe6d5"
+        ]
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Canvas",
+        "canonical": "#ffffff"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#111827"
+      }
+    },
+    "typographyMeta": {
+      "body": {
+        "displayName": "Body",
+        "purpose": "Tables, fields, prose."
+      },
+      "page-title": {
+        "displayName": "Page title",
+        "purpose": "Route-level headings only."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Table headers, overlines, chart legends."
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow-card",
+        "value": "0 1px 3px rgba(0,0,0,0.08)",
+        "purpose": "Lifted cards."
+      },
+      {
+        "name": "shadow-popover",
+        "value": "0 4px 14px rgba(0,0,0,0.12)",
+        "purpose": "Menus, tooltips."
+      },
+      {
+        "name": "shadow-modal",
+        "value": "0 24px 60px rgba(0,0,0,0.35)",
+        "purpose": "Dialogs and drawers."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "tablet",
+        "value": "801px"
+      },
+      {
+        "name": "desktop",
+        "value": "1025px"
+      },
+      {
+        "name": "wide",
+        "value": "1279px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single main action on a surface.",
+      "html": "<button class=\"ds-btn-primary\">Save changes</button>",
+      "css": ".ds-btn-primary { background: var(--background-brand, #ff6600); color: var(--content-inverse, #fff); border: 1px solid transparent; border-radius: var(--radius-md, 10px); padding: var(--input-padding-y, 8px) var(--input-padding-x, 9px); font: 500 14px/1.5 Inter, system-ui, sans-serif; cursor: pointer; } .ds-btn-primary:hover { background: var(--background-brand-hover, #e65c00); } .ds-btn-primary:focus-visible { outline: none; box-shadow: var(--focus-ring, 0 0 0 2px rgb(255 102 0 / 18%)); } .ds-btn-primary:active { background: var(--background-brand-hover, #e65c00); }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Shared padding tokens so neighbouring fields align.",
+      "html": "<input class=\"ds-input\" placeholder=\"Email address\" />",
+      "css": ".ds-input { background: var(--background-primary, #fff); color: var(--content-primary, #111827); border: 1px solid var(--border-secondary, #d1d5db); border-radius: var(--radius-sm, 6px); padding: var(--input-padding-y, 8px) var(--input-padding-x, 9px); font: 400 14px/1.5 Inter, system-ui, sans-serif; } .ds-input:focus-visible { outline: none; border-color: var(--border-brand, #ff6600); box-shadow: var(--focus-ring, 0 0 0 2px rgb(255 102 0 / 18%)); }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Panel container; ExpandableCard is the workspace variant.",
+      "html": "<section class=\"ds-card\"><h3 class=\"ds-card-title\">Weekly load</h3><p class=\"ds-card-body\">412 TSS</p></section>",
+      "css": ".ds-card { background: var(--background-card, #fff); border: 1px solid var(--border-primary, #e5e7eb); border-radius: var(--radius-lg, 14px); padding: var(--numbers-16, 16px); box-shadow: var(--shadow-card, 0 1px 3px rgb(0 0 0 / 8%)); } .ds-card-title { margin: 0 0 var(--numbers-8, 8px); font: 600 16px/1.25 Inter, system-ui, sans-serif; color: var(--content-primary, #111827); } .ds-card-body { margin: 0; font: 400 14px/1.5 Inter, system-ui, sans-serif; color: var(--content-secondary, #374151); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Coaching Notebook",
+    "overview": "A working instrument on a desk: white paper, a single orange highlighter, thin grey rules, and dense tabulated numbers.",
+    "keyCharacteristics": [
+      "Semantic tokens only; no raw hex in components.",
+      "A --numbers-N spacing primitives scale.",
+      "One brand accent (orange #ff6600) for action and selection.",
+      "Flat by default; shadows reserved for overlays, popovers, and modals.",
+      "Smart views in views/, dumb components in components/."
+    ],
+    "rules": [
+      {
+        "name": "The Token Only Rule",
+        "body": "Component styles reference semantic tokens; a raw hex, px, or rem value in a component is a bug.",
+        "section": "colors"
+      },
+      {
+        "name": "The One Accent Rule",
+        "body": "Orange marks action and selection; anything else that wants to be loud is a data series or status colour.",
+        "section": "colors"
+      },
+      {
+        "name": "The No Hero Type Rule",
+        "body": "No display type above the 28px page-title size.",
+        "section": "typography"
+      },
+      {
+        "name": "The Numbers Rule",
+        "body": "Every gap, padding, and absolute size uses a --numbers-N token.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Until Floating Rule",
+        "body": "A resting in-flow element gets a border, not a shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do reference semantic tokens from src/styles/_theme.css in every component style.",
+      "Do size spacing with --numbers-N primitives.",
+      "Do keep density readable at both 375px and 1440px.",
+      "Do use the docs/lexicon.md vocabulary in every label and empty state.",
+      "Do reuse or extend a component from src/components/ before creating a new control."
+    ],
+    "donts": [
+      "Don't hard-code a hex colour, pixel radius, or pixel gap in a component.",
+      "Don't add a second accent colour.",
+      "Don't put shadows on in-flow resting elements.",
+      "Don't introduce a new chart or map library.",
+      "Don't add type above the 28px page-title size."
+    ]
+  },
+  "designMdFingerprint": {
+    "algorithm": "sha256",
+    "normalization": "lf-v1",
+    "digest": "cf4162f36d528bcc1e6418dbc846e383caedc09e41e8781ff97252f3c6854057"
+  }
+}

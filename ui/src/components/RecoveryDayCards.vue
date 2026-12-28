@@ -343,7 +343,7 @@ defineExpose({ expandOverview });
   display: flex;
   min-width: 0;
   flex-direction: column;
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
   text-align: center;
 }
 
@@ -397,7 +397,7 @@ defineExpose({ expandOverview });
 }
 
 /* Too narrow for the gauges and the stats side by side: stack the halves. */
-@container recovery-overview (width < 560px) {
+@container recovery-overview (width < 640px) {
   .overview-stats {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -291,6 +291,10 @@ function onGripKey(event: KeyboardEvent) {
 
 <style scoped>
 .step-card {
+  .drag-grip {
+    touch-action: none;
+  }
+
   .icon-action {
     display: inline-flex;
     width: var(--numbers-32);
@@ -312,7 +316,7 @@ function onGripKey(event: KeyboardEvent) {
   }
 
   .icon-action:hover:not(:disabled) {
-    color: var(--color-brand);
+    color: var(--content-brand);
   }
 
   .icon-action.danger:hover:not(:disabled) {

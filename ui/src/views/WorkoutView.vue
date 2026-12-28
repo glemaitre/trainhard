@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from "vue";
+import { onSegmentedKeydown } from "../composables/useSegmentedTabs";
 import { useRouter } from "vue-router";
 import {
   api,
@@ -27,10 +28,9 @@ import {
 import {
   POWER_CURVE_WINDOW_COLORS,
   defaultPowerCurveWindows,
-  windowIdentity,
   type PowerCurveWindow,
 } from "../lib/powerCurveWindows";
-import { formatIsoDay, timeWindowParams, timeWindowRangeLabels, todayIso } from "../lib/timeWindow";
+import { formatIsoDay, todayIso } from "../lib/timeWindow";
 import {
   afterWorkToLevel,
   clampAfterWorkToMax,
@@ -44,6 +44,7 @@ import { workoutOverviewStats } from "../lib/workoutOverviewStats";
 import { METRIC_SPECS, fmtChartTime } from "../lib/metrics";
 import { heartRateZoneRowsFromMax, powerZoneRowsFromMap } from "../lib/zones";
 import { computeHrZoneTimes, computePowerZoneTimes } from "../lib/powerZoneTimeDistribution";
+import { rollingMean } from "../lib/track";
 import { useTrack } from "../lib/useTrack";
 import LapTable from "../components/LapTable.vue";
 import LapAnalysisBar, {
@@ -68,6 +69,7 @@ import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import { clearCrumb, setCrumb } from "../composables/useBreadcrumb";
 import { usePowerUnit } from "../composables/usePowerUnit";
 import { currentUser, resolveViewMode, viewMode } from "../lib/auth";
+import { useCurveSeries, type CurveSeries } from "./useCurveSeries";
 
 const props = defineProps<{
   workoutId: string;
@@ -108,7 +110,9 @@ type MetricView = "ride" | "distribution" | "meanmax";
 type CadenceView = Exclude<MetricView, "meanmax">;
 type LapsView = "device" | "detected";
 type TrackRange = { start: number; end: number } | null;
+type PowerSmoothing = 1 | 5 | 30;
 const powerView = ref<MetricView>("ride");
+const powerSmoothing = ref<PowerSmoothing>(1);
 const heartRateView = ref<MetricView>("ride");
 const cadenceView = ref<CadenceView>("ride");
 const lapsView = ref<LapsView>("detected");
@@ -129,18 +133,25 @@ const cadencePlotArea = ref<PlotArea>(null);
 const powerXDomain = ref<ChartXDomain>("distance");
 const heartRateXDomain = ref<ChartXDomain>("distance");
 const cadenceXDomain = ref<ChartXDomain>("distance");
-const activeCard = ref<string | null>(null);
+const activeCard = ref<string | null>("overview");
 const ridePc = ref<RidePowerCurve | null>(null);
 /** Total work of the ride, normalized to canonical kJ. */
 const rideTotalWorkKj = ref<number | null>(null);
 const rideAfterWork = ref(0);
 const pcLoading = ref(false);
 const pcError = ref<string | null>(null);
+const powerComparisonLoaded = ref(false);
+const hrComparisonLoaded = ref(false);
 const rideLoading = ref(false);
 let loadToken = 0;
 let pcToken = 0;
 let rideToken = 0;
+let scrollspyObserver: IntersectionObserver | null = null;
+let scrollspyScrollRoot: HTMLElement | null = null;
+let scrollspyVisible = new Set<Element>();
+let scrollspyElements: HTMLElement[] = [];
 
+const workspace = ref<InstanceType<typeof WorkspaceLayout> | null>(null);
 const cards = ref<HTMLElement | null>(null);
 type CardRef = InstanceType<typeof ExpandableCard> | null;
 const overviewCard = ref<CardRef>(null);
@@ -173,26 +184,12 @@ const METRIC_CHART_HEIGHT = 240;
 /** The workspace shell has a single, static tab; the cards are its entries. */
 const WORKSPACE_TAB = "workout";
 
-type ComparisonSeries = PowerCurveWindow & {
-  data: AthletePowerCurve | null;
-  loading: boolean;
-  error: string | null;
-};
-
-type CurveQuery = ReturnType<typeof timeWindowParams> & { perKg?: boolean } & EffortQueryParams;
-
-function defaultComparisonSeries(): ComparisonSeries[] {
+function defaultComparisonWindows(): PowerCurveWindow[] {
   return defaultPowerCurveWindows().map((item) => ({
     ...item,
     color: POWER_CURVE_WINDOW_COLORS[1],
-    data: null,
-    loading: false,
-    error: null,
   }));
 }
-
-const powerComparisonSeries = ref<ComparisonSeries[]>(defaultComparisonSeries());
-const hrComparisonSeries = ref<ComparisonSeries[]>(defaultComparisonSeries());
 
 const headline = computed(() => {
   const w = workout.value;
@@ -268,6 +265,11 @@ const trackSeries = computed(() => tt.series.value);
 const analysisXs = computed(() => trackSeries.value.times);
 const analysisDistanceXs = computed(() => trackSeries.value.distanceSamples);
 const powerYs = computed(() => trackSeries.value.power);
+const smoothedPowerYs = computed(() =>
+  powerSmoothing.value === 1
+    ? powerYs.value
+    : rollingMean(analysisXs.value, powerYs.value, powerSmoothing.value)
+);
 const heartRateYs = computed(() => trackSeries.value.hr);
 const cadenceYs = computed(() => trackSeries.value.cadence);
 const hasPower = computed(() => tt.track.value?.available_metrics.includes("power") ?? false);
@@ -329,6 +331,25 @@ const powerLap = bindLapCard(powerLapSource, powerLapIndex, powerRange);
 const heartRateLap = bindLapCard(heartRateLapSource, heartRateLapIndex, heartRateRange);
 const cadenceLap = bindLapCard(cadenceLapSource, cadenceLapIndex, cadenceRange);
 
+function onCardExpanded() {
+  void nextTick(refreshScrollspy);
+}
+
+function onPowerExpanded(open: boolean) {
+  powerLap.onExpanded(open);
+  onCardExpanded();
+}
+
+function onHeartRateExpanded(open: boolean) {
+  heartRateLap.onExpanded(open);
+  onCardExpanded();
+}
+
+function onCadenceExpanded(open: boolean) {
+  cadenceLap.onExpanded(open);
+  onCardExpanded();
+}
+
 function pointsInRange(range: TrackRange): TrackPoint[] {
   if (!range) return fullTrackPoints.value;
   return fullTrackPoints.value.filter(
@@ -339,6 +360,7 @@ function pointsInRange(range: TrackRange): TrackPoint[] {
 const powerPoints = computed(() => pointsInRange(powerRange.value));
 const heartRatePoints = computed(() => pointsInRange(heartRateRange.value));
 const cadencePoints = computed(() => pointsInRange(cadenceRange.value));
+const cadenceValues = computed(() => cadencePoints.value.map(cadenceSpec.accessor));
 
 function rideMeanMaxCurve(
   accessor: (point: TrackPoint) => number | null,
@@ -448,41 +470,34 @@ function mapAthleteHrCurve(curve: AthleteHrCurve): AthletePowerCurve {
   };
 }
 
-function comparisonWindowsModel(target: Ref<ComparisonSeries[]>, loadSeries: (id: string) => void) {
-  return computed({
-    get: (): PowerCurveWindow[] =>
-      target.value.map(({ id, window, color, afterWork }) => ({ id, window, color, afterWork })),
-    set: (next: PowerCurveWindow[]) => {
-      const previous = new Map(target.value.map((item) => [item.id, item]));
-      target.value = next.map((item) => {
-        const existing = previous.get(item.id);
-        const unchanged =
-          existing != null &&
-          windowIdentity(existing.window, existing.afterWork) ===
-            windowIdentity(item.window, item.afterWork);
-        return {
-          ...item,
-          // Keep the previous curve on screen until the new one arrives.
-          data: existing?.data ?? null,
-          loading: unchanged ? existing.loading : false,
-          error: unchanged ? existing.error : null,
-        };
-      });
-      for (const item of next) {
-        const existing = previous.get(item.id);
-        if (
-          !existing ||
-          windowIdentity(existing.window, existing.afterWork) !==
-            windowIdentity(item.window, item.afterWork)
-        ) {
-          loadSeries(item.id);
-        }
-      }
-    },
-  });
-}
+const powerComparisonCurves = useCurveSeries<AthletePowerCurve>({
+  sourceId: () => workout.value?.athlete_id,
+  fetchCurve: (athleteId, params) => api.athletePowerCurve(athleteId, params),
+  initial: defaultComparisonWindows,
+  effort: true,
+  includePerKg: "whenTrue",
+  perKg: () => ridePowerPerKg.value,
+  weightKg: () => workout.value?.weight_kg,
+  maxWork: (data) => data.max_work,
+  labelEachError: () => true,
+});
+const hrComparisonCurves = useCurveSeries<AthletePowerCurve>({
+  sourceId: () => workout.value?.athlete_id,
+  fetchCurve: async (athleteId, params) =>
+    mapAthleteHrCurve(await api.athleteHrCurve(athleteId, params)),
+  initial: defaultComparisonWindows,
+  labelEachError: () => true,
+});
+const powerComparisonSeries = powerComparisonCurves.series;
+const hrComparisonSeries = hrComparisonCurves.series;
+const powerComparisonWindows = powerComparisonCurves.windows;
+const hrComparisonWindows = hrComparisonCurves.windows;
+const powerLoadingIds = powerComparisonCurves.loadingIds;
+const hrLoadingIds = hrComparisonCurves.loadingIds;
+const powerComparisonError = powerComparisonCurves.error;
+const hrComparisonError = hrComparisonCurves.error;
 
-function chartComparisonSeries(series: Ref<ComparisonSeries[]>) {
+function chartComparisonSeries(series: Ref<CurveSeries<AthletePowerCurve>[]>) {
   return computed(() =>
     series.value.map((item) => ({
       id: item.id,
@@ -494,34 +509,8 @@ function chartComparisonSeries(series: Ref<ComparisonSeries[]>) {
   );
 }
 
-function comparisonLoadingIds(series: ComparisonSeries[]): string[] {
-  return series.filter((item) => item.loading).map((item) => item.id);
-}
-
-/** Failed comparison curves are named by their dates, like the profile curves. */
-function comparisonError(series: ComparisonSeries[]): string | null {
-  const failed = series.filter((item) => item.error != null);
-  if (failed.length === 0) return null;
-  return failed
-    .map((item) => {
-      const { start, end } = timeWindowRangeLabels(item.window);
-      return `from ${start} to ${end}: ${item.error}`;
-    })
-    .join(" · ");
-}
-
-const powerComparisonWindows = comparisonWindowsModel(powerComparisonSeries, (id) => {
-  void loadPowerComparisonSeries(id);
-});
-const hrComparisonWindows = comparisonWindowsModel(hrComparisonSeries, (id) => {
-  void loadHrComparisonSeries(id);
-});
 const powerChartComparisonSeries = chartComparisonSeries(powerComparisonSeries);
 const hrChartComparisonSeries = chartComparisonSeries(hrComparisonSeries);
-const powerLoadingIds = computed(() => comparisonLoadingIds(powerComparisonSeries.value));
-const hrLoadingIds = computed(() => comparisonLoadingIds(hrComparisonSeries.value));
-const powerComparisonError = computed(() => comparisonError(powerComparisonSeries.value));
-const hrComparisonError = computed(() => comparisonError(hrComparisonSeries.value));
 
 const rideTypeEditable = computed(() => workout.value?.planned_workout_id == null);
 /** The layout the ride was aligned against: its own override, else the plan's
@@ -554,6 +543,13 @@ const taggedSteps = computed(() => {
   } catch {
     return [];
   }
+});
+
+const overviewNotesVisible = computed(() => {
+  const w = workout.value;
+  if (!w) return false;
+  if (editing.value) return true;
+  return Boolean(w.coach_comments || w.description || (!props.embeddedInPlan && w.template_name));
 });
 
 const layoutMatched = computed(() => tt.track.value?.layout_matched === true);
@@ -743,86 +739,18 @@ const shellProps = computed<Record<string, unknown>>(() =>
       }
 );
 
-async function loadComparisonSeries(
-  target: Ref<ComparisonSeries[]>,
-  id: string,
-  fetchCurve: (athleteId: string, params: CurveQuery) => Promise<AthletePowerCurve>,
-  paramsFor: (series: ComparisonSeries) => CurveQuery = (series) => timeWindowParams(series.window),
-  isCurrent: () => boolean = () => true,
-  reload?: (id: string) => void
-) {
-  const w = workout.value;
-  if (!w) return;
-  const token = pcToken;
-  const index = target.value.findIndex((item) => item.id === id);
-  if (index < 0) return;
-  const series = target.value[index];
-  const identity = windowIdentity(series.window, series.afterWork);
-  const params = paramsFor(series);
-  if (series.window.preset === "custom" && params.start == null) {
-    target.value[index] = { ...series, loading: false, error: null };
-    return;
-  }
-  target.value[index] = { ...series, loading: true, error: null };
-  try {
-    const data = await fetchCurve(w.athlete_id, params);
-    if (token !== pcToken || !isCurrent()) return;
-    const current = target.value.findIndex((item) => item.id === id);
-    if (current < 0) return;
-    const currentItem = target.value[current];
-    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
-    const perKg = params.perKg ?? false;
-    const clamped = clampAfterWorkToMax(
-      currentItem.afterWork,
-      data.max_work,
-      perKg,
-      workout.value?.weight_kg
-    );
-    if (clamped != null) {
-      target.value[current] = { ...currentItem, afterWork: clamped };
-      reload?.(id);
-      return;
-    }
-    target.value[current] = { ...currentItem, data, loading: false, error: null };
-  } catch (e) {
-    if (token !== pcToken || !isCurrent()) return;
-    const current = target.value.findIndex((item) => item.id === id);
-    if (current < 0) return;
-    const currentItem = target.value[current];
-    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
-    target.value[current] = {
-      ...currentItem,
-      data: null,
-      loading: false,
-      error: (e as Error).message,
-    };
-  }
+function ensurePowerComparisonCurves() {
+  if (powerView.value !== "meanmax" || powerComparisonLoaded.value || !workout.value) return;
+  if (tt.loading.value || (!tt.track.value && !tt.error.value)) return;
+  powerComparisonLoaded.value = true;
+  for (const item of powerComparisonSeries.value) void powerComparisonCurves.loadSeries(item.id);
 }
 
-function loadPowerComparisonSeries(id: string) {
-  const perKg = ridePowerPerKg.value;
-  const weightKg = workout.value?.weight_kg ?? null;
-  return loadComparisonSeries(
-    powerComparisonSeries,
-    id,
-    (athleteId, params) => api.athletePowerCurve(athleteId, params),
-    (series) => {
-      const level = afterWorkToLevel(series.afterWork, perKg, weightKg);
-      return {
-        ...timeWindowParams(series.window),
-        ...(perKg ? { perKg: true } : {}),
-        ...effortQueryParams(level, perKg),
-      };
-    },
-    () => perKg === ridePowerPerKg.value,
-    (seriesId) => void loadPowerComparisonSeries(seriesId)
-  );
-}
-
-async function loadHrComparisonSeries(id: string) {
-  await loadComparisonSeries(hrComparisonSeries, id, async (athleteId, params) =>
-    mapAthleteHrCurve(await api.athleteHrCurve(athleteId, params))
-  );
+function ensureHrComparisonCurves() {
+  if (heartRateView.value !== "meanmax" || hrComparisonLoaded.value || !workout.value) return;
+  if (tt.loading.value || (!tt.track.value && !tt.error.value)) return;
+  hrComparisonLoaded.value = true;
+  for (const item of hrComparisonSeries.value) void hrComparisonCurves.loadSeries(item.id);
 }
 
 function rideEffortParams(): EffortQueryParams {
@@ -881,10 +809,8 @@ async function loadPowerCurves() {
   const token = ++pcToken;
   pcLoading.value = true;
   pcError.value = null;
-  void Promise.all([
-    ...powerComparisonSeries.value.map((item) => loadPowerComparisonSeries(item.id)),
-    ...hrComparisonSeries.value.map((item) => loadHrComparisonSeries(item.id)),
-  ]);
+  ensurePowerComparisonCurves();
+  ensureHrComparisonCurves();
   await loadRidePowerCurve();
   if (token === pcToken) pcLoading.value = false;
 }
@@ -910,6 +836,7 @@ async function onCardSelect(key: string) {
   if (parentKey && parentKey !== WORKSPACE_TAB) {
     expandableCards.value[parentKey]?.expand();
     await nextTick();
+    refreshScrollspy();
     cards.value
       ?.querySelector<HTMLElement>(`#block-${key}`)
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -918,6 +845,60 @@ async function onCardSelect(key: string) {
   cards.value
     ?.querySelector<HTMLElement>(`#card-${key}`)
     ?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function disconnectScrollspy() {
+  scrollspyObserver?.disconnect();
+  scrollspyObserver = null;
+  scrollspyScrollRoot?.removeEventListener("scroll", updateScrollspy);
+  scrollspyScrollRoot = null;
+  scrollspyVisible = new Set();
+  scrollspyElements = [];
+}
+
+function updateScrollspy() {
+  const scrollElement = scrollspyScrollRoot;
+  const els = scrollspyElements;
+  if (!scrollElement || els.length === 0) return;
+  const maxScroll = scrollElement.scrollHeight - scrollElement.clientHeight;
+  if (maxScroll > 0 && scrollElement.scrollTop >= maxScroll - 2) {
+    activeCard.value = els[els.length - 1].dataset.blockKey ?? null;
+    return;
+  }
+  let active: HTMLElement | null = null;
+  for (const el of els) {
+    if (scrollspyVisible.has(el)) active = el;
+  }
+  if (active) activeCard.value = active.dataset.blockKey ?? null;
+}
+
+function refreshScrollspy() {
+  disconnectScrollspy();
+  const scrollElement = workspace.value?.scrollElement;
+  if (!scrollElement || typeof IntersectionObserver === "undefined") return;
+  const els = Array.from(scrollElement.querySelectorAll<HTMLElement>("[data-block-key]"));
+  if (els.length === 0) {
+    activeCard.value = "overview";
+    return;
+  }
+  scrollspyScrollRoot = scrollElement;
+  scrollspyElements = els;
+  scrollspyObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) scrollspyVisible.add(entry.target);
+        else scrollspyVisible.delete(entry.target);
+      }
+      updateScrollspy();
+    },
+    {
+      root: scrollElement,
+      rootMargin: "-15% 0px -70% 0px",
+      threshold: [0, 0.5, 1],
+    }
+  );
+  els.forEach((el) => scrollspyObserver!.observe(el));
+  scrollElement.addEventListener("scroll", updateScrollspy, { passive: true });
 }
 
 function athleteDisplayName(): string {
@@ -1089,6 +1070,7 @@ function onEditToggle() {
 
 async function load() {
   const token = ++loadToken;
+  disconnectScrollspy();
   pcToken += 1;
   rideToken += 1;
   loading.value = true;
@@ -1106,10 +1088,13 @@ async function load() {
   notesError.value = null;
   cancelLayoutAutosave();
   draftBlockLayout.value = null;
-  powerComparisonSeries.value = defaultComparisonSeries();
-  hrComparisonSeries.value = defaultComparisonSeries();
+  powerComparisonCurves.reset();
+  hrComparisonCurves.reset();
+  powerComparisonLoaded.value = false;
+  hrComparisonLoaded.value = false;
   pcError.value = null;
   powerView.value = "ride";
+  powerSmoothing.value = 1;
   heartRateView.value = "ride";
   cadenceView.value = "ride";
   lapsView.value = "detected";
@@ -1122,13 +1107,16 @@ async function load() {
   powerLapIndex.value = null;
   heartRateLapIndex.value = null;
   cadenceLapIndex.value = null;
-  activeCard.value = null;
+  activeCard.value = "overview";
   try {
     const nextWorkout = await api.workout(Number(props.workoutId));
     if (token !== loadToken) return;
     workout.value = nextWorkout;
     if (nextWorkout) {
       seedLayoutDraft();
+      // The ride renders from the workout record; sidebar context arrives alongside it.
+      loading.value = false;
+      void nextTick(refreshScrollspy);
       void loadTemplates();
       try {
         // The last two only feed the workspace panel, which embedded hosts drop.
@@ -1180,13 +1168,17 @@ onBeforeUnmount(() => {
     cancelLayoutAutosave();
     void saveLayoutOverride();
   }
+  disconnectScrollspy();
   if (!props.embedded) clearCrumb();
 });
 
 watch(
   [() => tt.loading.value, () => workout.value?.workout_id, () => workout.value?.ride != null],
   ([trackLoading, workoutId, hasRide]) => {
-    if (!trackLoading && workoutId && hasRide) void loadPowerCurves();
+    if (!trackLoading && workoutId && hasRide) {
+      void loadPowerCurves();
+      void nextTick(refreshScrollspy);
+    }
   }
 );
 watch(() => props.workoutId, load);
@@ -1197,13 +1189,19 @@ watch(ridePowerPerKg, (next) => {
   powerComparisonSeries.value = powerComparisonSeries.value.map((item) => ({
     ...item,
     afterWork: snapAfterWork(item.afterWork, next, weightKg),
-    data: null,
-    loading: false,
-    error: null,
   }));
+  powerComparisonCurves.clear();
+  powerComparisonLoaded.value = false;
   if (tt.loading.value || (!tt.track.value && !tt.error.value)) return;
-  void Promise.all(powerComparisonSeries.value.map((item) => loadPowerComparisonSeries(item.id)));
+  ensurePowerComparisonCurves();
   if (rideAfterWork.value > 0) void loadRidePowerCurve();
+});
+watch(powerView, (view) => {
+  if (view === "meanmax") ensurePowerComparisonCurves();
+});
+watch(layoutVisible, () => onCardExpanded());
+watch(heartRateView, (view) => {
+  if (view === "meanmax") ensureHrComparisonCurves();
 });
 watch([workout, athleteDetail, headline, viewMode], updateCrumb);
 watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });
@@ -1215,7 +1213,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
 </script>
 
 <template>
-  <component :is="embedded ? 'div' : WorkspaceLayout" v-bind="shellProps">
+  <component :is="embedded ? 'div' : WorkspaceLayout" ref="workspace" v-bind="shellProps">
     <template v-if="!embedded" #heading>
       <input
         v-if="editing"
@@ -1246,7 +1244,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
     </template>
     <div class="workout" :class="{ page: !embedded }">
       <p v-if="loading" class="state">Loading…</p>
-      <p v-else-if="error" class="state error">{{ error }}</p>
+      <p v-else-if="error" class="state error" role="alert">{{ error }}</p>
 
       <div v-else-if="workout && m" ref="cards" class="cards">
         <ExpandableCard
@@ -1255,6 +1253,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           ref="overviewCard"
           title="Overview"
           icon="fa-solid fa-circle-info"
+          data-block-key="overview"
+          @expanded="onCardExpanded"
         >
           <template #actions>
             <button
@@ -1271,10 +1271,10 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               />
             </button>
           </template>
-          <div class="overview-main">
-            <div>
+          <div class="overview-main" :class="{ single: !overviewNotesVisible && !notesError }">
+            <div v-if="overviewNotesVisible || notesError">
               <WorkoutOverviewNotes
-                v-if="!embeddedInPlan || workout.coach_comments || workout.description || editing"
+                v-if="overviewNotesVisible"
                 :description="editing ? draftDescription : workout.description"
                 :coach-comments="workout.coach_comments"
                 :template-id="editing ? draftTemplateId : workout.template_id"
@@ -1300,7 +1300,11 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
 
           <template #expandableContent>
             <div class="overview-details">
-              <section id="block-overview-map" class="overview-section">
+              <section
+                id="block-overview-map"
+                class="overview-section"
+                data-block-key="overview-map"
+              >
                 <h2>Map</h2>
                 <div class="map-block">
                   <RouteMap
@@ -1314,7 +1318,12 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 </div>
               </section>
 
-              <section v-if="layoutVisible" id="block-overview-layout" class="overview-section">
+              <section
+                v-if="layoutVisible"
+                id="block-overview-layout"
+                class="overview-section"
+                data-block-key="overview-layout"
+              >
                 <BlockLayoutEditor
                   v-if="editedLayout"
                   :model-value="editedLayout"
@@ -1337,7 +1346,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                       class="reset-layout"
                       @click="resetBlockLayout"
                     >
-                      Reset to session layout
+                      Reset to ride-type layout
                     </button>
                   </template>
                 </BlockLayoutEditor>
@@ -1352,7 +1361,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           ref="powerCard"
           title="Power"
           icon="fa-solid fa-bolt"
-          @expanded="powerLap.onExpanded"
+          data-block-key="power"
+          @expanded="onPowerExpanded"
         >
           <template v-if="powerRange" #title-extra>
             <RangeSelectionBadge
@@ -1369,13 +1379,38 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 :weight-kg="workout.weight_kg"
                 @update:per-kg="storedPowerPerKg = $event"
               />
-              <div class="segmented" role="tablist" aria-label="Power view">
+              <div
+                v-if="powerView === 'ride'"
+                class="segmented"
+                role="group"
+                aria-label="Power smoothing"
+                @keydown="onSegmentedKeydown"
+              >
+                <button
+                  v-for="seconds in [1, 5, 30] as const"
+                  :key="seconds"
+                  type="button"
+                  class="segmented-btn"
+                  :class="{ active: powerSmoothing === seconds }"
+                  :aria-pressed="powerSmoothing === seconds"
+                  @click="powerSmoothing = seconds"
+                >
+                  {{ seconds }}s
+                </button>
+              </div>
+              <div
+                class="segmented"
+                role="tablist"
+                @keydown="onSegmentedKeydown"
+                aria-label="Power view"
+              >
                 <button
                   id="power-view-ride"
                   type="button"
                   class="segmented-btn"
                   :class="{ active: powerView === 'ride' }"
                   role="tab"
+                  :tabindex="powerView === 'ride' ? 0 : -1"
                   :aria-selected="powerView === 'ride'"
                   aria-controls="power-panel-ride"
                   @click="powerView = 'ride'"
@@ -1388,6 +1423,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   class="segmented-btn"
                   :class="{ active: powerView === 'distribution' }"
                   role="tab"
+                  :tabindex="powerView === 'distribution' ? 0 : -1"
                   :aria-selected="powerView === 'distribution'"
                   aria-controls="power-panel-distribution"
                   @click="powerView = 'distribution'"
@@ -1400,6 +1436,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   class="segmented-btn"
                   :class="{ active: powerView === 'meanmax' }"
                   role="tab"
+                  :tabindex="powerView === 'meanmax' ? 0 : -1"
                   :aria-selected="powerView === 'meanmax'"
                   aria-controls="power-panel-meanmax"
                   @click="powerView = 'meanmax'"
@@ -1413,7 +1450,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           <p v-if="powerView !== 'meanmax' && tt.loading.value" class="empty text-muted">
             Loading power data…
           </p>
-          <p v-else-if="powerView !== 'meanmax' && tt.error.value" class="empty error">
+          <p v-else-if="powerView !== 'meanmax' && tt.error.value" class="empty error" role="alert">
             {{ tt.error.value }}
           </p>
           <div
@@ -1434,7 +1471,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   :weight-kg="workout.weight_kg"
                   :xs="analysisXs"
                   :distance-xs="analysisDistanceXs"
-                  :ys="powerYs"
+                  :ys="smoothedPowerYs"
                   :overlay-xs="powerOverlay?.xs"
                   :overlay-ys="powerOverlay?.ys"
                   overlay-label="Planned block layout"
@@ -1500,7 +1537,11 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           </div>
 
           <template #expandableContent>
-            <section id="block-power-analysis" class="overview-section">
+            <section
+              id="block-power-analysis"
+              class="overview-section"
+              data-block-key="power-analysis"
+            >
               <p v-if="tt.loading.value" class="empty text-muted">Loading power data…</p>
               <p v-else-if="!tt.track.value" class="empty text-muted">
                 No track samples for this activity.
@@ -1537,7 +1578,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           ref="heartRateCard"
           title="Heart rate"
           icon="fa-solid fa-heart-pulse"
-          @expanded="heartRateLap.onExpanded"
+          data-block-key="heart-rate"
+          @expanded="onHeartRateExpanded"
         >
           <template v-if="heartRateRange" #title-extra>
             <RangeSelectionBadge
@@ -1548,27 +1590,47 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             />
           </template>
           <template #actions>
-            <div class="segmented" role="tablist" aria-label="Heart-rate view">
+            <div
+              class="segmented"
+              role="tablist"
+              @keydown="onSegmentedKeydown"
+              aria-label="Heart-rate view"
+            >
               <button
+                id="hr-view-ride"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: heartRateView === 'ride' }"
+                role="tab"
+                :tabindex="heartRateView === 'ride' ? 0 : -1"
+                :aria-selected="heartRateView === 'ride'"
+                aria-controls="hr-panel-active"
                 @click="heartRateView = 'ride'"
               >
                 Ride curve
               </button>
               <button
+                id="hr-view-distribution"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: heartRateView === 'distribution' }"
+                role="tab"
+                :tabindex="heartRateView === 'distribution' ? 0 : -1"
+                :aria-selected="heartRateView === 'distribution'"
+                aria-controls="hr-panel-active"
                 @click="heartRateView = 'distribution'"
               >
                 Distribution
               </button>
               <button
+                id="hr-view-meanmax"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: heartRateView === 'meanmax' }"
+                role="tab"
+                :tabindex="heartRateView === 'meanmax' ? 0 : -1"
+                :aria-selected="heartRateView === 'meanmax'"
+                aria-controls="hr-panel-active"
                 @click="heartRateView = 'meanmax'"
               >
                 Mean max
@@ -1576,74 +1638,82 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             </div>
           </template>
 
-          <p v-if="tt.loading.value" class="empty text-muted">Loading heart-rate data…</p>
-          <p v-else-if="tt.error.value" class="empty error">{{ tt.error.value }}</p>
-          <ResizablePlot
-            v-else-if="heartRateView === 'ride' && hasHeartRate"
-            storage-key="workout-heart-rate-ride"
-            label="Resize heart-rate curve height"
-          >
-            <MetricChart
-              :title="heartRateSpec.label"
-              :color-token="heartRateSpec.colorToken"
-              :fill-color-token="heartRateSpec.fillToken"
-              :unit="heartRateSpec.unit"
-              :xs="analysisXs"
-              :distance-xs="analysisDistanceXs"
-              :ys="heartRateYs"
-              :total-duration="tt.totalDuration.value"
-              :range="heartRateRange"
-              :height="METRIC_CHART_HEIGHT"
-              v-model:x-domain="heartRateXDomain"
-              @hover="onChartHover"
-              @update:range="heartRateLap.onRange"
-              @plot-area="heartRatePlotArea = $event"
-            />
-          </ResizablePlot>
-          <p v-else-if="heartRateView === 'ride'" class="empty text-muted">
-            No heart-rate samples for this activity.
-          </p>
-          <template v-else-if="heartRateView === 'distribution'">
-            <p v-if="hrZonesRows.length === 0" class="empty text-muted">
-              No HRmax history is available for this workout date.
+          <div id="hr-panel-active" role="tabpanel" :aria-labelledby="`hr-view-${heartRateView}`">
+            <p v-if="tt.loading.value" class="empty text-muted">Loading heart-rate data…</p>
+            <p v-else-if="tt.error.value" class="empty error" role="alert">
+              {{ tt.error.value }}
             </p>
-            <PowerZoneDistributionTable
-              v-else
-              :title="heartRateSpec.label"
-              :threshold-label="heartRateDistributionThreshold?.label"
-              :threshold-value="heartRateDistributionThreshold?.value"
-              :threshold-date="heartRateDistributionThreshold?.date"
-              :rows="hrZoneTimeDistribution.rows"
-              :total-seconds="hrZoneTimeDistribution.totalSeconds"
-              range-column-label="Heart-rate range"
-              :bar-color-token="heartRateSpec.colorToken"
-              empty-message="No heart-rate samples with timing in this track window."
-            />
-          </template>
-          <template v-else>
             <ResizablePlot
-              storage-key="workout-heart-rate-mean-max"
-              label="Resize mean max heart-rate height"
+              v-else-if="heartRateView === 'ride' && hasHeartRate"
+              storage-key="workout-heart-rate-ride"
+              label="Resize heart-rate curve height"
             >
-              <WorkoutMeanMaxChart
-                title="Mean Max Heart Rate"
-                unit="bpm"
-                :ride="rideHrCurve"
-                :ride-range="heartRateRideCurveRange"
-                :windows="hrComparisonWindows"
-                :series="hrChartComparisonSeries"
-                :placeholder="hrCurvePlaceholder"
-                :placeholder-error="Boolean(hrComparisonError)"
-                :error="hrComparisonError"
-                :loading-ids="hrLoadingIds"
-                allow-comparisons
-                @update:windows="hrComparisonWindows = $event"
+              <MetricChart
+                :title="heartRateSpec.label"
+                :color-token="heartRateSpec.colorToken"
+                :fill-color-token="heartRateSpec.fillToken"
+                :unit="heartRateSpec.unit"
+                :xs="analysisXs"
+                :distance-xs="analysisDistanceXs"
+                :ys="heartRateYs"
+                :total-duration="tt.totalDuration.value"
+                :range="heartRateRange"
+                :height="METRIC_CHART_HEIGHT"
+                v-model:x-domain="heartRateXDomain"
+                @hover="onChartHover"
+                @update:range="heartRateLap.onRange"
+                @plot-area="heartRatePlotArea = $event"
               />
             </ResizablePlot>
-          </template>
+            <p v-else-if="heartRateView === 'ride'" class="empty text-muted">
+              No heart-rate samples for this activity.
+            </p>
+            <template v-else-if="heartRateView === 'distribution'">
+              <p v-if="hrZonesRows.length === 0" class="empty text-muted">
+                No HRmax history is available for this workout date.
+              </p>
+              <PowerZoneDistributionTable
+                v-else
+                :title="heartRateSpec.label"
+                :threshold-label="heartRateDistributionThreshold?.label"
+                :threshold-value="heartRateDistributionThreshold?.value"
+                :threshold-date="heartRateDistributionThreshold?.date"
+                :rows="hrZoneTimeDistribution.rows"
+                :total-seconds="hrZoneTimeDistribution.totalSeconds"
+                range-column-label="Heart-rate range"
+                :bar-color-token="heartRateSpec.colorToken"
+                empty-message="No heart-rate samples with timing in this track window."
+              />
+            </template>
+            <template v-else>
+              <ResizablePlot
+                storage-key="workout-heart-rate-mean-max"
+                label="Resize mean max heart-rate height"
+              >
+                <WorkoutMeanMaxChart
+                  title="Mean Max Heart Rate"
+                  unit="bpm"
+                  :ride="rideHrCurve"
+                  :ride-range="heartRateRideCurveRange"
+                  :windows="hrComparisonWindows"
+                  :series="hrChartComparisonSeries"
+                  :placeholder="hrCurvePlaceholder"
+                  :placeholder-error="Boolean(hrComparisonError)"
+                  :error="hrComparisonError"
+                  :loading-ids="hrLoadingIds"
+                  allow-comparisons
+                  @update:windows="hrComparisonWindows = $event"
+                />
+              </ResizablePlot>
+            </template>
+          </div>
 
           <template #expandableContent>
-            <section id="block-heart-rate-analysis" class="overview-section">
+            <section
+              id="block-heart-rate-analysis"
+              class="overview-section"
+              data-block-key="heart-rate-analysis"
+            >
               <p v-if="tt.loading.value" class="empty text-muted">Loading heart-rate data…</p>
               <p v-else-if="!tt.track.value" class="empty text-muted">
                 No track samples for this activity.
@@ -1676,7 +1746,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           ref="cadenceCard"
           title="Cadence"
           icon="fa-solid fa-gauge-high"
-          @expanded="cadenceLap.onExpanded"
+          data-block-key="cadence"
+          @expanded="onCadenceExpanded"
         >
           <template v-if="cadenceRange" #title-extra>
             <RangeSelectionBadge
@@ -1687,19 +1758,34 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             />
           </template>
           <template #actions>
-            <div class="segmented" role="tablist" aria-label="Cadence view">
+            <div
+              class="segmented"
+              role="tablist"
+              @keydown="onSegmentedKeydown"
+              aria-label="Cadence view"
+            >
               <button
+                id="cadence-view-ride"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: cadenceView === 'ride' }"
+                role="tab"
+                :tabindex="cadenceView === 'ride' ? 0 : -1"
+                :aria-selected="cadenceView === 'ride'"
+                aria-controls="cadence-panel-active"
                 @click="cadenceView = 'ride'"
               >
                 Ride curve
               </button>
               <button
+                id="cadence-view-distribution"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: cadenceView === 'distribution' }"
+                role="tab"
+                :tabindex="cadenceView === 'distribution' ? 0 : -1"
+                :aria-selected="cadenceView === 'distribution'"
+                aria-controls="cadence-panel-active"
                 @click="cadenceView = 'distribution'"
               >
                 Distribution
@@ -1707,50 +1793,60 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             </div>
           </template>
 
-          <ResizablePlot
-            v-if="cadenceView === 'ride'"
-            storage-key="workout-cadence-ride"
-            label="Resize cadence curve height"
+          <div
+            id="cadence-panel-active"
+            role="tabpanel"
+            :aria-labelledby="`cadence-view-${cadenceView}`"
           >
-            <MetricChart
-              :title="cadenceSpec.label"
-              :color-token="cadenceSpec.colorToken"
-              :fill-color-token="cadenceSpec.fillToken"
-              :unit="cadenceSpec.unit"
-              :xs="analysisXs"
-              :distance-xs="analysisDistanceXs"
-              :ys="cadenceYs"
-              :overlay-xs="cadenceOverlay?.xs"
-              :overlay-ys="cadenceOverlay?.ys"
-              overlay-label="Planned block layout"
-              :overlay-score="tt.track.value?.layout_match_score"
-              :total-duration="tt.totalDuration.value"
-              :range="cadenceRange"
-              :height="METRIC_CHART_HEIGHT"
-              v-model:x-domain="cadenceXDomain"
-              @hover="onChartHover"
-              @update:range="cadenceLap.onRange"
-              @plot-area="cadencePlotArea = $event"
-            />
-          </ResizablePlot>
-          <ResizablePlot
-            v-else
-            storage-key="workout-cadence-distribution"
-            label="Resize cadence distribution height"
-          >
-            <MetricDistribution
-              :title="cadenceSpec.label"
-              :values="cadencePoints.map(cadenceSpec.accessor)"
-              :color-token="cadenceSpec.colorToken"
-              :fill-color-token="cadenceSpec.strongFillToken"
-              :unit="cadenceSpec.unit"
-              :height="METRIC_CHART_HEIGHT"
-              bin-mode="uniform"
-            />
-          </ResizablePlot>
+            <ResizablePlot
+              v-if="cadenceView === 'ride'"
+              storage-key="workout-cadence-ride"
+              label="Resize cadence curve height"
+            >
+              <MetricChart
+                :title="cadenceSpec.label"
+                :color-token="cadenceSpec.colorToken"
+                :fill-color-token="cadenceSpec.fillToken"
+                :unit="cadenceSpec.unit"
+                :xs="analysisXs"
+                :distance-xs="analysisDistanceXs"
+                :ys="cadenceYs"
+                :overlay-xs="cadenceOverlay?.xs"
+                :overlay-ys="cadenceOverlay?.ys"
+                overlay-label="Planned block layout"
+                :overlay-score="tt.track.value?.layout_match_score"
+                :total-duration="tt.totalDuration.value"
+                :range="cadenceRange"
+                :height="METRIC_CHART_HEIGHT"
+                v-model:x-domain="cadenceXDomain"
+                @hover="onChartHover"
+                @update:range="cadenceLap.onRange"
+                @plot-area="cadencePlotArea = $event"
+              />
+            </ResizablePlot>
+            <ResizablePlot
+              v-else
+              storage-key="workout-cadence-distribution"
+              label="Resize cadence distribution height"
+            >
+              <MetricDistribution
+                :title="cadenceSpec.label"
+                :values="cadenceValues"
+                :color-token="cadenceSpec.colorToken"
+                :fill-color-token="cadenceSpec.strongFillToken"
+                :unit="cadenceSpec.unit"
+                :height="METRIC_CHART_HEIGHT"
+                bin-mode="uniform"
+              />
+            </ResizablePlot>
+          </div>
 
           <template #expandableContent>
-            <section id="block-cadence-analysis" class="overview-section">
+            <section
+              id="block-cadence-analysis"
+              class="overview-section"
+              data-block-key="cadence-analysis"
+            >
               <p v-if="tt.loading.value" class="empty text-muted">Loading cadence data…</p>
               <p v-else-if="!tt.track.value" class="empty text-muted">
                 No track samples for this activity.
@@ -1782,26 +1878,38 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           id="card-laps"
           title="Laps"
           icon="fa-solid fa-flag-checkered"
+          data-block-key="laps"
         >
           <template #actions>
-            <div class="segmented" role="tablist" aria-label="Laps view">
+            <div
+              class="segmented"
+              role="tablist"
+              @keydown="onSegmentedKeydown"
+              aria-label="Laps view"
+            >
               <button
+                id="laps-view-detected"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: activeLapsView === 'detected' }"
                 role="tab"
+                :tabindex="activeLapsView === 'detected' ? 0 : -1"
                 :aria-selected="activeLapsView === 'detected'"
+                aria-controls="laps-panel-active"
                 :disabled="!detectedLaps.length"
                 @click="lapsView = 'detected'"
               >
                 Automatic
               </button>
               <button
+                id="laps-view-device"
                 type="button"
                 class="segmented-btn"
                 :class="{ active: activeLapsView === 'device' }"
                 role="tab"
+                :tabindex="activeLapsView === 'device' ? 0 : -1"
                 :aria-selected="activeLapsView === 'device'"
+                aria-controls="laps-panel-active"
                 :disabled="!deviceLaps.length"
                 @click="lapsView = 'device'"
               >
@@ -1809,12 +1917,18 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               </button>
             </div>
           </template>
-          <LapTable
-            :laps="visibleLaps"
-            :per-kg="ridePowerPerKg"
-            :weight-kg="workout.weight_kg"
-            embedded
-          />
+          <div
+            id="laps-panel-active"
+            role="tabpanel"
+            :aria-labelledby="`laps-view-${activeLapsView}`"
+          >
+            <LapTable
+              :laps="visibleLaps"
+              :per-kg="ridePowerPerKg"
+              :weight-kg="workout.weight_kg"
+              embedded
+            />
+          </div>
         </ExpandableCard>
       </div>
     </div>
@@ -1858,6 +1972,10 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
+.overview-main.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .notes-error {
   margin: var(--numbers-8) 0 0;
   color: var(--content-negative);
@@ -1890,7 +2008,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
 }
 
 .summary-toggle:hover:not(:disabled) {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 /* ---- Overview "See more": map and plots ---- */
@@ -1928,7 +2046,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
 
 .reset-layout:hover {
   border-color: var(--color-brand);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .map-block {
@@ -1962,53 +2080,6 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
   gap: var(--numbers-8);
 }
 
-.segmented {
-  display: inline-flex;
-  overflow: hidden;
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--radius-md);
-  background: var(--background-tertiary);
-}
-
-.segmented-btn {
-  padding: var(--numbers-6) var(--numbers-10);
-  border: none;
-  margin: 0;
-  background: transparent;
-  color: var(--content-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-medium);
-  transition:
-    background 0.12s ease,
-    color 0.12s ease;
-}
-
-.segmented-btn:hover {
-  background: var(--background-hover);
-}
-
-.segmented-btn.active {
-  background: var(--color-brand);
-  color: var(--content-inverse);
-}
-
-.segmented-btn.active:hover {
-  background: var(--color-brand);
-  filter: brightness(1.05);
-}
-
-.segmented-btn:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
-.segmented-btn:disabled:not(.active):hover {
-  background: transparent;
-  filter: none;
-}
-
 .empty {
   margin: 0;
   color: var(--content-tertiary);
@@ -2019,7 +2090,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
   color: var(--content-negative);
 }
 
-@media (width <= 860px) {
+@media (width <= 800px) {
   .overview-main {
     grid-template-columns: minmax(0, 1fr);
   }

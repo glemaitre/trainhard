@@ -154,6 +154,7 @@ function closeForNav() {
                 type="button"
                 class="view-mode-btn"
                 :class="{ active: viewMode === 'coach' }"
+                :aria-pressed="viewMode === 'coach'"
                 @click="switchViewMode('coach')"
               >
                 Coach
@@ -162,6 +163,7 @@ function closeForNav() {
                 type="button"
                 class="view-mode-btn"
                 :class="{ active: viewMode === 'athlete' }"
+                :aria-pressed="viewMode === 'athlete'"
                 @click="switchViewMode('athlete')"
               >
                 Athlete
@@ -189,7 +191,12 @@ function closeForNav() {
           <section class="menu-section">
             <div class="menu-section-title">Settings</div>
 
-            <button type="button" class="menu-item settings-button" @click="toggleThemeDropdown">
+            <button
+              type="button"
+              class="menu-item settings-button"
+              :aria-expanded="themeOpen"
+              @click="toggleThemeDropdown"
+            >
               <i class="fa-solid fa-palette" aria-hidden="true" />
               <span>Theme</span>
               <i
@@ -206,6 +213,7 @@ function closeForNav() {
                 type="button"
                 class="menu-item theme-option"
                 :class="{ active: mode === opt.value }"
+                :aria-pressed="mode === opt.value"
                 @click="pickTheme(opt.value)"
               >
                 <i :class="['fa-solid', opt.icon]" aria-hidden="true" />
@@ -238,14 +246,17 @@ function closeForNav() {
   color: var(--content-secondary);
   cursor: pointer;
   font-size: var(--text-size-base);
-  transition: all 0.2s ease;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
 }
 
 .menu-trigger:hover,
 .menu-trigger.active {
   border-color: var(--border-secondary);
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .user-menu-content {
@@ -291,7 +302,7 @@ function closeForNav() {
   justify-content: center;
   border-radius: 50%;
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   font-size: var(--text-size-compact);
   font-weight: var(--font-weight-bold);
 }
@@ -311,7 +322,7 @@ function closeForNav() {
 }
 
 .user-view-label {
-  margin-top: var(--numbers-1);
+  margin-top: var(--numbers-2);
   color: var(--content-tertiary);
   font-size: var(--text-size-badge);
 }
@@ -329,7 +340,10 @@ function closeForNav() {
   background: transparent;
   color: var(--content-tertiary);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .disconnect-btn:hover {
@@ -343,13 +357,13 @@ function closeForNav() {
   border-radius: var(--radius-sm);
   margin-bottom: var(--numbers-6);
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   font-weight: var(--font-weight-semibold);
 }
 
 .sign-in-btn:hover {
   background: var(--color-brand-hover);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   text-decoration: none;
 }
 
@@ -375,7 +389,10 @@ function closeForNav() {
   font: inherit;
   font-size: var(--text-size-control);
   font-weight: var(--font-weight-medium);
-  transition: all 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
 }
 
 .view-mode-btn:hover {
@@ -385,7 +402,7 @@ function closeForNav() {
 .view-mode-btn.active {
   border-color: var(--color-brand);
   background: var(--background-brand-subtle);
-  color: var(--color-brand);
+  color: var(--content-brand);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -420,7 +437,7 @@ function closeForNav() {
 
 .menu-item:hover {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
   text-decoration: none;
 }
 
@@ -451,17 +468,17 @@ function closeForNav() {
 
 .theme-option.active {
   background: var(--background-brand-subtle);
-  color: var(--color-brand);
+  color: var(--content-brand);
   font-weight: var(--font-weight-semibold);
 }
 
 .checkmark {
   margin-left: auto;
-  color: var(--color-brand);
+  color: var(--content-brand);
   font-size: var(--text-size-badge);
 }
 
-@media (width <= 480px) {
+@media (width <= 640px) {
   .user-menu-content {
     min-width: 16.25rem;
   }

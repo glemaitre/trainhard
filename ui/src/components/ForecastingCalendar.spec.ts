@@ -150,8 +150,21 @@ async function chooseEntryAction(
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
   document.body.querySelectorAll(".confirm-dialog").forEach((node) => node.remove());
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
+
+function stubNarrowViewport(narrow: boolean) {
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (media: string) =>
+      ({
+        matches: narrow,
+        media,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList
+  );
+}
 
 describe("ForecastingCalendar", () => {
   it("shows completed rides and unmatched plans on the seeded weeks", async () => {
@@ -193,6 +206,15 @@ describe("ForecastingCalendar", () => {
 
     await clickWeeks(wrapper, "Previous week", 3);
     expect(wrapper.get(".cal-title").text()).toBe("August 2026");
+  });
+
+  it("picks the month holding most visible days when a week straddles a boundary", async () => {
+    freezeToday();
+    const { wrapper } = await mountCalendar();
+
+    // Aug 31 -> Sep 6 starts in August but has six September days.
+    await clickWeeks(wrapper, "Next week", 2);
+    expect(wrapper.get(".cal-title").text()).toBe("September 2026");
   });
 
   it("stops a stepped week clear of the pinned weekday row", async () => {
@@ -493,8 +515,8 @@ describe("ForecastingCalendar", () => {
       .findAll(".entry")
       .find((candidate) => candidate.text().includes("Cadence"))!;
 
-    expect(entry.attributes("style")).toContain(
-      "border-left-color: var(--workout-group-cadence-force)"
+    expect(entry.get(".group-dot").attributes("style")).toContain(
+      "background: var(--workout-group-cadence-force)"
     );
   });
 
@@ -513,8 +535,8 @@ describe("ForecastingCalendar", () => {
       .find((candidate) => candidate.text().includes("Maximal Aerobic Power"))!;
 
     expect(entry.classes()).toContain("actual");
-    expect(entry.attributes("style")).toContain(
-      "border-left-color: var(--workout-group-power-interval)"
+    expect(entry.get(".group-dot").attributes("style")).toContain(
+      "background: var(--workout-group-power-interval)"
     );
   });
 
@@ -539,6 +561,23 @@ describe("ForecastingCalendar", () => {
     expect(wrapper.get(".grid").attributes("style")).toContain(
       `grid-template-rows: 26px ${Array(13).fill("63px").join(" ")}`
     );
+  });
+
+  it("stacks one column of days with weekday names on narrow screens", async () => {
+    freezeToday();
+    stubNarrowViewport(true);
+    const { wrapper } = await mountCalendar();
+
+    const rows = wrapper.get(".grid").attributes("style") ?? "";
+    expect(rows).not.toContain("26px");
+    // The agenda starts at the anchor week, so the top week matches the title.
+    expect(wrapper.get(".cal-title").text()).toBe("August 2026");
+    expect(wrapper.find('[aria-label="Add workout on 2026-08-17"]').exists()).toBe(true);
+    // 9 weeks from the anchor week x 7 stacked days; empty days are 65px (24px add slot target).
+    expect(rows).toContain(Array(4).fill("65px").join(" "));
+    const weekdays = wrapper.findAll(".cell-weekday").map((span) => span.text());
+    expect(weekdays.slice(0, 7)).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+    expect(weekdays).toHaveLength(9 * 7);
   });
 
   it("sizes each week by its busiest day", async () => {

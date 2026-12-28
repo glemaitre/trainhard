@@ -52,7 +52,7 @@ defineExpose({ expand, collapse });
 <template>
   <section class="expandable-card">
     <header class="header">
-      <div class="title">
+      <h2 class="title">
         <i class="title-icon" :class="icon" aria-hidden="true" />
         <span class="title-text">
           <slot name="title">
@@ -60,7 +60,7 @@ defineExpose({ expand, collapse });
           </slot>
           <slot name="title-extra" />
         </span>
-      </div>
+      </h2>
       <div class="actions">
         <slot name="actions" />
       </div>
@@ -117,6 +117,7 @@ defineExpose({ expand, collapse });
 .header {
   display: flex;
   min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: var(--numbers-4) var(--numbers-16);
@@ -127,6 +128,7 @@ defineExpose({ expand, collapse });
   display: flex;
   min-width: 0;
   align-items: center;
+  margin: 0;
   gap: var(--numbers-16);
 }
 
@@ -155,8 +157,10 @@ defineExpose({ expand, collapse });
 
 .actions {
   display: flex;
-  flex-shrink: 0;
+  min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--numbers-8);
 }
 
@@ -179,7 +183,8 @@ defineExpose({ expand, collapse });
 
 .actions :deep(.drag-grip:hover),
 .actions :deep(.drag-grip:focus-visible) {
-  color: var(--color-brand);
+  box-shadow: var(--focus-ring);
+  color: var(--content-brand);
   outline: none;
 }
 
@@ -192,8 +197,7 @@ defineExpose({ expand, collapse });
   min-height: 0;
   flex: 1 1 auto;
   padding: var(--numbers-16) var(--numbers-18);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--background-card);
 }
 
@@ -202,11 +206,33 @@ defineExpose({ expand, collapse });
   padding: 0;
 }
 
+/* Chart wrappers bring their own frame; inside a card that second border is noise. */
+.pane :deep(.pmc-chart.framed),
+.pane :deep(.chart-frame),
+.pane :deep(.metric-chart),
+.pane :deep(.combined-chart) {
+  padding: var(--numbers-8) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+@media (width <= 800px) {
+  .header {
+    padding: var(--numbers-4) var(--numbers-10);
+  }
+
+  .pane {
+    padding: var(--numbers-8) var(--numbers-4);
+  }
+}
+
 .more {
   display: inline-flex;
+  min-height: var(--numbers-24);
   align-items: center;
   align-self: flex-start;
-  padding: var(--numbers-1) 0;
+  padding: var(--numbers-2) var(--numbers-4);
   border: none;
   margin-left: var(--numbers-16);
   background: transparent;
@@ -218,6 +244,12 @@ defineExpose({ expand, collapse });
 
 .more:hover {
   color: var(--content-brand-strong);
+}
+
+.more:focus-visible {
+  border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
+  outline: none;
 }
 
 .label {
@@ -245,13 +277,12 @@ defineExpose({ expand, collapse });
 
 .inner {
   display: grid;
-  overflow: hidden;
   grid-template-rows: 1fr;
 }
 
 .wrapper {
   display: flex;
-  overflow: hidden;
+  min-width: 0;
   min-height: 0;
   flex-direction: column;
 }
@@ -262,6 +293,12 @@ defineExpose({ expand, collapse });
   transition:
     grid-template-rows 0.2s ease-in-out,
     opacity 0.2s ease-in-out;
+}
+
+/* Clip only while collapsing so a sticky descendant can still reach the page. */
+.expand-enter-active .wrapper,
+.expand-leave-active .wrapper {
+  overflow: hidden;
 }
 
 .expand-enter-from,

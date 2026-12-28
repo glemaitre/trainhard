@@ -47,6 +47,11 @@ function onPointerDown(event: PointerEvent) {
 }
 
 function onKeydown(event: KeyboardEvent) {
+  if (event.key === "Home" || event.key === "Enter" || event.key === "Backspace") {
+    event.preventDefault();
+    reset();
+    return;
+  }
   const step = event.key === "ArrowUp" ? -32 : event.key === "ArrowDown" ? 32 : 0;
   if (step === 0) return;
   event.preventDefault();
@@ -65,11 +70,11 @@ function onKeydown(event: KeyboardEvent) {
       role="separator"
       aria-orientation="horizontal"
       :aria-label="label"
-      :aria-valuenow="height ?? undefined"
+      :aria-valuenow="height ?? currentHeight()"
       :aria-valuemin="MIN_PLOT_HEIGHT"
       :aria-valuemax="MAX_PLOT_HEIGHT"
       tabindex="0"
-      title="Drag to resize, double-click to reset"
+      title="Drag to resize, double-click or press Enter to reset"
       @pointerdown="onPointerDown"
       @dblclick="reset"
       @keydown="onKeydown"
@@ -92,7 +97,7 @@ function onKeydown(event: KeyboardEvent) {
 
 .resize-handle {
   display: flex;
-  height: var(--numbers-14);
+  min-height: var(--numbers-24);
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
@@ -116,6 +121,6 @@ function onKeydown(event: KeyboardEvent) {
 .resize-handle:focus-visible {
   border-radius: var(--radius-sm);
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: calc(var(--numbers-1) * -1);
+  outline-offset: calc(var(--numbers-2) * -1);
 }
 </style>

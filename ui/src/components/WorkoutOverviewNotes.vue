@@ -26,7 +26,7 @@ const emit = defineEmits<{
 
 <template>
   <div class="notes">
-    <div v-if="showType" class="ride-type">
+    <div v-if="showType && (editing || templateName)" class="ride-type">
       <h3>Ride type</h3>
       <TemplateSessionSelect
         v-if="editing && typeEditable"
@@ -46,7 +46,6 @@ const emit = defineEmits<{
           {{ templateGroupLabel(templateGroup) }}
         </span>
       </p>
-      <p v-else class="notes-empty">No template tagged</p>
     </div>
 
     <div v-if="editing || description" class="prose">
@@ -58,10 +57,6 @@ const emit = defineEmits<{
         aria-label="Description"
         @update:model-value="emit('update:description', $event.trim() ? $event : null)"
       />
-    </div>
-    <div v-else-if="showType && !coachComments" class="prose">
-      <h3>Description</h3>
-      <p class="notes-empty">No description for this workout.</p>
     </div>
 
     <div v-if="coachComments" class="prose">
@@ -126,12 +121,5 @@ h3 {
 .group {
   color: var(--content-tertiary);
   font-size: var(--text-size-caption);
-}
-
-.notes-empty {
-  margin: 0;
-  color: var(--content-tertiary);
-  font-size: var(--text-size-body-compact);
-  line-height: var(--line-height-copy);
 }
 </style>

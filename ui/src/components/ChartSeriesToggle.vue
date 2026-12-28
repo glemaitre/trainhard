@@ -123,7 +123,13 @@ function toggle(value: string) {
 .swatch.bar {
   width: var(--numbers-9);
   height: var(--numbers-9);
-  border-radius: var(--numbers-1);
+  border-radius: var(--numbers-2);
   background: currentcolor;
+}
+
+@media (pointer: coarse), (width <= 800px) {
+  .option {
+    min-height: var(--numbers-44);
+  }
 }
 </style>

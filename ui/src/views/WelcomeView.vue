@@ -238,12 +238,18 @@ async function goAthleteHome() {
   }
   await loadCurrentUser();
   const next = currentUser.value?.owned_athlete_id;
-  if (next) await router.push({ name: "athlete", params: { athleteId: next } });
+  if (next) {
+    await router.push({ name: "athlete", params: { athleteId: next } });
+    return;
+  }
+  inviteError.value = "Your athlete workspace is not ready yet.";
 }
 
 async function goAthletes() {
   await router.push({ name: "athletes" });
 }
+
+const ready = ref(false);
 
 onMounted(async () => {
   if (!currentUser.value) {
@@ -258,14 +264,16 @@ onMounted(async () => {
       nameError.value = (e as Error).message;
     }
   }
+  ready.value = true;
 });
 </script>
 
 <template>
   <div class="container welcome-page">
     <div class="card welcome-card">
+      <p v-if="!ready" class="copy">Loading…</p>
       <WelcomeRoleStep
-        v-if="step === 'role'"
+        v-else-if="step === 'role'"
         :greeting-name="greetingName"
         :saving="roleSaving"
         :error="roleError"
@@ -367,7 +375,7 @@ onMounted(async () => {
           :result="inviteResult"
           @submit="submitCoachInvitation"
         />
-        <p class="note">
+        <p v-if="!inviteResult" class="note">
           Optional. The permission starts off. After this step you get a link to copy.
         </p>
         <div class="step-actions end">

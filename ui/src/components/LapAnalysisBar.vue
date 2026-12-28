@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { onSegmentedKeydown } from "../composables/useSegmentedTabs";
 import { fmtNumber, fmtPowerWithWeight, fmtSecondsAsHMS } from "../lib/format";
 import { fmtChartDistance, fmtChartTime } from "../lib/metrics";
 import { metricWindowStats } from "../lib/metricWindowStats";
@@ -172,12 +173,18 @@ function setSource(next: LapSource) {
   <div class="lap-analysis">
     <div class="heading">
       <h2>Laps analysis</h2>
-      <div class="segmented" role="tablist" :aria-label="`${metric} lap source`">
+      <div
+        class="segmented"
+        role="tablist"
+        @keydown="onSegmentedKeydown"
+        :aria-label="`${metric} lap source`"
+      >
         <button
           type="button"
           class="segmented-btn"
           :class="{ active: activeSource === 'detected' }"
           role="tab"
+          :tabindex="activeSource === 'detected' ? 0 : -1"
           :aria-selected="activeSource === 'detected'"
           :disabled="!hasDetected"
           @click="setSource('detected')"
@@ -189,6 +196,7 @@ function setSource(next: LapSource) {
           class="segmented-btn"
           :class="{ active: activeSource === 'device' }"
           role="tab"
+          :tabindex="activeSource === 'device' ? 0 : -1"
           :aria-selected="activeSource === 'device'"
           :disabled="!hasDevice"
           @click="setSource('device')"
@@ -226,25 +234,27 @@ function setSource(next: LapSource) {
       <p v-else class="no-laps">No laps for this activity.</p>
     </div>
 
-    <table class="stats">
-      <caption>
-        {{
-          statsCaption
-        }}
-      </caption>
-      <thead>
-        <tr>
-          <th v-for="column in statColumns" :key="column.label" scope="col">
-            {{ column.label }}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr>
-          <td v-for="column in statColumns" :key="column.label">{{ column.value }}</td>
-        </tr>
-      </tbody>
-    </table>
+    <div class="stats-scroll">
+      <table class="stats">
+        <caption>
+          {{
+            statsCaption
+          }}
+        </caption>
+        <thead>
+          <tr>
+            <th v-for="column in statColumns" :key="column.label" scope="col">
+              {{ column.label }}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td v-for="column in statColumns" :key="column.label">{{ column.value }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 </template>
 
@@ -277,36 +287,6 @@ function setSource(next: LapSource) {
   gap: var(--numbers-8);
 }
 
-.segmented {
-  display: inline-flex;
-  overflow: hidden;
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--radius-md);
-  background: var(--background-tertiary);
-}
-
-.segmented-btn {
-  padding: var(--numbers-6) var(--numbers-10);
-  border: none;
-  margin: 0;
-  background: transparent;
-  color: var(--content-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-medium);
-}
-
-.segmented-btn.active {
-  background: var(--color-brand);
-  color: var(--content-inverse);
-}
-
-.segmented-btn:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
 .selector {
   display: flex;
   flex-direction: column;
@@ -331,6 +311,11 @@ function setSource(next: LapSource) {
   border: var(--stroke-width-lg) solid transparent;
   cursor: pointer;
   opacity: 0.7;
+}
+
+.seg:focus-visible {
+  outline: var(--stroke-width-lg) solid var(--border-focus);
+  outline-offset: calc(var(--numbers-2) * -1);
 }
 
 .seg.tone-0 {
@@ -392,10 +377,15 @@ function setSource(next: LapSource) {
   font-size: var(--text-size-caption);
 }
 
+.stats-scroll {
+  overflow-x: auto;
+}
+
 .stats {
   width: 100%;
   border-collapse: collapse;
-  table-layout: fixed;
+  table-layout: auto;
+  white-space: nowrap;
 }
 
 .stats caption {

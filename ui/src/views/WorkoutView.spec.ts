@@ -64,6 +64,7 @@ import PowerUnitToggle from "../components/PowerUnitToggle.vue";
 import PowerCurveCompare from "../components/PowerCurveCompare.vue";
 import BlockLayoutEditor from "../components/BlockLayoutEditor.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
+import WorkspaceLayout from "../components/WorkspaceLayout.vue";
 import WorkoutView from "./WorkoutView.vue";
 
 const lap: Lap = {
@@ -527,6 +528,8 @@ describe("WorkoutView", () => {
     );
     const { wrapper } = await mountWorkout();
     const power = card(wrapper, "Power");
+    await clickPowerView(wrapper, "Mean max");
+    await flushPromises();
     vi.mocked(api.athletePowerCurve).mockClear();
 
     usePowerUnit().perKg.value = true;
@@ -538,6 +541,8 @@ describe("WorkoutView", () => {
       })
     );
     await flushPromises();
+    await clickPowerView(wrapper, "Ride curve");
+    await wrapper.vm.$nextTick();
     expect(power.findComponent(MetricChart).props("perKg")).toBe(true);
     expect(power.findComponent(MetricChart).props("weightKg")).toBe(50);
 
@@ -574,6 +579,33 @@ describe("WorkoutView", () => {
     expect(comparison.props("windows")![0]!.points[0]!.max_power).toBe(420);
   });
 
+  it("defers mean-max comparison curves until the meanmax tab is selected", async () => {
+    const { wrapper } = await mountWorkout();
+
+    expect(api.ridePowerCurve).toHaveBeenCalledWith(7, {});
+    expect(api.athletePowerCurve).not.toHaveBeenCalled();
+    expect(api.athleteHrCurve).not.toHaveBeenCalled();
+
+    await clickPowerView(wrapper, "Mean max");
+    await flushPromises();
+    expect(api.athletePowerCurve).toHaveBeenCalledTimes(1);
+    expect(api.athletePowerCurve).toHaveBeenCalledWith("a1", { period: "3m" });
+    expect(api.athleteHrCurve).not.toHaveBeenCalled();
+
+    const heartRate = card(wrapper, "Heart rate");
+    await heartRate
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Mean max")!
+      .trigger("click");
+    await flushPromises();
+    expect(api.athleteHrCurve).toHaveBeenCalledTimes(1);
+
+    await clickPowerView(wrapper, "Distribution");
+    await clickPowerView(wrapper, "Mean max");
+    await flushPromises();
+    expect(api.athletePowerCurve).toHaveBeenCalledTimes(1);
+  });
+
   it("ignores stale comparison replies without refetching ride or HR curves", async () => {
     const stale = deferred<AthletePowerCurve>();
     const current = deferred<AthletePowerCurve>();
@@ -581,6 +613,7 @@ describe("WorkoutView", () => {
       opts?.perKg ? stale.promise : current.promise
     );
     const { wrapper } = await mountWorkout();
+    await clickPowerView(wrapper, "Mean max");
     current.resolve(athletePowerCurve);
     await flushPromises();
     vi.mocked(api.ridePowerCurve).mockClear();
@@ -597,7 +630,6 @@ describe("WorkoutView", () => {
       points: athletePowerCurve.points.map((point) => ({ ...point, max_power: 999 })),
     });
     await flushPromises();
-    await clickPowerView(wrapper, "Mean max");
 
     const comparison = card(wrapper, "Power").getComponent(PowerCurveCompare);
     expect(comparison.props("windows")![0]!.points[0]!.max_power).toBe(420);
@@ -646,6 +678,95 @@ describe("WorkoutView", () => {
     await laps.findAll(".segmented-btn")[1].trigger("click");
 
     expect(laps.findAll("tbody tr")).toHaveLength(2);
+  });
+
+  it("highlights the overview section by default", async () => {
+    const { wrapper } = await mountWorkout();
+
+    expect(panelItem(wrapper, "Overview").attributes("aria-current")).toBe("true");
+  });
+
+  it("tracks the deepest visible card with scrollspy and disconnects on unmount", async () => {
+    class MockIntersectionObserver {
+      static instances: MockIntersectionObserver[] = [];
+      observed: Element[] = [];
+      disconnect = vi.fn();
+      constructor(public callback: IntersectionObserverCallback) {
+        MockIntersectionObserver.instances.push(this);
+      }
+      observe(element: Element) {
+        this.observed.push(element);
+      }
+      unobserve() {}
+      takeRecords() {
+        return [];
+      }
+    }
+    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+    try {
+      const { wrapper } = await mountWorkout();
+      const layout = wrapper.getComponent(WorkspaceLayout);
+      const scrollElement = (layout.vm as unknown as { scrollElement: HTMLElement | null })
+        .scrollElement!;
+      const observer = MockIntersectionObserver.instances.at(-1)!;
+      const entry = (target: Element, isIntersecting: boolean) =>
+        ({ target, isIntersecting }) as IntersectionObserverEntry;
+      const power = scrollElement.querySelector('[data-block-key="power"]')!;
+      const heartRate = scrollElement.querySelector('[data-block-key="heart-rate"]')!;
+
+      observer.callback([entry(power, true)], observer as unknown as IntersectionObserver);
+      await wrapper.vm.$nextTick();
+      expect(panelItem(wrapper, "Power").attributes("aria-current")).toBe("true");
+
+      observer.callback([entry(heartRate, true)], observer as unknown as IntersectionObserver);
+      await wrapper.vm.$nextTick();
+      expect(panelItem(wrapper, "Heart rate").attributes("aria-current")).toBe("true");
+
+      observer.callback([entry(heartRate, false)], observer as unknown as IntersectionObserver);
+      await wrapper.vm.$nextTick();
+      expect(panelItem(wrapper, "Power").attributes("aria-current")).toBe("true");
+
+      Object.defineProperty(scrollElement, "scrollHeight", { value: 1000, configurable: true });
+      Object.defineProperty(scrollElement, "clientHeight", { value: 500, configurable: true });
+      scrollElement.scrollTop = 500;
+      scrollElement.dispatchEvent(new Event("scroll"));
+      await wrapper.vm.$nextTick();
+      expect(panelItem(wrapper, "Laps").attributes("aria-current")).toBe("true");
+
+      wrapper.unmount();
+      expect(observer.disconnect).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("smooths the power ride trace with 1s, 5s, and 30s rolling averages", async () => {
+    const powers = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      points: powers.map((power, t) => ({
+        ...track.points[0],
+        t,
+        d: t * 10,
+        power,
+      })),
+    });
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+    const chart = power.findComponent(MetricChart);
+    const smoothing = (label: string) =>
+      power
+        .get('[aria-label="Power smoothing"]')
+        .findAll("button")
+        .find((button) => button.text() === label)!;
+
+    expect(chart.props("ys")).toEqual(powers);
+    await smoothing("5s").trigger("click");
+    expect(chart.props("ys")).toEqual([10, 15, 20, 25, 30, 40, 50, 60, 70, 80]);
+    await smoothing("30s").trigger("click");
+    expect(chart.props("ys")).toEqual([10, 15, 20, 25, 30, 35, 40, 45, 50, 55]);
+    await smoothing("1s").trigger("click");
+    expect(chart.props("ys")).toEqual(powers);
   });
 
   it("wraps the cards in the workspace shell and links to them from the panel", async () => {
@@ -1146,7 +1267,12 @@ describe("WorkoutView", () => {
 
     await overview.find(".more").trigger("click");
 
-    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual(["Map"]);
+    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual([
+      "Overview",
+      "Map",
+      "Z3 · Tempo",
+      "New block",
+    ]);
     expect(overview.get("#block-overview-layout h3").text()).toBe("Block layout");
     expect(overview.get("#block-overview-layout .step-card .title-text").text()).toContain(
       "Z3 · Tempo"
@@ -1407,7 +1533,7 @@ describe("WorkoutView", () => {
 
     expect(overview.find(".map-block").exists()).toBe(true);
     expect(overview.find("#block-overview-analysis").exists()).toBe(false);
-    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual(["Map"]);
+    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual(["Overview", "Map"]);
     expect(overview.text()).not.toContain("Click a legend entry");
     expect(overview.text()).not.toContain("Single chart");
     expect(overview.text()).not.toContain("Multiple charts");
@@ -1610,6 +1736,12 @@ describe("WorkoutView", () => {
 
     expect(api.ridePowerCurve).toHaveBeenCalledWith(7, {});
     expect(api.athletePowerCurve).toHaveBeenCalled();
+    expect(api.athleteHrCurve).not.toHaveBeenCalled();
+    await card(wrapper, "Heart rate")
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Mean max")!
+      .trigger("click");
+    await flushPromises();
     expect(api.athleteHrCurve).toHaveBeenCalled();
     await card(wrapper, "Power").get(".more").trigger("click");
 
@@ -1620,10 +1752,20 @@ describe("WorkoutView", () => {
   it("loads power curves when the track request fails", async () => {
     vi.mocked(api.track).mockRejectedValue(new Error("track unavailable"));
 
-    await mountWorkout();
+    const { wrapper } = await mountWorkout();
 
     expect(api.ridePowerCurve).toHaveBeenCalledWith(7, {});
+    expect(api.athletePowerCurve).not.toHaveBeenCalled();
+    expect(api.athleteHrCurve).not.toHaveBeenCalled();
+    await clickPowerView(wrapper, "Mean max");
+    await flushPromises();
     expect(api.athletePowerCurve).toHaveBeenCalled();
+    expect(api.athleteHrCurve).not.toHaveBeenCalled();
+    await card(wrapper, "Heart rate")
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Mean max")!
+      .trigger("click");
+    await flushPromises();
     expect(api.athleteHrCurve).toHaveBeenCalled();
   });
 
@@ -1842,13 +1984,17 @@ describe("WorkoutView", () => {
     const { wrapper } = await mountWorkout();
 
     expect(api.ridePowerCurve).toHaveBeenCalledWith(7, {});
-    expect(api.athletePowerCurve).toHaveBeenCalledTimes(1);
-    expect(api.athletePowerCurve).toHaveBeenCalledWith("a1", { period: "3m" });
+    expect(api.athletePowerCurve).not.toHaveBeenCalled();
+    expect(api.athleteHrCurve).not.toHaveBeenCalled();
 
     const power = card(wrapper, "Power");
     expect(power.find("#power-panel-ride").exists()).toBe(true);
 
     await clickPowerView(wrapper, "Mean max");
+    await flushPromises();
+    expect(api.athletePowerCurve).toHaveBeenCalledTimes(1);
+    expect(api.athletePowerCurve).toHaveBeenCalledWith("a1", { period: "3m" });
+    expect(api.athleteHrCurve).not.toHaveBeenCalled();
     expect(power.find("#power-panel-meanmax").exists()).toBe(true);
     expect(power.get('[role="separator"]').attributes("aria-label")).toBe(
       "Resize mean max power height"
@@ -1861,6 +2007,8 @@ describe("WorkoutView", () => {
       .findAll(".segmented-btn")
       .find((button) => button.text() === "Mean max")!
       .trigger("click");
+    await flushPromises();
+    expect(api.athleteHrCurve).toHaveBeenCalledTimes(1);
     expect(heartRate.get("[data-dropdown-trigger]").text()).toContain("Mean Max Heart Rate");
     expect(heartRate.get('[role="separator"]').attributes("aria-label")).toBe(
       "Resize mean max heart-rate height"
@@ -1966,12 +2114,22 @@ describe("WorkoutView", () => {
       .mockImplementationOnce(() => staleHr.promise)
       .mockResolvedValue(freshHr);
     const { wrapper } = await mountWorkout();
+    await clickPowerView(wrapper, "Mean max");
     await vi.waitFor(() => expect(api.athletePowerCurve).toHaveBeenCalledTimes(1));
+    await card(wrapper, "Heart rate")
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Mean max")!
+      .trigger("click");
     await vi.waitFor(() => expect(api.athleteHrCurve).toHaveBeenCalledTimes(1));
 
     await wrapper.setProps({ workoutId: "8" });
     await flushPromises();
+    await clickPowerView(wrapper, "Mean max");
     await vi.waitFor(() => expect(api.athletePowerCurve).toHaveBeenCalledTimes(2));
+    await card(wrapper, "Heart rate")
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Mean max")!
+      .trigger("click");
     await vi.waitFor(() => expect(api.athleteHrCurve).toHaveBeenCalledTimes(2));
     stalePower.resolve({
       ...athletePowerCurve,
@@ -1983,14 +2141,9 @@ describe("WorkoutView", () => {
     });
     await flushPromises();
 
-    await clickPowerView(wrapper, "Mean max");
     const powerComparison = card(wrapper, "Power").getComponent(PowerCurveCompare);
     expect(powerComparison.props("windows")![0]!.points[0]!.max_power).toBe(111);
     const heartRate = card(wrapper, "Heart rate");
-    await heartRate
-      .findAll(".segmented-btn")
-      .find((button) => button.text() === "Mean max")!
-      .trigger("click");
     const hrComparison = heartRate.getComponent(WorkoutMeanMaxChart);
     expect(
       hrComparison.getComponent(PowerCurveCompare).props("windows")![0]!.points[0]!.max_power

@@ -272,7 +272,7 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
   .zone-table tbody tr {
     display: grid;
     align-items: baseline;
-    padding: var(--numbers-9) var(--numbers-1) var(--numbers-10);
+    padding: var(--numbers-9) var(--numbers-2) var(--numbers-10);
     border-bottom: var(--stroke-width-md) solid var(--border-muted);
     gap: var(--numbers-6) var(--numbers-9);
     grid-template-areas:
@@ -311,7 +311,7 @@ const hasAnyTime = computed(() => props.totalSeconds > 0);
   }
 
   .zone-table td.dist-cell {
-    padding-top: var(--numbers-1) !important;
+    padding-top: var(--numbers-2) !important;
     padding-bottom: 0 !important;
     grid-area: dist;
   }

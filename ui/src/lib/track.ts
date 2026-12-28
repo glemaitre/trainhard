@@ -122,6 +122,28 @@ export function interpolateAt(xs: number[], ys: number[], x: number): number | n
   return ys[left] + ((ys[right] - ys[left]) * (x - xs[left])) / span;
 }
 
+/** Trailing rolling mean over `windowS` seconds, aligned with `xs`.
+ * Null and non-finite samples stay null; other dropouts inside the window are skipped. */
+export function rollingMean(
+  xs: number[],
+  ys: (number | null)[],
+  windowS: number
+): (number | null)[] {
+  return ys.map((current, i) => {
+    if (current == null || !Number.isFinite(current)) return null;
+    if (windowS <= 1) return current;
+    let sum = 0;
+    let count = 0;
+    for (let j = i; j >= 0 && xs[j] > xs[i] - windowS + 1e-6; j--) {
+      const value = ys[j];
+      if (value == null || !Number.isFinite(value)) continue;
+      sum += value;
+      count += 1;
+    }
+    return count > 0 ? sum / count : null;
+  });
+}
+
 export function hasDistanceSamples(points: TrackPoint[]): boolean {
   return points.some((point) => point.d != null);
 }

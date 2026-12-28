@@ -19,6 +19,7 @@ import { useTheme } from "../composables/useTheme";
 import type { AthleteMap } from "../lib/api";
 import { fmtDurationShort, fmtPower } from "../lib/format";
 import { readThemeToken } from "../lib/theme";
+import ChartInlineLegend from "./ChartInlineLegend.vue";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import MetricHint from "./MetricHint.vue";
 import ChartSelectorBar, {
@@ -59,6 +60,7 @@ const chartTheme = computed(() => {
     map: readThemeToken("--data-endurance"),
     mapBorder: readThemeToken("--border-inverse"),
     grid: readThemeToken("--data-grid"),
+    axis: readThemeToken("--content-secondary"),
   };
 });
 
@@ -214,9 +216,10 @@ const options = computed<ChartOptions<"line">>(() => ({
   scales: {
     x: {
       type: "logarithmic",
-      title: { display: true, text: "Duration" },
+      title: { display: true, text: "Duration", color: chartTheme.value.axis },
       grid: { color: chartTheme.value.grid },
       ticks: {
+        color: chartTheme.value.axis,
         callback: (v) => {
           const n = Number(v);
           const nice = [60, 180, 300, 600, 1200, 1800, 3600, 7200, 14400];
@@ -225,8 +228,9 @@ const options = computed<ChartOptions<"line">>(() => ({
       },
     },
     y: {
-      title: { display: true, text: yAxisTitle.value },
+      title: { display: true, text: yAxisTitle.value, color: chartTheme.value.axis },
       grid: { color: chartTheme.value.grid },
+      ticks: { color: chartTheme.value.axis },
     },
   },
   plugins: {
@@ -324,6 +328,7 @@ const equation = computed(() => {
       <div class="plot">
         <Line :data="chartData" :options="options" />
       </div>
+      <ChartInlineLegend :items="legendItems" />
     </div>
   </div>
 </template>

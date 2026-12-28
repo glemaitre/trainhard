@@ -105,14 +105,13 @@ const showExpandable = computed(
 const editingTitle = computed(() => editing.value && canEditTitle.value);
 const editingLayout = computed(() => editing.value && canEditLayout.value);
 const editingEstimates = computed(() => editingLayout.value && !hasCompletedRide.value);
-const completedTrackDuration = computed(() =>
-  Math.max(
-    0,
-    ...(props.completedTrack?.points
-      .map((point) => point.t)
-      .filter((value): value is number => value != null && Number.isFinite(value)) ?? [])
-  )
-);
+const completedTrackDuration = computed(() => {
+  let max = 0;
+  for (const point of props.completedTrack?.points ?? []) {
+    if (point.t != null && Number.isFinite(point.t) && point.t > max) max = point.t;
+  }
+  return max;
+});
 
 const groupOptions = computed<MenuSelectOption[]>(() =>
   TEMPLATE_GROUPS.map((item) => ({ value: item.value, label: item.label }))
@@ -277,7 +276,7 @@ defineExpose({
               v-if="editingTitle || modelValue.notes"
               :model-value="modelValue.notes ?? ''"
               :editing="editingTitle"
-              placeholder="What should the athlete know about this session?"
+              placeholder="What should the athlete know about this planned workout?"
               aria-label="Description"
               @update:model-value="update({ notes: $event.trim() ? $event : null })"
             />
@@ -468,7 +467,7 @@ defineExpose({
                   class="reset-layout"
                   @click="emit('reset-layout')"
                 >
-                  Reset to session layout
+                  Reset to ride-type layout
                 </button>
               </template>
             </BlockLayoutEditor>
@@ -584,14 +583,9 @@ defineExpose({
   color: var(--content-tertiary);
 }
 
-.icon-action:disabled {
-  color: var(--content-muted);
-  cursor: not-allowed;
-}
-
 .summary-toggle:hover,
 .icon-action:hover:not(:disabled) {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .icon-action.danger:hover:not(:disabled) {
@@ -710,39 +704,6 @@ button {
   justify-self: start;
 }
 
-.block-layout {
-  display: grid;
-  gap: var(--numbers-12);
-}
-
-.section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--numbers-8);
-}
-
-.section-heading h3 {
-  margin: 0;
-  font-size: var(--text-size-section-title);
-}
-
-.repeat-steps {
-  display: grid;
-  gap: var(--numbers-10);
-}
-
-.repeat-count {
-  display: flex;
-  align-items: center;
-  color: var(--content-tertiary);
-  gap: var(--numbers-6);
-}
-
-.repeat-count :deep(input) {
-  width: var(--numbers-56);
-}
-
 .overview-details {
   display: flex;
   flex-direction: column;
@@ -777,7 +738,7 @@ button {
 
 .reset-layout:hover {
   border-color: var(--color-brand);
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 
 .map-block {
@@ -804,29 +765,7 @@ button {
   color: var(--content-tertiary);
 }
 
-.add-option {
-  display: flex;
-  width: 100%;
-  min-height: var(--numbers-44);
-  align-items: center;
-  padding: var(--numbers-9) var(--numbers-11);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--content-secondary);
-  cursor: pointer;
-  font: inherit;
-  gap: var(--numbers-8);
-  text-align: left;
-  white-space: nowrap;
-}
-
-.add-option:hover {
-  background: var(--background-hover);
-  color: var(--color-brand);
-}
-
-@media (width <= 760px) {
+@media (width <= 800px) {
   .overview-main {
     grid-template-columns: 1fr;
   }

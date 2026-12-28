@@ -19,6 +19,7 @@ const props = withDefaults(
 );
 
 const today = new Date();
+let restoringCursor = false;
 
 // Per-athlete cursor persisted in the current browser session.
 function storageKey(athleteId: string): string {
@@ -143,8 +144,8 @@ const grid = computed<Cell[]>(() => {
   }
   while (cells.length % 7 !== 0 || cells.length < 42) {
     const last = cells[cells.length - 1];
-    const next = new Date(last.date);
-    next.setDate(next.getDate() + 1);
+    const [ly, lm, ld] = last.date.split("-").map(Number);
+    const next = new Date(ly, lm - 1, ld + 1);
     const iso = isoDate(next.getFullYear(), next.getMonth(), next.getDate());
     cells.push({
       date: iso,
@@ -213,6 +214,7 @@ function goToday() {
 watch(
   [() => props.athleteId, cursorYear, cursorMonth, () => props.mode],
   ([aid, y, m]) => {
+    if (restoringCursor) return;
     try {
       sessionStorage.setItem(storageKey(aid), JSON.stringify({ year: y, month: m }));
     } catch {
@@ -227,9 +229,14 @@ watch(
 watch(
   () => props.athleteId,
   (aid) => {
+    // Restore the athlete's month before the cursor watcher writes and loads.
     const c = loadStoredCursor(aid);
+    restoringCursor = true;
     cursorYear.value = c.year;
     cursorMonth.value = c.month;
+    restoringCursor = false;
+    load();
+    loadPmcIfNeeded();
   }
 );
 
@@ -332,8 +339,10 @@ const headerTitle = computed(() => {
   }
   const { start, end } = gridRange.value;
   if (!start || !end) return "";
-  const startD = new Date(start);
-  const endD = new Date(end);
+  const [sy, sm, sd] = start.split("-").map(Number);
+  const [ey, em, ed] = end.split("-").map(Number);
+  const startD = new Date(sy, sm - 1, sd);
+  const endD = new Date(ey, em - 1, ed);
   const sameYear = startD.getFullYear() === endD.getFullYear();
   const startLabel = startD.toLocaleDateString(undefined, {
     month: "short",
@@ -489,11 +498,11 @@ const cardIcon = computed(() =>
 <style scoped>
 .header-eyebrow {
   display: inline-block;
-  padding: var(--numbers-1) var(--numbers-8);
+  padding: var(--numbers-2) var(--numbers-8);
   border-radius: var(--radius-sm);
   margin-right: var(--numbers-9);
   background: var(--background-brand-subtle);
-  color: var(--color-brand-hover);
+  color: var(--content-brand);
   font-size: var(--text-size-overline-sm);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-overline);
@@ -583,18 +592,18 @@ const cardIcon = computed(() =>
 
 .cal-cell.today .cal-day-num {
   background: var(--color-brand);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
 }
 
 .workout-chip {
   display: flex;
   overflow: hidden;
   align-items: center;
-  padding: var(--numbers-1) var(--numbers-6);
+  padding: var(--numbers-2) var(--numbers-6);
   border: var(--stroke-width-md) solid var(--border-brand-subtle);
   border-radius: var(--radius-sm);
   background: var(--background-brand-subtle);
-  color: var(--color-brand-hover);
+  color: var(--content-brand);
   font-size: var(--text-size-overline);
   font-variant-numeric: tabular-nums;
   gap: var(--numbers-4);
@@ -633,7 +642,7 @@ const cardIcon = computed(() =>
 
 .chip-file {
   margin-left: auto;
-  color: var(--color-brand);
+  color: var(--content-brand);
   font-size: var(--text-size-micro-sm);
 }
 
@@ -747,7 +756,7 @@ const cardIcon = computed(() =>
 
   .cal-cell {
     padding: var(--numbers-4) var(--numbers-4) var(--numbers-4);
-    gap: var(--numbers-1);
+    gap: var(--numbers-2);
   }
 
   .cal-head-cell {
@@ -762,7 +771,7 @@ const cardIcon = computed(() =>
   }
 
   .workout-chip {
-    padding: var(--numbers-1) var(--numbers-4);
+    padding: var(--numbers-2) var(--numbers-4);
     font-size: var(--text-size-micro-lg);
     gap: var(--numbers-4);
   }
@@ -785,7 +794,7 @@ const cardIcon = computed(() =>
   }
 
   .header-eyebrow {
-    padding: var(--numbers-1) var(--numbers-6);
+    padding: var(--numbers-2) var(--numbers-6);
     font-size: var(--text-size-micro-lg);
   }
 }

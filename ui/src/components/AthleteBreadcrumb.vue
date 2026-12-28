@@ -89,13 +89,19 @@ function fullName(athlete: Athlete): string {
     </template>
 
     <template v-if="current">
-      <i class="breadcrumb-separator fa-solid fa-chevron-right" aria-hidden="true" />
+      <i
+        class="breadcrumb-separator block-separator fa-solid fa-chevron-right"
+        aria-hidden="true"
+      />
       <span class="breadcrumb-current" :title="current">{{ current }}</span>
     </template>
 
     <template v-if="tab">
-      <i class="breadcrumb-separator fa-solid fa-chevron-right" aria-hidden="true" />
-      <BreadcrumbSelect :select="tab" label="Section" />
+      <i
+        class="breadcrumb-separator block-separator fa-solid fa-chevron-right"
+        aria-hidden="true"
+      />
+      <BreadcrumbSelect class="breadcrumb-block" :select="tab" label="Section" />
     </template>
 
     <template v-if="block">
@@ -118,8 +124,9 @@ function fullName(athlete: Athlete): string {
 
 <style scoped>
 .athlete-breadcrumb {
-  display: flex;
+  display: inline-flex;
   min-width: 0;
+  max-width: 100%;
   align-items: center;
   font-size: var(--text-size-nav);
   gap: var(--numbers-6);
@@ -142,7 +149,8 @@ function fullName(athlete: Athlete): string {
 }
 
 .athlete-trigger {
-  max-width: min(18rem, 35vw);
+  min-width: 0;
+  max-width: 100%;
   padding: var(--numbers-6) var(--numbers-8);
   border: 0;
   background: transparent;
@@ -155,7 +163,7 @@ function fullName(athlete: Athlete): string {
 .athlete-trigger:hover,
 .athlete-trigger.open {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
   text-decoration: none;
 }
 
@@ -201,12 +209,12 @@ function fullName(athlete: Athlete): string {
 
 .athlete-option:hover {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
   text-decoration: none;
 }
 
 .athlete-option.selected {
-  color: var(--color-brand);
+  color: var(--content-brand);
   font-weight: var(--font-weight-semibold);
 }
 
@@ -226,17 +234,19 @@ function fullName(athlete: Athlete): string {
   color: var(--content-negative);
 }
 
-@media (width <= 768px) {
+@media (width <= 800px) {
   .athlete-breadcrumb {
     font-size: var(--text-size-compact);
+    gap: var(--numbers-4);
+  }
+
+  .breadcrumb-link,
+  .athlete-trigger {
+    padding: var(--numbers-6);
   }
 
   .breadcrumb-link span {
     display: none;
-  }
-
-  .athlete-trigger {
-    max-width: min(11rem, 25vw);
   }
 
   .breadcrumb-current,

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type {
   PlannedWorkout,
   PlannedWorkoutCreate,
@@ -48,11 +48,13 @@ const emit = defineEmits<{
 /** Row geometry, applied to the grid inline so the scroll maths stay exact. */
 const WEEK_HEAD_HEIGHT = 26;
 const GRID_GAP = 1;
+const MOBILE_QUERY = "(width <= 800px)";
+const MOBILE_ADD_SLOT_HEIGHT = 24; // --numbers-24, touch target on the stacked agenda
 /** Day chrome, in pixels, mirroring the cell tokens below. */
 const CELL_PADDING_Y = 6; // --numbers-6, top and bottom
 const CELL_GAP = 4; // --numbers-4, between head, entry list and add slot
 const DAY_HEAD_HEIGHT = 21; // --text-size-control line box
-const CHIP_GAP = 2; // --numbers-1, between entries
+const CHIP_GAP = 2; // --numbers-2, between entries
 const ADD_SLOT_HEIGHT = 22; // --numbers-22
 /** One CalendarEntry; remeasured from the DOM once entries are on screen. */
 const ENTRY_HEIGHT = 40;
@@ -75,7 +77,11 @@ const pickerDay = ref<string | null>(null);
 const pickerPrefill = ref<CalendarDraftPrefill | null>(null);
 const pendingDelete = ref<PendingDelete | null>(null);
 const entryHeight = ref(ENTRY_HEIGHT);
+const isNarrow = ref(
+  typeof window !== "undefined" && window.matchMedia?.(MOBILE_QUERY).matches === true
+);
 const scroller = ref<HTMLElement | null>(null);
+let narrowMql: MediaQueryList | null = null;
 let growing = false;
 let scrollFrame = 0;
 
@@ -132,9 +138,36 @@ function dayEntryCount(day: string): number {
   return (plannedByDay.value.get(day)?.length ?? 0) + unmatchedWorkouts(day).length;
 }
 
+/** On mobile the agenda starts at the anchor week, so the header matches the list. */
+const renderedWeeks = computed(() =>
+  isNarrow.value ? weekStarts.value.slice(anchorIndex.value) : weekStarts.value
+);
+
+/** Stacked mobile days grow with every entry instead of scrolling in-cell. */
+const dayHeights = computed<number[]>(() => {
+  const out: number[] = [];
+  for (const week of renderedWeeks.value) {
+    for (let i = 0; i < 7; i++) {
+      const count = dayEntryCount(addDaysIso(week, i));
+      const entries = count * entryHeight.value + Math.max(count - 1, 0) * CHIP_GAP;
+      out.push(
+        2 * CELL_PADDING_Y + DAY_HEAD_HEIGHT + 2 * CELL_GAP + MOBILE_ADD_SLOT_HEIGHT + entries
+      );
+    }
+  }
+  return out;
+});
+
 /** Every week is as tall as its busiest day, up to the in-cell scroll cap. */
-const rowHeights = computed<number[]>(() =>
-  weekStarts.value.map((week) => {
+const rowHeights = computed<number[]>(() => {
+  if (isNarrow.value) {
+    return renderedWeeks.value.map((_, weekIndex) => {
+      let total = 0;
+      for (let i = 0; i < 7; i++) total += dayHeights.value[weekIndex * 7 + i] ?? 0;
+      return total + 7 * GRID_GAP;
+    });
+  }
+  return renderedWeeks.value.map((week) => {
     let busiest = 0;
     for (let i = 0; i < 7; i++) {
       busiest = Math.max(busiest, dayEntryCount(addDaysIso(week, i)));
@@ -143,45 +176,72 @@ const rowHeights = computed<number[]>(() =>
     const entries = shown * entryHeight.value + Math.max(shown - 1, 0) * CHIP_GAP;
     const addSlot = ADD_SLOT_HEIGHT;
     return 2 * CELL_PADDING_Y + DAY_HEAD_HEIGHT + 2 * CELL_GAP + addSlot + entries;
-  })
-);
+  });
+});
 
 /** Scroll offset of each week, since the rows no longer share a stride. */
 const rowOffsets = computed<number[]>(() => {
   const out: number[] = [];
-  let acc = GRID_GAP;
+  const narrow = isNarrow.value;
+  let acc = narrow ? 0 : GRID_GAP;
   for (const height of rowHeights.value) {
     out.push(acc);
-    acc += height + GRID_GAP;
+    acc += height + (narrow ? 0 : GRID_GAP);
   }
   return out;
 });
 
-const gridStyle = computed(() => ({
-  gap: `${GRID_GAP}px`,
-  gridTemplateRows: [
-    `${WEEK_HEAD_HEIGHT}px`,
-    ...rowHeights.value.map((height) => `${height}px`),
-  ].join(" "),
-}));
+const gridStyle = computed(() => {
+  const rows = isNarrow.value
+    ? dayHeights.value.map((height) => `${height}px`)
+    : [`${WEEK_HEAD_HEIGHT}px`, ...rowHeights.value.map((height) => `${height}px`)];
+  return {
+    gap: `${GRID_GAP}px`,
+    gridTemplateRows: rows.join(" "),
+  };
+});
 
+// Both layouts title the majority month of the same visible window, so stepping
+// a week gives the same heading on a phone and a desktop.
 const monthLabel = computed(() => {
-  const week = weekStarts.value[anchorIndex.value];
-  if (!week) return "";
-  const date = parseIso(week);
-  return `${MONTH_NAMES[date.getMonth()]} ${date.getFullYear()}`;
+  const weeks = weekStarts.value;
+  if (!weeks.length) return "";
+  const index = Math.min(Math.max(anchorIndex.value, 0), weeks.length - 1);
+  const span = isNarrow.value ? 4 : Math.max(1, visibleRows());
+  const counts = new Map<string, { year: number; month: number; days: number }>();
+  for (let offset = 0; offset < span; offset++) {
+    const week = weeks[index + offset];
+    if (!week) break;
+    for (let day = 0; day < 7; day++) {
+      const date = parseIso(addDaysIso(week, day));
+      const key = `${date.getFullYear()}-${date.getMonth()}`;
+      const bucket = counts.get(key) ?? {
+        year: date.getFullYear(),
+        month: date.getMonth(),
+        days: 0,
+      };
+      bucket.days++;
+      counts.set(key, bucket);
+    }
+  }
+  let best: { year: number; month: number; days: number } | null = null;
+  for (const bucket of counts.values()) {
+    if (!best || bucket.days > best.days) best = bucket;
+  }
+  return best ? `${MONTH_NAMES[best.month]} ${best.year}` : "";
 });
 
 interface Cell {
   iso: string;
   label: string;
+  weekday: string;
   isToday: boolean;
   isPast: boolean;
 }
 const cells = computed<Cell[]>(() => {
   const todayIso = isoToday.value;
   const out: Cell[] = [];
-  for (const week of weekStarts.value) {
+  for (const week of renderedWeeks.value) {
     for (let i = 0; i < 7; i++) {
       const date = parseIso(addDaysIso(week, i));
       const day = date.getDate();
@@ -189,6 +249,7 @@ const cells = computed<Cell[]>(() => {
         iso: isoOf(date),
         // Only the 1st carries a month, since a rolling list has no month header.
         label: day === 1 ? `${MONTH_SHORT[date.getMonth()]} 1` : String(day),
+        weekday: WEEKDAY_LABELS[i],
         isToday: isoOf(date) === todayIso,
         isPast: isoOf(date) < todayIso,
       });
@@ -353,6 +414,12 @@ async function goToday() {
     else await growLater();
     index = weekStarts.value.indexOf(week);
   }
+  anchorIndex.value = index;
+  if (isNarrow.value) {
+    await nextTick();
+    scroller.value?.querySelector(".cell.today")?.scrollIntoView({ block: "center" });
+    return;
+  }
   scrollToIndex(index);
 }
 
@@ -368,7 +435,16 @@ async function seed() {
   scrollToIndex(SEED_WEEKS_BACK, true);
 }
 
-onMounted(seed);
+function onNarrowChange(event: MediaQueryListEvent) {
+  isNarrow.value = event.matches;
+  void nextTick(() => scrollToIndex(anchorIndex.value, true));
+}
+
+onMounted(() => {
+  narrowMql = window.matchMedia?.(MOBILE_QUERY) ?? null;
+  narrowMql?.addEventListener("change", onNarrowChange);
+  void seed();
+});
 watch(
   () => props.athleteId,
   () => {
@@ -436,9 +512,21 @@ const deleteMessage = computed(() => {
   }
   return `Are you sure you want to remove "${pending.label}"?`;
 });
+const workoutsById = computed(() => {
+  const map = new Map<number, WorkoutSummary>();
+  for (const w of workouts.value) map.set(w.workout_id, w);
+  return map;
+});
+
+const recoveryByDay = computed(() => {
+  const map = new Map<string, RecoveryDay>();
+  for (const row of recoveryDays.value) map.set(row.date, row);
+  return map;
+});
+
 function workoutById(id: number | null): WorkoutSummary | undefined {
   if (id == null) return undefined;
-  return workouts.value.find((w) => w.workout_id === id);
+  return workoutsById.value.get(id);
 }
 function rideDistance(w: WorkoutSummary | undefined): number | null {
   return w?.distance_actual_m ?? w?.distance_planned_m ?? null;
@@ -474,8 +562,16 @@ function matchedPlans(day: string): PlannedWorkout[] {
 }
 
 function recoveryForDay(day: string): RecoveryDay | undefined {
-  return recoveryDays.value.find((row) => row.date === day);
+  return recoveryByDay.value.get(day);
 }
+
+onBeforeUnmount(() => {
+  narrowMql?.removeEventListener("change", onNarrowChange);
+  if (scrollFrame) {
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = 0;
+  }
+});
 
 function recoveryActivity(row: RecoveryDay): ActivityDescriptor {
   return {
@@ -506,9 +602,17 @@ function openActivity(activity: ActivityDescriptor) {
   emit("openActivity", activity, activityDescriptors.value);
 }
 
-function onCellClick(c: Cell) {
+function openPicker(day: string) {
   pickerPrefill.value = null;
-  pickerDay.value = c.iso;
+  pickerDay.value = day;
+}
+
+function onCellClick(c: Cell) {
+  openPicker(c.iso);
+}
+
+function addPlannedForToday() {
+  openPicker(isoToday.value);
 }
 
 function closePicker() {
@@ -584,12 +688,16 @@ defineExpose({ reload: reloadSpan });
         <button type="button" class="nav-btn" aria-label="Previous week" @click="shiftWeek(-1)">
           ‹
         </button>
-        <h3 class="cal-title">{{ monthLabel }}</h3>
+        <h2 class="cal-title">{{ monthLabel }}</h2>
         <button type="button" class="nav-btn" aria-label="Next week" @click="shiftWeek(1)">
           ›
         </button>
         <button type="button" class="today-btn" @click="goToday">Today</button>
       </div>
+      <button type="button" class="add-planned-btn" @click="addPlannedForToday">
+        <i class="fa-solid fa-plus" aria-hidden="true" />
+        <span>Add planned workout</span>
+      </button>
     </header>
     <p v-if="initialLoading" class="state-line">Loading calendar…</p>
     <p v-else-if="error" class="state-line error">{{ error }}</p>
@@ -604,11 +712,14 @@ defineExpose({ reload: reloadSpan });
             :class="{ today: c.isToday, past: c.isPast }"
           >
             <div class="cell-head">
-              <span class="cell-day">{{ c.label }}</span>
+              <span class="cell-day"
+                ><span class="cell-weekday">{{ c.weekday }}&#32;</span>{{ c.label }}</span
+              >
               <RecoveryBattery
                 v-if="recoveryForDay(c.iso)"
                 :status="recoveryForDay(c.iso)!.nightly_recharge_status ?? 0"
                 clickable
+                show-score
                 @open="openRecovery(recoveryForDay(c.iso)!)"
               />
             </div>
@@ -734,14 +845,34 @@ defineExpose({ reload: reloadSpan });
   font: inherit;
 }
 
+.add-planned-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--input-padding-y) var(--input-padding-x);
+  border: var(--stroke-width-md) solid var(--background-brand);
+  border-radius: var(--radius-md);
+  background: var(--background-brand);
+  color: var(--content-on-brand);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-semibold);
+  gap: var(--numbers-6);
+}
+
+.add-planned-btn:hover {
+  border-color: var(--background-brand-hover);
+  background: var(--background-brand-hover);
+}
+
 /* The handle sets the viewport; fixed-height weeks scroll inside it. */
 .grid-scroll {
+  overflow: auto;
   height: var(--chart-height, clamp(420px, 60vh, 640px));
   box-sizing: border-box;
   border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-sm);
   background: var(--border-primary);
-  overflow-y: auto;
   overscroll-behavior: contain;
   scroll-behavior: smooth;
 }
@@ -750,6 +881,7 @@ defineExpose({ reload: reloadSpan });
  * and the layout cannot drift apart. */
 .grid {
   display: grid;
+  min-width: 44rem;
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }
 
@@ -771,6 +903,10 @@ defineExpose({ reload: reloadSpan });
   align-items: center;
   justify-content: space-between;
   gap: var(--numbers-4);
+}
+
+.cell-weekday {
+  display: none;
 }
 
 /* An empty slot that only shows up when the day is hovered or focused, so the
@@ -796,12 +932,22 @@ defineExpose({ reload: reloadSpan });
   border-color: var(--border-brand);
   color: var(--content-primary);
   opacity: 1;
+}
+
+.add-slot:focus-visible {
+  box-shadow: var(--focus-ring);
   outline: none;
 }
 
 .cell:hover .add-slot,
 .cell:focus-within .add-slot {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .add-slot {
+    opacity: 1;
+  }
 }
 
 .cell {
@@ -819,7 +965,7 @@ defineExpose({ reload: reloadSpan });
 
 .cell.today {
   outline: var(--stroke-width-lg) solid var(--color-brand);
-  outline-offset: calc(var(--numbers-1) * -1);
+  outline-offset: calc(var(--numbers-2) * -1);
 }
 
 /* A busy day scrolls inside its cell rather than stretching the whole grid;
@@ -830,7 +976,7 @@ defineExpose({ reload: reloadSpan });
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
 }
 
 /* Native scrollbars, tinted to match the SimpleBar ones elsewhere. */
@@ -869,5 +1015,61 @@ defineExpose({ reload: reloadSpan });
 
 .error {
   color: var(--content-negative);
+}
+
+@media (width <= 800px) {
+  .cal-head {
+    position: sticky;
+    z-index: 5;
+    top: 0;
+    flex-wrap: wrap;
+    padding: var(--numbers-4) 0;
+    background: var(--background-primary);
+  }
+
+  .cal-nav {
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .cal-title {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .grid-scroll {
+    overflow: visible;
+    height: auto;
+  }
+
+  .forecast-cal :deep(.resize-handle) {
+    display: none;
+  }
+
+  .grid {
+    min-width: 0;
+    grid-template-columns: 1fr;
+  }
+
+  .grid-head {
+    display: none;
+  }
+
+  .cell-weekday {
+    display: inline;
+    margin-right: var(--numbers-4);
+    color: var(--content-tertiary);
+    font-size: var(--text-size-caption);
+    font-weight: var(--font-weight-medium);
+  }
+
+  .chips {
+    overflow: visible;
+    flex: 0 0 auto;
+  }
+
+  .add-slot {
+    min-height: var(--numbers-24);
+  }
 }
 </style>

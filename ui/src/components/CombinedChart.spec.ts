@@ -108,6 +108,30 @@ describe("CombinedChart", () => {
     ]);
   });
 
+  it("drags with pointer events and cancels cleanly", async () => {
+    const wrapper = mount(CombinedChart, {
+      props: {
+        points,
+        availableMetrics: ["power"],
+        defaultSelectedMetrics: ["power"],
+        selectable: true,
+        totalDuration: 100,
+        range: { start: 20, end: 80 },
+      },
+    });
+    const overlay = wrapper.get(".x-cursors").element as HTMLDivElement;
+    overlay.getBoundingClientRect = () =>
+      ({ left: 0, right: 200, top: 0, bottom: 140, width: 200, toJSON: () => ({}) }) as DOMRect;
+
+    await wrapper.findAll(".x-cursor")[0].trigger("pointerdown", { pointerId: 1 });
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 100, pointerId: 1 }));
+    expect(wrapper.emitted("update:range")?.[0]).toEqual([{ start: 50, end: 80 }]);
+
+    window.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1 }));
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 150, pointerId: 1 }));
+    expect(wrapper.emitted("update:range")).toHaveLength(1);
+  });
+
   it("renders a controlled interval and updates it from the keyboard", async () => {
     const wrapper = mount(CombinedChart, {
       props: {

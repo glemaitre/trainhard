@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
+import { onSegmentedKeydown } from "../composables/useSegmentedTabs";
 import type { AthletePmc, PlannedWorkout, WorkoutSummary } from "../lib/api";
 import { workoutTss } from "../lib/activity";
 import { fmtDuration, fmtKm } from "../lib/format";
@@ -338,11 +339,18 @@ defineExpose({ reload: load });
     <div class="section-heading">
       <h2 id="forecast-weekly-title">Fatigue-Fitness</h2>
       <div class="heading-controls">
-        <div class="segmented" role="tablist" aria-label="Fatigue-Fitness view">
+        <div
+          class="segmented"
+          role="tablist"
+          aria-label="Fatigue-Fitness view"
+          @keydown="onSegmentedKeydown"
+        >
           <button
             id="forecast-view-chart"
             type="button"
+            class="segmented-btn"
             role="tab"
+            :tabindex="view === 'chart' ? 0 : -1"
             :class="{ active: view === 'chart' }"
             :aria-selected="view === 'chart'"
             aria-controls="forecast-panel-chart"
@@ -353,7 +361,9 @@ defineExpose({ reload: load });
           <button
             id="forecast-view-table"
             type="button"
+            class="segmented-btn"
             role="tab"
+            :tabindex="view === 'table' ? 0 : -1"
             :class="{ active: view === 'table' }"
             :aria-selected="view === 'table'"
             aria-controls="forecast-panel-table"
@@ -362,7 +372,7 @@ defineExpose({ reload: load });
             Table
           </button>
         </div>
-        <div class="legend-frame" data-dropdown-anchor>
+        <div v-if="view === 'table'" class="legend-frame" data-dropdown-anchor>
           <ChartLegendSelect title="Fatigue-Fitness" :range="rangeLabels">
             <section class="range-section">
               <h3 class="heading">Date</h3>
@@ -391,33 +401,66 @@ defineExpose({ reload: load });
                 />
               </div>
             </section>
-            <ChartSeriesToggle
-              v-if="view === 'chart'"
-              v-model="visibleSeries"
-              :items="PMC_SERIES"
-            />
           </ChartLegendSelect>
         </div>
       </div>
     </div>
 
-    <p v-if="loading" class="state">Loading forecast…</p>
-    <p v-else-if="error" class="state error">{{ error }}</p>
-
     <div
-      v-else-if="view === 'chart'"
+      v-if="view === 'chart'"
       id="forecast-panel-chart"
       role="tabpanel"
       aria-labelledby="forecast-view-chart"
     >
       <PmcChart
-        v-if="pmc && pmc.points.length > 0"
-        :points="pmc.points"
-        :forecast-start="pmc.forecast_start"
+        :points="pmc?.points ?? []"
+        :forecast-start="pmc?.forecast_start"
         :series="visibleSeries"
-      />
-      <p v-else class="state">No TSS data yet for this athlete. Sync some workouts first.</p>
+      >
+        <template #selectors>
+          <ChartLegendSelect title="Fatigue-Fitness" :range="rangeLabels">
+            <section class="range-section">
+              <h3 class="heading">Date</h3>
+              <div class="range-menu">
+                <span>From</span>
+                <input
+                  v-model="draftStart"
+                  type="date"
+                  :max="draftEnd || undefined"
+                  aria-label="From"
+                  @keydown="onDateKeydown"
+                  @pointerdown="onDatePointerDown"
+                  @change="onDateChange"
+                  @blur="onDateBlur"
+                />
+                <span>to</span>
+                <input
+                  v-model="draftEnd"
+                  type="date"
+                  :min="draftStart || undefined"
+                  aria-label="To"
+                  @keydown="onDateKeydown"
+                  @pointerdown="onDatePointerDown"
+                  @change="onDateChange"
+                  @blur="onDateBlur"
+                />
+              </div>
+            </section>
+            <ChartSeriesToggle v-model="visibleSeries" :items="PMC_SERIES" />
+          </ChartLegendSelect>
+        </template>
+        <template v-if="loading || error || !pmc || pmc.points.length === 0" #placeholder>
+          <p v-if="loading" class="state chart-placeholder">Loading forecast…</p>
+          <p v-else-if="error" class="state chart-placeholder error">{{ error }}</p>
+          <p v-else class="state chart-placeholder">
+            No TSS data yet for this athlete. Sync some workouts first.
+          </p>
+        </template>
+      </PmcChart>
     </div>
+
+    <p v-else-if="loading" class="state">Loading forecast…</p>
+    <p v-else-if="error" class="state error">{{ error }}</p>
 
     <div
       v-else
@@ -506,7 +549,6 @@ defineExpose({ reload: load });
 
 .section-heading,
 .heading-controls,
-.segmented,
 .pagination,
 .page-actions {
   display: flex;
@@ -540,31 +582,6 @@ defineExpose({ reload: load });
   border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
-}
-
-.segmented {
-  width: fit-content;
-  padding: var(--numbers-4);
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--radius-md);
-  background: var(--background-secondary);
-}
-
-.segmented button {
-  padding: var(--numbers-6) var(--numbers-12);
-  border: none;
-  border-radius: calc(var(--radius-md) - var(--numbers-1));
-  background: transparent;
-  color: var(--content-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-size-supporting);
-}
-
-.segmented button.active {
-  background: var(--color-brand);
-  color: var(--content-inverse);
-  font-weight: var(--font-weight-semibold);
 }
 
 .state {
@@ -708,7 +725,7 @@ th.num span {
   opacity: 0.6;
 }
 
-@media (width <= 768px) {
+@media (width <= 800px) {
   .section-heading {
     flex-direction: column;
     align-items: stretch;

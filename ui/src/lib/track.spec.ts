@@ -5,6 +5,7 @@ import {
   forwardFill,
   interpolateAt,
   prepareTrackSeries,
+  rollingMean,
   timeAtDistance,
 } from "./track";
 
@@ -48,6 +49,33 @@ describe("prepareTrackSeries", () => {
     expect(series.distanceSamples).toEqual([0, null, 200]);
     expect(series.distances).toEqual([0, 0, 200]);
     expect(series.hasDistance).toBe(true);
+  });
+});
+
+describe("rollingMean", () => {
+  it("averages trailing 5s and 30s windows over 1 Hz samples", () => {
+    const xs = Array.from({ length: 10 }, (_, i) => i);
+    const ys = xs.map((value) => value * 10);
+
+    expect(rollingMean(xs, ys, 1)).toEqual(ys);
+    expect(rollingMean(xs, ys, 5)).toEqual([0, 5, 10, 15, 20, 30, 40, 50, 60, 70]);
+    expect(rollingMean(xs, ys, 30)).toEqual([0, 5, 10, 15, 20, 25, 30, 35, 40, 45]);
+  });
+
+  it("preserves null dropouts instead of smearing the previous sample", () => {
+    expect(rollingMean([0, 1, 2, 3], [10, null, null, 20], 5)).toEqual([10, null, null, 15]);
+    expect(rollingMean([0, 1, 2], [10, null, 20], 2)).toEqual([10, null, 20]);
+  });
+
+  it("normalizes non-finite samples to null for every window", () => {
+    expect(rollingMean([0, 1, 2], [10, Number.NaN, 20], 1)).toEqual([10, null, 20]);
+    expect(rollingMean([0, 1, 2], [10, Number.NaN, 20], 5)).toEqual([10, null, 15]);
+  });
+
+  it("does not include a sample just outside the window due to float timestamps", () => {
+    expect(rollingMean([0, 1, 2, 3, 4, 5.1], [10, 10, 10, 10, 10, 20], 5)).toEqual([
+      10, 10, 10, 10, 10, 12,
+    ]);
   });
 });
 

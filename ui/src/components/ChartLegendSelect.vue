@@ -60,18 +60,18 @@ function focusHeader() {
               aria-hidden="true"
             />
           </span>
-          <template v-if="!open">
+          <template v-if="!inPanel || !open">
             <span v-for="(item, index) in series" :key="index" class="series">
               <span class="stroke" :style="{ background: item.color }" />
               <span v-if="item.label">{{ item.label }}</span>
               <template v-if="item.label && item.range.start === item.range.end">
-                <span class="date" :style="{ color: item.color }">{{ item.range.start }}</span>
+                <span class="date">{{ item.range.start }}</span>
               </template>
               <template v-else>
                 <span>from</span>
-                <span class="date" :style="{ color: item.color }">{{ item.range.start }}</span>
+                <span class="date">{{ item.range.start }}</span>
                 <span>to</span>
-                <span class="date" :style="{ color: item.color }">{{ item.range.end }}</span>
+                <span class="date">{{ item.range.end }}</span>
               </template>
               <span v-if="item.chip" class="chip">{{ item.chip }}</span>
             </span>
@@ -112,8 +112,10 @@ function focusHeader() {
 
 .trigger {
   display: inline-flex;
+  min-height: var(--numbers-24);
   flex-direction: column;
   align-items: flex-end;
+  justify-content: center;
   padding: 0;
   border: 0;
   background: transparent;
@@ -153,18 +155,42 @@ function focusHeader() {
   gap: var(--numbers-4);
 }
 
+.header .head,
+.trigger .head {
+  max-width: 100%;
+}
+
 .header .head {
   width: 100%;
   flex-wrap: wrap;
 }
 
+.trigger .head {
+  flex-wrap: nowrap;
+}
+
+.trigger .head > span {
+  min-width: 0;
+}
+
+.trigger .head > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .trigger .date,
 .header .date {
-  color: var(--color-brand);
+  color: var(--content-brand);
+}
+
+.series .date {
+  color: var(--content-secondary);
 }
 
 .trigger i,
 .header i {
+  flex-shrink: 0;
   font-size: var(--text-size-tiny);
 }
 
@@ -175,7 +201,7 @@ function focusHeader() {
 .stroke {
   display: inline-block;
   width: var(--numbers-14);
-  height: var(--numbers-1);
+  height: var(--numbers-2);
   flex-shrink: 0;
   background: var(--content-muted);
 }
@@ -194,13 +220,13 @@ function focusHeader() {
 .trigger:focus-visible {
   border-radius: var(--radius-sm);
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: var(--numbers-1);
+  outline-offset: var(--numbers-2);
 }
 
 .header:focus-visible {
   border-radius: var(--radius-sm);
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: calc(var(--numbers-1) * -1);
+  outline-offset: calc(var(--numbers-2) * -1);
 }
 
 .info {

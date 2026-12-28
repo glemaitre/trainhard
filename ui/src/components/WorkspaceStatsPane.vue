@@ -26,8 +26,10 @@ const props = withDefaults(
     recoveryBaselines?: RecoveryBaselines | null;
     /** Folded to icons only, with the label and value moved into a tooltip. */
     collapsed?: boolean;
+    /** Compact horizontal strip of the headline metrics for narrow screens. */
+    strip?: boolean;
   }>(),
-  { perKg: false, weightKg: null }
+  { perKg: false, weightKg: null, strip: false }
 );
 
 type HintMetric =
@@ -50,6 +52,7 @@ interface StatRow {
   value: string;
   note: string | null;
   muted: boolean;
+  tone?: "positive" | "negative";
 }
 
 /** The recovery metrics compact enough for a glance; the rest stay on the day page. */
@@ -174,6 +177,8 @@ const trainingRows = computed<StatRow[]>(() => [
     value: fmtSigned(props.tsb),
     note: asOf(props.tsb, props.pmcDay),
     muted: props.tsb == null,
+    tone:
+      props.tsb == null || props.tsb === 0 ? undefined : props.tsb > 0 ? "positive" : "negative",
   },
 ]);
 
@@ -198,13 +203,46 @@ const recoveryRows = computed<StatRow[]>(() =>
 
 const rows = computed<StatRow[]>(() => [...trainingRows.value, ...recoveryRows.value]);
 
+const groups = computed<{ key: string; label: string; rows: StatRow[] }[]>(() => {
+  const [map, ftp, hrmax, fitness, fatigue, form] = trainingRows.value;
+  return [
+    { key: "thresholds", label: "Thresholds", rows: [map, ftp, hrmax] },
+    { key: "load", label: "Training load", rows: [fitness, fatigue, form] },
+    { key: "recovery", label: "Recovery", rows: recoveryRows.value },
+  ].filter((group) => group.rows.length > 0);
+});
+
+const STRIP_ROWS: { key: string; label: string }[] = [
+  { key: "ftp", label: "FTP" },
+  { key: "map", label: "MAP" },
+  { key: "fitness", label: "CTL" },
+  { key: "fatigue", label: "ATL" },
+  { key: "form", label: "TSB" },
+];
+
+const stripRows = computed<StatRow[]>(() =>
+  STRIP_ROWS.flatMap(({ key, label }) => {
+    const row = trainingRows.value.find((candidate) => candidate.key === key);
+    return row ? [{ ...row, label }] : [];
+  })
+);
+
 function tooltipText(row: StatRow): string {
   return `${row.label} — ${row.value}${row.note ? ` · ${row.note}` : ""}`;
 }
 </script>
 
 <template>
-  <div v-if="collapsed" class="stats rail">
+  <dl v-if="strip" class="stats strip">
+    <div v-for="row in stripRows" :key="row.key" class="strip-item">
+      <dt>{{ row.label }}</dt>
+      <dd :class="{ muted: row.muted }">
+        <span class="value" :class="row.tone">{{ row.value }}</span>
+      </dd>
+    </div>
+  </dl>
+
+  <div v-else-if="collapsed" class="stats rail">
     <FloatingTooltip v-for="row in rows" :key="row.key" :text="tooltipText(row)" placement="right">
       <span class="badge" role="img" :aria-label="`${row.label} ${row.value}`" tabindex="0">
         <i :class="['stat-icon', row.icon, { muted: row.muted }]" aria-hidden="true" />
@@ -212,18 +250,29 @@ function tooltipText(row: StatRow): string {
     </FloatingTooltip>
   </div>
 
-  <dl v-else class="stats">
-    <div v-for="row in rows" :key="row.key" class="row">
-      <dt>
-        <i :class="['stat-icon', row.icon]" aria-hidden="true" />
-        <span>{{ row.label }}</span>
-      </dt>
-      <dd :class="{ muted: row.muted }">
-        <span class="value">{{ row.value }}</span>
-        <MetricHint :metric="row.hint" :note="row.note" />
-      </dd>
+  <div v-else class="stats">
+    <div
+      v-for="group in groups"
+      :key="group.key"
+      class="group"
+      role="group"
+      :aria-label="group.label"
+    >
+      <p class="group-label" aria-hidden="true">{{ group.label }}</p>
+      <dl class="group-list">
+        <div v-for="row in group.rows" :key="row.key" class="row">
+          <dt>
+            <i :class="['stat-icon', row.icon]" aria-hidden="true" />
+            <span>{{ row.label }}</span>
+          </dt>
+          <dd :class="{ muted: row.muted }">
+            <span class="value" :class="row.tone">{{ row.value }}</span>
+            <MetricHint :metric="row.hint" :note="row.note" />
+          </dd>
+        </div>
+      </dl>
     </div>
-  </dl>
+  </div>
 </template>
 
 <style scoped>
@@ -231,12 +280,56 @@ function tooltipText(row: StatRow): string {
   display: flex;
   flex-direction: column;
   margin: 0;
+  gap: var(--numbers-8);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
   gap: var(--numbers-6);
+}
+
+.group-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  gap: var(--numbers-6);
+}
+
+.group + .group {
+  padding-top: var(--numbers-8);
+  border-top: var(--stroke-width-md) solid var(--border-muted);
+}
+
+.group-label {
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-overline-sm);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-overline);
+  text-transform: uppercase;
 }
 
 .stats.rail {
   align-items: center;
   gap: var(--numbers-2);
+}
+
+.stats.strip {
+  flex-flow: row wrap;
+  align-items: baseline;
+  padding: var(--numbers-8) var(--numbers-12);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-md);
+  background: var(--background-secondary);
+  gap: var(--numbers-8) var(--numbers-12);
+}
+
+.strip-item {
+  display: inline-flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: var(--numbers-4);
 }
 
 .row {
@@ -281,9 +374,37 @@ dd.muted {
   font-weight: var(--font-weight-medium);
 }
 
+.stats.strip dt {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+  font-weight: var(--font-weight-medium);
+}
+
+.stats.strip dd {
+  font-family: var(--font-family-mono);
+}
+
+.value.positive {
+  color: var(--content-positive);
+}
+
+.value.negative {
+  color: var(--content-negative);
+}
+
 /* Pins the hints into a column flush with the pane's right edge. */
 dd .metric-hint {
   font-size: var(--text-size-tiny);
+}
+
+/* Quiet until pointed at, while staying above the 3:1 UI contrast floor. */
+dd .metric-hint :deep(.info) {
+  opacity: 0.7;
+}
+
+dd .metric-hint :deep(.info:hover),
+dd .metric-hint :deep(.info:focus-visible) {
+  opacity: 1;
 }
 
 .stat-icon.muted {
@@ -311,6 +432,6 @@ dd .metric-hint {
 
 .badge:hover .stat-icon,
 .badge:focus-visible .stat-icon {
-  color: var(--color-brand);
+  color: var(--content-brand);
 }
 </style>

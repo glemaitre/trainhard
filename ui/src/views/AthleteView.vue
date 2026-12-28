@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import {
   api,
@@ -18,10 +18,7 @@ import {
   type MatchAmbiguity,
   type PlannedWorkoutCreate,
   type RecoveryDay,
-  type SyncProgressEvent,
   type ThresholdEvent,
-  type ThresholdHistoryPage,
-  type ThresholdMetric,
   type WorkoutTemplateCreate,
   type WorkoutTemplatePatch,
 } from "../lib/api";
@@ -50,6 +47,7 @@ import ForecastingWeeklySummary from "../components/ForecastingWeeklySummary.vue
 import WorkoutSessionsCard from "../components/WorkoutSessionsCard.vue";
 import RouteRecordsCard from "../components/RouteRecordsCard.vue";
 import PlanMatchModal from "../components/PlanMatchModal.vue";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
 import {
   timeWindowBounds,
   timeWindowLabel,
@@ -60,20 +58,9 @@ import {
 } from "../lib/timeWindow";
 import { currentPmcPoint } from "../lib/pmc";
 import { hasPositiveWeight } from "../lib/format";
-import {
-  afterWorkToLevel,
-  clampAfterWorkToMax,
-  effortChip,
-  effortQueryParams,
-  snapAfterWork,
-} from "../lib/effort";
+import { afterWorkToLevel, effortChip, snapAfterWork } from "../lib/effort";
 import { recoveryBaselines } from "../lib/recoveryBaseline";
-import {
-  cssVar,
-  defaultPowerCurveWindows,
-  windowIdentity,
-  type PowerCurveWindow,
-} from "../lib/powerCurveWindows";
+import { cssVar } from "../lib/powerCurveWindows";
 import { defaultGroup } from "../lib/zones";
 import type { PlannedRoute } from "../lib/plannedRoute";
 import { fetchRouteElevations, fetchRouteLeg } from "../lib/routeServices";
@@ -83,6 +70,9 @@ import { getViewMode, resolveViewMode, currentUser, viewMode } from "../lib/auth
 import type { ActivityDescriptor } from "../lib/activity";
 import ActivityDetailDrawer from "./activities/ActivityDetailDrawer.vue";
 import { useCoaching } from "./useCoaching";
+import { useCurveSeries } from "./useCurveSeries";
+import { useSyncStream } from "./useSyncStream";
+import { useThresholdHistory } from "./useThresholdHistory";
 
 const props = defineProps<{ athleteId: string }>();
 
@@ -91,6 +81,12 @@ const router = useRouter();
 const { perKg: storedPowerPerKg } = usePowerUnit();
 
 const athlete = ref<AthleteDetail | null>(null);
+
+const pageHeading = computed(() => {
+  const who = [athlete.value?.first_name, athlete.value?.last_name].filter(Boolean).join(" ");
+  const section = workspaceItems.value.find((i) => i.key === activeSection.value)?.label;
+  return [who || "Athlete", section].filter(Boolean).join(" — ");
+});
 const loading = ref(true);
 const error = ref<string | null>(null);
 const activeSection = ref<string>("profile");
@@ -248,23 +244,36 @@ async function loadCurrentThresholds() {
 
 const profileWeightWindow = ref<TimeWindow>({ preset: "1y" });
 
+const powerCardLoaded = ref(false);
+const durabilityLoaded = ref(false);
+const weightCardLoaded = ref(false);
+const hrCardLoaded = ref(false);
+const recoveryLoaded = ref(false);
+
 // The Recovery card averages whatever window the reader picks in its header.
 const profileRecoveryWindow = ref<TimeWindow>({ preset: "1m" });
 const profileRecoveryDays = ref<RecoveryDay[]>([]);
 const profileRecoveryLoading = ref(false);
 const profileRecoveryError = ref<string | null>(null);
+let recoveryRequest = 0;
 
 async function loadProfileRecovery() {
+  const request = ++recoveryRequest;
   const { start, end } = timeWindowBounds(profileRecoveryWindow.value);
   profileRecoveryLoading.value = true;
   profileRecoveryError.value = null;
   try {
-    profileRecoveryDays.value = await api.recoveryDays(props.athleteId, start, end);
+    const days = await api.recoveryDays(props.athleteId, start, end);
+    if (request !== recoveryRequest) return;
+    profileRecoveryDays.value = days;
+    recoveryLoaded.value = true;
+    if (profileRecoveryWindow.value.preset !== "custom") glanceRecoveryDays.value = days;
   } catch (e) {
+    if (request !== recoveryRequest) return;
     profileRecoveryDays.value = [];
     profileRecoveryError.value = (e as Error).message;
   } finally {
-    profileRecoveryLoading.value = false;
+    if (request === recoveryRequest) profileRecoveryLoading.value = false;
   }
 }
 
@@ -312,31 +321,20 @@ watch(profilePmcWindow, () => {
   if (activeSection.value === "profile") loadProfilePmc();
 });
 
-type ProfilePcSeries = PowerCurveWindow & {
-  data: AthletePowerCurve | null;
-  loading: boolean;
-  error: string | null;
-};
-
-const profilePcSeries = ref<ProfilePcSeries[]>(
-  defaultPowerCurveWindows().map((item) => ({
-    ...item,
-    data: null,
-    loading: false,
-    error: null,
-  }))
-);
-
-const profilePcWindows = computed({
-  get: (): PowerCurveWindow[] =>
-    profilePcSeries.value.map(({ id, window, color, afterWork }) => ({
-      id,
-      window,
-      color,
-      afterWork,
-    })),
-  set: (next) => applyProfilePcWindows(next),
+const profilePcCurves = useCurveSeries<AthletePowerCurve>({
+  sourceId: () => athlete.value?.athlete_id,
+  fetchCurve: (athleteId, params) => api.athletePowerCurve(athleteId, params),
+  effort: true,
+  includePerKg: "always",
+  perKg: () => powerPerKg.value,
+  weightKg: () => athlete.value?.weight_kg,
+  maxWork: (data) => data.max_work,
+  labelEachError: (items) => items.length > 1,
 });
+const profilePcSeries = profilePcCurves.series;
+const profilePcWindows = profilePcCurves.windows;
+const profilePcLoadingIds = profilePcCurves.loadingIds;
+const profilePcError = profilePcCurves.error;
 
 const profilePcLegendSeries = computed(() =>
   profilePcSeries.value.map((item) => {
@@ -376,10 +374,6 @@ const profilePcMaxWorks = computed(() => {
   return works;
 });
 
-const profilePcLoadingIds = computed(() =>
-  profilePcSeries.value.filter((item) => item.loading).map((item) => item.id)
-);
-
 const profilePcEffortMax = computed(
   () =>
     profilePcSeries.value.find((item) => item.data?.history_max_work != null)?.data
@@ -396,132 +390,17 @@ const profilePcLoading = computed(
     !profilePcSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
 );
 
-const profilePcError = computed(() =>
-  curveError(profilePcSeries.value, profilePcSeries.value.length > 1)
-);
+const loadProfilePowerCurve = profilePcCurves.loadAll;
 
-/** A single curve keeps the raw error; several curves are named by their dates. */
-function curveError(
-  series: { window: TimeWindow; error: string | null }[],
-  labelEach: boolean
-): string | null {
-  const failed = series.filter((item) => item.error != null);
-  if (failed.length === 0) return null;
-  if (!labelEach) return failed[0]!.error;
-  return failed
-    .map((item) => {
-      const { start, end } = timeWindowRangeLabels(item.window);
-      return `from ${start} to ${end}: ${item.error}`;
-    })
-    .join(" · ");
-}
-
-function applyProfilePcWindows(next: PowerCurveWindow[]) {
-  const prevById = new Map(profilePcSeries.value.map((item) => [item.id, item]));
-  profilePcSeries.value = next.map((item) => {
-    const prev = prevById.get(item.id);
-    const same =
-      prev != null &&
-      windowIdentity(prev.window, prev.afterWork) === windowIdentity(item.window, item.afterWork);
-    return {
-      id: item.id,
-      window: item.window,
-      color: item.color,
-      afterWork: item.afterWork,
-      // Keep the previous curve on screen until the new one arrives.
-      data: prev?.data ?? null,
-      loading: same ? prev.loading : false,
-      error: same ? prev.error : null,
-    };
-  });
-  for (const item of next) {
-    const prev = prevById.get(item.id);
-    if (
-      !prev ||
-      windowIdentity(prev.window, prev.afterWork) !== windowIdentity(item.window, item.afterWork)
-    ) {
-      void loadProfilePowerCurveSeries(item.id);
-    }
-  }
-}
-
-async function loadProfilePowerCurveSeries(id: string) {
-  if (!athlete.value) return;
-  const index = profilePcSeries.value.findIndex((item) => item.id === id);
-  if (index < 0) return;
-  const series = profilePcSeries.value[index];
-  const perKg = powerPerKg.value;
-  const weightKg = athlete.value.weight_kg;
-  const identity = windowIdentity(series.window, series.afterWork);
-  const level = afterWorkToLevel(series.afterWork, perKg, weightKg);
-  const params = {
-    ...timeWindowParams(series.window),
-    perKg,
-    ...effortQueryParams(level, perKg),
-  };
-  if (series.window.preset === "custom" && params.start == null) {
-    profilePcSeries.value[index] = { ...series, loading: false, error: null };
-    return;
-  }
-  profilePcSeries.value[index] = { ...series, loading: true, error: null };
-  try {
-    const data = await api.athletePowerCurve(athlete.value.athlete_id, params);
-    if (params.perKg !== powerPerKg.value) return;
-    const current = profilePcSeries.value.findIndex((item) => item.id === id);
-    if (current < 0) return;
-    const currentItem = profilePcSeries.value[current];
-    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
-    const clamped = clampAfterWorkToMax(currentItem.afterWork, data.max_work, perKg, weightKg);
-    if (clamped != null) {
-      profilePcSeries.value[current] = { ...currentItem, afterWork: clamped };
-      void loadProfilePowerCurveSeries(id);
-      return;
-    }
-    profilePcSeries.value[current] = { ...currentItem, data, loading: false, error: null };
-  } catch (e) {
-    if (params.perKg !== powerPerKg.value) return;
-    const current = profilePcSeries.value.findIndex((item) => item.id === id);
-    if (current < 0) return;
-    const currentItem = profilePcSeries.value[current];
-    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
-    profilePcSeries.value[current] = {
-      ...currentItem,
-      data: null,
-      loading: false,
-      error: (e as Error).message,
-    };
-  }
-}
-
-async function loadProfilePowerCurve() {
-  await Promise.all(profilePcSeries.value.map((item) => loadProfilePowerCurveSeries(item.id)));
-}
-
-type ProfileHrSeries = PowerCurveWindow & {
-  data: AthleteHrCurve | null;
-  loading: boolean;
-  error: string | null;
-};
-
-const profileHrSeries = ref<ProfileHrSeries[]>(
-  defaultPowerCurveWindows().map((item) => ({
-    ...item,
-    data: null,
-    loading: false,
-    error: null,
-  }))
-);
-
-const profileHrWindows = computed({
-  get: (): PowerCurveWindow[] =>
-    profileHrSeries.value.map(({ id, window, color, afterWork }) => ({
-      id,
-      window,
-      color,
-      afterWork,
-    })),
-  set: (next) => applyProfileHrWindows(next),
+const profileHrCurves = useCurveSeries<AthleteHrCurve>({
+  sourceId: () => athlete.value?.athlete_id,
+  fetchCurve: (athleteId, params) => api.athleteHrCurve(athleteId, params),
+  labelEachError: (items) => items.length > 1,
 });
+const profileHrSeries = profileHrCurves.series;
+const profileHrWindows = profileHrCurves.windows;
+const profileHrLoadingIds = profileHrCurves.loadingIds;
+const profileHrError = profileHrCurves.error;
 
 const profileHrLegendSeries = computed(() =>
   profileHrSeries.value.map((item) => ({
@@ -547,10 +426,6 @@ const profileHrRideCounts = computed(() => {
   return counts;
 });
 
-const profileHrLoadingIds = computed(() =>
-  profileHrSeries.value.filter((item) => item.loading).map((item) => item.id)
-);
-
 const profileHrHasChart = computed(() =>
   profileHrSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
 );
@@ -561,80 +436,7 @@ const profileHrLoading = computed(
     !profileHrSeries.value.some((item) => (item.data?.points.length ?? 0) > 0)
 );
 
-const profileHrError = computed(() =>
-  curveError(profileHrSeries.value, profileHrSeries.value.length > 1)
-);
-
-function applyProfileHrWindows(next: PowerCurveWindow[]) {
-  const prevById = new Map(profileHrSeries.value.map((item) => [item.id, item]));
-  profileHrSeries.value = next.map((item) => {
-    const prev = prevById.get(item.id);
-    const same =
-      prev != null &&
-      windowIdentity(prev.window, prev.afterWork) === windowIdentity(item.window, item.afterWork);
-    return {
-      id: item.id,
-      window: item.window,
-      color: item.color,
-      afterWork: item.afterWork,
-      // Keep the previous curve on screen until the new one arrives.
-      data: prev?.data ?? null,
-      loading: same ? prev.loading : false,
-      error: same ? prev.error : null,
-    };
-  });
-  for (const item of next) {
-    const prev = prevById.get(item.id);
-    if (
-      !prev ||
-      windowIdentity(prev.window, prev.afterWork) !== windowIdentity(item.window, item.afterWork)
-    ) {
-      void loadProfileHrCurveSeries(item.id);
-    }
-  }
-}
-
-async function loadProfileHrCurveSeries(id: string) {
-  if (!athlete.value) return;
-  const index = profileHrSeries.value.findIndex((item) => item.id === id);
-  if (index < 0) return;
-  const series = profileHrSeries.value[index];
-  const identity = windowIdentity(series.window, series.afterWork);
-  const params = timeWindowParams(series.window);
-  if (series.window.preset === "custom" && params.start == null) {
-    profileHrSeries.value[index] = { ...series, loading: false, error: null };
-    return;
-  }
-  profileHrSeries.value[index] = { ...series, loading: true, error: null };
-  try {
-    const data = await api.athleteHrCurve(athlete.value.athlete_id, params);
-    const current = profileHrSeries.value.findIndex((item) => item.id === id);
-    if (current < 0) return;
-    const currentItem = profileHrSeries.value[current];
-    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
-    profileHrSeries.value[current] = {
-      ...currentItem,
-      data,
-      loading: false,
-      error: null,
-    };
-  } catch (e) {
-    const current = profileHrSeries.value.findIndex((item) => item.id === id);
-    if (current < 0) return;
-    const currentItem = profileHrSeries.value[current];
-    if (windowIdentity(currentItem.window, currentItem.afterWork) !== identity) return;
-    profileHrSeries.value[current] = {
-      ...currentItem,
-      data: null,
-      loading: false,
-      error: (e as Error).message,
-    };
-  }
-}
-
-async function loadProfileHrCurve() {
-  await Promise.all(profileHrSeries.value.map((item) => loadProfileHrCurveSeries(item.id)));
-}
+const loadProfileHrCurve = profileHrCurves.loadAll;
 
 const profileEstimateWindow = ref<TimeWindow>({ preset: "3m" });
 const profileMapData = ref<AthleteMap | null>(null);
@@ -651,68 +453,45 @@ const profileDurabilityLoading = ref(false);
 const profileDurabilityError = ref<string | null>(null);
 let durabilityRequest = 0;
 const thresholdsSaving = ref(false);
-const THRESHOLD_HISTORY_PAGE_SIZE = 10;
-
-function thresholdHistoryState(metric: ThresholdMetric) {
-  const page = ref<ThresholdHistoryPage>({
-    items: [],
-    total: 0,
-    page: 1,
-    page_size: THRESHOLD_HISTORY_PAGE_SIZE,
-  });
-  const loading = ref(false);
-  const error = ref<string | null>(null);
-
-  async function load(next = page.value.page) {
-    loading.value = true;
-    error.value = null;
-    try {
-      page.value = await api.thresholdHistory(
-        props.athleteId,
-        metric,
-        next,
-        THRESHOLD_HISTORY_PAGE_SIZE
-      );
-    } catch (e) {
-      error.value = (e as Error).message;
-    } finally {
-      loading.value = false;
-    }
-  }
-
-  return reactive({ page, loading, error, load });
-}
-
-const ftpHistory = thresholdHistoryState("ftp");
-const mapHistory = thresholdHistoryState("map");
-const hrHistory = thresholdHistoryState("hr_max");
-const weightHistory = thresholdHistoryState("weight_kg");
+const ftpHistory = useThresholdHistory(() => props.athleteId, "ftp");
+const mapHistory = useThresholdHistory(() => props.athleteId, "map");
+const hrHistory = useThresholdHistory(() => props.athleteId, "hr_max");
+const weightHistory = useThresholdHistory(() => props.athleteId, "weight_kg");
 const weightChartEvents = ref<ThresholdEvent[]>([]);
 const weightChartLoading = ref(false);
 const weightChartError = ref<string | null>(null);
 const deletingHistoryId = ref<number | null>(null);
 
+let weightChartRequest = 0;
+
 async function loadWeightChartHistory() {
+  const request = ++weightChartRequest;
   weightChartLoading.value = true;
   weightChartError.value = null;
   try {
     const first = await api.thresholdHistory(props.athleteId, "weight_kg", 1, 100);
+    if (request !== weightChartRequest) return;
     const rest = await Promise.all(
       Array.from({ length: Math.max(0, Math.ceil(first.total / 100) - 1) }, (_, index) =>
         api.thresholdHistory(props.athleteId, "weight_kg", index + 2, 100)
       )
     );
+    if (request !== weightChartRequest) return;
     weightChartEvents.value = [...first.items, ...rest.flatMap((page) => page.items)];
   } catch (e) {
+    if (request !== weightChartRequest) return;
     weightChartEvents.value = [];
     weightChartError.value = (e as Error).message;
   } finally {
-    weightChartLoading.value = false;
+    if (request === weightChartRequest) weightChartLoading.value = false;
   }
 }
 
+let estimatesRequest = 0;
+
 async function loadProfileEstimates() {
   if (!athlete.value) return;
+  const request = ++estimatesRequest;
   const opts = timeWindowParams(profileEstimateWindow.value);
   const perKg = powerPerKg.value;
   profileMapLoading.value = true;
@@ -728,17 +507,17 @@ async function loadProfileEstimates() {
       perKg ? api.athleteMap(athlete.value.athlete_id, { ...opts, perKg: true }) : mapWatts,
       perKg ? api.athleteFtp(athlete.value.athlete_id, { ...opts, perKg: true }) : ftpWatts,
     ]);
-    if (perKg !== powerPerKg.value) return;
+    if (request !== estimatesRequest) return;
     profileMapData.value = map;
     profileFtpData.value = ftp;
     profileMapChartData.value = mapChart;
     profileFtpChartData.value = ftpChart;
   } catch (e) {
-    if (perKg !== powerPerKg.value) return;
+    if (request !== estimatesRequest) return;
     profileMapError.value = (e as Error).message;
     profileFtpError.value = (e as Error).message;
   } finally {
-    if (perKg === powerPerKg.value) {
+    if (request === estimatesRequest) {
       profileMapLoading.value = false;
       profileFtpLoading.value = false;
     }
@@ -776,12 +555,7 @@ async function loadProfileDurability() {
 }
 
 function clearProfilePowerData() {
-  profilePcSeries.value = profilePcSeries.value.map((item) => ({
-    ...item,
-    data: null,
-    loading: false,
-    error: null,
-  }));
+  profilePcCurves.clear();
   profileMapData.value = null;
   profileMapChartData.value = null;
   profileFtpData.value = null;
@@ -790,6 +564,7 @@ function clearProfilePowerData() {
   profileFtpLoading.value = false;
   profileMapError.value = null;
   profileFtpError.value = null;
+  estimatesRequest += 1;
   durabilityRequest += 1;
   profileDurability.value = null;
   profileDurabilityLoading.value = false;
@@ -805,16 +580,16 @@ watch(powerPerKg, (next) => {
   clearProfilePowerData();
   if (activeSection.value !== "profile" || !athlete.value) return;
   void loadProfilePowerCurve();
-  void loadProfileEstimates();
-  void loadProfileDurability();
+  if (powerCardLoaded.value) void loadProfileEstimates();
+  if (durabilityLoaded.value) void loadProfileDurability();
 });
 
 watch(profileEstimateWindow, () => {
-  if (activeSection.value === "profile") loadProfileEstimates();
+  if (activeSection.value === "profile" && powerCardLoaded.value) void loadProfileEstimates();
 });
 
 watch(profileDurabilityWindow, () => {
-  if (activeSection.value === "profile") void loadProfileDurability();
+  if (activeSection.value === "profile" && durabilityLoaded.value) void loadProfileDurability();
 });
 
 const profileHrEstimateWindow = ref<TimeWindow>({ preset: "3m" });
@@ -828,6 +603,8 @@ const profileHrObservedError = ref<string | null>(null);
 const profileHrDistribution = ref<number[]>([]);
 const profileHrDistributionLoading = ref(false);
 const profileHrDistributionError = ref<string | null>(null);
+let hrObservedRequest = 0;
+let hrDistributionRequest = 0;
 
 function hrEstimateWindowFromSource(source: HrSource | null): TimeWindow {
   if (source === "window_6m") return { preset: "6m" };
@@ -837,6 +614,7 @@ function hrEstimateWindowFromSource(source: HrSource | null): TimeWindow {
 
 async function loadProfileHrObserved() {
   if (!athlete.value) return;
+  const request = ++hrObservedRequest;
   const opts = timeWindowParams(profileHrEstimateWindow.value);
   if (profileHrEstimateWindow.value.preset === "custom" && opts.start == null) {
     profileHrObserved.value = null;
@@ -848,6 +626,7 @@ async function loadProfileHrObserved() {
   profileHrObservedError.value = null;
   try {
     const data = await api.athleteHrMax(athlete.value.athlete_id, opts);
+    if (request !== hrObservedRequest) return;
     profileHrObserved.value = data.observed
       ? {
           hr_max: data.observed.hr_max,
@@ -856,15 +635,17 @@ async function loadProfileHrObserved() {
         }
       : null;
   } catch (e) {
+    if (request !== hrObservedRequest) return;
     profileHrObservedError.value = (e as Error).message;
     profileHrObserved.value = null;
   } finally {
-    profileHrObservedLoading.value = false;
+    if (request === hrObservedRequest) profileHrObservedLoading.value = false;
   }
 }
 
 async function loadProfileHrDistribution() {
   if (!athlete.value) return;
+  const request = ++hrDistributionRequest;
   const opts = timeWindowParams(profileHrEstimateWindow.value);
   if (profileHrEstimateWindow.value.preset === "custom" && opts.start == null) {
     profileHrDistribution.value = [];
@@ -876,17 +657,99 @@ async function loadProfileHrDistribution() {
   profileHrDistributionError.value = null;
   try {
     const data = await api.athleteHrDistribution(athlete.value.athlete_id, opts);
+    if (request !== hrDistributionRequest) return;
     profileHrDistribution.value = data.seconds_per_bpm;
   } catch (e) {
+    if (request !== hrDistributionRequest) return;
     profileHrDistributionError.value = (e as Error).message;
     profileHrDistribution.value = [];
   } finally {
-    profileHrDistributionLoading.value = false;
+    if (request === hrDistributionRequest) profileHrDistributionLoading.value = false;
   }
 }
 
+function clearProfileHrData() {
+  profileHrCurves.clear();
+  profileHrObserved.value = null;
+  profileHrObservedLoading.value = false;
+  profileHrObservedError.value = null;
+  profileHrDistribution.value = [];
+  profileHrDistributionLoading.value = false;
+  profileHrDistributionError.value = null;
+  hrObservedRequest += 1;
+  hrDistributionRequest += 1;
+}
+
+function resetProfileCardState() {
+  powerCardLoaded.value = false;
+  durabilityLoaded.value = false;
+  weightCardLoaded.value = false;
+  hrCardLoaded.value = false;
+  recoveryLoaded.value = false;
+  clearProfilePowerData();
+  clearProfileHrData();
+  ftpHistory.reset();
+  mapHistory.reset();
+  hrHistory.reset();
+  weightHistory.reset();
+  weightChartRequest += 1;
+  weightChartEvents.value = [];
+  weightChartLoading.value = false;
+  weightChartError.value = null;
+  recoveryRequest += 1;
+  profileRecoveryDays.value = [];
+  profileRecoveryLoading.value = false;
+  profileRecoveryError.value = null;
+}
+
+function ensurePowerCardLoaded() {
+  if (!athlete.value || activeSection.value !== "profile" || powerCardLoaded.value) return;
+  powerCardLoaded.value = true;
+  void ftpHistory.load(1);
+  void mapHistory.load(1);
+  void loadProfileEstimates();
+}
+
+function onPowerExpanded(expanded: boolean) {
+  onCardExpanded();
+  if (!expanded) return;
+  ensurePowerCardLoaded();
+}
+
+function onPowerViewChange(view: string) {
+  if (view !== "durability" || !athlete.value || durabilityLoaded.value) return;
+  durabilityLoaded.value = true;
+  void loadProfileDurability();
+}
+
+function ensureWeightCardLoaded() {
+  if (!athlete.value || activeSection.value !== "profile" || weightCardLoaded.value) return;
+  weightCardLoaded.value = true;
+  void weightHistory.load(1);
+}
+
+function onWeightExpanded(expanded: boolean) {
+  onCardExpanded();
+  if (!expanded) return;
+  ensureWeightCardLoaded();
+}
+
+function ensureHrCardLoaded() {
+  if (!athlete.value || activeSection.value !== "profile" || hrCardLoaded.value) return;
+  hrCardLoaded.value = true;
+  void hrHistory.load(1);
+  void loadProfileHrObserved();
+  void loadProfileHrDistribution();
+}
+
+function onHrExpanded(expanded: boolean) {
+  onCardExpanded();
+  if (!expanded) return;
+  ensureHrCardLoaded();
+}
+
 watch(profileHrEstimateWindow, () => {
-  if (activeSection.value !== "profile") return;
+  if (activeSection.value !== "profile" || !hrCardLoaded.value) return;
   void loadProfileHrObserved();
   void loadProfileHrDistribution();
 });
@@ -902,6 +765,10 @@ async function saveThresholds(body: {
   try {
     athlete.value = await api.editAthlete(props.athleteId, body);
     await Promise.all([ftpHistory.load(1), mapHistory.load(1), loadCurrentThresholds()]);
+  } catch (e) {
+    const message = (e as Error).message;
+    ftpHistory.error = message;
+    mapHistory.error = message;
   } finally {
     thresholdsSaving.value = false;
   }
@@ -916,6 +783,8 @@ async function saveHrMax(body: {
   try {
     athlete.value = await api.editAthlete(props.athleteId, body);
     await Promise.all([hrHistory.load(1), loadCurrentThresholds()]);
+  } catch (e) {
+    hrHistory.error = (e as Error).message;
   } finally {
     thresholdsSaving.value = false;
   }
@@ -930,19 +799,35 @@ async function saveWeight(body: {
   try {
     athlete.value = await api.editAthlete(props.athleteId, body);
     await Promise.all([weightHistory.load(1), loadWeightChartHistory(), loadCurrentThresholds()]);
+  } catch (e) {
+    weightHistory.error = (e as Error).message;
   } finally {
     thresholdsSaving.value = false;
   }
 }
 
-async function deleteThresholdHistory(event: ThresholdEvent) {
+const pendingHistoryDelete = ref<ThresholdEvent | null>(null);
+
+const pendingHistoryDeleteMessage = computed(() => {
+  const event = pendingHistoryDelete.value;
+  if (!event) return "";
   const label =
     event.metric === "hr_max"
       ? "HRmax"
       : event.metric === "weight_kg"
         ? "Weight"
         : event.metric.toUpperCase();
-  if (!confirm(`Delete the ${label} entry effective on ${event.effective_on}?`)) return;
+  return `Delete the ${label} entry effective on ${event.effective_on}?`;
+});
+
+function deleteThresholdHistory(event: ThresholdEvent) {
+  pendingHistoryDelete.value = event;
+}
+
+async function confirmDeleteThresholdHistory() {
+  const event = pendingHistoryDelete.value;
+  pendingHistoryDelete.value = null;
+  if (!event) return;
   const history = {
     ftp: ftpHistory,
     map: mapHistory,
@@ -961,6 +846,8 @@ async function deleteThresholdHistory(event: ThresholdEvent) {
       loadCurrentThresholds(),
       event.metric === "weight_kg" ? loadWeightChartHistory() : Promise.resolve(),
     ]);
+  } catch (e) {
+    history.error = (e as Error).message;
   } finally {
     deletingHistoryId.value = null;
   }
@@ -1014,22 +901,21 @@ async function load() {
   pmcLoadId += 1;
   profilePmcLoading.value = false;
   glancePmc.value = null;
-  clearProfilePowerData();
+  resetProfileCardState();
   syncRouteState();
   try {
     athlete.value = await api.athlete(props.athleteId);
     if (athlete.value?.hr_source) {
       profileHrEstimateWindow.value = hrEstimateWindowFromSource(athlete.value.hr_source);
     }
+    // The workspace shell renders off the athlete record; the panels below fill in as they land.
+    loading.value = false;
+    const recoveryTask =
+      activeSection.value === "profile" ? loadProfileRecovery() : loadGlanceRecovery();
     await Promise.all([
-      ftpHistory.load(1),
-      mapHistory.load(1),
-      hrHistory.load(1),
-      weightHistory.load(1),
-      loadWeightChartHistory(),
       loadProfilePmc(),
       loadCurrentThresholds(),
-      loadGlanceRecovery(),
+      recoveryTask,
       loadTpCookieState(),
     ]);
     if (isOwnProfile.value) await loadCoaching();
@@ -1100,17 +986,29 @@ function loadRecovery(start: string, end: string) {
   return api.recoveryDays(props.athleteId, start, end);
 }
 
-const syncing = ref(false);
-const syncChecked = ref(false);
-const syncError = ref<string | null>(null);
-const syncNotice = ref<string | null>(null);
 const tpReconnectRequest = ref(0);
-const syncLogOpen = ref(false);
-const syncLogRunning = ref(false);
-const syncLogIntegration = ref("TrainingPeaks");
-const syncLogCurrent = ref(0);
-const syncLogTotal = ref(0);
-let syncLogCloseTimer: ReturnType<typeof setTimeout> | null = null;
+const matchAmbiguities = ref<MatchAmbiguity[]>([]);
+
+const sync = useSyncStream({
+  athleteId: () => props.athleteId,
+  refresh: load,
+  onAmbiguities: (ambiguities) => {
+    matchAmbiguities.value = ambiguities;
+  },
+});
+const {
+  syncing,
+  checked: syncChecked,
+  error: syncError,
+  notice: syncNotice,
+  logOpen: syncLogOpen,
+  logRunning: syncLogRunning,
+  logIntegration: syncLogIntegration,
+  logCurrent: syncLogCurrent,
+  logTotal: syncLogTotal,
+} = sync;
+const syncActivities = sync.start;
+const restoreSync = sync.restore;
 
 const showEmptyHome = computed(
   () =>
@@ -1143,87 +1041,6 @@ const syncAction = computed(() => {
   return { icon: "fa-solid fa-rotate", label: "Sync all integrations" };
 });
 
-function applySyncProgress(event: SyncProgressEvent) {
-  if (event.trainingpeaks_error) {
-    syncNotice.value = event.trainingpeaks_error;
-  }
-  if (event.integrations?.length) {
-    syncLogIntegration.value = event.integrations[0];
-  } else if (event.integration) {
-    syncLogIntegration.value = event.integration;
-  }
-  if (event.kind === "listed" || event.kind === "item") {
-    if (event.current != null) syncLogCurrent.value = event.current;
-    if (event.total != null) syncLogTotal.value = event.total;
-  }
-  if (event.kind === "done" && event.ambiguities?.length) {
-    matchAmbiguities.value = event.ambiguities;
-  }
-}
-
-async function syncActivities() {
-  if (syncLogCloseTimer != null) {
-    clearTimeout(syncLogCloseTimer);
-    syncLogCloseTimer = null;
-  }
-  syncing.value = true;
-  syncError.value = null;
-  syncLogOpen.value = true;
-  syncLogRunning.value = true;
-  syncLogCurrent.value = 0;
-  syncLogTotal.value = 0;
-  let sawDone = false;
-  let sawTpError = false;
-  try {
-    await api.syncAthleteStream(props.athleteId, (event) => {
-      applySyncProgress(event);
-      if (event.trainingpeaks_error) sawTpError = true;
-      if (event.kind === "done") sawDone = true;
-      if (event.kind === "error") {
-        syncError.value = event.message;
-      }
-    });
-    if (!sawDone && !syncError.value) {
-      syncError.value = "Lost the sync progress; reload to see its status.";
-      await load();
-      return;
-    }
-    if (syncError.value) {
-      await load();
-      return;
-    }
-    if (!sawTpError) syncNotice.value = null;
-    await load();
-    syncLogCloseTimer = setTimeout(() => {
-      syncLogOpen.value = false;
-      syncLogCloseTimer = null;
-    }, 2500);
-  } catch (e) {
-    syncError.value = (e as Error).message;
-    await load();
-  } finally {
-    syncLogRunning.value = false;
-    syncing.value = false;
-    // The failure is spelled out on the bar button; a frozen bar adds nothing.
-    if (syncError.value) syncLogOpen.value = false;
-  }
-}
-async function restoreSync() {
-  syncChecked.value = false;
-  try {
-    const status = await api.syncStatus(props.athleteId);
-    if (status.status === "running") {
-      void syncActivities();
-    } else if (status.status === "interrupted" || status.status === "error") {
-      syncError.value = status.message;
-    }
-  } catch {
-    // The workspace still loads when no sync status is available.
-  } finally {
-    syncChecked.value = true;
-  }
-}
-
 async function initialize() {
   await load();
   await restoreSync();
@@ -1236,8 +1053,6 @@ function goConnectRides() {
 function goPlanWorkout() {
   void onSelect("planning");
 }
-
-const matchAmbiguities = ref<MatchAmbiguity[]>([]);
 
 function loadWorkouts(start?: string, end?: string) {
   return api.workouts(props.athleteId, start, end);
@@ -1366,9 +1181,14 @@ onMounted(initialize);
 onBeforeUnmount(() => {
   clearCrumb();
   scrollspyObserver?.disconnect();
-  if (syncLogCloseTimer != null) clearTimeout(syncLogCloseTimer);
 });
-watch(() => props.athleteId, initialize);
+watch(
+  () => props.athleteId,
+  () => {
+    sync.stop();
+    void initialize();
+  }
+);
 watch([athlete, viewMode, activeSection, activeBlock], updateCrumb);
 
 watch(
@@ -1392,29 +1212,40 @@ watch(
   ([section, ath]) => {
     if (!ath) return;
     if (section === "profile") {
-      if (!profilePcSeries.value.some((item) => item.data || item.loading)) loadProfilePowerCurve();
-      if (!profileHrSeries.value.some((item) => item.data || item.loading)) loadProfileHrCurve();
-      if (!profileMapData.value && !profileMapLoading.value) loadProfileEstimates();
-      if (!profileDurability.value && !profileDurabilityLoading.value) {
+      if (!profilePcSeries.value.some((item) => item.data || item.loading)) {
+        void loadProfilePowerCurve();
+      }
+      if (powerCardLoaded.value && !profileMapData.value && !profileMapLoading.value) {
+        void loadProfileEstimates();
+      }
+      if (durabilityLoaded.value && !profileDurability.value && !profileDurabilityLoading.value) {
         void loadProfileDurability();
       }
-      if (!profilePmcData.value && !profilePmcLoading.value) loadProfilePmc();
-      if (!profileHrObservedLoading.value && profileHrObserved.value == null) {
-        void loadProfileHrObserved();
+      if (!profileHrSeries.value.some((item) => item.data || item.loading)) {
+        void loadProfileHrCurve();
       }
-      if (!profileHrDistributionLoading.value && profileHrDistribution.value.length === 0) {
-        void loadProfileHrDistribution();
+      if (hrCardLoaded.value) {
+        if (!profileHrObservedLoading.value && profileHrObserved.value == null) {
+          void loadProfileHrObserved();
+        }
+        if (!profileHrDistributionLoading.value && profileHrDistribution.value.length === 0) {
+          void loadProfileHrDistribution();
+        }
       }
-      if (!profileRecoveryLoading.value && profileRecoveryDays.value.length === 0) {
+      if (!weightChartLoading.value && weightChartEvents.value.length === 0) {
+        void loadWeightChartHistory();
+      }
+      if (!recoveryLoaded.value && !profileRecoveryLoading.value) {
         void loadProfileRecovery();
       }
+      if (!profilePmcData.value && !profilePmcLoading.value) loadProfilePmc();
     }
   },
   { immediate: true }
 );
 
 watch(profileRecoveryWindow, () => {
-  void loadProfileRecovery();
+  if (activeSection.value === "profile") void loadProfileRecovery();
 });
 
 const workspaceItems = computed<WorkspaceNavItem[]>(() => {
@@ -1505,7 +1336,7 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
     },
     {
       key: "forecasting-weekly",
-      label: "Fatigue-Fitness",
+      label: "Fitness-Fatigue",
       parentKey: "forecasting",
     },
     {
@@ -1568,6 +1399,10 @@ async function onSelect(key: string) {
   const switched = activeSection.value !== section;
   activeSection.value = section;
   activeBlock.value = key;
+  const cardKey = item.parentKey === "profile" ? key : item.parentKey;
+  if (cardKey === "power") ensurePowerCardLoaded();
+  if (cardKey === "weight") ensureWeightCardLoaded();
+  if (cardKey === "heart-rate") ensureHrCardLoaded();
   await router.replace({
     query: { ...route.query, section },
     hash: `#${key}`,
@@ -1579,6 +1414,7 @@ async function onSelect(key: string) {
 </script>
 
 <template>
+  <h1 class="sr-only">{{ pageHeading }}</h1>
   <p v-if="loading" class="state">Loading…</p>
   <p v-else-if="error" class="state error">{{ error }}</p>
 
@@ -1647,6 +1483,23 @@ async function onSelect(key: string) {
           @plan-workout="goPlanWorkout"
           @submit-invitation="submitCoachInvitation($event, 'home')"
         />
+        <div class="mobile-stats" data-testid="mobile-stats">
+          <WorkspaceStatsPane
+            strip
+            :map-watts="athlete.map_watts"
+            :ftp-watts="athlete.ftp_watts"
+            :per-kg="powerPerKg"
+            :weight-kg="athlete.weight_kg"
+            :hr-max-bpm="athlete.hr_max_bpm"
+            :ctl="glancePmc?.ctl ?? null"
+            :atl="glancePmc?.atl ?? null"
+            :tsb="glancePmc?.tsb ?? null"
+            :map-set-on="currentThresholds?.map?.effective_on ?? null"
+            :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
+            :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
+            :pmc-day="glancePmc?.day ?? null"
+          />
+        </div>
         <ExpandableCard
           id="block-fitness-status"
           ref="fitnessCard"
@@ -1669,12 +1522,12 @@ async function onSelect(key: string) {
                 >
                   <template v-if="profilePmcData" #info>
                     <FloatingTooltip placement="bottom-end">
-                      <template #default="{ tooltipId }">
+                      <template #default="{ tooltipId, isVisible }">
                         <button
                           type="button"
                           class="model-info-button"
                           aria-label="Model details"
-                          :aria-describedby="tooltipId"
+                          :aria-describedby="isVisible ? tooltipId : undefined"
                         >
                           <i class="fa-solid fa-circle-info" aria-hidden="true" />
                         </button>
@@ -1712,7 +1565,8 @@ async function onSelect(key: string) {
         <div id="block-power" data-block-key="power" class="block">
           <ProfilePowerCard
             ref="powerCard"
-            @expanded="onCardExpanded"
+            @expanded="onPowerExpanded"
+            @view-change="onPowerViewChange"
             :per-kg="powerPerKg"
             :weight-kg="athlete.weight_kg"
             @update:per-kg="storedPowerPerKg = $event"
@@ -1776,7 +1630,7 @@ async function onSelect(key: string) {
             :history-error="weightHistory.error"
             :saving="thresholdsSaving"
             :deleting-history-id="deletingHistoryId"
-            @expanded="onCardExpanded"
+            @expanded="onWeightExpanded"
             @update:window="profileWeightWindow = $event"
             @history-page="weightHistory.load($event)"
             @delete-history="deleteThresholdHistory"
@@ -1813,7 +1667,7 @@ async function onSelect(key: string) {
             :history-loading="hrHistory.loading"
             :history-error="hrHistory.error"
             :deleting-history-id="deletingHistoryId"
-            @expanded="onCardExpanded"
+            @expanded="onHrExpanded"
             @update:estimate-window="profileHrEstimateWindow = $event"
             @update:hr-curve-windows="profileHrWindows = $event"
             @history-page="hrHistory.load($event)"
@@ -1832,6 +1686,23 @@ async function onSelect(key: string) {
       </template>
 
       <template v-else-if="activeSection === 'planning'">
+        <div class="mobile-stats" data-testid="mobile-stats-planning">
+          <WorkspaceStatsPane
+            strip
+            :map-watts="athlete.map_watts"
+            :ftp-watts="athlete.ftp_watts"
+            :per-kg="powerPerKg"
+            :weight-kg="athlete.weight_kg"
+            :hr-max-bpm="athlete.hr_max_bpm"
+            :ctl="glancePmc?.ctl ?? null"
+            :atl="glancePmc?.atl ?? null"
+            :tsb="glancePmc?.tsb ?? null"
+            :map-set-on="currentThresholds?.map?.effective_on ?? null"
+            :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
+            :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
+            :pmc-day="glancePmc?.day ?? null"
+          />
+        </div>
         <ExpandableCard
           id="block-forecasting"
           ref="forecastingCard"
@@ -1961,6 +1832,14 @@ async function onSelect(key: string) {
     @select="selectedActivity = $event"
     @changed="onPlannedChanged"
   />
+  <ConfirmDialog
+    :open="pendingHistoryDelete != null"
+    title="Delete threshold entry"
+    :message="pendingHistoryDeleteMessage"
+    confirm-text="Delete"
+    @cancel="pendingHistoryDelete = null"
+    @confirm="confirmDeleteThresholdHistory"
+  />
 </template>
 
 <style scoped>
@@ -1982,6 +1861,10 @@ async function onSelect(key: string) {
   font-size: var(--text-size-chart-title);
 }
 
+.mobile-stats {
+  display: none;
+}
+
 .block {
   scroll-margin-top: var(--numbers-16);
 }
@@ -1990,148 +1873,28 @@ async function onSelect(key: string) {
   margin-bottom: var(--numbers-20);
 }
 
-.block + .block,
-.pc-toolbar + .block {
+.block + .block {
   margin-top: var(--numbers-20);
 }
 
-@media (width <= 768px) {
+@media (width <= 800px) {
+  .mobile-stats {
+    display: block;
+    margin-bottom: var(--numbers-16);
+  }
+
   .athlete-content {
     padding: var(--numbers-16) 0 var(--numbers-32);
   }
 }
 
-.back-bar {
-  margin-bottom: var(--numbers-14);
-}
-
-.breadcrumb-back {
-  display: inline-block;
-  padding: var(--numbers-6) var(--numbers-10);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  background: var(--background-primary);
-  color: var(--content-secondary);
-  font-size: var(--text-size-caption);
-  font-weight: var(--font-weight-semibold);
-  text-decoration: none;
-  transition:
-    color 0.12s ease,
-    border-color 0.12s ease,
-    background 0.12s ease;
-}
-
-.breadcrumb-back:hover {
-  border-color: var(--color-brand);
-  background: var(--background-tertiary);
-  color: var(--color-brand);
-}
-
-.pc-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  margin-top: var(--numbers-20);
-}
-
-.zones-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--numbers-10) var(--numbers-16);
-}
-
-.manual-input {
-  width: var(--numbers-72);
-  padding: var(--numbers-4) var(--numbers-6);
-  border: var(--stroke-width-md) solid var(--border-secondary);
-  border-radius: var(--radius-sm);
-  margin-left: var(--numbers-6);
-  background: var(--background-primary);
-  color: var(--content-primary);
-  font: inherit;
-  font-size: var(--text-size-control);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.manual-input:focus {
-  border-color: var(--color-brand);
-  box-shadow: var(--focus-ring);
-  outline: none;
-}
-
-.manual-unit {
-  margin-left: var(--numbers-4);
-  color: var(--content-tertiary);
-  font-size: var(--text-size-compact);
-}
-
-.hr-window-grid {
-  display: grid;
-  gap: var(--numbers-14);
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-}
-
-.hr-window-card {
-  display: flex;
-  flex-direction: column;
-  padding: var(--numbers-14) var(--numbers-16);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-md);
-  background: var(--background-tertiary);
-  gap: var(--numbers-4);
-}
-
-.hr-window-label {
-  color: var(--content-tertiary);
-  font-size: var(--text-size-caption);
-  letter-spacing: var(--tracking-overline);
-  text-transform: uppercase;
-}
-
-.hr-window-value {
-  color: var(--content-primary);
-  font-size: var(--text-size-page-stat);
-  font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-tight);
-}
-
-.hr-window-value.muted {
-  color: var(--content-tertiary);
-  font-weight: var(--font-weight-medium);
-}
-
-.hr-window-unit {
-  margin-left: var(--numbers-4);
-  color: var(--content-tertiary);
-  font-size: var(--text-size-control);
-  font-weight: var(--font-weight-medium);
-}
-
-.hr-window-meta {
-  color: var(--content-secondary);
-  font-size: var(--text-size-caption);
-}
-
-.hr-window-meta .muted {
-  color: var(--content-tertiary);
-}
-
-.hr-best-link {
-  color: var(--color-brand);
-  font-weight: var(--font-weight-semibold);
-  text-decoration: none;
-}
-
-.hr-best-link:hover {
-  text-decoration: underline;
-}
-
 .model-info-button {
   display: grid;
+  min-width: var(--numbers-24);
+  min-height: var(--numbers-24);
   padding: 0;
   border: none;
+  border-radius: var(--radius-sm);
   margin: 0;
   background: transparent;
   color: var(--content-tertiary);
@@ -2148,8 +1911,11 @@ async function onSelect(key: string) {
 
 .model-info-button:hover,
 .model-info-button:focus-visible {
-  color: var(--color-brand);
-  outline: none;
+  color: var(--content-brand);
+}
+
+.model-info-button:focus-visible {
+  box-shadow: var(--focus-ring);
 }
 
 .sync-notice {

@@ -11,6 +11,7 @@ import {
 import { currentUser } from "../lib/auth";
 import { invitationStatus } from "../lib/invitations";
 import { clearCrumb } from "../composables/useBreadcrumb";
+import { fmtWatts } from "../lib/format";
 import CoachInviteCard from "../components/CoachInviteCard.vue";
 import CopyLink from "../components/CopyLink.vue";
 import WelcomeInviteAthletesStep from "../components/WelcomeInviteAthletesStep.vue";
@@ -78,13 +79,49 @@ onMounted(async () => {
 });
 
 function fullName(a: Athlete): string {
-  return [a.first_name, a.last_name].filter(Boolean).join(" ") || `Athlete #${a.athlete_id}`;
+  return [a.first_name, a.last_name].filter(Boolean).join(" ") || "Unnamed athlete";
 }
 
 function initials(a: Athlete): string {
   const f = a.first_name?.[0] ?? "";
   const l = a.last_name?.[0] ?? "";
   return (f + l).toUpperCase() || "?";
+}
+
+function hasTriage(a: Athlete): boolean {
+  return a.last_ride_day != null || a.ftp_watts != null || a.ctl != null || a.tsb != null;
+}
+
+function fmtTriageNumber(value: number | null | undefined): string {
+  return value == null ? "—" : value.toFixed(1);
+}
+
+function fmtTsb(value: number | null | undefined): string {
+  if (value == null) return "—";
+  const rounded = Math.round(value * 10) / 10;
+  const text = rounded.toFixed(1);
+  return rounded > 0 ? `+${text}` : text;
+}
+
+function triageTone(value: number | null | undefined): "positive" | "negative" | "" {
+  if (value == null) return "";
+  const rounded = Math.round(value * 10) / 10;
+  if (rounded > 0) return "positive";
+  if (rounded < 0) return "negative";
+  return "";
+}
+
+function fmtLastRide(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  if (!match) return iso;
+  const at = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const sameYear = at.getFullYear() === new Date().getFullYear();
+  return at.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+  });
 }
 
 function requestName(request: ReceivedInvitation): string {
@@ -213,7 +250,7 @@ async function declineRequest(request: ReceivedInvitation) {
 <template>
   <div class="container athletes-home">
     <p v-if="loading" class="text-muted">Loading…</p>
-    <p v-else-if="error" class="error">{{ error }}</p>
+    <p v-else-if="error" class="error" role="alert">{{ error }}</p>
 
     <template v-else>
       <section class="athletes-section">
@@ -227,7 +264,7 @@ async function declineRequest(request: ReceivedInvitation) {
         <p v-if="athletes.length === 0" class="text-muted">No athletes yet.</p>
         <ul v-else class="athlete-list">
           <li v-for="a in athletes" :key="a.athlete_id" class="athlete-row">
-            <div class="avatar">{{ initials(a) }}</div>
+            <div class="avatar" aria-hidden="true">{{ initials(a) }}</div>
             <div class="meta">
               <div class="name">{{ fullName(a) }}</div>
               <template v-if="a.has_owner === false">
@@ -240,19 +277,31 @@ async function declineRequest(request: ReceivedInvitation) {
                 <div class="sub text-muted">{{ a.email ?? "" }}</div>
                 <div class="count">{{ a.workout_count }} workouts synced</div>
               </template>
+              <div v-if="hasTriage(a)" class="triage">
+                <span class="triage-item">
+                  <span class="triage-label">FTP</span>
+                  <span class="triage-value">{{ fmtWatts(a.ftp_watts) }}</span>
+                </span>
+                <span class="triage-item">
+                  <span class="triage-label">Fitness</span>
+                  <span class="triage-value">{{ fmtTriageNumber(a.ctl) }}</span>
+                </span>
+                <span class="triage-item">
+                  <span class="triage-label">Form</span>
+                  <span class="triage-value" :class="triageTone(a.tsb)">{{ fmtTsb(a.tsb) }}</span>
+                </span>
+                <span class="triage-item">
+                  <span class="triage-label">Last ride</span>
+                  <span class="triage-value">{{ fmtLastRide(a.last_ride_day) }}</span>
+                </span>
+              </div>
             </div>
             <div class="row-actions">
-              <RouterLink
-                :to="{ name: 'athlete', params: { athleteId: a.athlete_id } }"
-                class="btn-ghost btn-lg"
-              >
-                Open
-              </RouterLink>
               <template v-if="a.has_owner === false">
                 <button
                   v-if="!pendingClaimFor(a)"
                   type="button"
-                  class="btn-ghost btn-lg"
+                  class="link-button"
                   :disabled="claimLinkBusyId === a.athlete_id"
                   @click="sendClaimLink(a)"
                 >
@@ -261,13 +310,20 @@ async function declineRequest(request: ReceivedInvitation) {
                 <button
                   v-else
                   type="button"
-                  class="btn-ghost btn-lg"
+                  class="link-button"
                   :disabled="claimLinkBusyId === a.athlete_id"
                   @click="newClaimLink(a)"
                 >
                   New link
                 </button>
               </template>
+              <RouterLink
+                :to="{ name: 'athlete', params: { athleteId: a.athlete_id } }"
+                class="btn-brand open-link"
+              >
+                Open
+                <i class="fa-solid fa-chevron-right" aria-hidden="true" />
+              </RouterLink>
             </div>
           </li>
         </ul>
@@ -289,7 +345,10 @@ async function declineRequest(request: ReceivedInvitation) {
             :heading-level="2"
             @submit="submitInvitation"
             @invite="inviteRosterEntry"
-            @done="doneRosterInvite"
+            @done="
+              doneRosterInvite();
+              inviteOpen = false;
+            "
           >
             <template #roster-empty>
               <p v-if="!rosterConnected" class="state-line">
@@ -358,7 +417,7 @@ async function declineRequest(request: ReceivedInvitation) {
             <CopyLink v-if="replacedLinks[invite.id]" :url="replacedLinks[invite.id]" />
           </li>
         </ul>
-        <p v-if="actionError" class="error">{{ actionError }}</p>
+        <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
       </section>
 
       <section v-if="coachRequests.length" class="athletes-section">
@@ -451,6 +510,7 @@ async function declineRequest(request: ReceivedInvitation) {
 
 .athlete-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   padding: var(--numbers-14) var(--numbers-16);
   border: var(--stroke-width-md) solid var(--border-primary);
@@ -466,9 +526,9 @@ async function declineRequest(request: ReceivedInvitation) {
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
+  border-radius: var(--radius-md);
   background: var(--background-brand-gradient);
-  color: var(--content-inverse);
+  color: var(--content-on-brand);
   font-weight: var(--font-weight-bold);
 }
 
@@ -487,16 +547,54 @@ async function declineRequest(request: ReceivedInvitation) {
 
 .name {
   font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
 }
 
 .sub {
   font-size: var(--text-size-control);
+  overflow-wrap: anywhere;
 }
 
 .count {
-  color: var(--color-brand);
+  color: var(--content-tertiary);
   font-size: var(--text-size-compact);
   font-weight: var(--font-weight-medium);
+}
+
+.triage {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-top: var(--numbers-4);
+  color: var(--content-secondary);
+  font-family: var(--font-family-mono);
+  font-size: var(--text-size-caption);
+  font-variant-numeric: tabular-nums;
+  gap: var(--numbers-4) var(--numbers-12);
+  line-height: var(--line-height-copy-tight);
+}
+
+.triage-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--numbers-4);
+  white-space: nowrap;
+}
+
+.triage-label {
+  color: var(--content-tertiary);
+  font-size: var(--text-size-micro);
+  letter-spacing: var(--tracking-overline);
+  text-transform: uppercase;
+}
+
+.triage-value.positive {
+  color: var(--content-positive);
+}
+
+.triage-value.negative {
+  color: var(--content-negative);
 }
 
 .invite-panel,
@@ -543,7 +641,46 @@ async function declineRequest(request: ReceivedInvitation) {
   display: flex;
   flex-shrink: 0;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--numbers-8);
+}
+
+.open-link {
+  display: inline-flex;
+  align-items: center;
+  padding: calc(var(--numbers-8) - var(--stroke-width-md)) var(--numbers-14);
+  gap: var(--numbers-4);
+  text-decoration: none;
+}
+
+.open-link:hover {
+  text-decoration: none;
+}
+
+.link-button {
+  padding: var(--numbers-8) var(--numbers-4);
+  border: 0;
+  background: transparent;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-control);
+  text-decoration: underline;
+  text-underline-offset: var(--numbers-2);
+}
+
+.link-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.link-button:hover:not(:disabled) {
+  color: var(--content-primary);
+}
+
+@media (width <= 640px) {
+  .row-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
 }
 
 .request-card {

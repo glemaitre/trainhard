@@ -38,10 +38,12 @@ const {
 
 const emit = defineEmits<{ open: []; remove: []; duplicate: [] }>();
 
-const entryStyle = computed(() => {
-  const color = templateGroupColor(group);
-  return color ? { borderLeftColor: color } : undefined;
-});
+function onCardClick(e: MouseEvent) {
+  if ((e.target as HTMLElement | null)?.closest('button, a, [role="menu"]')) return;
+  emit("open");
+}
+
+const entryColor = computed(() => templateGroupColor(group));
 
 /** Colour belongs to the group, so the icon alone says planned or done. */
 const status = computed(() =>
@@ -60,72 +62,79 @@ const removeLabel = computed(() =>
 </script>
 
 <template>
-  <div
-    class="entry"
-    :class="kind"
-    :style="entryStyle"
-    role="button"
-    tabindex="0"
-    @click.stop="emit('open')"
-    @keydown.enter.stop="emit('open')"
-    @keydown.space.prevent.stop="emit('open')"
-  >
+  <div class="entry" :class="kind" @click.stop="onCardClick">
     <div class="head">
+      <span
+        v-if="entryColor"
+        class="group-dot"
+        :style="{ background: entryColor }"
+        aria-hidden="true"
+      />
       <i
         class="fa-solid status-icon"
         :class="status.icon"
         :title="status.label"
+        role="img"
         :aria-label="status.label"
       />
       <FloatingTooltip :text="label" placement="top" class="title-tooltip">
-        <template #default="{ tooltipId }">
-          <span class="title" :aria-describedby="tooltipId">{{ label }}</span>
+        <template #default="{ tooltipId, isVisible }">
+          <button
+            type="button"
+            class="title"
+            :aria-describedby="isVisible ? tooltipId : undefined"
+            @click.stop="emit('open')"
+          >
+            {{ label }}
+          </button>
         </template>
       </FloatingTooltip>
-      <DropdownMenu align="right" :scrollable="false" @click.stop>
-        <template #trigger="{ open, toggle, triggerAttrs }">
-          <button
-            v-bind="triggerAttrs"
-            type="button"
-            class="menu-trigger"
-            :class="{ open }"
-            aria-label="More actions"
-            @click="toggle"
-          >
-            <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
-          </button>
-        </template>
-        <template #default="{ close }">
-          <button
-            type="button"
-            class="menu-item"
-            role="menuitem"
-            @click="
-              close();
-              emit('duplicate');
-            "
-          >
-            <i class="fa-solid fa-clone" aria-hidden="true" />
-            Duplicate
-          </button>
-          <button
-            type="button"
-            class="menu-item"
-            role="menuitem"
-            :aria-label="removeLabel"
-            @click="
-              close();
-              emit('remove');
-            "
-          >
-            <i class="fa-solid fa-xmark" aria-hidden="true" />
-            {{ removeLabel }}
-          </button>
-        </template>
-      </DropdownMenu>
+      <span class="menu-wrap" @click.stop>
+        <DropdownMenu align="right" :scrollable="false" @click.stop>
+          <template #trigger="{ open, toggle, triggerAttrs }">
+            <button
+              v-bind="triggerAttrs"
+              type="button"
+              class="menu-trigger"
+              :class="{ open }"
+              aria-label="More actions"
+              @click="toggle"
+            >
+              <i class="fa-solid fa-ellipsis-vertical" aria-hidden="true" />
+            </button>
+          </template>
+          <template #default="{ close }">
+            <button
+              type="button"
+              class="menu-item"
+              role="menuitem"
+              @click="
+                close();
+                emit('duplicate');
+              "
+            >
+              <i class="fa-solid fa-clone" aria-hidden="true" />
+              Duplicate
+            </button>
+            <button
+              type="button"
+              class="menu-item"
+              role="menuitem"
+              :aria-label="removeLabel"
+              @click="
+                close();
+                emit('remove');
+              "
+            >
+              <i class="fa-solid fa-xmark" aria-hidden="true" />
+              {{ removeLabel }}
+            </button>
+          </template>
+        </DropdownMenu>
+      </span>
     </div>
     <div class="stats">
-      <span class="stat" :title="`Distance ${fmtKmValue(distanceM)} km`">
+      <span v-if="distanceM != null" class="stat" :title="`Distance ${fmtKmValue(distanceM)} km`">
         <i class="fa-solid fa-route" aria-hidden="true" />
         <span class="value">{{ fmtKmValue(distanceM) }}</span>
       </span>
@@ -135,6 +144,7 @@ const removeLabel = computed(() =>
       </span>
       <span class="stat" :title="`TSS ${fmtNumber(tss)}`">
         <i class="fa-solid fa-bolt" aria-hidden="true" />
+        <span class="sr-only">TSS </span>
         <span class="value">{{ fmtNumber(tss) }}</span>
       </span>
     </div>
@@ -143,30 +153,38 @@ const removeLabel = computed(() =>
 
 <style scoped>
 .entry {
+  position: relative;
   display: flex;
   min-width: 0;
   max-width: 100%;
   flex-direction: column;
-  padding: var(--numbers-4) var(--numbers-4);
-  border-radius: var(--numbers-1);
-  border-left: 3px solid var(--color-brand);
+  padding: var(--numbers-4) var(--numbers-2);
+  border: var(--stroke-width-md) solid var(--border-brand-subtle);
+  border-radius: var(--radius-sm);
   background: var(--background-tertiary);
   color: var(--content-primary);
   cursor: pointer;
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
   text-decoration: none;
 }
 
 .entry:focus-visible {
   outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: calc(var(--numbers-1) * -1);
+  outline-offset: calc(var(--numbers-2) * -1);
 }
 
 .head {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: var(--numbers-4);
+  gap: var(--numbers-2);
+}
+
+.group-dot {
+  width: var(--numbers-6);
+  height: var(--numbers-6);
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
 }
 
 .status-icon {
@@ -181,13 +199,22 @@ const removeLabel = computed(() =>
 }
 
 .title {
+  display: -webkit-box;
   overflow: hidden;
   min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  -webkit-box-orient: vertical;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
   font-size: var(--text-size-table-heading);
   font-weight: var(--font-weight-semibold);
+  -webkit-line-clamp: 2;
   line-height: var(--line-height-chip);
+  text-align: left;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .stats {
@@ -196,7 +223,7 @@ const removeLabel = computed(() =>
   flex-wrap: wrap;
   color: var(--content-secondary);
   font-size: var(--text-size-micro-lg);
-  gap: var(--numbers-6);
+  gap: var(--numbers-4);
   line-height: var(--line-height-chip);
 }
 
@@ -204,7 +231,7 @@ const removeLabel = computed(() =>
   display: inline-flex;
   min-width: 0;
   align-items: center;
-  gap: var(--numbers-1);
+  gap: var(--numbers-2);
 }
 
 .stat i {
@@ -218,14 +245,21 @@ const removeLabel = computed(() =>
 }
 
 .head :deep(.dropdown-menu) {
+  position: relative;
+  z-index: 1;
   flex-shrink: 0;
 }
 
 .menu-trigger {
+  display: inline-flex;
+  min-width: var(--numbers-24);
+  min-height: var(--numbers-24);
   flex-shrink: 0;
-  padding: var(--numbers-2) var(--numbers-6);
+  align-items: center;
+  justify-content: center;
+  padding: 0;
   border: none;
-  border-radius: var(--numbers-1);
+  border-radius: var(--numbers-2);
   background: transparent;
   color: var(--content-tertiary);
   cursor: pointer;
@@ -259,6 +293,13 @@ const removeLabel = computed(() =>
 
 .menu-item:hover {
   background: var(--background-hover);
-  color: var(--color-brand);
+  color: var(--content-brand);
+}
+
+@media (pointer: coarse), (width <= 800px) {
+  .menu-trigger {
+    min-width: var(--numbers-36);
+    min-height: var(--numbers-36);
+  }
 }
 </style>

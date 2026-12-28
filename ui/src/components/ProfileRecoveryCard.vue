@@ -142,7 +142,7 @@ const hasNights = computed(() => props.days.length > 0);
 
 .averages thead th {
   color: var(--content-tertiary);
-  font-size: var(--text-size-micro-md);
+  font-size: var(--text-size-table-heading);
   font-weight: var(--font-weight-semibold);
   letter-spacing: var(--tracking-badge);
   text-transform: uppercase;

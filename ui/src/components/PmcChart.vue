@@ -6,14 +6,14 @@ export const PMC_SERIES: ChartSeriesToggleItem[] = [
   { value: "TSS", label: "TSS", color: "var(--data-bar-muted)", shape: "bar" },
   { value: "Fitness (CTL)", label: "Fitness (CTL)", color: "var(--data-brand)" },
   { value: "Fatigue (ATL)", label: "Fatigue (ATL)", color: "var(--data-negative)" },
-  { value: "Form (TSB)", label: "Form (TSB)", color: "var(--data-positive)", shape: "dashed" },
+  { value: "Form (TSB)", label: "Form (TSB)", color: "var(--content-positive)", shape: "dashed" },
 ];
 
 export const PMC_SERIES_ALL = PMC_SERIES.map((item) => item.value);
 </script>
 
 <script setup lang="ts">
-import { computed, ref, useSlots } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, useSlots } from "vue";
 import { Chart } from "vue-chartjs";
 import {
   BarController,
@@ -69,6 +69,25 @@ const hasSelectorBar = computed(() => Boolean(slots.selectors));
 
 const { resolved } = useTheme();
 
+const NARROW_QUERY = "(width <= 640px)";
+const isNarrow = ref(
+  typeof window !== "undefined" && window.matchMedia?.(NARROW_QUERY).matches === true
+);
+let narrowMql: MediaQueryList | null = null;
+
+function onNarrowChange(event: MediaQueryListEvent) {
+  isNarrow.value = event.matches;
+}
+
+onMounted(() => {
+  narrowMql = window.matchMedia?.(NARROW_QUERY) ?? null;
+  narrowMql?.addEventListener("change", onNarrowChange);
+});
+
+onBeforeUnmount(() => {
+  narrowMql?.removeEventListener("change", onNarrowChange);
+});
+
 const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
 
 function onSelectorBarHeight(px: number) {
@@ -83,9 +102,10 @@ const chartTheme = computed(() => {
     brand: readThemeToken("--data-brand"),
     brandFill: readThemeToken("--data-brand-fill"),
     negative: readThemeToken("--data-negative"),
-    positive: readThemeToken("--data-positive"),
+    positive: readThemeToken("--content-positive"),
     barMuted: readThemeToken("--data-bar-muted"),
     grid: readThemeToken("--data-grid"),
+    axis: readThemeToken("--content-secondary"),
     fontTick: readThemeNumber("--chart-font-size-tick"),
     fontAxis: readThemeNumber("--chart-font-size-axis"),
     weightSemibold: readThemeNumber("--font-weight-semibold"),
@@ -196,13 +216,24 @@ const chartData = computed<ChartData<"bar" | "line">>(() => {
   };
 });
 
+const visibleLegend = computed(() => {
+  const active = new Set(props.series);
+  return PMC_SERIES.filter((item) => active.has(item.value)).map((item) =>
+    isNarrow.value && item.value === "TSS" ? { ...item, label: "TSS (tooltip)" } : item
+  );
+});
+
 const options = computed<ChartOptions<"bar" | "line">>(() => ({
   responsive: true,
   maintainAspectRatio: false,
   animation: false,
   interaction: { mode: "index", intersect: false },
   // Keeps the plot clear of the corner selector bar, which overhangs the frame.
-  layout: { padding: { top: hasSelectorBar.value ? selectorBarHeight.value : 0 } },
+  layout: {
+    padding: {
+      top: hasSelectorBar.value ? selectorBarHeight.value : 0,
+    },
+  },
   plugins: {
     legend: { display: false },
     tooltip: {
@@ -228,7 +259,9 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
       grid: { display: false },
       ticks: {
         autoSkip: true,
-        maxTicksLimit: 12,
+        maxTicksLimit: isNarrow.value ? 5 : 12,
+        maxRotation: isNarrow.value ? 0 : undefined,
+        color: chartTheme.value.axis,
         font: { size: chartTheme.value.fontTick },
         callback: function (_v, idx) {
           const iso = labels.value[idx];
@@ -242,9 +275,14 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
       display: "auto",
       type: "linear",
       position: "left",
-      title: { display: true, text: "CTL / ATL", font: { size: chartTheme.value.fontAxis } },
+      title: {
+        display: true,
+        text: "CTL / ATL",
+        font: { size: chartTheme.value.fontAxis },
+        color: chartTheme.value.axis,
+      },
       grid: { color: chartTheme.value.grid },
-      ticks: { font: { size: chartTheme.value.fontTick } },
+      ticks: { font: { size: chartTheme.value.fontTick }, color: chartTheme.value.axis },
     },
     tsb: {
       display: "auto",
@@ -260,13 +298,19 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
       ticks: { font: { size: chartTheme.value.fontTick }, color: chartTheme.value.positive },
     },
     tss: {
-      display: "auto",
+      // Three y-axes crush the plot on narrow phones; keep bars and tooltips, drop the axis.
+      display: isNarrow.value ? false : "auto",
       type: "linear",
       position: "right",
       min: 0,
-      title: { display: true, text: "TSS", font: { size: chartTheme.value.fontAxis } },
+      title: {
+        display: true,
+        text: "TSS",
+        font: { size: chartTheme.value.fontAxis },
+        color: chartTheme.value.axis,
+      },
       grid: { display: false },
-      ticks: { font: { size: chartTheme.value.fontTick } },
+      ticks: { font: { size: chartTheme.value.fontTick }, color: chartTheme.value.axis },
     },
   },
 }));
@@ -278,14 +322,79 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
       <slot name="selectors" />
     </ChartSelectorBar>
     <slot v-if="$slots.placeholder" name="placeholder" />
-    <Chart v-else type="bar" :data="chartData" :options="options" />
+    <template v-else>
+      <div class="pmc-canvas">
+        <Chart type="bar" :data="chartData" :options="options" />
+      </div>
+      <ul v-if="visibleLegend.length" class="pmc-legend" aria-label="Plotted series">
+        <li v-for="item in visibleLegend" :key="item.value" class="pmc-legend-item">
+          <span
+            class="pmc-swatch"
+            :class="item.shape ?? 'line'"
+            :style="{ color: item.color }"
+            aria-hidden="true"
+          />
+          <span>{{ item.label }}</span>
+        </li>
+      </ul>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .pmc-chart {
   position: relative;
+  display: flex;
   height: var(--chart-height, clamp(280px, 55vh, 420px));
+  flex-direction: column;
+}
+
+.pmc-canvas {
+  position: relative;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.pmc-legend {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: var(--numbers-6) 0 0;
+  margin: 0;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+  gap: var(--numbers-4) var(--numbers-14);
+  list-style: none;
+}
+
+.pmc-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--numbers-6);
+  white-space: nowrap;
+}
+
+.pmc-swatch {
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.pmc-swatch.line,
+.pmc-swatch.dashed {
+  width: var(--numbers-14);
+  border-top: var(--stroke-width-lg) solid currentcolor;
+}
+
+.pmc-swatch.dashed {
+  border-top-style: dashed;
+}
+
+.pmc-swatch.bar {
+  width: var(--numbers-8);
+  height: var(--numbers-10);
+  border-radius: var(--numbers-2);
+  background: currentcolor;
 }
 
 /* Frame matching PowerCurveCompare, so the corner bar has a border to sit on. */
@@ -296,5 +405,15 @@ const options = computed<ChartOptions<"bar" | "line">>(() => ({
   border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-md);
   background: var(--background-card);
+}
+
+@media (width <= 800px) {
+  .pmc-chart.framed {
+    padding: var(--numbers-6) var(--numbers-4);
+  }
+
+  .pmc-legend {
+    gap: var(--numbers-2) var(--numbers-10);
+  }
 }
 </style>
