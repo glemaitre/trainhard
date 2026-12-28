@@ -3,6 +3,7 @@ import { createMemoryHistory, createRouter } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityDescriptor } from "../../lib/activity";
 import ActivityDetailDrawer from "./ActivityDetailDrawer.vue";
+import { COMPACT_RIDE_STORAGE_KEY } from "../useCompactRide";
 
 const activities: ActivityDescriptor[] = [
   {
@@ -102,6 +103,10 @@ async function mountDrawer(activity = activities[0]) {
         },
         WorkoutView: {
           name: "WorkoutView",
+          props: {
+            embedded: { type: Boolean, default: false },
+            workoutId: { type: String, default: "" },
+          },
           template: '<div class="workout-detail" />',
           emits: ["when", "update:editing", "update:title", "update:editable"],
           setup(
@@ -141,16 +146,29 @@ function toolbarButton(label: string): HTMLButtonElement {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   writeText.mockClear();
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
 });
 
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
+  localStorage.clear();
   vi.unstubAllGlobals();
 });
 
 describe("ActivityDetailDrawer", () => {
+  it("keeps a completed ride embedded with no Compact view switch", async () => {
+    localStorage.setItem(COMPACT_RIDE_STORAGE_KEY, JSON.stringify({ view: "compact" }));
+    const { wrapper } = await mountDrawer(activities[1]);
+    const workout = wrapper.findComponent({ name: "WorkoutView" });
+
+    expect(workout.props("embedded")).toBe(true);
+    expect(workout.props("workoutId")).toBe("44");
+    expect(wrapper.find(".ride-view-switch").exists()).toBe(false);
+    expect(wrapper.find(".panel-view").exists()).toBe(false);
+  });
+
   it("renders planned details and navigates through the listed activities", async () => {
     const { wrapper } = await mountDrawer();
 

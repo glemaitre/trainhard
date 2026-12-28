@@ -37,6 +37,8 @@ const props = withDefaults(
     metric: string;
     digits?: number;
     showNormalizedPower?: boolean;
+    /** Compact cards render one combined table below this reusable lap bar. */
+    showStats?: boolean;
     fullNormalizedPower?: number | null;
     perKg?: boolean;
     weightKg?: number | null;
@@ -47,6 +49,7 @@ const props = withDefaults(
     digits: 0,
     range: null,
     showNormalizedPower: false,
+    showStats: true,
     fullNormalizedPower: null,
     perKg: false,
     weightKg: null,
@@ -234,7 +237,7 @@ function setSource(next: LapSource) {
       <p v-else class="no-laps">No laps for this activity.</p>
     </div>
 
-    <div class="stats-scroll">
+    <div v-if="showStats" class="stats-scroll">
       <table class="stats">
         <caption>
           {{

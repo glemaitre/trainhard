@@ -477,4 +477,81 @@ describe("WorkspaceLayout", () => {
     await changeViewport(false);
     expect(wrapper.get(".workspace-panel").classes()).not.toContain("drawer");
   });
+
+  it("places an optional View pane between collapse and Contents and keeps it on the rail", async () => {
+    stubViewport(false);
+    const wrapper = mount(WorkspaceLayout, {
+      props: { activeTab: "profile", items },
+      slots: {
+        default: '<p class="content">Body</p>',
+        "panel-view": '<button class="view-control">Compact</button>',
+      },
+    });
+
+    const panes = wrapper.findAll(".panel-card > .pane");
+    expect(panes[0].classes()).toContain("collapse");
+    expect(panes[1].classes()).toContain("panel-view");
+    expect(panes[2].classes()).toContain("toc");
+    expect(panes[1].get(".pane-title").text()).toBe("View");
+
+    await wrapper.get(".panel-collapse .panel-toggle").trigger("click");
+    expect(wrapper.get(".view-control").isVisible()).toBe(true);
+    expect(wrapper.find(".panel-view .pane-title").exists()).toBe(false);
+  });
+
+  it("keeps curve toggles labelled on the rail and open in the mobile drawer", async () => {
+    const toggleItems: WorkspaceNavItem[] = [
+      { key: "training", label: "Training" },
+      {
+        key: "curves",
+        label: "Ride curves",
+        icon: "fa-solid fa-chart-line",
+        parentKey: "training",
+        expanded: true,
+      },
+      {
+        key: "curve-power",
+        label: "Power",
+        icon: "fa-solid fa-bolt",
+        parentKey: "curves",
+        toggle: true,
+        pressed: true,
+      },
+    ];
+    stubViewport(false);
+    const desktop = mountLayout({ items: toggleItems });
+    await desktop.get(".panel-collapse .panel-toggle").trigger("click");
+    const railToggle = desktop.get(".panel-item.toggle");
+    expect(railToggle.isVisible()).toBe(true);
+    expect(railToggle.attributes("aria-label")).toBe("Power");
+    expect(railToggle.attributes("aria-pressed")).toBe("true");
+    expect(railToggle.attributes("title")).toBe("Hide Power");
+    await desktop.setProps({
+      items: toggleItems.map((item) =>
+        item.key === "curve-power" ? { ...item, pressed: false } : item
+      ),
+    });
+    expect(railToggle.attributes("aria-label")).toBe("Power");
+    expect(railToggle.attributes("aria-pressed")).toBe("false");
+    expect(railToggle.attributes("title")).toBe("Show Power");
+    desktop.unmount();
+
+    stubViewport(true);
+    const mobile = mountLayout({ items: toggleItems });
+    await mobile.get(".workspace-bar .panel-toggle").trigger("click");
+    const drawerToggle = mobile.get(".panel-item.toggle");
+    await drawerToggle.trigger("click");
+    expect(mobile.emitted("select")).toEqual([["curve-power"]]);
+    expect(mobile.find(".workspace-panel.drawer").exists()).toBe(true);
+
+    await mobile.setProps({
+      items: toggleItems.map((item) =>
+        item.key === "curve-power" ? { ...item, pressed: false } : item
+      ),
+    });
+    expect(drawerToggle.attributes("aria-pressed")).toBe("false");
+    expect(drawerToggle.classes()).toContain("off");
+    expect(drawerToggle.get(".toggle-state").classes()).toContain("fa-eye-slash");
+    expect(mobile.find(".workspace-panel.drawer").exists()).toBe(true);
+  });
 });

@@ -5,6 +5,7 @@ export interface MetricSpec {
   key: "alt" | "power" | "hr" | "cadence";
   label: string;
   unit: string;
+  icon: string;
   colorToken: ThemeToken;
   fillToken: ThemeToken;
   strongFillToken: ThemeToken;
@@ -16,6 +17,7 @@ export const METRIC_SPECS: MetricSpec[] = [
     key: "power",
     label: "Power",
     unit: "W",
+    icon: "fa-solid fa-bolt",
     colorToken: "--data-brand",
     fillToken: "--data-brand-fill-soft",
     strongFillToken: "--data-brand-fill-strong",
@@ -25,6 +27,7 @@ export const METRIC_SPECS: MetricSpec[] = [
     key: "hr",
     label: "Heart rate",
     unit: "bpm",
+    icon: "fa-solid fa-heart-pulse",
     colorToken: "--data-negative",
     fillToken: "--data-negative-fill-soft",
     strongFillToken: "--data-negative-fill-strong",
@@ -34,6 +37,7 @@ export const METRIC_SPECS: MetricSpec[] = [
     key: "cadence",
     label: "Cadence",
     unit: "rpm",
+    icon: "fa-solid fa-gauge-high",
     colorToken: "--data-violet",
     fillToken: "--data-violet-fill-soft",
     strongFillToken: "--data-violet-fill-strong",
@@ -43,6 +47,7 @@ export const METRIC_SPECS: MetricSpec[] = [
     key: "alt",
     label: "Elevation",
     unit: "m",
+    icon: "fa-solid fa-mountain",
     colorToken: "--data-slate",
     fillToken: "--data-slate-fill-soft",
     strongFillToken: "--data-slate-fill-strong",

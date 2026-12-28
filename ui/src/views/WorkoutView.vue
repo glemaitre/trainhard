@@ -41,7 +41,7 @@ import {
 import { currentPmcPoint } from "../lib/pmc";
 import { fmtActivityWhen, fmtPowerWithWeight, hasPositiveWeight } from "../lib/format";
 import { workoutOverviewStats } from "../lib/workoutOverviewStats";
-import { METRIC_SPECS, fmtChartTime } from "../lib/metrics";
+import { METRIC_SPECS, fmtChartTime, type MetricSpec } from "../lib/metrics";
 import { heartRateZoneRowsFromMax, powerZoneRowsFromMap } from "../lib/zones";
 import { computeHrZoneTimes, computePowerZoneTimes } from "../lib/powerZoneTimeDistribution";
 import { rollingMean } from "../lib/track";
@@ -66,10 +66,12 @@ import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
 import WorkoutOverviewNotes from "../components/WorkoutOverviewNotes.vue";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
+import CompactRideCurves, { type CompactCurve } from "../components/CompactRideCurves.vue";
 import { clearCrumb, setCrumb } from "../composables/useBreadcrumb";
 import { usePowerUnit } from "../composables/usePowerUnit";
 import { currentUser, resolveViewMode, viewMode } from "../lib/auth";
 import { useCurveSeries, type CurveSeries } from "./useCurveSeries";
+import { useCompactRide, type CompactCurveKey, type RideView } from "./useCompactRide";
 
 const props = defineProps<{
   workoutId: string;
@@ -96,6 +98,12 @@ const emit = defineEmits<{
 
 const router = useRouter();
 const { perKg: storedPowerPerKg } = usePowerUnit();
+const {
+  view: storedRideView,
+  hiddenCurves,
+  overviewOpen: compactOverviewOpen,
+  curvesOpen: compactCurvesOpen,
+} = useCompactRide();
 const tt = useTrack(() => Number(props.workoutId));
 
 const workout = ref<WorkoutDetail | null>(null);
@@ -122,6 +130,7 @@ const lapsView = ref<LapsView>("detected");
 const powerRange = ref<TrackRange>(null);
 const heartRateRange = ref<TrackRange>(null);
 const cadenceRange = ref<TrackRange>(null);
+const compactRange = ref<TrackRange>(null);
 const powerLapSource = ref<LapSource>("detected");
 const heartRateLapSource = ref<LapSource>("detected");
 const cadenceLapSource = ref<LapSource>("detected");
@@ -164,6 +173,7 @@ const overviewCard = ref<CardRef>(null);
 const powerCard = ref<CardRef>(null);
 const heartRateCard = ref<CardRef>(null);
 const cadenceCard = ref<CardRef>(null);
+const compactCurvesCard = ref<InstanceType<typeof CompactRideCurves> | null>(null);
 /** Cards whose submenu entries live behind their "See more" pane. */
 const expandableCards = computed<Record<string, CardRef>>(() => ({
   overview: overviewCard.value,
@@ -213,6 +223,7 @@ const activityWhenLabel = computed(() =>
 );
 
 const m = computed(() => (workout.value ? workoutOverviewStats(workout.value) : null));
+const compactView = computed(() => !props.embedded && storedRideView.value === "compact");
 const ridePowerPerKg = computed(
   () => storedPowerPerKg.value && hasPositiveWeight(workout.value?.weight_kg)
 );
@@ -299,6 +310,36 @@ const hasPower = computed(() => tt.track.value?.available_metrics.includes("powe
 const hasHeartRate = computed(() => tt.track.value?.available_metrics.includes("hr") ?? false);
 const hasCadence = computed(() => tt.track.value?.available_metrics.includes("cadence") ?? false);
 const hasElevation = computed(() => tt.track.value?.available_metrics.includes("alt") ?? false);
+const compactCurves = computed<CompactCurve[]>(() => {
+  if (!workout.value?.ride) return [];
+  const available: Record<MetricSpec["key"], boolean> = {
+    alt: hasElevation.value,
+    power: hasPower.value,
+    hr: hasHeartRate.value,
+    cadence: hasCadence.value,
+  };
+  const series: Record<MetricSpec["key"], (number | null)[]> = {
+    alt: elevationYs.value,
+    power: powerYs.value,
+    hr: heartRateYs.value,
+    cadence: cadenceYs.value,
+  };
+  return [elevationSpec, powerSpec, heartRateSpec, cadenceSpec].flatMap((spec) =>
+    available[spec.key]
+      ? [
+          {
+            key: spec.key,
+            title: spec.label,
+            unit: spec.unit,
+            icon: spec.icon,
+            colorToken: spec.colorToken,
+            fillColorToken: spec.fillToken,
+            ys: series[spec.key],
+          },
+        ]
+      : []
+  );
+});
 
 function analysisLapsFor(source: LapSource): LapAnalysisSegment[] {
   const detected = detectedAnalysisLaps.value;
@@ -676,6 +717,52 @@ const glancePmc = computed(() => currentPmcPoint(glancePmcData.value?.points));
 
 const workspaceItems = computed<WorkspaceNavItem[]>(() => {
   const hasRide = Boolean(workout.value?.ride);
+  if (compactView.value) {
+    return [
+      {
+        key: "overview",
+        label: "Overview",
+        icon: "fa-solid fa-circle-info",
+        parentKey: WORKSPACE_TAB,
+        disabled: !workout.value || props.omitOverview,
+        expanded: true,
+      },
+      {
+        key: "overview-layout",
+        label: "Block layout",
+        parentKey: "overview",
+        disabled: props.omitOverview || !layoutVisible.value,
+      },
+      {
+        key: "overview-map",
+        label: "Map",
+        parentKey: "overview",
+        disabled: props.omitOverview || !workout.value,
+      },
+      {
+        key: "curves",
+        label: "Ride curves",
+        icon: "fa-solid fa-chart-line",
+        parentKey: WORKSPACE_TAB,
+        disabled: !hasRide || compactCurves.value.length === 0,
+        expanded: true,
+      },
+      ...compactCurves.value.map((curve) => ({
+        key: `curve-${curve.key}`,
+        label: curve.title,
+        icon: curve.icon,
+        parentKey: "curves",
+        toggle: true,
+        pressed: !hiddenCurves.value.includes(curve.key),
+      })),
+      {
+        key: "curves-analysis",
+        label: "Laps analysis",
+        parentKey: "curves",
+        disabled: !hasRide || !tt.track.value || compactCurves.value.length === 0,
+      },
+    ];
+  }
   return [
     {
       key: "overview",
@@ -897,19 +984,52 @@ function waitForExpansion(card: HTMLElement | null): Promise<boolean> {
   });
 }
 
+function setRideView(next: RideView) {
+  if (props.embedded || storedRideView.value === next) return;
+  storedRideView.value = next;
+  activeCard.value = "overview";
+  compactRange.value = null;
+  tt.hoverT.value = null;
+  void nextTick(refreshScrollspy);
+}
+
+function toggleCurve(key: CompactCurveKey) {
+  const next = new Set(hiddenCurves.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  hiddenCurves.value = [...next];
+}
+
+function onOverviewExpanded(open: boolean) {
+  if (compactView.value) compactOverviewOpen.value = open;
+  onCardExpanded();
+}
+
+function onCompactCurvesExpanded(open: boolean) {
+  compactCurvesOpen.value = open;
+  onCardExpanded();
+}
+
 async function onCardSelect(key: string) {
   const token = ++selectToken;
   stopExpansionWait();
   if (key === WORKSPACE_TAB) return;
+  if (compactView.value && key.startsWith("curve-")) {
+    toggleCurve(key.slice("curve-".length) as CompactCurveKey);
+    return;
+  }
   activeCard.value = key;
   const parentKey = workspaceItems.value.find((item) => item.key === key)?.parentKey;
   // Submenu entries are sections of their card's expandable pane.
   if (parentKey && parentKey !== WORKSPACE_TAB) {
     const card = cards.value?.querySelector<HTMLElement>(`#card-${parentKey}`) ?? null;
-    const cardRef = expandableCards.value[parentKey];
+    const expandable =
+      compactView.value && parentKey === "curves"
+        ? compactCurvesCard.value
+        : expandableCards.value[parentKey];
     const collapsed =
       card?.querySelector(":scope > .more")?.getAttribute("aria-expanded") === "false";
-    cardRef?.expand();
+    expandable?.expand();
     await nextTick();
     if (token !== selectToken) return;
     const entering = card
@@ -1190,6 +1310,11 @@ async function load() {
   powerRange.value = null;
   heartRateRange.value = null;
   cadenceRange.value = null;
+  compactRange.value = null;
+  powerXDomain.value = "distance";
+  heartRateXDomain.value = "distance";
+  cadenceXDomain.value = "distance";
+  elevationXDomain.value = "distance";
   powerLapSource.value = "detected";
   heartRateLapSource.value = "detected";
   cadenceLapSource.value = "detected";
@@ -1316,6 +1441,39 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
       />
       <span v-else :class="{ 'heading-title': titleEditable }">{{ headline }}</span>
     </template>
+    <template v-if="!embedded" #panel-view="{ collapsed }">
+      <div
+        class="segmented ride-view-switch"
+        :class="{ collapsed }"
+        role="group"
+        aria-label="Ride view"
+      >
+        <button
+          type="button"
+          class="segmented-btn"
+          :class="{ active: storedRideView === 'cards' }"
+          :aria-pressed="storedRideView === 'cards'"
+          :aria-label="collapsed ? 'Cards view' : undefined"
+          :title="collapsed ? 'Cards view' : undefined"
+          @click="setRideView('cards')"
+        >
+          <i class="fa-solid fa-table-cells-large" aria-hidden="true" />
+          <span v-if="!collapsed">Cards</span>
+        </button>
+        <button
+          type="button"
+          class="segmented-btn"
+          :class="{ active: storedRideView === 'compact' }"
+          :aria-pressed="storedRideView === 'compact'"
+          :aria-label="collapsed ? 'Compact view' : undefined"
+          :title="collapsed ? 'Compact view' : undefined"
+          @click="setRideView('compact')"
+        >
+          <i class="fa-solid fa-chart-line" aria-hidden="true" />
+          <span v-if="!collapsed">Compact</span>
+        </button>
+      </div>
+    </template>
     <template v-if="!embedded && athleteDetail" #panel-stats="{ collapsed }">
       <WorkspaceStatsPane
         :map-watts="athleteDetail.map_watts"
@@ -1340,12 +1498,14 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
       <div v-else-if="workout && m" ref="cards" class="cards">
         <ExpandableCard
           v-if="!omitOverview"
+          :key="`${workout.workout_id}-${compactView ? 'compact' : 'cards'}`"
           id="card-overview"
           ref="overviewCard"
           title="Overview"
           icon="fa-solid fa-circle-info"
           data-block-key="overview"
-          @expanded="onCardExpanded"
+          :initially-expanded="compactView ? compactOverviewOpen : false"
+          @expanded="onOverviewExpanded"
         >
           <template #actions>
             <button
@@ -1437,6 +1597,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                     :points="tt.track.value.points"
                     :bounds="tt.track.value.bounds"
                     :cursor-point="tt.hoverPoint.value"
+                    :selected-range="compactView ? compactRange : null"
                   />
                   <p v-else-if="tt.loading.value" class="map-state text-muted">Loading map…</p>
                   <p v-else class="map-state text-muted">No GPS data for this activity.</p>
@@ -1444,7 +1605,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               </section>
 
               <section
-                v-if="workout.ride && hasElevation"
+                v-if="!compactView && workout.ride && hasElevation"
                 id="block-overview-elevation"
                 class="overview-section"
                 data-block-key="overview-elevation"
@@ -1477,8 +1638,39 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           </template>
         </ExpandableCard>
 
+        <CompactRideCurves
+          v-if="compactView && workout.ride && tt.track.value"
+          :key="`compact-${workout.workout_id}`"
+          ref="compactCurvesCard"
+          :workout-id="workout.workout_id"
+          :curves="compactCurves"
+          :hidden-curves="hiddenCurves"
+          :xs="analysisXs"
+          :distance-xs="analysisDistanceXs"
+          :total-duration="tt.totalDuration.value"
+          :device-laps="deviceAnalysisLaps"
+          :detected-laps="detectedAnalysisLaps"
+          :full-normalized-power="m?.np ?? null"
+          :per-kg="ridePowerPerKg"
+          :weight-kg="workout.weight_kg"
+          :initially-expanded="compactCurvesOpen"
+          @hover="onChartHover"
+          @expanded="onCompactCurvesExpanded"
+          @commit:range="compactRange = $event"
+          @update:per-kg="storedPowerPerKg = $event"
+        />
+        <p v-else-if="compactView && workout.ride && tt.loading.value" class="empty">
+          Loading ride curves…
+        </p>
+        <p
+          v-else-if="compactView && workout.ride && tt.error.value"
+          class="empty error"
+          role="alert"
+        >
+          {{ tt.error.value }}
+        </p>
         <ExpandableCard
-          v-if="workout.ride"
+          v-if="!compactView && workout.ride"
           id="card-power"
           ref="powerCard"
           title="Power"
@@ -1677,7 +1869,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
         </ExpandableCard>
 
         <ExpandableCard
-          v-if="workout.ride"
+          v-if="!compactView && workout.ride"
           id="card-heart-rate"
           ref="heartRateCard"
           title="Heart rate"
@@ -1846,7 +2038,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
         </ExpandableCard>
 
         <ExpandableCard
-          v-if="workout.ride && hasCadence"
+          v-if="!compactView && workout.ride && hasCadence"
           id="card-cadence"
           ref="cadenceCard"
           title="Cadence"
@@ -1980,7 +2172,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
         </ExpandableCard>
 
         <ExpandableCard
-          v-if="showLaps"
+          v-if="!compactView && showLaps"
           id="card-laps"
           title="Laps"
           icon="fa-solid fa-flag-checkered"
@@ -2080,6 +2272,31 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
 
 .overview-main.single {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.ride-view-switch {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ride-view-switch .segmented-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--numbers-6);
+}
+
+.ride-view-switch.collapsed {
+  display: flex;
+  width: var(--numbers-32);
+  flex-direction: column;
+}
+
+.ride-view-switch.collapsed .segmented-btn {
+  width: var(--numbers-32);
+  height: var(--numbers-32);
+  padding: 0;
 }
 
 .notes-error {

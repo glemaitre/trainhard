@@ -50,6 +50,15 @@ const props = withDefaults(
     range: { start: number; end: number } | null;
     /** Hide interval cursors when the chart is informational only. */
     selectable?: boolean;
+    /** Render as one row in a stacked compact curve card. */
+    compact?: boolean;
+    showXAxis?: boolean;
+    /** Shared hover time drawn as a cursor on every compact curve. */
+    hoverTime?: number | null;
+    /** Shared y-axis width that aligns stacked plot areas. */
+    yAxisWidth?: number;
+    /** Shared plot bounds measured by the stacked parent. */
+    plotArea?: { left: number; right: number } | null;
     /** Show a rolling-average selector when the parent smooths `ys`. */
     smoothing?: MetricSmoothing;
     fill?: boolean;
@@ -64,6 +73,10 @@ const props = withDefaults(
     fill: false,
     height: 160,
     selectable: true,
+    compact: false,
+    showXAxis: true,
+    hoverTime: null,
+    plotArea: null,
     unit: "",
     perKg: false,
     weightKg: null,
@@ -76,8 +89,11 @@ const emit = defineEmits<{
   hover: [t: number | null];
   "update:range": [value: { start: number; end: number } | null];
   "update:smoothing": [value: MetricSmoothing];
+  "commit:range": [value: { start: number; end: number } | null];
   /** Plot-area insets in px, measured from this component's own box. */
   "plot-area": [insets: { left: number; right: number }];
+  "axis-width": [width: number];
+  "x-axis-ticks": [ticks: { label: string; position: number }[]];
 }>();
 
 const xDomain = defineModel<ChartXDomain>("xDomain", { default: "distance" });
@@ -101,6 +117,12 @@ const {
   timeAtRatio: (ratio) => timeAtPlotX(plotXAtTime(viewBounds.value.start) + ratio * axisSpan.value),
   moveCursor: (which, time) => moveCursor(which, time),
   commitRange: (range) => emitRange(range.start, range.end),
+  onCursorEnd: () => {
+    if (draggedRange === undefined) return;
+    const committed = draggedRange;
+    draggedRange = undefined;
+    emit("commit:range", committed);
+  },
   onBrushActivate: () => emit("hover", null),
 });
 
@@ -110,10 +132,27 @@ const chartLeftPx = ref(0);
 const chartRightInsetPx = ref(0);
 const chartTopPx = ref(0);
 const chartBottomInsetPx = ref(0);
+const chartChromeLeftPx = ref(0);
+const chartChromeRightPx = ref(0);
 const overlay = ref<HTMLDivElement | null>(null);
+let draggedRange: { start: number; end: number } | null | undefined;
 const visibleSeries = ref(["measured", "planned"]);
 const zoomRange = ref<{ start: number; end: number } | null>(null);
 
+watch(
+  dragging,
+  (active) => {
+    if (active) draggedRange = undefined;
+  },
+  { flush: "sync" }
+);
+
+const overlayLeft = computed(() =>
+  props.plotArea ? props.plotArea.left - chartChromeLeftPx.value : chartLeftPx.value
+);
+const overlayRight = computed(() =>
+  props.plotArea ? props.plotArea.right - chartChromeRightPx.value : chartRightInsetPx.value
+);
 const displayPerKg = computed(() => props.perKg && hasPositiveWeight(props.weightKg));
 const displayUnit = computed(() => (displayPerKg.value ? "W/kg" : props.unit));
 const chartYs = computed(() =>
@@ -333,73 +372,117 @@ const chartTimes = computed(() => {
   return times;
 });
 
-const options = computed(() => ({
-  responsive: true,
-  maintainAspectRatio: false,
-  animation: false as const,
-  interaction: { mode: "nearest" as const, axis: "x" as const, intersect: false },
-  // Keeps the plot clear of the corner legend, which overhangs the frame.
-  layout: { padding: { top: selectorBarHeight.value } },
-  onHover: (_event: unknown, elements: { datasetIndex: number; index: number }[]) => {
-    if (gestureActive.value) return;
-    const element = elements.find((item) => item.datasetIndex === 1) ?? elements[0];
-    if (!element) return;
-    const t = chartTimes.value[element.datasetIndex]?.[element.index];
-    if (typeof t === "number") emit("hover", t);
-  },
-  plugins: {
-    legend: { display: false },
-    tooltip: {
-      enabled: !(brushing.value || dragging.value !== null),
-      callbacks: {
-        title: (items: TooltipItem<"line">[]) => formatAxis(items[0].parsed.x ?? 0),
-        label: (ctx: TooltipItem<"line">) => {
-          const label = ctx.datasetIndex === 2 ? props.overlayLabel : props.title;
-          if (ctx.parsed.y == null) return `${label}: —`;
-          const value = displayPerKg.value
-            ? fmtPower(ctx.parsed.y, true)
-            : `${ctx.parsed.y.toFixed(1)} ${props.unit}`.trim();
-          return `${label}: ${value}`;
+const options = computed(() => {
+  void props.yAxisWidth;
+  return {
+    responsive: true,
+    maintainAspectRatio: false,
+    animation: false as const,
+    interaction: { mode: "nearest" as const, axis: "x" as const, intersect: false },
+    // Keeps the plot clear of the corner legend, which overhangs the frame.
+    layout: { padding: { top: props.compact ? 0 : selectorBarHeight.value } },
+    onHover: (_event: unknown, elements: { datasetIndex: number; index: number }[]) => {
+      if (gestureActive.value) return;
+      const element =
+        elements.find((item) => item.datasetIndex === 1) ??
+        (props.compact ? undefined : elements[0]);
+      if (!element) return;
+      const t = chartTimes.value[element.datasetIndex]?.[element.index];
+      if (typeof t === "number") emit("hover", t);
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        enabled: !props.compact && !(brushing.value || dragging.value !== null),
+        callbacks: {
+          title: (items: TooltipItem<"line">[]) => formatAxis(items[0].parsed.x ?? 0),
+          label: (ctx: TooltipItem<"line">) => {
+            const label = ctx.datasetIndex === 2 ? props.overlayLabel : props.title;
+            if (ctx.parsed.y == null) return `${label}: —`;
+            const value = displayPerKg.value
+              ? fmtPower(ctx.parsed.y, true)
+              : `${ctx.parsed.y.toFixed(1)} ${props.unit}`.trim();
+            return `${label}: ${value}`;
+          },
+        },
+        filter: (item: TooltipItem<"line">, _index: number, items: TooltipItem<"line">[]) => {
+          if (item.datasetIndex === 1 || item.datasetIndex === 2) return true;
+          return (
+            item.datasetIndex === 0 &&
+            !items.some((other) => other.datasetIndex === 1 || other.datasetIndex === 2)
+          );
         },
       },
-      filter: (item: TooltipItem<"line">, _index: number, items: TooltipItem<"line">[]) => {
-        if (item.datasetIndex === 1 || item.datasetIndex === 2) return true;
-        return (
-          item.datasetIndex === 0 &&
-          !items.some((other) => other.datasetIndex === 1 || other.datasetIndex === 2)
-        );
-      },
     },
-  },
-  scales: {
-    x: {
-      type: "linear" as const,
-      ...(zoomRange.value
-        ? {
-            min: plotXAtTime(viewBounds.value.start),
-            max: plotXAtTime(viewBounds.value.end),
+    scales: {
+      x: {
+        type: "linear" as const,
+        ...(zoomRange.value
+          ? {
+              min: plotXAtTime(viewBounds.value.start),
+              max: plotXAtTime(viewBounds.value.end),
+            }
+          : {}),
+        bounds: "data" as const,
+        title: { display: false },
+        grid: { color: chartTheme.value.gridSubtle },
+        border: { display: props.showXAxis },
+        ticks: {
+          display: props.showXAxis,
+          color: chartTheme.value.axis,
+          callback: (v: number | string) => formatAxis(v),
+          maxTicksLimit: 8,
+        },
+      },
+      y: {
+        afterFit: (scale: { width: number }) => {
+          const naturalWidth = Math.ceil(scale.width);
+          if (naturalWidth !== reportedAxisWidth) {
+            reportedAxisWidth = naturalWidth;
+            emit("axis-width", naturalWidth);
           }
-        : {}),
-      bounds: "data" as const,
-      title: { display: false },
-      grid: { color: chartTheme.value.gridSubtle },
-      ticks: {
-        color: chartTheme.value.axis,
-        callback: (v: number | string) => formatAxis(v),
-        maxTicksLimit: 8,
+          if (props.yAxisWidth != null && props.yAxisWidth > scale.width) {
+            scale.width = props.yAxisWidth;
+          }
+        },
+        title: {
+          display: !!displayUnit.value,
+          text: displayUnit.value,
+          color: chartTheme.value.axis,
+        },
+        grid: { color: chartTheme.value.grid },
+        ticks: { color: chartTheme.value.axis },
       },
     },
-    y: {
-      title: {
-        display: !!displayUnit.value,
-        text: displayUnit.value,
-        color: chartTheme.value.axis,
-      },
-      grid: { color: chartTheme.value.grid },
-      ticks: { color: chartTheme.value.axis },
-    },
-  },
-}));
+  };
+});
+
+let reportedPlotArea = { left: -1, right: -1 };
+let reportedAxisWidth = -1;
+let reportedXTicks: { label: string; position: number }[] = [];
+
+function reportXTicks(chart: ChartType<"line">) {
+  const xScale = chart.scales?.x;
+  const area = chart.chartArea;
+  const width = area.right - area.left;
+  if (!xScale || width <= 0) return;
+  const ticks = xScale.ticks
+    .map((tick) => ({
+      label: formatAxis(tick.value),
+      position: ((xScale.getPixelForValue(tick.value) - area.left) / width) * 100,
+    }))
+    .filter((tick) => Number.isFinite(tick.position));
+  const changed =
+    ticks.length !== reportedXTicks.length ||
+    ticks.some(
+      (tick, index) =>
+        tick.label !== reportedXTicks[index].label ||
+        Math.abs(tick.position - reportedXTicks[index].position) > 0.001
+    );
+  if (!changed) return;
+  reportedXTicks = ticks;
+  emit("x-axis-ticks", ticks);
+}
 
 const captureLayout: Plugin<"line"> = {
   id: "capture-metric-chart-layout",
@@ -409,19 +492,21 @@ const captureLayout: Plugin<"line"> = {
     chartRightInsetPx.value = chart.width - area.right;
     chartTopPx.value = area.top;
     chartBottomInsetPx.value = chart.height - area.bottom;
+    reportXTicks(chart);
     reportPlotArea(chart);
   },
 };
+
 const chartPlugins = [captureLayout];
 
 /** Where the plot area sits inside this component, so callers can line a
  * time-axis strip up with the chart's x-axis. */
-let reportedPlotArea = { left: -1, right: -1 };
-
 function reportPlotArea(chart: ChartType<"line">) {
   const box = root.value?.getBoundingClientRect();
   if (!box || box.width <= 0) return;
   const canvas = chart.canvas.getBoundingClientRect();
+  chartChromeLeftPx.value = canvas.left - box.left;
+  chartChromeRightPx.value = box.right - canvas.right;
   const left = Math.round(canvas.left - box.left + chart.chartArea.left);
   const right = Math.round(box.right - canvas.right + (chart.width - chart.chartArea.right));
   if (left === reportedPlotArea.left && right === reportedPlotArea.right) return;
@@ -447,6 +532,8 @@ function resetZoom() {
 function emitRange(start: number, end: number) {
   const next = start <= 0.5 && end >= props.totalDuration - 0.5 ? null : { start, end };
   emit("update:range", next);
+  if (dragging.value) draggedRange = next;
+  else emit("commit:range", next);
 }
 
 function moveCursor(which: "start" | "end", time: number) {
@@ -506,10 +593,11 @@ watch(
   <div
     ref="root"
     class="metric-chart"
+    :class="{ compact }"
     :style="{ height: `var(--chart-height, ${height}px)` }"
     @mouseleave="emit('hover', null)"
   >
-    <ChartSelectorBar @height="onSelectorBarHeight">
+    <ChartSelectorBar v-if="!compact" @height="onSelectorBarHeight">
       <div v-if="selectable && (canZoomIn || zoomRange)" class="zoom-controls">
         <button
           v-if="canZoomIn"
@@ -581,12 +669,18 @@ watch(
         ref="overlay"
         class="x-cursors"
         :style="{
-          left: `${chartLeftPx}px`,
-          right: `${chartRightInsetPx}px`,
+          left: `${overlayLeft}px`,
+          right: `${overlayRight}px`,
           top: `${chartTopPx}px`,
           bottom: `${chartBottomInsetPx}px`,
         }"
       >
+        <span
+          v-if="compact && hoverTime != null"
+          class="hover-cursor"
+          :style="{ left: `${pct(hoverTime)}%` }"
+          aria-hidden="true"
+        />
         <div
           v-if="brushRange"
           class="brush-band"
@@ -721,6 +815,13 @@ watch(
   }
 }
 
+.metric-chart.compact {
+  padding: 0 var(--numbers-8) var(--numbers-4);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 /* The legend is a label, so it must not swallow hover over the plot. */
 .metric-chart :deep(.chart-selector-bar) {
   pointer-events: none;
@@ -768,6 +869,15 @@ watch(
 .x-cursors {
   position: absolute;
   pointer-events: none;
+}
+
+.hover-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: var(--stroke-width-md) dashed var(--content-warning);
+  pointer-events: none;
+  transform: translateX(-50%);
 }
 
 .x-cursor {

@@ -243,3 +243,9 @@ fixes that: pick the word these tables give you, and never use a bare
   titled by the legend and holding its Date and Effort sections or its color
   keys and toggles. It closes only through its title, Escape (which discards an
   uncommitted date edit), or an outside click.
+- **ride view**: the standalone ride page's **Cards** or **Compact** presentation.
+  Cards keeps the separate metric cards; Compact keeps Overview identical and stacks
+  ride curves. Embedded ride details always use Cards.
+- **ride curves**: the Compact view's stacked Elevation, Power, Heart rate, and Cadence
+  traces, with one shared x-axis and selection. This is distinct from the analytical
+  **power curve** and **HR curve** above.

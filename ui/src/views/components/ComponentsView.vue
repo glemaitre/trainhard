@@ -14,6 +14,7 @@ import ComponentsViewUserMenu from "./ComponentsViewUserMenu.vue";
 import ComponentsViewWorkspace from "./ComponentsViewWorkspace.vue";
 import ComponentsViewWorkoutNotes from "./ComponentsViewWorkoutNotes.vue";
 import ComponentsViewLapAnalysis from "./ComponentsViewLapAnalysis.vue";
+import ComponentsViewCompactRideCurves from "./ComponentsViewCompactRideCurves.vue";
 import ComponentsViewRouteRecords from "./ComponentsViewRouteRecords.vue";
 import ComponentsViewRecovery from "./ComponentsViewRecovery.vue";
 import ComponentsViewWeight from "./ComponentsViewWeight.vue";
@@ -35,6 +36,11 @@ const catalogItems: WorkspaceNavItem[] = [
   { key: "calendar-entry", label: "Calendar entry", icon: "fa-solid fa-calendar-day" },
   { key: "block-layout", label: "Block layout", icon: "fa-solid fa-chart-simple" },
   { key: "lap-analysis", label: "Lap analysis", icon: "fa-solid fa-flag-checkered" },
+  {
+    key: "compact-ride-curves",
+    label: "Compact ride curves",
+    icon: "fa-solid fa-chart-line",
+  },
   { key: "route-records", label: "Route records", icon: "fa-solid fa-route" },
   { key: "recovery", label: "Recovery", icon: "fa-solid fa-moon" },
   { key: "weight", label: "Weight", icon: "fa-solid fa-weight-scale" },
@@ -82,6 +88,7 @@ function onSelect(key: string) {
       <ComponentsViewCalendarEntry v-else-if="activeTab === 'calendar-entry'" />
       <ComponentsViewBlockLayout v-else-if="activeTab === 'block-layout'" />
       <ComponentsViewLapAnalysis v-else-if="activeTab === 'lap-analysis'" />
+      <ComponentsViewCompactRideCurves v-else-if="activeTab === 'compact-ride-curves'" />
       <ComponentsViewRouteRecords v-else-if="activeTab === 'route-records'" />
       <ComponentsViewRecovery v-else-if="activeTab === 'recovery'" />
       <ComponentsViewWeight v-else-if="activeTab === 'weight'" />

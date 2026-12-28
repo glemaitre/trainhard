@@ -12,6 +12,7 @@ type Options = {
   timeAtRatio: (ratio: number) => number;
   moveCursor: (which: Cursor, time: number) => void;
   commitRange: (range: ChartRange) => void;
+  onCursorEnd?: () => void;
   onBrushActivate: () => void;
 };
 
@@ -162,9 +163,11 @@ export function useChartRangeDrag(options: Options) {
 
   function onUp(event: PointerEvent | MouseEvent) {
     if (!matchesPointer(event)) return;
+    const wasCursor = gesture === "cursor";
     const range = gesture === "brush" ? brushRange.value : null;
     cancel();
     if (range) options.commitRange(range);
+    else if (wasCursor) options.onCursorEnd?.();
   }
 
   function onCancel(event: Event) {
