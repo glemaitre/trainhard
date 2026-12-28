@@ -19,6 +19,7 @@ import { useTheme } from "../composables/useTheme";
 import type { AthleteMap } from "../lib/api";
 import { fmtDurationShort, fmtPower } from "../lib/format";
 import { readThemeToken } from "../lib/theme";
+import ChartInlineLegend from "./ChartInlineLegend.vue";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import MetricHint from "./MetricHint.vue";
 import ChartSelectorBar, {
@@ -327,6 +328,7 @@ const equation = computed(() => {
       <div class="plot">
         <Line :data="chartData" :options="options" />
       </div>
+      <ChartInlineLegend :items="legendItems" />
     </div>
   </div>
 </template>

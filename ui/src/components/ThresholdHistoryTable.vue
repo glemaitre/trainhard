@@ -52,6 +52,13 @@ function sourceLabel(source: string | null): string {
 
 function savedLabel(value: string): string {
   const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? value
+    : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+function fullTimestamp(value: string): string {
+  const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
 }
 </script>
@@ -65,7 +72,7 @@ function savedLabel(value: string): string {
       <table>
         <thead>
           <tr>
-            <th>Value</th>
+            <th class="value">Value</th>
             <th>Method</th>
             <th>Effective date</th>
             <th>Saved at</th>
@@ -76,12 +83,14 @@ function savedLabel(value: string): string {
           <tr v-for="event in items" :key="event.id">
             <td class="value">{{ valueLabel(event) }}</td>
             <td class="source">{{ sourceLabel(event.source) }}</td>
-            <td>{{ formatIsoDay(event.effective_on) }}</td>
-            <td>{{ savedLabel(event.updated_at || event.created_at) }}</td>
+            <td :title="event.effective_on">{{ formatIsoDay(event.effective_on) }}</td>
+            <td :title="fullTimestamp(event.updated_at || event.created_at)">
+              {{ savedLabel(event.updated_at || event.created_at) }}
+            </td>
             <td class="actions">
               <button
                 type="button"
-                class="btn-icon danger"
+                class="btn-icon delete-btn"
                 :aria-label="`Delete ${metricLabel(event.metric)} entry from ${formatIsoDay(event.effective_on)}`"
                 :disabled="deletingId === event.id"
                 @click="emit('delete', event)"
@@ -150,7 +159,10 @@ td {
 
 .value {
   color: var(--content-primary);
+  font-family: var(--font-family-mono);
+  font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-medium);
+  text-align: right;
 }
 
 .source {
@@ -159,6 +171,20 @@ td {
 
 .actions {
   text-align: right;
+}
+
+.delete-btn {
+  color: var(--content-tertiary);
+}
+
+.delete-btn:focus-visible {
+  box-shadow: var(--focus-ring);
+  color: var(--content-negative);
+  outline: none;
+}
+
+.delete-btn:hover:not(:disabled) {
+  color: var(--content-negative);
 }
 
 .pagination button {

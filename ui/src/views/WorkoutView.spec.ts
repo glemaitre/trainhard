@@ -64,6 +64,7 @@ import PowerUnitToggle from "../components/PowerUnitToggle.vue";
 import PowerCurveCompare from "../components/PowerCurveCompare.vue";
 import BlockLayoutEditor from "../components/BlockLayoutEditor.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
+import WorkspaceLayout from "../components/WorkspaceLayout.vue";
 import WorkoutView from "./WorkoutView.vue";
 
 const lap: Lap = {
@@ -677,6 +678,95 @@ describe("WorkoutView", () => {
     await laps.findAll(".segmented-btn")[1].trigger("click");
 
     expect(laps.findAll("tbody tr")).toHaveLength(2);
+  });
+
+  it("highlights the overview section by default", async () => {
+    const { wrapper } = await mountWorkout();
+
+    expect(panelItem(wrapper, "Overview").attributes("aria-current")).toBe("true");
+  });
+
+  it("tracks the deepest visible card with scrollspy and disconnects on unmount", async () => {
+    class MockIntersectionObserver {
+      static instances: MockIntersectionObserver[] = [];
+      observed: Element[] = [];
+      disconnect = vi.fn();
+      constructor(public callback: IntersectionObserverCallback) {
+        MockIntersectionObserver.instances.push(this);
+      }
+      observe(element: Element) {
+        this.observed.push(element);
+      }
+      unobserve() {}
+      takeRecords() {
+        return [];
+      }
+    }
+    vi.stubGlobal("IntersectionObserver", MockIntersectionObserver);
+    try {
+      const { wrapper } = await mountWorkout();
+      const layout = wrapper.getComponent(WorkspaceLayout);
+      const scrollElement = (layout.vm as unknown as { scrollElement: HTMLElement | null })
+        .scrollElement!;
+      const observer = MockIntersectionObserver.instances.at(-1)!;
+      const entry = (target: Element, isIntersecting: boolean) =>
+        ({ target, isIntersecting }) as IntersectionObserverEntry;
+      const power = scrollElement.querySelector('[data-block-key="power"]')!;
+      const heartRate = scrollElement.querySelector('[data-block-key="heart-rate"]')!;
+
+      observer.callback([entry(power, true)], observer as unknown as IntersectionObserver);
+      await wrapper.vm.$nextTick();
+      expect(panelItem(wrapper, "Power").attributes("aria-current")).toBe("true");
+
+      observer.callback([entry(heartRate, true)], observer as unknown as IntersectionObserver);
+      await wrapper.vm.$nextTick();
+      expect(panelItem(wrapper, "Heart rate").attributes("aria-current")).toBe("true");
+
+      observer.callback([entry(heartRate, false)], observer as unknown as IntersectionObserver);
+      await wrapper.vm.$nextTick();
+      expect(panelItem(wrapper, "Power").attributes("aria-current")).toBe("true");
+
+      Object.defineProperty(scrollElement, "scrollHeight", { value: 1000, configurable: true });
+      Object.defineProperty(scrollElement, "clientHeight", { value: 500, configurable: true });
+      scrollElement.scrollTop = 500;
+      scrollElement.dispatchEvent(new Event("scroll"));
+      await wrapper.vm.$nextTick();
+      expect(panelItem(wrapper, "Laps").attributes("aria-current")).toBe("true");
+
+      wrapper.unmount();
+      expect(observer.disconnect).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("smooths the power ride trace with 1s, 5s, and 30s rolling averages", async () => {
+    const powers = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      points: powers.map((power, t) => ({
+        ...track.points[0],
+        t,
+        d: t * 10,
+        power,
+      })),
+    });
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+    const chart = power.findComponent(MetricChart);
+    const smoothing = (label: string) =>
+      power
+        .get('[aria-label="Power smoothing"]')
+        .findAll("button")
+        .find((button) => button.text() === label)!;
+
+    expect(chart.props("ys")).toEqual(powers);
+    await smoothing("5s").trigger("click");
+    expect(chart.props("ys")).toEqual([10, 15, 20, 25, 30, 40, 50, 60, 70, 80]);
+    await smoothing("30s").trigger("click");
+    expect(chart.props("ys")).toEqual([10, 15, 20, 25, 30, 35, 40, 45, 50, 55]);
+    await smoothing("1s").trigger("click");
+    expect(chart.props("ys")).toEqual(powers);
   });
 
   it("wraps the cards in the workspace shell and links to them from the panel", async () => {

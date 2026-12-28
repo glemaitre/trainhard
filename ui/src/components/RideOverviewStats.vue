@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import {
   fmtBpm,
   fmtKm,
@@ -10,13 +11,30 @@ import {
 import type { WorkoutOverviewStats } from "../lib/workoutOverviewStats";
 import MetricHint from "./MetricHint.vue";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     stats: WorkoutOverviewStats;
     perKg?: boolean;
     weightKg?: number | null;
   }>(),
   { perKg: false, weightKg: null }
+);
+
+const hasSubStats = computed(
+  () =>
+    props.stats.avg_power != null ||
+    props.stats.np != null ||
+    props.stats.max_power != null ||
+    props.stats.intensity != null
+);
+const hasTableRows = computed(
+  () =>
+    props.stats.avg_hr != null ||
+    props.stats.max_hr != null ||
+    props.stats.avg_cadence != null ||
+    props.stats.calories != null ||
+    props.stats.energy_kj != null ||
+    props.stats.elapsed_s != null
 );
 </script>
 
@@ -37,32 +55,32 @@ withDefaults(
           <div class="label">Elevation</div>
         </div>
         <div class="stat-big">
-          <div class="value accent">{{ fmtNumber(stats.tss, 0) }}</div>
+          <div class="value">{{ fmtNumber(stats.tss, 0) }}</div>
           <div class="label">TSS <MetricHint metric="tss" /></div>
         </div>
       </div>
 
-      <div class="stats-sub">
-        <div class="stat-sub">
+      <div v-if="hasSubStats" class="stats-sub">
+        <div v-if="stats.avg_power != null" class="stat-sub">
           <div class="value">{{ fmtPowerWithWeight(stats.avg_power, weightKg, perKg) }}</div>
           <div class="label">Avg Power</div>
         </div>
-        <div class="stat-sub">
+        <div v-if="stats.np != null" class="stat-sub">
           <div class="value">{{ fmtPowerWithWeight(stats.np, weightKg, perKg) }}</div>
           <div class="label">NP</div>
         </div>
-        <div class="stat-sub">
-          <div class="value">{{ fmtNumber(stats.calories, 0) }}</div>
-          <div class="label">Calories</div>
+        <div v-if="stats.max_power != null" class="stat-sub">
+          <div class="value">{{ fmtPowerWithWeight(stats.max_power, weightKg, perKg) }}</div>
+          <div class="label">Max Power</div>
         </div>
-        <div class="stat-sub">
+        <div v-if="stats.intensity != null" class="stat-sub">
           <div class="value">{{ fmtNumber(stats.intensity, 2) }}</div>
           <div class="label">IF <MetricHint metric="if" /></div>
         </div>
       </div>
     </div>
 
-    <table class="ride-table">
+    <table v-if="hasTableRows" class="ride-table">
       <thead>
         <tr>
           <th class="col-key"></th>
@@ -71,34 +89,27 @@ withDefaults(
         </tr>
       </thead>
       <tbody>
-        <tr>
+        <tr v-if="stats.avg_hr != null || stats.max_hr != null">
           <th class="col-key">Heart Rate</th>
           <td>{{ fmtBpm(stats.avg_hr) }}</td>
           <td>{{ fmtBpm(stats.max_hr) }}</td>
         </tr>
-        <tr>
+        <tr v-if="stats.avg_cadence != null">
           <th class="col-key">Cadence</th>
-          <td>
-            {{ stats.avg_cadence != null ? `${fmtNumber(stats.avg_cadence, 0)} rpm` : "—" }}
-          </td>
+          <td>{{ fmtNumber(stats.avg_cadence, 0) }} rpm</td>
           <td>—</td>
         </tr>
-        <tr>
-          <th class="col-key">Power</th>
-          <td>{{ fmtPowerWithWeight(stats.avg_power, weightKg, perKg) }}</td>
-          <td>{{ fmtPowerWithWeight(stats.max_power, weightKg, perKg) }}</td>
-        </tr>
-        <tr>
+        <tr v-if="stats.calories != null">
           <th class="col-key">Calories</th>
-          <td>{{ stats.calories != null ? `${fmtNumber(stats.calories, 0)} kcal` : "—" }}</td>
+          <td>{{ fmtNumber(stats.calories, 0) }} kcal</td>
           <td></td>
         </tr>
-        <tr>
+        <tr v-if="stats.energy_kj != null">
           <th class="col-key">Energy</th>
-          <td>{{ stats.energy_kj != null ? `${fmtNumber(stats.energy_kj, 0)} kJ` : "—" }}</td>
+          <td>{{ fmtNumber(stats.energy_kj, 0) }} kJ</td>
           <td></td>
         </tr>
-        <tr>
+        <tr v-if="stats.elapsed_s != null">
           <th class="col-key">Elapsed Time</th>
           <td>{{ fmtSecondsAsHMS(stats.elapsed_s) }}</td>
           <td></td>
@@ -155,10 +166,6 @@ withDefaults(
   font-weight: var(--font-weight-normal);
   letter-spacing: var(--tracking-tight);
   line-height: var(--line-height-display);
-}
-
-.stat-big .value.accent {
-  color: var(--content-brand);
 }
 
 .stat-big .label,

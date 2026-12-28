@@ -101,12 +101,6 @@ function isInvited(entry: CoachTpAthlete): boolean {
       </li>
     </ul>
     <p v-if="rosterInviteError" class="form-error" role="alert">{{ rosterInviteError }}</p>
-    <div v-if="links && links.length" class="links">
-      <div v-for="link in links" :key="link.invitation_id" class="link-row">
-        <span v-if="link.recipient" class="link-recipient">{{ link.recipient }}</span>
-        <CopyLink :url="link.accept_url" />
-      </div>
-    </div>
     <div class="actions">
       <button
         v-if="(links && links.length) || result"
@@ -124,6 +118,12 @@ function isInvited(entry: CoachTpAthlete): boolean {
       >
         Skip for now
       </button>
+    </div>
+    <div v-if="links && links.length" class="links">
+      <div v-for="link in links" :key="link.invitation_id" class="link-row">
+        <span v-if="link.recipient" class="link-recipient">{{ link.recipient }}</span>
+        <CopyLink :url="link.accept_url" />
+      </div>
     </div>
   </section>
 </template>

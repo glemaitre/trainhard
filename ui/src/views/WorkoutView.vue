@@ -44,6 +44,7 @@ import { workoutOverviewStats } from "../lib/workoutOverviewStats";
 import { METRIC_SPECS, fmtChartTime } from "../lib/metrics";
 import { heartRateZoneRowsFromMax, powerZoneRowsFromMap } from "../lib/zones";
 import { computeHrZoneTimes, computePowerZoneTimes } from "../lib/powerZoneTimeDistribution";
+import { rollingMean } from "../lib/track";
 import { useTrack } from "../lib/useTrack";
 import LapTable from "../components/LapTable.vue";
 import LapAnalysisBar, {
@@ -109,7 +110,9 @@ type MetricView = "ride" | "distribution" | "meanmax";
 type CadenceView = Exclude<MetricView, "meanmax">;
 type LapsView = "device" | "detected";
 type TrackRange = { start: number; end: number } | null;
+type PowerSmoothing = 1 | 5 | 30;
 const powerView = ref<MetricView>("ride");
+const powerSmoothing = ref<PowerSmoothing>(1);
 const heartRateView = ref<MetricView>("ride");
 const cadenceView = ref<CadenceView>("ride");
 const lapsView = ref<LapsView>("detected");
@@ -130,7 +133,7 @@ const cadencePlotArea = ref<PlotArea>(null);
 const powerXDomain = ref<ChartXDomain>("distance");
 const heartRateXDomain = ref<ChartXDomain>("distance");
 const cadenceXDomain = ref<ChartXDomain>("distance");
-const activeCard = ref<string | null>(null);
+const activeCard = ref<string | null>("overview");
 const ridePc = ref<RidePowerCurve | null>(null);
 /** Total work of the ride, normalized to canonical kJ. */
 const rideTotalWorkKj = ref<number | null>(null);
@@ -143,7 +146,12 @@ const rideLoading = ref(false);
 let loadToken = 0;
 let pcToken = 0;
 let rideToken = 0;
+let scrollspyObserver: IntersectionObserver | null = null;
+let scrollspyScrollRoot: HTMLElement | null = null;
+let scrollspyVisible = new Set<Element>();
+let scrollspyElements: HTMLElement[] = [];
 
+const workspace = ref<InstanceType<typeof WorkspaceLayout> | null>(null);
 const cards = ref<HTMLElement | null>(null);
 type CardRef = InstanceType<typeof ExpandableCard> | null;
 const overviewCard = ref<CardRef>(null);
@@ -257,6 +265,11 @@ const trackSeries = computed(() => tt.series.value);
 const analysisXs = computed(() => trackSeries.value.times);
 const analysisDistanceXs = computed(() => trackSeries.value.distanceSamples);
 const powerYs = computed(() => trackSeries.value.power);
+const smoothedPowerYs = computed(() =>
+  powerSmoothing.value === 1
+    ? powerYs.value
+    : rollingMean(analysisXs.value, powerYs.value, powerSmoothing.value)
+);
 const heartRateYs = computed(() => trackSeries.value.hr);
 const cadenceYs = computed(() => trackSeries.value.cadence);
 const hasPower = computed(() => tt.track.value?.available_metrics.includes("power") ?? false);
@@ -317,6 +330,25 @@ function bindLapCard(source: Ref<LapSource>, index: Ref<number | null>, range: R
 const powerLap = bindLapCard(powerLapSource, powerLapIndex, powerRange);
 const heartRateLap = bindLapCard(heartRateLapSource, heartRateLapIndex, heartRateRange);
 const cadenceLap = bindLapCard(cadenceLapSource, cadenceLapIndex, cadenceRange);
+
+function onCardExpanded() {
+  void nextTick(refreshScrollspy);
+}
+
+function onPowerExpanded(open: boolean) {
+  powerLap.onExpanded(open);
+  onCardExpanded();
+}
+
+function onHeartRateExpanded(open: boolean) {
+  heartRateLap.onExpanded(open);
+  onCardExpanded();
+}
+
+function onCadenceExpanded(open: boolean) {
+  cadenceLap.onExpanded(open);
+  onCardExpanded();
+}
 
 function pointsInRange(range: TrackRange): TrackPoint[] {
   if (!range) return fullTrackPoints.value;
@@ -511,6 +543,13 @@ const taggedSteps = computed(() => {
   } catch {
     return [];
   }
+});
+
+const overviewNotesVisible = computed(() => {
+  const w = workout.value;
+  if (!w) return false;
+  if (editing.value) return true;
+  return Boolean(w.coach_comments || w.description || (!props.embeddedInPlan && w.template_name));
 });
 
 const layoutMatched = computed(() => tt.track.value?.layout_matched === true);
@@ -797,6 +836,7 @@ async function onCardSelect(key: string) {
   if (parentKey && parentKey !== WORKSPACE_TAB) {
     expandableCards.value[parentKey]?.expand();
     await nextTick();
+    refreshScrollspy();
     cards.value
       ?.querySelector<HTMLElement>(`#block-${key}`)
       ?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -805,6 +845,60 @@ async function onCardSelect(key: string) {
   cards.value
     ?.querySelector<HTMLElement>(`#card-${key}`)
     ?.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function disconnectScrollspy() {
+  scrollspyObserver?.disconnect();
+  scrollspyObserver = null;
+  scrollspyScrollRoot?.removeEventListener("scroll", updateScrollspy);
+  scrollspyScrollRoot = null;
+  scrollspyVisible = new Set();
+  scrollspyElements = [];
+}
+
+function updateScrollspy() {
+  const scrollElement = scrollspyScrollRoot;
+  const els = scrollspyElements;
+  if (!scrollElement || els.length === 0) return;
+  const maxScroll = scrollElement.scrollHeight - scrollElement.clientHeight;
+  if (maxScroll > 0 && scrollElement.scrollTop >= maxScroll - 2) {
+    activeCard.value = els[els.length - 1].dataset.blockKey ?? null;
+    return;
+  }
+  let active: HTMLElement | null = null;
+  for (const el of els) {
+    if (scrollspyVisible.has(el)) active = el;
+  }
+  if (active) activeCard.value = active.dataset.blockKey ?? null;
+}
+
+function refreshScrollspy() {
+  disconnectScrollspy();
+  const scrollElement = workspace.value?.scrollElement;
+  if (!scrollElement || typeof IntersectionObserver === "undefined") return;
+  const els = Array.from(scrollElement.querySelectorAll<HTMLElement>("[data-block-key]"));
+  if (els.length === 0) {
+    activeCard.value = "overview";
+    return;
+  }
+  scrollspyScrollRoot = scrollElement;
+  scrollspyElements = els;
+  scrollspyObserver = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (entry.isIntersecting) scrollspyVisible.add(entry.target);
+        else scrollspyVisible.delete(entry.target);
+      }
+      updateScrollspy();
+    },
+    {
+      root: scrollElement,
+      rootMargin: "-15% 0px -70% 0px",
+      threshold: [0, 0.5, 1],
+    }
+  );
+  els.forEach((el) => scrollspyObserver!.observe(el));
+  scrollElement.addEventListener("scroll", updateScrollspy, { passive: true });
 }
 
 function athleteDisplayName(): string {
@@ -976,6 +1070,7 @@ function onEditToggle() {
 
 async function load() {
   const token = ++loadToken;
+  disconnectScrollspy();
   pcToken += 1;
   rideToken += 1;
   loading.value = true;
@@ -999,6 +1094,7 @@ async function load() {
   hrComparisonLoaded.value = false;
   pcError.value = null;
   powerView.value = "ride";
+  powerSmoothing.value = 1;
   heartRateView.value = "ride";
   cadenceView.value = "ride";
   lapsView.value = "detected";
@@ -1011,7 +1107,7 @@ async function load() {
   powerLapIndex.value = null;
   heartRateLapIndex.value = null;
   cadenceLapIndex.value = null;
-  activeCard.value = null;
+  activeCard.value = "overview";
   try {
     const nextWorkout = await api.workout(Number(props.workoutId));
     if (token !== loadToken) return;
@@ -1020,6 +1116,7 @@ async function load() {
       seedLayoutDraft();
       // The ride renders from the workout record; sidebar context arrives alongside it.
       loading.value = false;
+      void nextTick(refreshScrollspy);
       void loadTemplates();
       try {
         // The last two only feed the workspace panel, which embedded hosts drop.
@@ -1071,13 +1168,17 @@ onBeforeUnmount(() => {
     cancelLayoutAutosave();
     void saveLayoutOverride();
   }
+  disconnectScrollspy();
   if (!props.embedded) clearCrumb();
 });
 
 watch(
   [() => tt.loading.value, () => workout.value?.workout_id, () => workout.value?.ride != null],
   ([trackLoading, workoutId, hasRide]) => {
-    if (!trackLoading && workoutId && hasRide) void loadPowerCurves();
+    if (!trackLoading && workoutId && hasRide) {
+      void loadPowerCurves();
+      void nextTick(refreshScrollspy);
+    }
   }
 );
 watch(() => props.workoutId, load);
@@ -1098,6 +1199,7 @@ watch(ridePowerPerKg, (next) => {
 watch(powerView, (view) => {
   if (view === "meanmax") ensurePowerComparisonCurves();
 });
+watch(layoutVisible, () => onCardExpanded());
 watch(heartRateView, (view) => {
   if (view === "meanmax") ensureHrComparisonCurves();
 });
@@ -1111,7 +1213,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
 </script>
 
 <template>
-  <component :is="embedded ? 'div' : WorkspaceLayout" v-bind="shellProps">
+  <component :is="embedded ? 'div' : WorkspaceLayout" ref="workspace" v-bind="shellProps">
     <template v-if="!embedded" #heading>
       <input
         v-if="editing"
@@ -1151,6 +1253,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           ref="overviewCard"
           title="Overview"
           icon="fa-solid fa-circle-info"
+          data-block-key="overview"
+          @expanded="onCardExpanded"
         >
           <template #actions>
             <button
@@ -1167,10 +1271,10 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               />
             </button>
           </template>
-          <div class="overview-main">
-            <div>
+          <div class="overview-main" :class="{ single: !overviewNotesVisible && !notesError }">
+            <div v-if="overviewNotesVisible || notesError">
               <WorkoutOverviewNotes
-                v-if="!embeddedInPlan || workout.coach_comments || workout.description || editing"
+                v-if="overviewNotesVisible"
                 :description="editing ? draftDescription : workout.description"
                 :coach-comments="workout.coach_comments"
                 :template-id="editing ? draftTemplateId : workout.template_id"
@@ -1196,7 +1300,11 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
 
           <template #expandableContent>
             <div class="overview-details">
-              <section id="block-overview-map" class="overview-section">
+              <section
+                id="block-overview-map"
+                class="overview-section"
+                data-block-key="overview-map"
+              >
                 <h2>Map</h2>
                 <div class="map-block">
                   <RouteMap
@@ -1210,7 +1318,12 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 </div>
               </section>
 
-              <section v-if="layoutVisible" id="block-overview-layout" class="overview-section">
+              <section
+                v-if="layoutVisible"
+                id="block-overview-layout"
+                class="overview-section"
+                data-block-key="overview-layout"
+              >
                 <BlockLayoutEditor
                   v-if="editedLayout"
                   :model-value="editedLayout"
@@ -1248,7 +1361,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           ref="powerCard"
           title="Power"
           icon="fa-solid fa-bolt"
-          @expanded="powerLap.onExpanded"
+          data-block-key="power"
+          @expanded="onPowerExpanded"
         >
           <template v-if="powerRange" #title-extra>
             <RangeSelectionBadge
@@ -1265,6 +1379,25 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 :weight-kg="workout.weight_kg"
                 @update:per-kg="storedPowerPerKg = $event"
               />
+              <div
+                v-if="powerView === 'ride'"
+                class="segmented"
+                role="group"
+                aria-label="Power smoothing"
+                @keydown="onSegmentedKeydown"
+              >
+                <button
+                  v-for="seconds in [1, 5, 30] as const"
+                  :key="seconds"
+                  type="button"
+                  class="segmented-btn"
+                  :class="{ active: powerSmoothing === seconds }"
+                  :aria-pressed="powerSmoothing === seconds"
+                  @click="powerSmoothing = seconds"
+                >
+                  {{ seconds }}s
+                </button>
+              </div>
               <div
                 class="segmented"
                 role="tablist"
@@ -1338,7 +1471,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                   :weight-kg="workout.weight_kg"
                   :xs="analysisXs"
                   :distance-xs="analysisDistanceXs"
-                  :ys="powerYs"
+                  :ys="smoothedPowerYs"
                   :overlay-xs="powerOverlay?.xs"
                   :overlay-ys="powerOverlay?.ys"
                   overlay-label="Planned block layout"
@@ -1404,7 +1537,11 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           </div>
 
           <template #expandableContent>
-            <section id="block-power-analysis" class="overview-section">
+            <section
+              id="block-power-analysis"
+              class="overview-section"
+              data-block-key="power-analysis"
+            >
               <p v-if="tt.loading.value" class="empty text-muted">Loading power data…</p>
               <p v-else-if="!tt.track.value" class="empty text-muted">
                 No track samples for this activity.
@@ -1441,7 +1578,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           ref="heartRateCard"
           title="Heart rate"
           icon="fa-solid fa-heart-pulse"
-          @expanded="heartRateLap.onExpanded"
+          data-block-key="heart-rate"
+          @expanded="onHeartRateExpanded"
         >
           <template v-if="heartRateRange" #title-extra>
             <RangeSelectionBadge
@@ -1571,7 +1709,11 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           </div>
 
           <template #expandableContent>
-            <section id="block-heart-rate-analysis" class="overview-section">
+            <section
+              id="block-heart-rate-analysis"
+              class="overview-section"
+              data-block-key="heart-rate-analysis"
+            >
               <p v-if="tt.loading.value" class="empty text-muted">Loading heart-rate data…</p>
               <p v-else-if="!tt.track.value" class="empty text-muted">
                 No track samples for this activity.
@@ -1604,7 +1746,8 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           ref="cadenceCard"
           title="Cadence"
           icon="fa-solid fa-gauge-high"
-          @expanded="cadenceLap.onExpanded"
+          data-block-key="cadence"
+          @expanded="onCadenceExpanded"
         >
           <template v-if="cadenceRange" #title-extra>
             <RangeSelectionBadge
@@ -1699,7 +1842,11 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           </div>
 
           <template #expandableContent>
-            <section id="block-cadence-analysis" class="overview-section">
+            <section
+              id="block-cadence-analysis"
+              class="overview-section"
+              data-block-key="cadence-analysis"
+            >
               <p v-if="tt.loading.value" class="empty text-muted">Loading cadence data…</p>
               <p v-else-if="!tt.track.value" class="empty text-muted">
                 No track samples for this activity.
@@ -1731,6 +1878,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
           id="card-laps"
           title="Laps"
           icon="fa-solid fa-flag-checkered"
+          data-block-key="laps"
         >
           <template #actions>
             <div
@@ -1822,6 +1970,10 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
   align-items: stretch;
   gap: var(--numbers-16) var(--numbers-20);
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.overview-main.single {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .notes-error {

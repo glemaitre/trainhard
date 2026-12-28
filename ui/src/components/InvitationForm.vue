@@ -75,13 +75,13 @@ watch(
       hint="Connect, sync, and disconnect sources for you."
     />
     <p v-if="displayError" class="form-error" role="alert">{{ displayError }}</p>
+    <button type="submit" class="btn-brand submit-btn" :disabled="submitting">
+      {{ submitting ? "Creating…" : submitLabel }}
+    </button>
     <div v-if="result" class="result">
       <p class="result-hint">Share this link with them:</p>
       <CopyLink :url="result.accept_url" />
     </div>
-    <button type="submit" class="btn-brand submit-btn" :disabled="submitting">
-      {{ submitting ? "Creating…" : submitLabel }}
-    </button>
   </form>
 </template>
 
