@@ -53,6 +53,8 @@ import { usePowerUnit } from "../composables/usePowerUnit";
 import { useWorkspaceStats } from "../composables/useWorkspaceStats";
 import { timeWindowRangeLabels, todayIso } from "../lib/timeWindow";
 import MetricChart from "../components/MetricChart.vue";
+import RouteMap from "../components/RouteMap.vue";
+import ResizablePlot from "../components/ResizablePlot.vue";
 import MetricHint from "../components/MetricHint.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import MetricDistribution from "../components/MetricDistribution.vue";
@@ -312,6 +314,7 @@ async function mountWorkout(
     embeddedInPlan?: boolean;
     omitOverview?: boolean;
     workoutId?: string;
+    stubs?: Record<string, boolean>;
   } = {}
 ) {
   const workoutId = options.workoutId ?? "7";
@@ -337,10 +340,31 @@ async function mountWorkout(
       embeddedInPlan: options.embeddedInPlan,
       omitOverview: options.omitOverview,
     },
-    global: { plugins: [router] },
+    global: { plugins: [router], stubs: options.stubs },
   });
   await flushPromises();
   return { wrapper, router };
+}
+
+async function mountExpansion(
+  transitionProperty = "grid-template-rows",
+  transitionDuration = "0.2s"
+) {
+  const mounted = await mountWorkout({
+    stubs: { MetricChart: true, RouteMap: true, transition: false },
+  });
+  const computedStyle = vi.fn().mockReturnValue({
+    transitionProperty,
+    transitionDuration,
+  } as CSSStyleDeclaration);
+  vi.stubGlobal("getComputedStyle", computedStyle);
+  return { ...mounted, computedStyle };
+}
+
+function fireOverviewTransition(inner: Element, type: "transitionend" | "transitioncancel") {
+  const event = new Event(type, { bubbles: true });
+  Object.defineProperty(event, "propertyName", { value: "grid-template-rows" });
+  inner.dispatchEvent(event);
 }
 
 function cardTitles(wrapper: VueWrapper): string[] {
@@ -353,6 +377,13 @@ function card(wrapper: VueWrapper, title: string) {
   return wrapper
     .findAll(".expandable-card")
     .find((candidate) => candidate.get(".title-text").text() === title)!;
+}
+
+function metricChart(wrapper: VueWrapper, title: string) {
+  if (title === "Elevation") {
+    return wrapper.get("#block-overview-elevation").findComponent(MetricChart);
+  }
+  return card(wrapper, title).findComponent(MetricChart);
 }
 
 function clickPowerView(wrapper: VueWrapper, label: string) {
@@ -428,14 +459,18 @@ afterEach(() => {
   useWorkspaceStats().statsOpen.value = true;
   localStorage.clear();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
   clearCrumb();
 });
 
 describe("WorkoutView", () => {
-  it("stacks overview, power, heart rate, cadence and laps", async () => {
+  it("stacks the top-level cards with a compact overview", async () => {
     const { wrapper } = await mountWorkout();
 
     expect(cardTitles(wrapper)).toEqual(["Overview", "Power", "Heart rate", "Cadence", "Laps"]);
+    expect(wrapper.find("#card-elevation").exists()).toBe(false);
+    expect(wrapper.find("#block-overview-map").exists()).toBe(false);
+    expect(wrapper.find("#block-overview-elevation").exists()).toBe(false);
     expect(wrapper.get(".bar-heading .bar-title").text()).toBe("Sweet spot 7");
     expect(card(wrapper, "Laps").find(".lap-embedded").exists()).toBe(true);
   });
@@ -719,11 +754,19 @@ describe("WorkoutView", () => {
       const layout = wrapper.getComponent(WorkspaceLayout);
       const scrollElement = (layout.vm as unknown as { scrollElement: HTMLElement | null })
         .scrollElement!;
+      await card(wrapper, "Overview").get(".more").trigger("click");
+      await flushPromises();
       const observer = MockIntersectionObserver.instances.at(-1)!;
       const entry = (target: Element, isIntersecting: boolean) =>
         ({ target, isIntersecting }) as IntersectionObserverEntry;
+      const elevation = scrollElement.querySelector('[data-block-key="overview-elevation"]')!;
       const power = scrollElement.querySelector('[data-block-key="power"]')!;
+      expect(observer.observed).toContain(elevation);
       const heartRate = scrollElement.querySelector('[data-block-key="heart-rate"]')!;
+
+      observer.callback([entry(elevation, true)], observer as unknown as IntersectionObserver);
+      await wrapper.vm.$nextTick();
+      expect(panelItem(wrapper, "Elevation").attributes("aria-current")).toBe("true");
 
       observer.callback([entry(power, true)], observer as unknown as IntersectionObserver);
       await wrapper.vm.$nextTick();
@@ -744,8 +787,13 @@ describe("WorkoutView", () => {
       await wrapper.vm.$nextTick();
       expect(panelItem(wrapper, "Laps").attributes("aria-current")).toBe("true");
 
+      await card(wrapper, "Overview").get(".more").trigger("click");
+      await flushPromises();
+      const collapsedObserver = MockIntersectionObserver.instances.at(-1)!;
+      expect(collapsedObserver.observed).not.toContain(elevation);
+
       wrapper.unmount();
-      expect(observer.disconnect).toHaveBeenCalled();
+      expect(collapsedObserver.disconnect).toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }
@@ -780,9 +828,10 @@ describe("WorkoutView", () => {
     expect(chart.props("ys")).toEqual(powers);
   });
 
-  it("smooths heart rate and cadence from their plot legends", async () => {
+  it("smooths heart rate, cadence, and elevation from their plot legends", async () => {
     const heartRates = [100, 120, 140];
     const cadences = [80, 90, 100];
+    const elevations = [100, 140, 180];
     vi.mocked(api.track).mockResolvedValue({
       ...track,
       points: heartRates.map((hr, t) => ({
@@ -791,20 +840,93 @@ describe("WorkoutView", () => {
         d: t * 10,
         hr,
         cadence: cadences[t],
+        alt: elevations[t],
       })),
     });
     const { wrapper } = await mountWorkout();
+    await card(wrapper, "Overview").get(".more").trigger("click");
 
     for (const [title, values, expected] of [
       ["Heart rate", heartRates, [100, 110, 120]],
       ["Cadence", cadences, [80, 85, 90]],
+      ["Elevation", elevations, [100, 120, 140]],
     ] as const) {
-      const chart = card(wrapper, title).findComponent(MetricChart);
+      const chart = metricChart(wrapper, title);
       expect(chart.props("ys")).toEqual(values);
       await chart.get("[data-dropdown-trigger]").trigger("click");
       await chart.get(`[aria-label="${title} smoothing"]`).findAll("button")[1].trigger("click");
       expect(chart.props("ys")).toEqual(expected);
     }
+  });
+
+  it("renders elevation as a filled informational curve with axis and smoothing controls", async () => {
+    const { wrapper } = await mountWorkout();
+    await card(wrapper, "Overview").get(".more").trigger("click");
+    const elevation = wrapper.get("#block-overview-elevation");
+    const chart = metricChart(wrapper, "Elevation");
+
+    expect(elevation.getComponent(ResizablePlot).props("storageKey")).toBe(
+      "workout-elevation-ride"
+    );
+    expect(chart.props()).toMatchObject({
+      title: "Elevation",
+      colorToken: "--data-slate",
+      fillColorToken: "--data-slate-fill-soft",
+      unit: "m",
+      xs: [0, 1800, 3600],
+      distanceXs: [0, 15000, 30000],
+      ys: [100, 150, 100],
+      totalDuration: 3600,
+      range: null,
+      selectable: false,
+      fill: true,
+      height: 240,
+      smoothing: 1,
+      xDomain: "distance",
+    });
+    expect(chart.find(".x-cursors").exists()).toBe(false);
+    const line = chart.findComponent({ name: "Line" });
+    expect(line.props("data").datasets[1].fill).toBe(true);
+    expect(line.props("options").scales.y.title.text).toBe("m");
+    expect(elevation.find(".more").exists()).toBe(false);
+    expect(elevation.find('[role="tablist"]').exists()).toBe(false);
+
+    await chart.get("[data-dropdown-trigger]").trigger("click");
+    const axis = chart.get('[aria-label="X-axis"]');
+    expect(axis.findAll("button").map((button) => button.text())).toEqual(["Time", "Distance"]);
+    await axis.findAll("button")[0].trigger("click");
+    expect(chart.props("xDomain")).toBe("time");
+    await axis.findAll("button")[1].trigger("click");
+    expect(chart.props("xDomain")).toBe("distance");
+    expect(
+      chart
+        .get('[aria-label="Elevation smoothing"]')
+        .findAll("button")
+        .map((button) => button.text())
+    ).toEqual(["1s", "5s", "30s"]);
+  });
+
+  it("syncs elevation hover to the route map and clears it", async () => {
+    const points = track.points.map((point, index) => ({
+      ...point,
+      lat: 46 + index * 0.01,
+      lng: 8 + index * 0.01,
+    }));
+    vi.mocked(api.track).mockResolvedValue({ ...track, points, has_gps: true });
+    const { wrapper } = await mountWorkout({ stubs: { RouteMap: true } });
+    await card(wrapper, "Overview").get(".more").trigger("click");
+    const map = wrapper.getComponent(RouteMap);
+    const chart = metricChart(wrapper, "Elevation");
+
+    expect(map.props("cursorPoint")).toBeNull();
+
+    chart.vm.$emit("hover", 1800);
+    await wrapper.vm.$nextTick();
+    expect(map.props("cursorPoint")).toEqual(points[1]);
+
+    chart.vm.$emit("hover", null);
+    await wrapper.vm.$nextTick();
+    expect(map.props("cursorPoint")).toBeNull();
   });
 
   it("wraps the cards in the workspace shell and links to them from the panel", async () => {
@@ -813,8 +935,9 @@ describe("WorkoutView", () => {
     expect(wrapper.find(".workspace").exists()).toBe(true);
     expect(wrapper.findAll(".panel-item").map((item) => item.text())).toEqual([
       "Overview",
-      "Map",
       "Block layout",
+      "Map",
+      "Elevation",
       "Power",
       "Laps analysis",
       "Heart rate",
@@ -823,10 +946,24 @@ describe("WorkoutView", () => {
       "Laps analysis",
       "Laps",
     ]);
+    expect(panelItem(wrapper, "Block layout").classes()).toContain("nested");
+    expect(panelItem(wrapper, "Map").classes()).toContain("nested");
+    expect(panelItem(wrapper, "Elevation").classes()).toContain("nested");
+    expect(panelItem(wrapper, "Elevation").attributes("disabled")).toBeUndefined();
+    expect(panelItem(wrapper, "Elevation").find(".panel-icon").exists()).toBe(false);
+    expect(wrapper.find("#block-overview-elevation").exists()).toBe(false);
+
+    await panelItem(wrapper, "Elevation").trigger("click");
+    await flushPromises();
+
+    expect(wrapper.find("#block-overview-elevation").exists()).toBe(true);
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect((scrollIntoView.mock.contexts[0] as Element).id).toBe("block-overview-elevation");
+    expect(panelItem(wrapper, "Elevation").attributes("aria-current")).toBe("true");
 
     await panelItem(wrapper, "Power").trigger("click");
 
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
     expect(panelItem(wrapper, "Power").attributes("aria-current")).toBe("true");
     expect(wrapper.find(".tab").exists()).toBe(false);
     expect(wrapper.get(".bar-back").text()).toBe("Back");
@@ -845,6 +982,90 @@ describe("WorkoutView", () => {
 
     expect(router.currentRoute.value.path).toBe("/athletes/a1");
     expect(router.currentRoute.value.query.section).toBe("calendar");
+  });
+
+  it("waits for the overview expansion before scrolling to elevation", async () => {
+    const { wrapper, computedStyle } = await mountExpansion();
+
+    expect(wrapper.get("#card-overview > .more").attributes("aria-expanded")).toBe("false");
+    await panelItem(wrapper, "Elevation").trigger("click");
+    await flushPromises();
+
+    const inner = wrapper.get("#card-overview > .inner").element;
+    expect(computedStyle).toHaveBeenCalledWith(inner);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    fireOverviewTransition(inner, "transitionend");
+    await flushPromises();
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect((scrollIntoView.mock.contexts[0] as Element).id).toBe("block-overview-elevation");
+  });
+
+  it("cancels a pending elevation scroll when another card is selected", async () => {
+    const { wrapper } = await mountExpansion();
+    await panelItem(wrapper, "Elevation").trigger("click");
+    await flushPromises();
+    const inner = wrapper.get("#card-overview > .inner").element;
+
+    await panelItem(wrapper, "Power").trigger("click");
+    await flushPromises();
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect((scrollIntoView.mock.contexts[0] as Element).id).toBe("card-power");
+
+    fireOverviewTransition(inner, "transitionend");
+    await flushPromises();
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(
+      scrollIntoView.mock.contexts.some(
+        (context) => (context as Element).id === "block-overview-elevation"
+      )
+    ).toBe(false);
+  });
+
+  it("does not scroll when the overview expansion is cancelled", async () => {
+    const { wrapper } = await mountExpansion();
+    await panelItem(wrapper, "Elevation").trigger("click");
+    await flushPromises();
+    const inner = wrapper.get("#card-overview > .inner").element;
+
+    fireOverviewTransition(inner, "transitioncancel");
+    await flushPromises();
+    fireOverviewTransition(inner, "transitionend");
+    await flushPromises();
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("waits for an active enter when switching between nested sections", async () => {
+    const { wrapper } = await mountExpansion();
+    await panelItem(wrapper, "Map").trigger("click");
+    await flushPromises();
+    const inner = wrapper.get("#card-overview > .inner").element;
+    inner.classList.add("expand-enter-active");
+
+    await panelItem(wrapper, "Elevation").trigger("click");
+    await flushPromises();
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    fireOverviewTransition(inner, "transitionend");
+    await flushPromises();
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect((scrollIntoView.mock.contexts[0] as Element).id).toBe("block-overview-elevation");
+  });
+
+  it("scrolls immediately when the paired grid duration is zero", async () => {
+    const { wrapper } = await mountExpansion("grid-template-rows, opacity", "0s, 0.2s");
+
+    await panelItem(wrapper, "Elevation").trigger("click");
+    await flushPromises();
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect((scrollIntoView.mock.contexts[0] as Element).id).toBe("block-overview-elevation");
   });
 
   it("opens the overview pane when a section is picked in the panel", async () => {
@@ -871,6 +1092,7 @@ describe("WorkoutView", () => {
       .map((item) => item.text());
     expect(disabled).toEqual([
       "Block layout",
+      "Elevation",
       "Power",
       "Laps analysis",
       "Heart rate",
@@ -997,6 +1219,7 @@ describe("WorkoutView", () => {
 
     expect(cardTitles(wrapper)).toEqual(["Power", "Heart rate", "Cadence", "Laps"]);
     expect(wrapper.find("#card-overview").exists()).toBe(false);
+    expect(wrapper.find("#block-overview-elevation").exists()).toBe(false);
   });
 
   it("hides ride type when nested in a planned session and still allows editing notes", async () => {
@@ -1291,7 +1514,7 @@ describe("WorkoutView", () => {
     expect(cadenceChart.props("overlayYs")).toEqual([100, 100, 70, 70]);
   });
 
-  it("keeps the tagged session block layout behind the overview toggle, below the map", async () => {
+  it("keeps the tagged session block layout behind the overview toggle, above the map", async () => {
     vi.mocked(api.workout).mockResolvedValue({
       ...workoutDetail(7),
       template_id: "endurance-id",
@@ -1306,12 +1529,11 @@ describe("WorkoutView", () => {
 
     await overview.find(".more").trigger("click");
 
-    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual([
-      "Overview",
-      "Map",
-      "Z3 · Tempo",
-      "New block",
-    ]);
+    expect(
+      overview
+        .findAll(".overview-details > .overview-section")
+        .map((section) => section.attributes("id"))
+    ).toEqual(["block-overview-layout", "block-overview-map", "block-overview-elevation"]);
     expect(overview.get("#block-overview-layout h3").text()).toBe("Block layout");
     expect(overview.get("#block-overview-layout .step-card .title-text").text()).toContain(
       "Z3 · Tempo"
@@ -1526,18 +1748,28 @@ describe("WorkoutView", () => {
     expect(api.patchWorkout).toHaveBeenCalledWith(7, { block_layout: null });
   });
 
-  it("offers a layout to build when the ride has none", async () => {
+  it("offers a layout above the map when editing a ride that has none", async () => {
     const { wrapper } = await mountWorkout();
     const overview = card(wrapper, "Overview");
     await overview.find(".more").trigger("click");
 
     expect(overview.find("#block-overview-layout").exists()).toBe(false);
+    expect(
+      overview
+        .findAll(".overview-details > .overview-section")
+        .map((section) => section.attributes("id"))
+    ).toEqual(["block-overview-map", "block-overview-elevation"]);
 
     await overview.get('[aria-label="Edit"]').trigger("click");
     await flushPromises();
 
     expect(overview.find('#block-overview-layout [aria-label="Add block"]').exists()).toBe(true);
     expect(overview.find("#block-overview-layout .step-card").exists()).toBe(false);
+    expect(
+      overview
+        .findAll(".overview-details > .overview-section")
+        .map((section) => section.attributes("id"))
+    ).toEqual(["block-overview-layout", "block-overview-map", "block-overview-elevation"]);
   });
 
   it("uses the canonical actual TSS instead of the FIT session estimate", async () => {
@@ -1561,18 +1793,23 @@ describe("WorkoutView", () => {
     expect(overview.find(".ride-table").text()).toContain("Heart Rate");
   });
 
-  it("keeps the map behind the overview toggle", async () => {
+  it("keeps the map and elevation behind the overview toggle", async () => {
     const { wrapper } = await mountWorkout();
     const overview = card(wrapper, "Overview");
 
     expect(overview.find(".map-block").exists()).toBe(false);
+    expect(overview.find("#block-overview-elevation").exists()).toBe(false);
     expect(overview.find(".section-heading").exists()).toBe(false);
 
     await overview.find(".more").trigger("click");
 
     expect(overview.find(".map-block").exists()).toBe(true);
     expect(overview.find("#block-overview-analysis").exists()).toBe(false);
-    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual(["Overview", "Map"]);
+    expect(overview.findAll("h2").map((heading) => heading.text())).toEqual([
+      "Overview",
+      "Map",
+      "Elevation",
+    ]);
     expect(overview.text()).not.toContain("Click a legend entry");
     expect(overview.text()).not.toContain("Single chart");
     expect(overview.text()).not.toContain("Multiple charts");
@@ -1581,15 +1818,16 @@ describe("WorkoutView", () => {
 
   it("shows the ride curve as the main content of each metric card", async () => {
     const { wrapper } = await mountWorkout();
+    await card(wrapper, "Overview").get(".more").trigger("click");
 
-    expect(card(wrapper, "Power").findComponent(MetricChart).props("ys")).toEqual([180, 220, 200]);
-    expect(card(wrapper, "Heart rate").findComponent(MetricChart).props("ys")).toEqual([
-      120, 145, 135,
-    ]);
-    expect(card(wrapper, "Cadence").findComponent(MetricChart).props("ys")).toEqual([80, 88, 84]);
+    expect(metricChart(wrapper, "Power").props("ys")).toEqual([180, 220, 200]);
+    expect(metricChart(wrapper, "Heart rate").props("ys")).toEqual([120, 145, 135]);
+    expect(metricChart(wrapper, "Cadence").props("ys")).toEqual([80, 88, 84]);
+    expect(metricChart(wrapper, "Elevation").props("ys")).toEqual([100, 150, 100]);
     expect(
       ["Power", "Heart rate", "Cadence"].map((title) => card(wrapper, title).find(".more").exists())
     ).toEqual([true, true, true]);
+    expect(wrapper.get("#block-overview-elevation").find(".more").exists()).toBe(false);
     expect(card(wrapper, "Power").find(".lap-analysis").exists()).toBe(false);
     expect(
       ["Power", "Heart rate", "Cadence"].map((title) =>
@@ -1600,6 +1838,9 @@ describe("WorkoutView", () => {
       "Resize heart-rate curve height",
       "Resize cadence curve height",
     ]);
+    expect(
+      wrapper.get("#block-overview-elevation").get('[role="separator"]').attributes("aria-label")
+    ).toBe("Resize elevation curve height");
     expect(card(wrapper, "Cadence").text()).not.toContain("Mean max");
   });
 
@@ -2058,6 +2299,21 @@ describe("WorkoutView", () => {
     expect(power.find("#power-panel-distribution").text()).toContain("No MAP history");
   });
 
+  it("disables elevation navigation and hides its section without altitude samples", async () => {
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      points: track.points.map((point) => ({ ...point, alt: null })),
+      available_metrics: track.available_metrics.filter((metric) => metric !== "alt"),
+    });
+    const { wrapper } = await mountWorkout();
+    await card(wrapper, "Overview").get(".more").trigger("click");
+
+    expect(panelItem(wrapper, "Elevation").attributes("disabled")).toBeDefined();
+    expect(wrapper.find("#block-overview-elevation").exists()).toBe(false);
+    expect(wrapper.find("#card-elevation").exists()).toBe(false);
+    expect(cardTitles(wrapper)).toEqual(["Overview", "Power", "Heart rate", "Cadence", "Laps"]);
+  });
+
   it("hides the cards whose source data is missing", async () => {
     vi.mocked(api.workout).mockResolvedValue({ ...workoutDetail(7), ride: null });
     const { wrapper } = await mountWorkout();
@@ -2080,10 +2336,11 @@ describe("WorkoutView", () => {
 
   it("resets all metric smoothing when the workout id changes", async () => {
     const { wrapper } = await mountWorkout();
-    const titles = ["Power", "Heart rate", "Cadence"] as const;
+    const titles = ["Power", "Heart rate", "Cadence", "Elevation"] as const;
+    await card(wrapper, "Overview").get(".more").trigger("click");
 
     for (const title of titles) {
-      const chart = card(wrapper, title).findComponent(MetricChart);
+      const chart = metricChart(wrapper, title);
       await chart.get("[data-dropdown-trigger]").trigger("click");
       await chart.get(`[aria-label="${title} smoothing"]`).findAll("button")[1].trigger("click");
       expect(chart.props("smoothing")).toBe(5);
@@ -2091,9 +2348,10 @@ describe("WorkoutView", () => {
 
     await wrapper.setProps({ workoutId: "8" });
     await flushPromises();
+    await card(wrapper, "Overview").get(".more").trigger("click");
 
     for (const title of titles) {
-      expect(card(wrapper, title).findComponent(MetricChart).props("smoothing")).toBe(1);
+      expect(metricChart(wrapper, title).props("smoothing")).toBe(1);
     }
   });
 

@@ -128,9 +128,18 @@ presentation, chart series, and route guards — no domain logic beyond that.
     at its effort level and disables its slider while a track range is selected
     because that curve is computed in the browser. Ride `MetricChart` legends
     use segmented selectors for the x-axis and rolling-average smoothing;
-    `WorkoutView` owns the power, heart-rate, and cadence smoothing state.
-    A single series omits the Curves section, and a legend without controls
-    renders as a plain title instead of an empty disclosure.
+    `WorkoutView` owns the power, heart-rate, cadence, and elevation smoothing
+    state and resets it when another workout loads. On the ride page, the
+    top-level cards order Overview, Power, Heart rate, Cadence, then Laps.
+    Overview's expanded sections and nested sidebar items order Block layout →
+    Map → Elevation, with Block layout still gated by `layoutVisible`. The
+    Elevation section renders below Map when altitude samples exist; its nested
+    sidebar item is disabled otherwise. Its filled slate ride curve uses metre
+    units, the shared resizable chart height, and the route-map hover cursor. It
+    is informational (`selectable=false`, `range=null`) and has no distribution,
+    mean-max, lap-analysis, or range-selection UI. A single series omits the
+    Curves section, and a legend without controls renders as a plain title
+    instead of an empty disclosure.
 15. **The profile Durability view is view-fed.** `AthleteView` loads
     `GET .../durability` with `work_unit` and `per_kg` following the shared power
     unit (500 kJ or 5 kJ/kg levels, W or W/kg) and drops stale replies.
