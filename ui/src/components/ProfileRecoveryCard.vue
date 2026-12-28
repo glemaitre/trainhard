@@ -18,6 +18,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:window": [TimeWindow];
+  expanded: [boolean];
 }>();
 
 const METRICS: {
@@ -82,7 +83,7 @@ const hasNights = computed(() => props.days.length > 0);
 </script>
 
 <template>
-  <ExpandableCard title="Recovery" icon="fa-solid fa-moon">
+  <ExpandableCard title="Recovery" icon="fa-solid fa-moon" @expanded="emit('expanded', $event)">
     <template #actions>
       <ChartLegendSelect title="Averages" :range="timeWindowRangeLabels(window)">
         <TimeWindowSelect v-model="windowModel" />

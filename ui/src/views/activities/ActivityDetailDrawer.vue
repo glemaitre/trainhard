@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter, type RouteLocationRaw } from "vue-router";
 import ConfirmDialog from "../../components/ConfirmDialog.vue";
 import DateInput from "../../components/DateInput.vue";
@@ -7,8 +7,8 @@ import DrawerToolbar from "../../components/DrawerToolbar.vue";
 import SideDrawer from "../../components/SideDrawer.vue";
 import type { ActivityDescriptor } from "../../lib/activity";
 import { fmtActivityWhen } from "../../lib/format";
-import WorkoutView from "../WorkoutView.vue";
-import RecoveryView from "../RecoveryView.vue";
+const WorkoutView = defineAsyncComponent(() => import("../WorkoutView.vue"));
+const RecoveryView = defineAsyncComponent(() => import("../RecoveryView.vue"));
 import PlannedSessionDetail from "../planning/PlannedSessionDetail.vue";
 
 const props = defineProps<{

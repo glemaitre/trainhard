@@ -137,6 +137,8 @@ const rideTotalWorkKj = ref<number | null>(null);
 const rideAfterWork = ref(0);
 const pcLoading = ref(false);
 const pcError = ref<string | null>(null);
+const powerComparisonLoaded = ref(false);
+const hrComparisonLoaded = ref(false);
 const rideLoading = ref(false);
 let loadToken = 0;
 let pcToken = 0;
@@ -827,6 +829,20 @@ async function loadHrComparisonSeries(id: string) {
   );
 }
 
+function ensurePowerComparisonCurves() {
+  if (powerView.value !== "meanmax" || powerComparisonLoaded.value || !workout.value) return;
+  if (tt.loading.value || (!tt.track.value && !tt.error.value)) return;
+  powerComparisonLoaded.value = true;
+  for (const item of powerComparisonSeries.value) void loadPowerComparisonSeries(item.id);
+}
+
+function ensureHrComparisonCurves() {
+  if (heartRateView.value !== "meanmax" || hrComparisonLoaded.value || !workout.value) return;
+  if (tt.loading.value || (!tt.track.value && !tt.error.value)) return;
+  hrComparisonLoaded.value = true;
+  for (const item of hrComparisonSeries.value) void loadHrComparisonSeries(item.id);
+}
+
 function rideEffortParams(): EffortQueryParams {
   const perKg = ridePowerPerKg.value;
   const level = afterWorkToLevel(rideAfterWork.value, perKg, workout.value?.weight_kg);
@@ -883,10 +899,8 @@ async function loadPowerCurves() {
   const token = ++pcToken;
   pcLoading.value = true;
   pcError.value = null;
-  void Promise.all([
-    ...powerComparisonSeries.value.map((item) => loadPowerComparisonSeries(item.id)),
-    ...hrComparisonSeries.value.map((item) => loadHrComparisonSeries(item.id)),
-  ]);
+  ensurePowerComparisonCurves();
+  ensureHrComparisonCurves();
   await loadRidePowerCurve();
   if (token === pcToken) pcLoading.value = false;
 }
@@ -1110,6 +1124,8 @@ async function load() {
   draftBlockLayout.value = null;
   powerComparisonSeries.value = defaultComparisonSeries();
   hrComparisonSeries.value = defaultComparisonSeries();
+  powerComparisonLoaded.value = false;
+  hrComparisonLoaded.value = false;
   pcError.value = null;
   powerView.value = "ride";
   heartRateView.value = "ride";
@@ -1205,9 +1221,16 @@ watch(ridePowerPerKg, (next) => {
     loading: false,
     error: null,
   }));
+  powerComparisonLoaded.value = false;
   if (tt.loading.value || (!tt.track.value && !tt.error.value)) return;
-  void Promise.all(powerComparisonSeries.value.map((item) => loadPowerComparisonSeries(item.id)));
+  ensurePowerComparisonCurves();
   if (rideAfterWork.value > 0) void loadRidePowerCurve();
+});
+watch(powerView, (view) => {
+  if (view === "meanmax") ensurePowerComparisonCurves();
+});
+watch(heartRateView, (view) => {
+  if (view === "meanmax") ensureHrComparisonCurves();
 });
 watch([workout, athleteDetail, headline, viewMode], updateCrumb);
 watch(activityWhenLabel, (label) => emit("when", label), { immediate: true });

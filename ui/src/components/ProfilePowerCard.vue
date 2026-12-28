@@ -100,6 +100,7 @@ const EMPTY_HISTORY: ThresholdHistoryPage = { items: [], total: 0, page: 1, page
 
 const emit = defineEmits<{
   expanded: [boolean];
+  "view-change": [view: PowerView];
   "update:perKg": [boolean];
   "update:estimateWindow": [TimeWindow];
   "update:durabilityWindow": [TimeWindow];
@@ -123,6 +124,8 @@ defineExpose({ expand: () => card.value?.expand() });
 
 const view = ref<PowerView>("curve");
 const estimateView = ref<EstimateView>("ftp");
+watch(view, (next) => emit("view-change", next));
+
 const ftpSource = ref<FtpSource | null>(props.storedFtpSource);
 const mapSource = ref<MapSource>(props.storedMapSource ?? "estimate");
 const ftpManual = ref<number | null>(props.storedFtpSource === "manual" ? props.storedFtp : null);

@@ -1,5 +1,5 @@
 import { DOMWrapper, flushPromises, shallowMount } from "@vue/test-utils";
-import { defineComponent, nextTick } from "vue";
+import { defineComponent, nextTick, type Component } from "vue";
 import { useRoute } from "vue-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AthleteView from "./AthleteView.vue";
@@ -7,6 +7,8 @@ import { usePowerUnit } from "../composables/usePowerUnit";
 import ProfileHrCard from "../components/ProfileHrCard.vue";
 import TimeWindowSelect from "../components/TimeWindowSelect.vue";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
+import ProfileWeightCard from "../components/ProfileWeightCard.vue";
+import ProfileRecoveryCard from "../components/ProfileRecoveryCard.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import type { SyncProgressEvent } from "../lib/api";
 import { currentUser, type UserSummary } from "../lib/auth";
@@ -103,6 +105,16 @@ const WorkspaceLayoutStub = defineComponent({
 });
 
 const athleteId = "13ce7507-448e-5483-8843-7ac4fc555398";
+
+async function expandCard(wrapper: ReturnType<typeof shallowMount>, component: Component) {
+  await vi.waitFor(() => expect(wrapper.findComponent(component).exists()).toBe(true));
+  wrapper.findComponent(component).vm.$emit("expanded", true);
+}
+
+async function selectDurabilityTab(wrapper: ReturnType<typeof shallowMount>) {
+  await vi.waitFor(() => expect(wrapper.findComponent(ProfilePowerCard).exists()).toBe(true));
+  wrapper.getComponent(ProfilePowerCard).vm.$emit("view-change", "durability");
+}
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -268,6 +280,8 @@ describe("AthleteView", () => {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
+    await expandCard(wrapper, ProfilePowerCard);
+    await selectDurabilityTab(wrapper);
     await vi.waitFor(() => expect(apiMock.athleteFtp).toHaveBeenCalled());
     await flushPromises();
     apiMock.athletePowerCurve.mockClear();
@@ -301,6 +315,8 @@ describe("AthleteView", () => {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
+    await expandCard(wrapper, ProfilePowerCard);
+    await selectDurabilityTab(wrapper);
     await vi.waitFor(() => expect(apiMock.athleteFtp).toHaveBeenCalled());
     await flushPromises();
 
@@ -332,11 +348,74 @@ describe("AthleteView", () => {
     wrapper.unmount();
   });
 
+  it("defers collapsed-card and durability requests until the card opens or its tab is selected", async () => {
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+    await flushPromises();
+
+    expect(apiMock.thresholdHistory).not.toHaveBeenCalled();
+    expect(apiMock.athletePowerCurve).not.toHaveBeenCalled();
+    expect(apiMock.athleteMap).not.toHaveBeenCalled();
+    expect(apiMock.athleteFtp).not.toHaveBeenCalled();
+    expect(apiMock.athleteDurability).not.toHaveBeenCalled();
+    expect(apiMock.athleteHrCurve).not.toHaveBeenCalled();
+    expect(apiMock.athleteHrMax).not.toHaveBeenCalled();
+    expect(apiMock.athleteHrDistribution).not.toHaveBeenCalled();
+
+    await expandCard(wrapper, ProfilePowerCard);
+    await vi.waitFor(() => {
+      expect(apiMock.athletePowerCurve).toHaveBeenCalled();
+      expect(apiMock.athleteMap).toHaveBeenCalled();
+      expect(apiMock.athleteFtp).toHaveBeenCalled();
+      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "ftp", 1, 10);
+      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "map", 1, 10);
+    });
+    expect(apiMock.athleteDurability).not.toHaveBeenCalled();
+    expect(apiMock.athleteHrCurve).not.toHaveBeenCalled();
+    expect(apiMock.athleteHrMax).not.toHaveBeenCalled();
+    expect(apiMock.athleteHrDistribution).not.toHaveBeenCalled();
+    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(
+      athleteId,
+      "weight_kg",
+      expect.anything(),
+      expect.anything()
+    );
+    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(
+      athleteId,
+      "hr_max",
+      expect.anything(),
+      expect.anything()
+    );
+
+    await selectDurabilityTab(wrapper);
+    await vi.waitFor(() => expect(apiMock.athleteDurability).toHaveBeenCalled());
+
+    await expandCard(wrapper, ProfileWeightCard);
+    await vi.waitFor(() => {
+      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "weight_kg", 1, 10);
+      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "weight_kg", 1, 100);
+    });
+
+    await expandCard(wrapper, ProfileHrCard);
+    await vi.waitFor(() => {
+      expect(apiMock.athleteHrCurve).toHaveBeenCalled();
+      expect(apiMock.athleteHrMax).toHaveBeenCalled();
+      expect(apiMock.athleteHrDistribution).toHaveBeenCalled();
+      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "hr_max", 1, 10);
+    });
+    wrapper.unmount();
+  });
+
   it("ignores replies from the previous power unit", async () => {
     const wrapper = shallowMount(AthleteView, {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
+    await expandCard(wrapper, ProfilePowerCard);
+    await selectDurabilityTab(wrapper);
     await vi.waitFor(() => expect(apiMock.athleteFtp).toHaveBeenCalled());
     await flushPromises();
 
@@ -399,6 +478,7 @@ describe("AthleteView", () => {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
+    await expandCard(wrapper, ProfilePowerCard);
     await vi.waitFor(() => expect(apiMock.athletePowerCurve).toHaveBeenCalled());
     await flushPromises();
     const card = wrapper.getComponent(ProfilePowerCard);
@@ -431,6 +511,7 @@ describe("AthleteView", () => {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
+    await expandCard(wrapper, ProfilePowerCard);
     await vi.waitFor(() => expect(apiMock.athletePowerCurve).toHaveBeenCalled());
     await flushPromises();
     const card = wrapper.getComponent(ProfilePowerCard);
@@ -492,6 +573,7 @@ describe("AthleteView", () => {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
+    await expandCard(wrapper, ProfilePowerCard);
     await vi.waitFor(() => expect(apiMock.athletePowerCurve).toHaveBeenCalled());
     await flushPromises();
     const card = wrapper.getComponent(ProfilePowerCard);
@@ -528,6 +610,7 @@ describe("AthleteView", () => {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
+    await expandCard(wrapper, ProfilePowerCard);
     await vi.waitFor(() => expect(apiMock.athletePowerCurve).toHaveBeenCalled());
     await flushPromises();
     const card = wrapper.getComponent(ProfilePowerCard);
@@ -733,6 +816,7 @@ describe("AthleteView", () => {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
+    await expandCard(wrapper, ProfileHrCard);
     await vi.waitFor(() => expect(apiMock.athleteHrCurve).toHaveBeenCalled());
     await flushPromises();
     const hrCard = wrapper.getComponent(ProfileHrCard);
@@ -757,6 +841,7 @@ describe("AthleteView", () => {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
+    await expandCard(wrapper, ProfileHrCard);
     await vi.waitFor(() => expect(apiMock.athleteHrCurve).toHaveBeenCalled());
     await flushPromises();
     const hrCard = wrapper.getComponent(ProfileHrCard);
@@ -828,6 +913,7 @@ describe("AthleteView", () => {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
+    await expandCard(wrapper, ProfilePowerCard);
     await vi.waitFor(() => expect(apiMock.athletePowerCurve).toHaveBeenCalled());
     await flushPromises();
     const card = wrapper.getComponent(ProfilePowerCard);
@@ -864,6 +950,7 @@ describe("AthleteView", () => {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
+    await selectDurabilityTab(wrapper);
     await vi.waitFor(() => expect(apiMock.athleteDurability).toHaveBeenCalled());
     await flushPromises();
     expect(apiMock.athleteDurability).toHaveBeenLastCalledWith(
@@ -936,6 +1023,8 @@ describe("AthleteView", () => {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
+    await expandCard(wrapper, ProfilePowerCard);
+    await selectDurabilityTab(wrapper);
     await vi.waitFor(() => expect(apiMock.athleteDurability).toHaveBeenCalled());
     await flushPromises();
     let card = wrapper.getComponent(ProfilePowerCard);
@@ -950,11 +1039,20 @@ describe("AthleteView", () => {
     expect(wrapper.findComponent(ProfilePowerCard).exists()).toBe(false);
 
     nextAthlete.resolve(athleteDetail(otherId));
+    await vi.waitFor(() => expect(wrapper.findComponent(ProfilePowerCard).exists()).toBe(true));
+    await flushPromises();
+    card = wrapper.getComponent(ProfilePowerCard);
+    expect(card.props("durabilityData")).toBeNull();
+    expect(card.props("ftpData")).toBeNull();
+    expect(card.props("mapData")).toBeNull();
+    expect(card.props("powerCurveChartWindows")[0].points).toEqual([]);
+
+    await expandCard(wrapper, ProfilePowerCard);
+    await selectDurabilityTab(wrapper);
     await vi.waitFor(() =>
       expect(apiMock.athleteDurability).toHaveBeenCalledWith(otherId, expect.anything())
     );
     await flushPromises();
-    card = wrapper.getComponent(ProfilePowerCard);
     expect(card.props("durabilityData")).toBeNull();
     expect(card.props("ftpData")?.ftp_20min).toBe(230);
     expect(card.props("mapData")?.map_power).toBe(300);
@@ -964,6 +1062,21 @@ describe("AthleteView", () => {
     await vi.waitFor(() =>
       expect(wrapper.getComponent(ProfilePowerCard).props("durabilityData")?.ride_count).toBe(9)
     );
+    wrapper.unmount();
+  });
+
+  it("defers loading recovery profile data until the card is expanded", async () => {
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await vi.waitFor(() => expect(apiMock.recoveryDays).toHaveBeenCalled());
+    await flushPromises();
+    expect(apiMock.recoveryDays).toHaveBeenCalledTimes(1);
+    apiMock.recoveryDays.mockClear();
+
+    await expandCard(wrapper, ProfileRecoveryCard);
+    await vi.waitFor(() => expect(apiMock.recoveryDays).toHaveBeenCalled());
     wrapper.unmount();
   });
 
