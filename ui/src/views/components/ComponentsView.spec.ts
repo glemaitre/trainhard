@@ -45,6 +45,7 @@ describe("ComponentsView", () => {
       "Calendar entry",
       "Block layout",
       "Lap analysis",
+      "Compact ride curves",
       "Route records",
       "Recovery",
       "Weight",

@@ -8,8 +8,9 @@ const props = withDefaults(
   defineProps<{
     modelValue: ChartXDomain;
     distanceDisabled?: boolean;
+    showHeading?: boolean;
   }>(),
-  { distanceDisabled: false }
+  { distanceDisabled: false, showHeading: true }
 );
 
 const emit = defineEmits<{
@@ -28,8 +29,8 @@ function select(value: ChartXDomain) {
 </script>
 
 <template>
-  <section class="section">
-    <h3 class="heading">X-axis</h3>
+  <section class="section" :class="{ compact: !showHeading }">
+    <h3 v-if="showHeading" class="heading">X-axis</h3>
     <div class="segmented" role="group" aria-label="X-axis">
       <button
         v-for="item in options"
@@ -55,6 +56,11 @@ function select(value: ChartXDomain) {
   flex-direction: column;
   padding: var(--numbers-10) var(--numbers-12) var(--numbers-12);
   gap: var(--numbers-8);
+}
+
+.section.compact {
+  min-width: 0;
+  padding: 0;
 }
 
 .heading {

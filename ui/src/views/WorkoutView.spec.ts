@@ -53,6 +53,7 @@ import { usePowerUnit } from "../composables/usePowerUnit";
 import { useWorkspaceStats } from "../composables/useWorkspaceStats";
 import { timeWindowRangeLabels, todayIso } from "../lib/timeWindow";
 import MetricChart from "../components/MetricChart.vue";
+import ChartAxisToggle from "../components/ChartAxisToggle.vue";
 import RouteMap from "../components/RouteMap.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
 import MetricHint from "../components/MetricHint.vue";
@@ -68,7 +69,9 @@ import PowerCurveCompare from "../components/PowerCurveCompare.vue";
 import BlockLayoutEditor from "../components/BlockLayoutEditor.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
 import WorkspaceLayout from "../components/WorkspaceLayout.vue";
+import CompactRideCurves from "../components/CompactRideCurves.vue";
 import WorkoutView from "./WorkoutView.vue";
+import { COMPACT_RIDE_STORAGE_KEY } from "./useCompactRide";
 
 const lap: Lap = {
   lap_index: 1,
@@ -395,6 +398,27 @@ function clickPowerView(wrapper: VueWrapper, label: string) {
 
 function panelItem(wrapper: VueWrapper, label: string) {
   return wrapper.findAll(".panel-item").find((candidate) => candidate.text() === label)!;
+}
+
+function storeCompact(overrides: Record<string, unknown> = {}) {
+  localStorage.setItem(
+    COMPACT_RIDE_STORAGE_KEY,
+    JSON.stringify({
+      view: "compact",
+      hiddenCurves: [],
+      overviewOpen: false,
+      curvesOpen: false,
+      ...overrides,
+    })
+  );
+}
+
+async function selectView(wrapper: VueWrapper, label: "Cards" | "Compact") {
+  await wrapper
+    .findAll(".ride-view-switch button")
+    .find((button) => button.text() === label)!
+    .trigger("click");
+  await flushPromises();
 }
 
 let scrollIntoView: Mock;
@@ -2334,7 +2358,7 @@ describe("WorkoutView", () => {
     expect(wrapper.get(".bar-heading .bar-title").text()).toBe("Sweet spot 8");
   });
 
-  it("resets all metric smoothing when the workout id changes", async () => {
+  it("resets metric smoothing and axes when the workout id changes", async () => {
     const { wrapper } = await mountWorkout();
     const titles = ["Power", "Heart rate", "Cadence", "Elevation"] as const;
     await card(wrapper, "Overview").get(".more").trigger("click");
@@ -2343,7 +2367,9 @@ describe("WorkoutView", () => {
       const chart = metricChart(wrapper, title);
       await chart.get("[data-dropdown-trigger]").trigger("click");
       await chart.get(`[aria-label="${title} smoothing"]`).findAll("button")[1].trigger("click");
+      await chart.get('[aria-label="X-axis"]').findAll("button")[0].trigger("click");
       expect(chart.props("smoothing")).toBe(5);
+      expect(chart.props("xDomain")).toBe("time");
     }
 
     await wrapper.setProps({ workoutId: "8" });
@@ -2351,7 +2377,9 @@ describe("WorkoutView", () => {
     await card(wrapper, "Overview").get(".more").trigger("click");
 
     for (const title of titles) {
-      expect(metricChart(wrapper, title).props("smoothing")).toBe(1);
+      const chart = metricChart(wrapper, title);
+      expect(chart.props("smoothing")).toBe(1);
+      expect(chart.props("xDomain")).toBe("distance");
     }
   });
 
@@ -2522,6 +2550,333 @@ describe("WorkoutView", () => {
     const restored = card(wrapper, "Power").getComponent(WorkoutMeanMaxChart);
     expect(restored.props("rideAfterWork")).toBe(500);
     expect(restored.props("ride")!.points).toHaveLength(1);
+  });
+});
+
+describe("WorkoutView compact", () => {
+  it("defaults to Cards, switches views, and restores the stored choice", async () => {
+    const first = await mountWorkout();
+    expect(cardTitles(first.wrapper)).toEqual([
+      "Overview",
+      "Power",
+      "Heart rate",
+      "Cadence",
+      "Laps",
+    ]);
+    expect(first.wrapper.get(".ride-view-switch button").attributes("aria-pressed")).toBe("true");
+
+    await selectView(first.wrapper, "Compact");
+    expect(cardTitles(first.wrapper)).toEqual(["Overview", "Ride curves"]);
+    expect(JSON.parse(localStorage.getItem(COMPACT_RIDE_STORAGE_KEY)!).view).toBe("compact");
+
+    await selectView(first.wrapper, "Cards");
+    expect(cardTitles(first.wrapper)).toContain("Power");
+    await selectView(first.wrapper, "Compact");
+    first.wrapper.unmount();
+
+    const restored = await mountWorkout();
+    expect(cardTitles(restored.wrapper)).toEqual(["Overview", "Ride curves"]);
+    expect(restored.wrapper.findComponent(CompactRideCurves).exists()).toBe(true);
+  });
+
+  it("keeps Overview statistics identical to Cards", async () => {
+    const { wrapper } = await mountWorkout();
+    const cardsHtml = card(wrapper, "Overview").getComponent(RideOverviewStats).html();
+
+    await selectView(wrapper, "Compact");
+    const compact = card(wrapper, "Overview").getComponent(RideOverviewStats);
+    expect(compact.html()).toBe(cardsHtml);
+    expect(compact.find(".compact-stats").exists()).toBe(false);
+  });
+
+  it("persists both Compact See more sections, closed by default", async () => {
+    storeCompact();
+    const first = await mountWorkout();
+    expect(first.wrapper.find("#block-overview-map").exists()).toBe(false);
+    expect(first.wrapper.find("#block-curves-analysis").exists()).toBe(false);
+
+    await card(first.wrapper, "Overview").get(".more").trigger("click");
+    await first.wrapper.get("#card-curves > .more").trigger("click");
+    const stored = JSON.parse(localStorage.getItem(COMPACT_RIDE_STORAGE_KEY)!);
+    expect(stored.overviewOpen).toBe(true);
+    expect(stored.curvesOpen).toBe(true);
+    first.wrapper.unmount();
+
+    const restored = await mountWorkout();
+    expect(restored.wrapper.find("#block-overview-map").exists()).toBe(true);
+    expect(restored.wrapper.find("#block-overview-elevation").exists()).toBe(false);
+    expect(restored.wrapper.find("#block-curves-analysis").exists()).toBe(true);
+  });
+
+  it("keeps embedded views in Cards with no View switch when Compact is stored", async () => {
+    storeCompact();
+    const embedded = await mountWorkout({ embedded: true });
+    expect(cardTitles(embedded.wrapper)).toEqual([
+      "Overview",
+      "Power",
+      "Heart rate",
+      "Cadence",
+      "Laps",
+    ]);
+    expect(embedded.wrapper.find(".ride-view-switch").exists()).toBe(false);
+    expect(embedded.wrapper.findComponent(CompactRideCurves).exists()).toBe(false);
+
+    const planned = await mountWorkout({
+      embedded: true,
+      embeddedInPlan: true,
+      omitOverview: true,
+    });
+    expect(cardTitles(planned.wrapper)).toEqual(["Power", "Heart rate", "Cadence", "Laps"]);
+    expect(planned.wrapper.find(".ride-view-switch").exists()).toBe(false);
+    expect(planned.wrapper.findComponent(CompactRideCurves).exists()).toBe(false);
+  });
+
+  it("keeps hidden curves listed and greyed while removing charts and table rows", async () => {
+    storeCompact();
+    const { wrapper } = await mountWorkout();
+    const compact = wrapper.getComponent(CompactRideCurves);
+    expect(compact.findAllComponents(MetricChart)).toHaveLength(4);
+
+    await panelItem(wrapper, "Power").trigger("click");
+    expect(panelItem(wrapper, "Power").attributes("aria-pressed")).toBe("false");
+    expect(panelItem(wrapper, "Power").classes()).toContain("off");
+    expect(panelItem(wrapper, "Power").get(".toggle-state").classes()).toContain("fa-eye-slash");
+    expect(compact.findAllComponents(MetricChart)).toHaveLength(3);
+    expect(
+      compact.findAllComponents(MetricChart).some((chart) => chart.props("title") === "Power")
+    ).toBe(false);
+
+    await wrapper.get("#card-curves > .more").trigger("click");
+    expect(wrapper.find('[data-summary-curve="power"]').exists()).toBe(false);
+    expect(panelItem(wrapper, "Power").exists()).toBe(true);
+
+    for (const label of ["Elevation", "Heart rate", "Cadence"]) {
+      await panelItem(wrapper, label).trigger("click");
+    }
+    expect(compact.findAllComponents(MetricChart)).toHaveLength(0);
+    expect(wrapper.findAll("[data-summary-curve]")).toHaveLength(0);
+    expect(compact.text()).toContain("All curves are hidden. Turn one on in the left menu.");
+    expect(wrapper.findAll(".panel-item.toggle")).toHaveLength(4);
+  });
+
+  it("shows a no-data state instead of the all-hidden message for zero-metric rides", async () => {
+    storeCompact({ curvesOpen: true });
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      points: track.points.map((point) => ({
+        ...point,
+        alt: null,
+        power: null,
+        hr: null,
+        cadence: null,
+      })),
+      available_metrics: [],
+    });
+    const { wrapper } = await mountWorkout();
+    const compact = wrapper.getComponent(CompactRideCurves);
+
+    expect(compact.props("curves")).toEqual([]);
+    expect(compact.text()).toContain("No curve data for this activity.");
+    expect(compact.text()).not.toContain("All curves are hidden");
+    expect(compact.find(".more").exists()).toBe(false);
+    expect(wrapper.find("#block-curves-analysis").exists()).toBe(false);
+    expect(wrapper.findAll(".panel-item.toggle")).toHaveLength(0);
+    expect(panelItem(wrapper, "Ride curves").attributes("disabled")).toBeDefined();
+    expect(panelItem(wrapper, "Laps analysis").attributes("disabled")).toBeDefined();
+  });
+
+  it("shows only curves with ride data in Compact and Contents", async () => {
+    storeCompact();
+    vi.mocked(api.track).mockResolvedValue({
+      ...track,
+      points: track.points.map((point) => ({ ...point, alt: null, cadence: null })),
+      available_metrics: ["power", "hr"],
+    });
+    const { wrapper } = await mountWorkout();
+    const compact = wrapper.getComponent(CompactRideCurves);
+
+    expect(compact.props("curves").map((curve: { key: string }) => curve.key)).toEqual([
+      "power",
+      "hr",
+    ]);
+    expect(compact.findAllComponents(MetricChart)).toHaveLength(2);
+    const toggles = wrapper.findAll(".panel-item.toggle").map((item) => item.text());
+    expect(toggles).toEqual(["Power", "Heart rate"]);
+  });
+
+  it("opens Map and Laps analysis from Contents and disables a missing Block layout", async () => {
+    storeCompact();
+    const { wrapper } = await mountWorkout();
+    expect(panelItem(wrapper, "Block layout").attributes("disabled")).toBeDefined();
+    expect(wrapper.find("#block-overview-map").exists()).toBe(false);
+    expect(wrapper.find("#block-curves-analysis").exists()).toBe(false);
+
+    await panelItem(wrapper, "Map").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("#block-overview-map").exists()).toBe(true);
+    expect(card(wrapper, "Overview").get(".more").attributes("aria-expanded")).toBe("true");
+
+    await panelItem(wrapper, "Laps analysis").trigger("click");
+    await flushPromises();
+    expect(wrapper.find("#block-curves-analysis").exists()).toBe(true);
+    expect(wrapper.get("#card-curves > .more").attributes("aria-expanded")).toBe("true");
+    expect(panelItem(wrapper, "Block layout").isVisible()).toBe(true);
+    expect(panelItem(wrapper, "Map").isVisible()).toBe(true);
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+  });
+
+  it("updates RouteMap only when a range is committed", async () => {
+    storeCompact();
+    const points = track.points.map((point, index) => ({
+      ...point,
+      lat: 46 + index * 0.01,
+      lng: 8 + index * 0.01,
+    }));
+    vi.mocked(api.track).mockResolvedValue({ ...track, points, has_gps: true });
+    const { wrapper } = await mountWorkout({ stubs: { RouteMap: true } });
+    await card(wrapper, "Overview").get(".more").trigger("click");
+    const map = wrapper.getComponent(RouteMap);
+    const compact = wrapper.getComponent(CompactRideCurves);
+    const range = { start: 0, end: 900 };
+
+    compact.vm.$emit("update:range", range);
+    await wrapper.vm.$nextTick();
+    expect(map.props("selectedRange")).toBeNull();
+    compact.vm.$emit("commit:range", range);
+    await wrapper.vm.$nextTick();
+    expect(map.props("selectedRange")).toEqual(range);
+    compact.vm.$emit("commit:range", null);
+    await wrapper.vm.$nextTick();
+    expect(map.props("selectedRange")).toBeNull();
+  });
+
+  it("shares lap selection and hover with every curve and the RouteMap", async () => {
+    storeCompact();
+    const points = track.points.map((point, index) => ({
+      ...point,
+      lat: 46 + index * 0.01,
+      lng: 8 + index * 0.01,
+    }));
+    vi.mocked(api.track).mockResolvedValue({ ...track, points, has_gps: true });
+    const { wrapper } = await mountWorkout({ stubs: { RouteMap: true } });
+    await card(wrapper, "Overview").get(".more").trigger("click");
+    await wrapper.get("#card-curves > .more").trigger("click");
+    const map = wrapper.getComponent(RouteMap);
+
+    await wrapper.get("#card-curves .seg").trigger("click");
+    const charts = wrapper.getComponent(CompactRideCurves).findAllComponents(MetricChart);
+    expect(charts.map((chart) => chart.props("range"))).toEqual([
+      { start: 0, end: 1800 },
+      { start: 0, end: 1800 },
+      { start: 0, end: 1800 },
+      { start: 0, end: 1800 },
+    ]);
+    expect(map.props("selectedRange")).toEqual({ start: 0, end: 1800 });
+
+    charts[1].vm.$emit("hover", 1800);
+    await wrapper.vm.$nextTick();
+    expect(map.props("cursorPoint")).toEqual(points[1]);
+    expect(charts.every((chart) => chart.props("hoverTime") === 1800)).toBe(true);
+
+    await wrapper.get('[aria-label="Clear lap selection"]').trigger("click");
+    expect(map.props("selectedRange")).toBeNull();
+    expect(
+      wrapper
+        .getComponent(CompactRideCurves)
+        .findAllComponents(MetricChart)
+        .every((chart) => chart.props("range") === null)
+    ).toBe(true);
+  });
+
+  it("keeps the mobile drawer open for curve toggles and labels the View switch", async () => {
+    const media = vi.spyOn(window, "matchMedia").mockImplementation(
+      (query: string) =>
+        ({
+          matches: true,
+          media: query,
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        }) as unknown as MediaQueryList
+    );
+    storeCompact();
+    const { wrapper } = await mountWorkout();
+    await wrapper.get(".workspace-bar .panel-toggle").trigger("click");
+    expect(wrapper.find(".workspace-panel.drawer").exists()).toBe(true);
+    expect(wrapper.get(".ride-view-switch").text()).toContain("Cards");
+    expect(wrapper.get(".ride-view-switch").text()).toContain("Compact");
+
+    await panelItem(wrapper, "Power").trigger("click");
+    expect(wrapper.find(".workspace-panel.drawer").exists()).toBe(true);
+    expect(panelItem(wrapper, "Power").attributes("aria-pressed")).toBe("false");
+    media.mockRestore();
+  });
+
+  it("keeps the View switch and curve toggles usable and labelled on the icon rail", async () => {
+    storeCompact();
+    const { wrapper } = await mountWorkout();
+    await wrapper.get(".panel-collapse .panel-toggle").trigger("click");
+
+    expect(wrapper.find('[aria-label="Cards view"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Compact view"]').exists()).toBe(true);
+    const power = wrapper.get('.panel-item.toggle[aria-label="Power"]');
+    expect(power.attributes("aria-pressed")).toBe("true");
+    expect(power.attributes("title")).toBe("Hide Power");
+    await power.trigger("click");
+    expect(power.attributes("aria-label")).toBe("Power");
+    expect(power.attributes("aria-pressed")).toBe("false");
+    expect(power.attributes("title")).toBe("Show Power");
+  });
+
+  it("waits for the track before mounting Compact curves and defaults to Distance", async () => {
+    storeCompact();
+    const pending = deferred<Track>();
+    vi.mocked(api.track).mockReturnValue(pending.promise);
+    const { wrapper } = await mountWorkout();
+
+    expect(wrapper.findComponent(CompactRideCurves).exists()).toBe(false);
+    expect(wrapper.text()).toContain("Loading ride curves…");
+    pending.resolve(track);
+    await flushPromises();
+
+    const compact = wrapper.getComponent(CompactRideCurves);
+    expect(
+      compact.findAllComponents(MetricChart).every((chart) => chart.props("xDomain") === "distance")
+    ).toBe(true);
+  });
+
+  it("resets Compact lap, smoothing, and axis state when switching workouts", async () => {
+    storeCompact();
+    const { wrapper } = await mountWorkout();
+    await wrapper.get('[aria-label="Ride curves smoothing"]').findAll("button")[1].trigger("click");
+    await wrapper
+      .findComponent(CompactRideCurves)
+      .findComponent(ChartAxisToggle)
+      .findAll("button")
+      .find((button) => button.text() === "Time")!
+      .trigger("click");
+    await wrapper.get("#card-curves > .more").trigger("click");
+    await wrapper.get("#card-curves .seg").trigger("click");
+
+    await wrapper.setProps({ workoutId: "8" });
+    await flushPromises();
+    const compact = wrapper.getComponent(CompactRideCurves);
+    const charts = compact.findAllComponents(MetricChart);
+    expect(charts.every((chart) => chart.props("xDomain") === "distance")).toBe(true);
+    expect(charts.every((chart) => chart.props("range") === null)).toBe(true);
+    expect(
+      compact
+        .get('[aria-label="Ride curves smoothing"]')
+        .findAll("button")[0]
+        .attributes("aria-pressed")
+    ).toBe("true");
+    expect(compact.find(".range-badge").exists()).toBe(false);
+  });
+
+  it("falls back to Cards for invalid stored state", async () => {
+    localStorage.setItem(COMPACT_RIDE_STORAGE_KEY, "not json");
+    const { wrapper } = await mountWorkout();
+    expect(cardTitles(wrapper)).toEqual(["Overview", "Power", "Heart rate", "Cadence", "Laps"]);
+    expect(wrapper.findComponent(CompactRideCurves).exists()).toBe(false);
   });
 });
 

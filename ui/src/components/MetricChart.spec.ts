@@ -271,11 +271,40 @@ describe("MetricChart", () => {
       width: 466,
       height: 140,
       chartArea: { left: 30, right: 460, top: 10, bottom: 120 },
+      scales: {
+        y: { width: 30 },
+        x: {
+          ticks: [{ value: 0 }, { value: 1800 }, { value: 3600 }],
+          getPixelForValue: (value: number) => 30 + (value / 3600) * 430,
+        },
+      },
     });
     await wrapper.vm.$nextTick();
 
     // 17px of card chrome plus the 30px y-axis gutter; 17px plus 6px on the right.
     expect(wrapper.emitted("plot-area")?.at(-1)).toEqual([{ left: 47, right: 23 }]);
+    expect(wrapper.emitted("x-axis-ticks")).toEqual([
+      [
+        [
+          { label: "0m", position: 0 },
+          { label: "30m", position: 50 },
+          { label: "1:00", position: 100 },
+        ],
+      ],
+    ]);
+    await wrapper.setProps({ plotArea: { left: 47, right: 23 } });
+    expect(wrapper.get(".x-cursors").attributes("style")).toContain("left: 30px");
+    expect(wrapper.get(".x-cursors").attributes("style")).toContain("right: 6px");
+  });
+
+  it("does not emit range events for a click without dragging", async () => {
+    const wrapper = mount(MetricChart, { props: baseProps });
+
+    await wrapper.findAll(".x-cursor")[0].trigger("mousedown");
+    window.dispatchEvent(new MouseEvent("mouseup"));
+
+    expect(wrapper.emitted("update:range")).toBeUndefined();
+    expect(wrapper.emitted("commit:range")).toBeUndefined();
   });
 
   it("updates a boundary while dragging its x-axis cursor", async () => {
@@ -286,7 +315,9 @@ describe("MetricChart", () => {
     window.dispatchEvent(new MouseEvent("mousemove", { clientX: 50 }));
 
     expect(wrapper.emitted("update:range")?.[0]).toEqual([{ start: 900, end: 3600 }]);
+    expect(wrapper.emitted("commit:range")).toBeUndefined();
     window.dispatchEvent(new MouseEvent("mouseup"));
+    expect(wrapper.emitted("commit:range")).toEqual([[{ start: 900, end: 3600 }]]);
   });
 
   it("keeps following the pointer once the range it emitted comes back in", async () => {
@@ -324,6 +355,61 @@ describe("MetricChart", () => {
 
     await start.trigger("keydown", { key: "Home" });
     expect(wrapper.emitted("update:range")?.[1]).toEqual([null]);
+  });
+
+  it("keeps options stable and renders the compact hover cursor as a DOM overlay", async () => {
+    const wrapper = mount(MetricChart, {
+      props: { ...baseProps, compact: true, showXAxis: false, hoverTime: 1800 },
+    });
+    const line = wrapper.findComponent({ name: "Line" });
+    const options = line.props("options");
+
+    expect(wrapper.find("[data-dropdown-trigger]").exists()).toBe(false);
+    expect(options.layout.padding.top).toBe(0);
+    expect(options.plugins.tooltip.enabled).toBe(false);
+    expect(options.scales.x.ticks.display).toBe(false);
+    expect(wrapper.get(".hover-cursor").attributes("style")).toContain("left: 50%");
+    expect(
+      line.props("plugins").some((item: { id: string }) => item.id === "metric-hover-cursor")
+    ).toBe(false);
+
+    options.onHover(null, [{ index: 0, datasetIndex: 0 }]);
+    expect(wrapper.emitted("hover")).toBeUndefined();
+    options.onHover(null, [
+      { index: 0, datasetIndex: 0 },
+      { index: 2, datasetIndex: 1 },
+    ]);
+    expect(wrapper.emitted("hover")).toEqual([[1800]]);
+
+    await wrapper.setProps({ hoverTime: 900 });
+    expect(line.props("options")).toBe(options);
+    expect(wrapper.get(".hover-cursor").attributes("style")).toContain("left: 25%");
+  });
+
+  it("emits natural y-axis width before applying only a larger shared width", async () => {
+    const wrapper = mount(MetricChart, {
+      props: { ...baseProps, compact: true, yAxisWidth: 72 },
+    });
+    const line = wrapper.findComponent({ name: "Line" });
+    const scale = { width: 30 };
+    line.props("options").scales.y.afterFit(scale);
+    expect(scale.width).toBe(72);
+    expect(wrapper.emitted("axis-width")?.at(-1)).toEqual([30]);
+
+    await wrapper.setProps({ yAxisWidth: 90 });
+    const resized = { width: 30 };
+    line.props("options").scales.y.afterFit(resized);
+    expect(resized.width).toBe(90);
+
+    const wider = { width: 120 };
+    line.props("options").scales.y.afterFit(wider);
+    expect(wider.width).toBe(120);
+    expect(wrapper.emitted("axis-width")?.at(-1)).toEqual([120]);
+
+    const fractional = { width: 80.2 };
+    line.props("options").scales.y.afterFit(fractional);
+    expect(fractional.width).toBe(90);
+    expect(wrapper.emitted("axis-width")?.at(-1)).toEqual([81]);
   });
 });
 

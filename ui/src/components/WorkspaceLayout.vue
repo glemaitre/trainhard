@@ -28,6 +28,11 @@ export interface WorkspaceNavItem {
   /** Optional Font Awesome class (e.g. 'fa-solid fa-user'). */
   icon?: string;
   disabled?: boolean;
+  /** Render a show/hide toggle instead of a navigating entry. */
+  toggle?: boolean;
+  pressed?: boolean;
+  /** Keep this entry's children unfolded. */
+  expanded?: boolean;
   /** When set, the item is a submenu entry of the tab — or of the submenu
    * entry — carrying this key. */
   parentKey?: string;
@@ -78,6 +83,8 @@ const slots = defineSlots<{
   default?(): unknown;
   heading?(): unknown;
   detail?(): unknown;
+  /** Optional view switch between Collapse sidebar and Contents. */
+  "panel-view"?(props: { collapsed: boolean }): unknown;
   /** Optional stats pane; folds to icons on the rail. */
   "panel-stats"?(props: { collapsed: boolean }): unknown;
 }>();
@@ -97,6 +104,7 @@ const menuToggle = ref<HTMLButtonElement | null>(null);
 const tablist = ref<HTMLElement | null>(null);
 const mainScroller = ref<ComponentPublicInstance | null>(null);
 const panelItems = ref<HTMLElement | null>(null);
+const panelView = ref<HTMLElement | null>(null);
 const panelStats = ref<HTMLElement | null>(null);
 const panelCollapse = ref<HTMLElement | null>(null);
 const panelWidth = ref<number | null>(null);
@@ -128,7 +136,7 @@ const children = computed(() =>
         .map(({ ...entry }) => ({
           item: entry,
           nested: true,
-          unfolded: child.key === unfoldedKey.value,
+          unfolded: child.key === unfoldedKey.value || child.expanded === true,
         })),
     ])
 );
@@ -157,8 +165,17 @@ function matchesMobile(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.(MOBILE_QUERY).matches === true;
 }
 
+function panelViewFilled() {
+  return slotHasContent(slots["panel-view"]?.({ collapsed: railCollapsed.value }));
+}
+
 function panelStatsFilled() {
   return slotHasContent(slots["panel-stats"]?.({ collapsed: railCollapsed.value }));
+}
+
+function itemVisible(item: WorkspaceNavItem, nested: boolean, unfolded: boolean): boolean {
+  if (!nested || item.toggle) return true;
+  return unfolded && !railCollapsed.value;
 }
 
 function tabId(key: string): string {
@@ -203,7 +220,7 @@ function runAction() {
 function selectChild(item: WorkspaceNavItem) {
   if (item.disabled) return;
   emit("select", item.key);
-  if (isMobile.value) closePanel();
+  if (isMobile.value && !item.toggle) closePanel();
 }
 
 function onTabKeydown(event: KeyboardEvent, item: WorkspaceNavItem) {
@@ -281,6 +298,7 @@ async function measurePanel() {
   const width = Math.ceil(
     Math.max(
       naturalWidth(panelItems.value),
+      naturalWidth(panelView.value),
       naturalWidth(panelStats.value),
       naturalWidth(panelCollapse.value)
     )
@@ -458,6 +476,16 @@ defineExpose({
               </button>
             </div>
 
+            <div v-if="panelViewFilled()" ref="panelView" class="pane panel-view">
+              <p v-if="!railCollapsed" class="pane-title">
+                <i class="pane-title-icon fa-solid fa-table-columns" aria-hidden="true" />
+                <span>View</span>
+              </p>
+              <div class="panel-view-content">
+                <slot name="panel-view" :collapsed="railCollapsed" />
+              </div>
+            </div>
+
             <div class="pane toc">
               <p v-show="!railCollapsed" class="pane-title">
                 <i class="pane-title-icon fa-solid fa-list-ul" aria-hidden="true" />
@@ -467,22 +495,39 @@ defineExpose({
                 <button
                   v-for="{ item: child, nested, unfolded } in children"
                   :key="child.key"
-                  v-show="!nested || (unfolded && !railCollapsed)"
+                  v-show="itemVisible(child, nested, unfolded)"
                   type="button"
                   class="panel-item"
-                  :class="{ active: child.key === activeAnchor, nested }"
+                  :class="{
+                    active: child.key === activeAnchor,
+                    nested,
+                    toggle: child.toggle,
+                    off: child.toggle && !child.pressed,
+                  }"
                   :aria-current="child.key === activeAnchor ? 'true' : undefined"
+                  :aria-pressed="child.toggle ? child.pressed : undefined"
                   :disabled="child.disabled"
                   :aria-label="railCollapsed ? child.label : undefined"
-                  :title="railCollapsed ? child.label : undefined"
+                  :title="
+                    child.toggle
+                      ? `${child.pressed ? 'Hide' : 'Show'} ${child.label}`
+                      : railCollapsed
+                        ? child.label
+                        : undefined
+                  "
                   @click="selectChild(child)"
                 >
                   <i
-                    v-if="child.icon && !nested"
+                    v-if="child.icon && (!nested || child.toggle)"
                     :class="['panel-icon', child.icon]"
                     aria-hidden="true"
                   />
                   <span v-if="!railCollapsed">{{ child.label }}</span>
+                  <i
+                    v-if="child.toggle"
+                    :class="['toggle-state', 'fa-solid', child.pressed ? 'fa-eye' : 'fa-eye-slash']"
+                    aria-hidden="true"
+                  />
                 </button>
               </div>
             </div>
@@ -872,6 +917,18 @@ defineExpose({
   background: var(--background-card);
 }
 
+.pane.panel-view {
+  display: flex;
+  flex-direction: column;
+  padding: var(--numbers-10) var(--numbers-12) var(--numbers-12);
+  gap: var(--numbers-8);
+}
+
+.panel-view-content {
+  display: flex;
+  justify-content: center;
+}
+
 .pane.toc {
   display: flex;
   min-height: 0;
@@ -1063,10 +1120,40 @@ defineExpose({
   color: var(--content-brand);
 }
 
+.toggle-state {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-caption);
+}
+
+.panel-item.toggle:not(.off) {
+  color: var(--content-primary);
+}
+
+.panel-item.off,
+.panel-item.off:hover:not(:disabled),
+.panel-item.off .panel-icon,
+.panel-item.off .toggle-state {
+  color: var(--content-muted);
+}
+
 /* Folded rail: only the icons remain, so entries centre inside the 48px strip. */
 .workspace-panel.collapsed .panel-item {
   justify-content: center;
   padding: var(--numbers-8) 0;
+}
+
+.workspace-panel.collapsed .panel-item.toggle {
+  gap: var(--numbers-4);
+}
+
+.workspace-panel.collapsed .toggle-state {
+  margin-left: 0;
+}
+
+.workspace-panel.collapsed .pane.panel-view {
+  padding: var(--numbers-4) 0;
 }
 
 .panel-collapse {

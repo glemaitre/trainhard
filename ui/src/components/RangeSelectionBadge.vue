@@ -5,6 +5,8 @@ defineProps<{
   start: number;
   end: number;
   metric: string;
+  label?: string;
+  clearLabel?: string;
 }>();
 
 const emit = defineEmits<{
@@ -14,8 +16,12 @@ const emit = defineEmits<{
 
 <template>
   <span class="range-badge">
-    <span>{{ fmtChartTime(start) }}–{{ fmtChartTime(end) }}</span>
-    <button type="button" :aria-label="`Clear ${metric} range`" @click="emit('clear')">
+    <span>{{ label ?? `${fmtChartTime(start)}–${fmtChartTime(end)}` }}</span>
+    <button
+      type="button"
+      :aria-label="clearLabel ?? `Clear ${metric} range`"
+      @click="emit('clear')"
+    >
       <i class="fa-solid fa-xmark" aria-hidden="true" />
     </button>
   </span>

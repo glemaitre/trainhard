@@ -41,6 +41,7 @@ import type { PlannedRoute } from "../../lib/plannedRoute";
 import { todayIso } from "../../lib/timeWindow";
 import { usePowerUnit } from "../../composables/usePowerUnit";
 import PlannedSessionDetail from "./PlannedSessionDetail.vue";
+import { COMPACT_RIDE_STORAGE_KEY } from "../useCompactRide";
 
 function completedRide(overrides: Partial<WorkoutDetail> = {}): WorkoutDetail {
   return {
@@ -279,6 +280,7 @@ function panelItem(wrapper: VueWrapper, label: string) {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   usePowerUnit().perKg.value = false;
   Element.prototype.scrollIntoView = vi.fn();
   vi.mocked(api.plannedWorkout).mockResolvedValue(planned);
@@ -306,10 +308,23 @@ beforeEach(() => {
 
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
+  localStorage.clear();
   vi.clearAllMocks();
 });
 
 describe("PlannedSessionDetail", () => {
+  it("keeps its completed ride embedded with no Compact view switch", async () => {
+    localStorage.setItem(COMPACT_RIDE_STORAGE_KEY, JSON.stringify({ view: "compact" }));
+    vi.mocked(api.plannedWorkout).mockResolvedValue({ ...planned, completed_workout_id: 44 });
+    const { wrapper } = await mountDetail();
+    const workout = wrapper.findComponent({ name: "WorkoutView" });
+
+    expect(workout.exists()).toBe(true);
+    expect(workout.props("embedded")).toBe(true);
+    expect(wrapper.find(".ride-view-switch").exists()).toBe(false);
+    expect(wrapper.find(".panel-view").exists()).toBe(false);
+  });
+
   it("toggles planning units without dirtying or saving the planned workout", async () => {
     const { wrapper } = await mountDetail();
     const editor = wrapper.getComponent(PlannedWorkoutEditor);

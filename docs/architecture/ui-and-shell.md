@@ -134,12 +134,12 @@ presentation, chart series, and route guards — no domain logic beyond that.
     top-level cards order Overview, Power, Heart rate, Cadence, then Laps.
     Overview's expanded sections and nested sidebar items order Block layout →
     Map → Elevation, with Block layout still gated by `layoutVisible`. The
-    Elevation section renders below Map when altitude samples exist; its nested
-    sidebar item is disabled otherwise. Its filled slate ride curve uses metre
-    units, the shared resizable chart height, and the route-map hover cursor. It
-    is informational (`selectable=false`, `range=null`) and has no distribution,
-    mean-max, lap-analysis, or range-selection UI. Selectable ride
-    `MetricChart` instances own a local zoom of the selected interval. Zoom
+    Elevation section renders below Map in Cards mode when altitude samples
+    exist; its nested sidebar item is disabled otherwise. Its filled slate ride
+    curve uses metre units, the shared resizable chart height, and the route-map
+    hover cursor. It is informational (`selectable=false`, `range=null`) and has
+    no distribution, mean-max, lap-analysis, or range-selection UI. Selectable
+    ride `MetricChart` instances own a local zoom of the selected interval. Zoom
     slices measured and overlay series to interpolated viewport bounds and keeps
     cursors, hover, and reset behavior in seconds across time and distance
     domains; manual reset preserves the selected range, while clearing it or
@@ -150,7 +150,27 @@ presentation, chart series, and route guards — no domain logic beyond that.
     seconds across time, distance, and zoomed viewports. A single series omits
     the Curves section, and a legend without controls renders as a plain title
     instead of an empty disclosure.
-15. **The profile Durability view is view-fed.** `AthleteView` loads
+15. **The standalone ride page offers Cards and Compact ride views.** A View pane
+    between Collapse sidebar and Contents chooses the presentation; Cards remains the
+    default and embedded ride details always use Cards without the switch.
+    `useCompactRide` validates and persists the chosen view, hidden curve keys, and the
+    two Compact See more disclosures in `trainhard-compact-ride`, with safe fallbacks
+    when localStorage is invalid or unavailable. Compact keeps Overview identical to
+    Cards, including its statistics, editing, notes, Block layout, and Map (while
+    Elevation moves into Ride curves). One Ride curves card stacks available
+    Elevation, Power, Heart rate, and Cadence traces in that order. The card owns
+    one x-axis, smoothing choice, range, lap selection, and hover time.
+    `MetricChart` reports natural y-axis widths and Chart.js tick positions so the
+    card can align plot areas and shared labels exactly; hover cursors are DOM
+    overlays and do not update the charts. Range commits update `RouteMap` only after
+    dragging or lap selection. Overview and Ride curves stay expanded in Contents.
+    Curve entries are show/hide toggles with stable accessible names and `aria-pressed`,
+    remain visible and labelled on the icon rail, and do not close the mobile drawer.
+    Laps analysis reuses `LapAnalysisBar` above one combined `metricWindowStats` table,
+    including NP for power. Lap selection, smoothing, axis, and range are transient and
+    reset for another workout; the lap-by-lap Laps table, Distribution, and Mean max
+    remain Cards-only.
+16. **The profile Durability view is view-fed.** `AthleteView` loads
     `GET .../durability` with `work_unit` and `per_kg` following the shared power
     unit (500 kJ or 5 kJ/kg levels, W or W/kg) and drops stale replies.
     `PowerDurability` renders the fan chart, the level table (percent of fresh at
@@ -160,7 +180,7 @@ presentation, chart series, and route guards — no domain logic beyond that.
     never saved as thresholds. Changing the time of interest in the chart legend
     refetches once and redraws the charts and table.
 
-16. **The welcome flow and account page are view-fed.** `WelcomeView` owns the
+17. **The welcome flow and account page are view-fed.** `WelcomeView` owns the
     athlete and coach onboarding steps: role choice (`PATCH /api/users/me/roles`),
     athlete name saved to the workspace (`PATCH /api/athletes/{id}`), TrainingPeaks
     cookie and roster (`PUT /api/users/me/tp-credentials`,
@@ -175,7 +195,7 @@ presentation, chart series, and route guards — no domain logic beyond that.
     `AccountView` hosts the roles and API keys cards for both roles, linked from
     `UserMenu`; roles live only on `/account`.
 
-17. **The athlete home has empty and first-sync states.** `AthleteView` checks
+18. **The athlete home has empty and first-sync states.** `AthleteView` checks
     `GET /api/athletes/{id}/sync/status` on mount; a running sync is rejoined
     through the existing SSE stream and shown in `SyncProgressLog` (A7). The
     owner alone sees `AthleteHomeEmpty` (A8) when the workspace has no workouts
@@ -185,7 +205,7 @@ presentation, chart series, and route guards — no domain logic beyond that.
     `InvitationForm` and creates an `athlete_invites_coach` invitation with a
     copyable link. Coaches and workspaces with workouts do not see it.
 
-18. **The athlete coaching screens are view-fed.** On the athlete's own workspace,
+19. **The athlete coaching screens are view-fed.** On the athlete's own workspace,
     `AthleteView` delegates to the view-private `useCoaching` composable, which
     loads `GET /api/athletes/{id}/coaches`, `GET /api/invitations`, and
     `GET /api/invitations/received`. The profile home shows `AthleteRequests`: a
@@ -229,7 +249,7 @@ presentation, chart series, and route guards — no domain logic beyond that.
     Sign in to claim for a claim). The repeated integration toggle is the shared
     `ToggleField` component.
 
-19. **The coach home and the view-only integration state are view-fed.** The coach
+20. **The coach home and the view-only integration state are view-fed.** The coach
     home (`AthletesView`, `/athletes`) lists `GET /api/athletes` with an Open button
     for workspaces and an "Imported, no account yet" row with Open and Send claim
     link together for a linked workspace with no owner (`has_owner` false). Send
@@ -263,14 +283,17 @@ presentation, chart series, and route guards — no domain logic beyond that.
     "<name> must reconnect TrainingPeaks" without a button. An SSE item
     or sync result carrying `trainingpeaks_error` is shown as a notice.
 
-20. **The workspace sidebar has one outer scroller.** `WorkspaceLayout` places
+21. **The workspace sidebar has one outer scroller.** `WorkspaceLayout` places
     Collapse sidebar above Contents and scrolls the whole left panel rather
     than the Contents independently. `useWorkspaceStats` shares the Key stats
     chevron state across workspaces and persists it in `localStorage`, open
     by default while preserving an explicit saved choice; expanding shows the
     existing `WorkspaceStatsPane` groups with the same height/opacity and chevron
     rotation timing as `ExpandableCard`.
-    Folding the whole sidebar still switches the stats slot to its icon rail.
+    Folding the whole sidebar still switches the stats slot to its icon rail. The optional
+    `panel-view` slot occupies the pane between Collapse sidebar and Contents. Navigation items
+    marked as toggles expose their pressed state and stay open in the mobile drawer; ordinary
+    entries keep the existing close-on-select behavior.
 
 ## Invariants & protected boundaries
 
