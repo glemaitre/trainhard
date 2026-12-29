@@ -290,10 +290,10 @@ function tooltipText(row: StatRow): string {
 }
 
 .group-list {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   margin: 0;
   gap: var(--numbers-6);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .group + .group {
@@ -334,19 +334,31 @@ function tooltipText(row: StatRow): string {
 
 .row {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--numbers-12);
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--numbers-4);
+  border: var(--stroke-width-md) solid var(--border-primary);
+  border-radius: var(--radius-sm);
+  background: var(--background-primary);
+  gap: var(--numbers-2);
 }
 
 dt {
   display: inline-flex;
+  width: 100%;
   min-width: 0;
   align-items: center;
   color: var(--content-tertiary);
-  font-size: var(--text-size-supporting);
+  font-size: var(--text-size-overline-sm);
   font-weight: var(--font-weight-medium);
-  gap: var(--numbers-6);
+  gap: var(--numbers-4);
+}
+
+dt span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stat-icon {
@@ -359,13 +371,15 @@ dt {
 
 dd {
   display: inline-flex;
+  width: 100%;
   align-items: center;
+  justify-content: space-between;
   margin: 0;
   color: var(--content-primary);
   font-size: var(--text-size-supporting);
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-semibold);
-  gap: var(--numbers-6);
+  gap: var(--numbers-2);
   white-space: nowrap;
 }
 
@@ -375,12 +389,15 @@ dd.muted {
 }
 
 .stats.strip dt {
+  width: auto;
   color: var(--content-tertiary);
   font-size: var(--text-size-caption);
   font-weight: var(--font-weight-medium);
 }
 
 .stats.strip dd {
+  width: auto;
+  justify-content: flex-start;
   font-family: var(--font-family-mono);
 }
 
@@ -392,7 +409,7 @@ dd.muted {
   color: var(--content-negative);
 }
 
-/* Pins the hints into a column flush with the pane's right edge. */
+/* Keep hints aligned at each tile's right edge. */
 dd .metric-hint {
   font-size: var(--text-size-tiny);
 }
