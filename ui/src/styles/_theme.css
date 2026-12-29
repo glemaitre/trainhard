@@ -335,9 +335,9 @@
   --workspace-tab-height: var(--numbers-48);
 
   /* Fallback until WorkspaceLayout measures its widest submenu entry. */
-  --workspace-panel-width: 300px;
-  --workspace-panel-min-width: 300px;
-  --workspace-panel-max-width: 360px;
+  --workspace-panel-width: 224px;
+  --workspace-panel-min-width: 224px;
+  --workspace-panel-max-width: 224px;
   --workspace-panel-rail-width: var(--numbers-48);
 
   /* Left inset + ExpandableCard padding and border around measured inner width. */

@@ -91,7 +91,7 @@ describe("WorkspaceLayout", () => {
     expect(wrapper.get(".bar-detail .date-control").text()).toBe("Sun, Aug 23, 2026");
   });
 
-  it("shows only the active tab children in the panel, open by default on desktop", () => {
+  it("shows the active tab children with collapse in the Contents header", () => {
     stubViewport(false);
     const wrapper = mountLayout();
 
@@ -102,9 +102,11 @@ describe("WorkspaceLayout", () => {
     expect(wrapper.find(".panel-title").exists()).toBe(false);
     expect(wrapper.get(".workspace-body").classes()).toContain("with-panel");
     expect(wrapper.find(".workspace-bar .panel-toggle").exists()).toBe(false);
-    expect(wrapper.get(".panel-collapse .panel-toggle").attributes("aria-expanded")).toBe("true");
+    const collapse = wrapper.get(".toc-header .collapse-toggle");
+    expect(collapse.attributes("aria-expanded")).toBe("true");
+    expect(collapse.attributes("aria-label")).toBe("Collapse sidebar");
     expect(wrapper.get(".panel-card").element.firstElementChild).toBe(
-      wrapper.get(".panel-collapse").element
+      wrapper.get(".pane.toc").element
     );
     expect(wrapper.find(".workspace-panel").classes()).not.toContain("drawer");
     expect(wrapper.find('[data-testid="workspace-backdrop"]').exists()).toBe(false);
@@ -152,7 +154,8 @@ describe("WorkspaceLayout", () => {
     const toggle = wrapper.get(".panel-collapse .panel-toggle");
 
     expect(toggle.attributes("aria-expanded")).toBe("true");
-    expect(toggle.text()).toBe("Collapse sidebar");
+    expect(toggle.text()).toBe("");
+    expect(toggle.attributes("title")).toBe("Collapse sidebar");
     await toggle.trigger("click");
 
     expect(wrapper.get(".workspace-panel").classes()).toContain("collapsed");
@@ -255,7 +258,7 @@ describe("WorkspaceLayout", () => {
     expect(wrapper.get(".pane.stats .glance").text()).toBe("false");
   });
 
-  it("titles the contents and stats panes, but not the collapse pane", async () => {
+  it("titles Contents and Key stats and labels the icon-only collapse control", async () => {
     stubViewport(false);
     const wrapper = mount(WorkspaceLayout, {
       attachTo: document.body,
@@ -268,7 +271,9 @@ describe("WorkspaceLayout", () => {
 
     expect(wrapper.get(".pane.toc .pane-title").text()).toBe("Contents");
     expect(wrapper.get(".pane.stats .pane-title").text()).toBe("Key stats");
-    expect(wrapper.find(".pane.collapse .pane-title").exists()).toBe(false);
+    const collapse = wrapper.get(".toc-header .collapse-toggle");
+    expect(collapse.text()).toBe("");
+    expect(collapse.attributes("aria-label")).toBe("Collapse sidebar");
 
     // The rail keeps icons only, so both titles drop out of the folded strip.
     await wrapper.get(".panel-collapse .panel-toggle").trigger("click");
@@ -478,7 +483,7 @@ describe("WorkspaceLayout", () => {
     expect(wrapper.get(".workspace-panel").classes()).not.toContain("drawer");
   });
 
-  it("places an optional View pane between collapse and Contents and keeps it on the rail", async () => {
+  it("places an optional View pane above Contents and keeps it on the rail", async () => {
     stubViewport(false);
     const wrapper = mount(WorkspaceLayout, {
       props: { activeTab: "profile", items },
@@ -489,10 +494,11 @@ describe("WorkspaceLayout", () => {
     });
 
     const panes = wrapper.findAll(".panel-card > .pane");
-    expect(panes[0].classes()).toContain("collapse");
-    expect(panes[1].classes()).toContain("panel-view");
-    expect(panes[2].classes()).toContain("toc");
-    expect(panes[1].get(".pane-title").text()).toBe("View");
+    expect(panes).toHaveLength(2);
+    expect(panes[0].classes()).toContain("panel-view");
+    expect(panes[1].classes()).toContain("toc");
+    expect(panes[0].get(".pane-title").text()).toBe("View");
+    expect(panes[1].find(".panel-collapse .panel-toggle").exists()).toBe(true);
 
     await wrapper.get(".panel-collapse .panel-toggle").trigger("click");
     expect(wrapper.get(".view-control").isVisible()).toBe(true);

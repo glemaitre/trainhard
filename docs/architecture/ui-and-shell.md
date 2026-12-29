@@ -154,8 +154,8 @@ presentation, chart series, and route guards — no domain logic beyond that.
     the Curves section, and a legend without controls renders as a plain title
     instead of an empty disclosure.
 15. **The standalone ride page offers Cards and Compact ride views.** A View pane
-    between Collapse sidebar and Contents chooses the presentation; Cards remains the
-    default and embedded ride details always use Cards without the switch.
+    above Contents chooses the presentation; Cards remains the default and embedded
+    ride details always use Cards without the switch.
     `useCompactRide` validates and persists the chosen view, hidden curve keys, and the
     two Compact See more disclosures in `trainhard-compact-ride`, with safe fallbacks
     when localStorage is invalid or unavailable. Compact keeps Overview identical to
@@ -301,16 +301,17 @@ presentation, chart series, and route guards — no domain logic beyond that.
     "<name> must reconnect TrainingPeaks" without a button. An SSE item
     or sync result carrying `trainingpeaks_error` is shown as a notice.
 
-21. **The workspace sidebar has one outer scroller.** `WorkspaceLayout` places
-    Collapse sidebar above Contents and scrolls the whole left panel rather
-    than the Contents independently. `useWorkspaceStats` shares the Key stats
-    chevron state across workspaces and persists it in `localStorage`, open
-    by default while preserving an explicit saved choice; expanding shows the
-    existing `WorkspaceStatsPane` groups with the same height/opacity and chevron
-    rotation timing as `ExpandableCard`.
+21. **The workspace sidebar has one outer scroller.** `WorkspaceLayout` uses a
+    224px expanded content column and places an icon-only Collapse sidebar control
+    in the Contents header. It scrolls the whole left panel rather than the Contents
+    independently. `useWorkspaceStats` shares the Key stats chevron state across
+    workspaces and persists it in `localStorage`, open by default while preserving
+    an explicit saved choice; expanding shows the `WorkspaceStatsPane` groups as
+    single-column metric rows with compact spacing and the same height/opacity
+    and chevron rotation timing as `ExpandableCard`.
     Folding the whole sidebar still switches the stats slot to its icon rail. The optional
-    `panel-view` slot occupies the pane between Collapse sidebar and Contents. Navigation items
-    marked as toggles expose their pressed state and stay open in the mobile drawer; ordinary
+    `panel-view` slot occupies the pane above Contents. Navigation items marked as
+    toggles expose their pressed state and stay open in the mobile drawer; ordinary
     entries keep the existing close-on-select behavior.
 
 ## Invariants & protected boundaries

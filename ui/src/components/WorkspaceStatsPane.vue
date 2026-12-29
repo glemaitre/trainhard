@@ -293,7 +293,7 @@ function tooltipText(row: StatRow): string {
   display: flex;
   flex-direction: column;
   margin: 0;
-  gap: var(--numbers-6);
+  gap: var(--numbers-2);
 }
 
 .group + .group {

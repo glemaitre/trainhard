@@ -83,7 +83,7 @@ const slots = defineSlots<{
   default?(): unknown;
   heading?(): unknown;
   detail?(): unknown;
-  /** Optional view switch between Collapse sidebar and Contents. */
+  /** Optional view switch above Contents. */
   "panel-view"?(props: { collapsed: boolean }): unknown;
   /** Optional stats pane; folds to icons on the rail. */
   "panel-stats"?(props: { collapsed: boolean }): unknown;
@@ -461,21 +461,6 @@ defineExpose({
       >
         <Simplebar class="panel-scroller">
           <div class="panel-card">
-            <div ref="panelCollapse" class="pane collapse panel-collapse">
-              <button
-                type="button"
-                class="panel-toggle collapse-toggle"
-                :aria-expanded="panelExpanded"
-                :aria-controls="panelId"
-                :aria-label="toggleLabel"
-                :title="toggleLabel"
-                @click="togglePanel"
-              >
-                <i :class="['fa-solid', toggleIcon]" aria-hidden="true" />
-                <span v-if="!railCollapsed">{{ toggleLabel }}</span>
-              </button>
-            </div>
-
             <div v-if="panelViewFilled()" ref="panelView" class="pane panel-view">
               <p v-if="!railCollapsed" class="pane-title">
                 <i class="pane-title-icon fa-solid fa-table-columns" aria-hidden="true" />
@@ -487,10 +472,23 @@ defineExpose({
             </div>
 
             <div class="pane toc">
-              <p v-show="!railCollapsed" class="pane-title">
-                <i class="pane-title-icon fa-solid fa-list-ul" aria-hidden="true" />
-                <span>Contents</span>
-              </p>
+              <div ref="panelCollapse" class="toc-header panel-collapse">
+                <p v-show="!railCollapsed" class="pane-title">
+                  <i class="pane-title-icon fa-solid fa-list-ul" aria-hidden="true" />
+                  <span>Contents</span>
+                </p>
+                <button
+                  type="button"
+                  class="panel-toggle collapse-toggle"
+                  :aria-expanded="panelExpanded"
+                  :aria-controls="panelId"
+                  :aria-label="toggleLabel"
+                  :title="toggleLabel"
+                  @click="togglePanel"
+                >
+                  <i :class="['fa-solid', toggleIcon]" aria-hidden="true" />
+                </button>
+              </div>
               <div ref="panelItems" class="panel-items">
                 <button
                   v-for="{ item: child, nested, unfolded } in children"
@@ -907,7 +905,7 @@ defineExpose({
   border: var(--stroke-width-md) solid var(--border-primary);
   border-radius: var(--radius-lg);
   background: var(--background-tertiary);
-  gap: var(--numbers-8);
+  gap: var(--numbers-6);
   overflow-x: hidden;
 }
 
@@ -934,17 +932,25 @@ defineExpose({
   min-height: 0;
   flex: 0 0 auto;
   flex-direction: column;
-  padding-top: var(--numbers-10);
+  padding-top: var(--numbers-8);
+}
+
+.toc-header {
+  display: flex;
+  min-height: var(--numbers-32);
+  align-items: center;
+  padding: 0 var(--numbers-8);
+  gap: var(--numbers-4);
+}
+
+.toc-header .collapse-toggle {
+  flex: 0 0 var(--numbers-32);
 }
 
 .pane.stats {
   max-width: var(--workspace-panel-max-width);
-  padding: var(--numbers-10) var(--numbers-12);
-}
-
-.pane.stats,
-.pane.collapse {
   flex: 0 0 auto;
+  padding: var(--numbers-8);
 }
 
 .pane-title {
@@ -960,8 +966,9 @@ defineExpose({
   text-transform: uppercase;
 }
 
-.pane.toc .pane-title {
-  padding: 0 var(--numbers-18);
+.toc-header .pane-title {
+  flex: 1;
+  justify-content: flex-start;
 }
 
 .pane-title-icon {
@@ -972,7 +979,7 @@ defineExpose({
 .stats-toggle {
   position: relative;
   width: 100%;
-  padding: 0 var(--numbers-16);
+  padding: 0 var(--numbers-4);
   border: 0;
   background: transparent;
   cursor: pointer;
@@ -1038,7 +1045,7 @@ defineExpose({
   opacity: 1;
 }
 
-/* This box, the stats pane, and .panel-collapse are measured at their content
+/* This box, the stats pane, and the collapse header are measured at their content
  * width and fed back as the panel width, so entries and the toggle always fit. */
 .panel-items {
   display: flex;
@@ -1058,15 +1065,15 @@ defineExpose({
   width: 100%;
   min-height: var(--numbers-24);
   align-items: center;
-  padding: var(--numbers-6) var(--numbers-18) var(--numbers-6)
-    calc(var(--numbers-18) - var(--numbers-2));
+  padding: var(--numbers-6) var(--numbers-12) var(--numbers-6)
+    calc(var(--numbers-12) - var(--numbers-2));
   border: none;
   border-left: var(--stroke-width-lg) solid transparent;
   background: transparent;
   color: var(--content-tertiary);
   font: inherit;
   font-size: var(--text-size-control);
-  gap: var(--numbers-10);
+  gap: var(--numbers-8);
   text-align: left;
   transition:
     color 0.12s ease,
@@ -1085,7 +1092,7 @@ defineExpose({
 .panel-item.nested {
   padding-top: var(--numbers-4);
   padding-bottom: var(--numbers-4);
-  padding-left: calc(var(--numbers-36) - var(--numbers-2));
+  padding-left: calc(var(--numbers-24) - var(--numbers-2));
   font-size: var(--text-size-caption);
 }
 
@@ -1156,34 +1163,12 @@ defineExpose({
   padding: var(--numbers-4) 0;
 }
 
-.panel-collapse {
-  display: flex;
-  max-width: var(--workspace-panel-max-width);
-  padding: var(--numbers-6) var(--numbers-8);
-}
-
-.collapse-toggle {
-  width: 100%;
-  justify-content: flex-start;
-  padding: 0 var(--numbers-10);
-  font: inherit;
-  font-size: var(--text-size-control);
-  gap: var(--numbers-10);
-  white-space: nowrap;
-}
-
 .workspace-panel.collapsed .pane.toc,
 .workspace-panel.collapsed .pane.stats {
   padding: var(--numbers-4) 0;
 }
 
-/* Inset on every side: the toggle fills the pane, so without side padding its
- * hover fill would spill past the pane's larger corner radius. */
-.workspace-panel.collapsed .pane.collapse {
-  padding: var(--numbers-4);
-}
-
-.workspace-panel.collapsed .collapse-toggle {
+.workspace-panel.collapsed .toc-header {
   justify-content: center;
   padding: 0;
 }
