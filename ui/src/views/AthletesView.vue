@@ -16,11 +16,20 @@ import { clearCrumb } from "../composables/useBreadcrumb";
 import AthleteCard from "../components/AthleteCard.vue";
 import CoachInviteCard from "../components/CoachInviteCard.vue";
 import CopyLink from "../components/CopyLink.vue";
+import MenuSelect, { type MenuSelectOption } from "../components/MenuSelect.vue";
 import WelcomeInviteAthletesStep from "../components/WelcomeInviteAthletesStep.vue";
 import { withBusyAction } from "./useCoaching";
 import { useRosterInvites } from "./useRosterInvites";
-import { useRosterPreferences } from "./useRosterPreferences";
+import { type RosterSortBy, useRosterPreferences } from "./useRosterPreferences";
 import { useRosterSync } from "./useRosterSync";
+
+const SORT_OPTIONS: MenuSelectOption[] = [
+  { value: "name", label: "Name" },
+  { value: "lastRide", label: "Last ride" },
+  { value: "form", label: "Form (TSB)" },
+  { value: "fitness", label: "Fitness (CTL)" },
+  { value: "ftp", label: "FTP" },
+];
 
 const TEAM_COLORS = [
   { key: "--team-color-orange", label: "Orange", value: readThemeToken("--team-color-orange") },
@@ -174,7 +183,9 @@ function compareAthletes(left: Athlete, right: Athlete): number {
   return compared * sign || fullName(left).localeCompare(fullName(right));
 }
 
-function defaultSortDirection() {
+function selectSort(value: string) {
+  if (value === sortBy.value) return;
+  sortBy.value = value as RosterSortBy;
   direction.value = sortBy.value === "name" ? "asc" : "desc";
 }
 
@@ -511,19 +522,13 @@ onMounted(async () => {
             </div>
           </div>
           <div class="toolbar-group">
-            <label class="control-label" for="roster-sort">Sort</label>
-            <select
-              id="roster-sort"
-              v-model="sortBy"
-              class="sort-select"
-              @change="defaultSortDirection"
-            >
-              <option value="name">Name</option>
-              <option value="lastRide">Last ride</option>
-              <option value="form">Form (TSB)</option>
-              <option value="fitness">Fitness (CTL)</option>
-              <option value="ftp">FTP</option>
-            </select>
+            <MenuSelect
+              :model-value="sortBy"
+              :options="SORT_OPTIONS"
+              label="Sort"
+              align="left"
+              @update:model-value="selectSort"
+            />
             <button
               type="button"
               class="direction-button"
@@ -545,148 +550,168 @@ onMounted(async () => {
           </button>
         </div>
 
-        <div v-if="teamsOpen" class="teams-panel">
-          <div class="teams-panel-head">
-            <strong>Teams</strong>
-            <span class="text-muted">Assign riders from any card's ⋮ menu</span>
-          </div>
-          <form class="team-create" @submit.prevent="createTeam">
-            <input
-              v-model="newTeamName"
-              class="team-input"
-              type="text"
-              maxlength="80"
-              placeholder="New team name…"
-              aria-label="New team name"
-            />
-            <div class="color-picker" role="group" aria-label="New team color">
-              <button
-                v-for="color in TEAM_COLORS"
-                :key="color.key"
-                type="button"
-                class="color-swatch"
-                :class="{ active: newTeamColor === color.value }"
-                :style="{ backgroundColor: color.value }"
-                :aria-label="`Use ${color.label}`"
-                :title="color.label"
-                :aria-pressed="newTeamColor === color.value"
-                @click="newTeamColor = color.value"
-              />
-            </div>
-            <button
-              type="submit"
-              class="btn-brand btn-small"
-              :disabled="teamBusy || !newTeamName.trim()"
-            >
-              Add team
-            </button>
-          </form>
-          <p v-if="teams.length === 0" class="text-muted">No teams yet.</p>
-          <ul v-else class="team-manage-list">
-            <li v-for="team in teams" :key="team.id" class="team-manage-row">
-              <template v-if="editingTeamId === team.id">
-                <input
-                  v-model="editingTeamName"
-                  class="team-input"
-                  type="text"
-                  maxlength="80"
-                  :aria-label="`Rename ${team.name}`"
-                  @keydown.enter.prevent="saveTeam(team)"
-                  @keydown.escape="editingTeamId = null"
-                />
-                <div class="color-picker" role="group" :aria-label="`Color for ${team.name}`">
-                  <button
-                    v-for="color in TEAM_COLORS"
-                    :key="color.key"
-                    type="button"
-                    class="color-swatch"
-                    :class="{ active: editingTeamColor === color.value }"
-                    :style="{ backgroundColor: color.value }"
-                    :aria-label="`Use ${color.label} for ${team.name}`"
-                    :title="color.label"
-                    :aria-pressed="editingTeamColor === color.value"
-                    @click="editingTeamColor = color.value"
-                  />
+        <Transition name="roster-expand">
+          <div v-if="teamsOpen" class="expand-shell">
+            <div class="expand-inner">
+              <div class="teams-panel">
+                <div class="teams-panel-head">
+                  <strong>Teams</strong>
+                  <span class="text-muted">Assign riders from any card's ⋮ menu</span>
                 </div>
-                <button
-                  type="button"
-                  class="btn-brand btn-small"
-                  :disabled="teamBusy || !editingTeamName.trim()"
-                  @click="saveTeam(team)"
-                >
-                  Save
-                </button>
-                <button type="button" class="btn-ghost btn-small" @click="editingTeamId = null">
-                  Cancel
-                </button>
-              </template>
-              <template v-else>
-                <span
-                  class="team-dot"
-                  :style="{ backgroundColor: team.color }"
-                  aria-hidden="true"
-                />
-                <span class="team-name">{{ team.name }}</span>
-                <span class="count-pill">{{ teamCount(team.id) }}</span>
-                <button type="button" class="btn-ghost btn-small" @click="startRename(team)">
-                  Rename
-                </button>
-                <button
-                  type="button"
-                  class="btn-ghost btn-small delete-team"
-                  :disabled="teamBusy"
-                  @click="removeTeam(team)"
-                >
-                  Delete
-                </button>
-              </template>
-            </li>
-          </ul>
-        </div>
+                <form class="team-create" @submit.prevent="createTeam">
+                  <input
+                    v-model="newTeamName"
+                    class="team-input"
+                    type="text"
+                    maxlength="80"
+                    placeholder="New team name…"
+                    aria-label="New team name"
+                  />
+                  <div class="color-picker" role="group" aria-label="New team color">
+                    <button
+                      v-for="color in TEAM_COLORS"
+                      :key="color.key"
+                      type="button"
+                      class="color-swatch"
+                      :class="{ active: newTeamColor === color.value }"
+                      :style="{ backgroundColor: color.value }"
+                      :aria-label="`Use ${color.label}`"
+                      :title="color.label"
+                      :aria-pressed="newTeamColor === color.value"
+                      @click="newTeamColor = color.value"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    class="btn-brand btn-small"
+                    :disabled="teamBusy || !newTeamName.trim()"
+                  >
+                    Add team
+                  </button>
+                </form>
+                <p v-if="teams.length === 0" class="text-muted">No teams yet.</p>
+                <ul v-else class="team-manage-list">
+                  <li v-for="team in teams" :key="team.id" class="team-manage-row">
+                    <template v-if="editingTeamId === team.id">
+                      <input
+                        v-model="editingTeamName"
+                        class="team-input"
+                        type="text"
+                        maxlength="80"
+                        :aria-label="`Rename ${team.name}`"
+                        @keydown.enter.prevent="saveTeam(team)"
+                        @keydown.escape="editingTeamId = null"
+                      />
+                      <div class="color-picker" role="group" :aria-label="`Color for ${team.name}`">
+                        <button
+                          v-for="color in TEAM_COLORS"
+                          :key="color.key"
+                          type="button"
+                          class="color-swatch"
+                          :class="{ active: editingTeamColor === color.value }"
+                          :style="{ backgroundColor: color.value }"
+                          :aria-label="`Use ${color.label} for ${team.name}`"
+                          :title="color.label"
+                          :aria-pressed="editingTeamColor === color.value"
+                          @click="editingTeamColor = color.value"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        class="btn-brand btn-small"
+                        :disabled="teamBusy || !editingTeamName.trim()"
+                        @click="saveTeam(team)"
+                      >
+                        Save
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-ghost btn-small"
+                        @click="editingTeamId = null"
+                      >
+                        Cancel
+                      </button>
+                    </template>
+                    <template v-else>
+                      <span
+                        class="team-dot"
+                        :style="{ backgroundColor: team.color }"
+                        aria-hidden="true"
+                      />
+                      <span class="team-name">{{ team.name }}</span>
+                      <span class="count-pill">{{ teamCount(team.id) }}</span>
+                      <button type="button" class="btn-ghost btn-small" @click="startRename(team)">
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-ghost btn-small delete-team"
+                        :disabled="teamBusy"
+                        @click="removeTeam(team)"
+                      >
+                        Delete
+                      </button>
+                    </template>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </Transition>
 
         <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
         <p v-if="athletes.length === 0" class="text-muted">No athletes yet.</p>
-        <div v-else class="groups">
-          <section v-for="group in rosterGroups" :key="group.key" class="team-group">
-            <div v-if="groupBy === 'team'" class="group-header">
-              <button
-                type="button"
-                class="group-toggle"
-                :aria-expanded="!isCollapsed(group.key)"
-                @click="toggleGroup(group.key)"
-              >
-                <span class="group-chevron" aria-hidden="true">
-                  {{ isCollapsed(group.key) ? "▸" : "▾" }}
-                </span>
-                <span
-                  v-if="group.color"
-                  class="team-dot"
-                  :style="{ backgroundColor: group.color }"
-                  aria-hidden="true"
-                />
-                <span>{{ group.name }}</span>
-                <span class="count-pill">{{ group.items.length }}</span>
-              </button>
-            </div>
-            <div v-show="groupBy === 'none' || !isCollapsed(group.key)" class="card-grid">
-              <AthleteCard
-                v-for="athlete in group.items"
-                :key="athlete.athlete_id"
-                :athlete="athlete"
-                :teams="teams"
-                :sync-status="syncStatuses[athlete.athlete_id] || 'idle'"
-                :sync-error="syncErrors[athlete.athlete_id]"
-                :sync-disabled="syncRunning"
-                :claim-url="claimLinks[athlete.athlete_id]"
-                :claim-pending="Boolean(pendingClaimFor(athlete))"
-                :claim-busy="claimLinkBusyId === athlete.athlete_id"
-                @sync="syncOne(athlete)"
-                @claim="openClaimLink(athlete)"
-                @set-team="assignTeam"
-              />
-            </div>
-          </section>
-        </div>
+        <Transition v-else name="roster-switch" mode="out-in">
+          <div :key="groupBy" class="groups">
+            <section v-for="group in rosterGroups" :key="group.key" class="team-group">
+              <div v-if="groupBy === 'team'" class="group-header">
+                <button
+                  type="button"
+                  class="group-toggle"
+                  :aria-expanded="!isCollapsed(group.key)"
+                  @click="toggleGroup(group.key)"
+                >
+                  <i
+                    class="fa-solid fa-chevron-down group-chevron"
+                    :class="{ collapsed: isCollapsed(group.key) }"
+                    aria-hidden="true"
+                  />
+                  <span
+                    v-if="group.color"
+                    class="team-dot"
+                    :style="{ backgroundColor: group.color }"
+                    aria-hidden="true"
+                  />
+                  <span>{{ group.name }}</span>
+                  <span class="count-pill">{{ group.items.length }}</span>
+                </button>
+              </div>
+              <Transition name="roster-expand">
+                <div v-show="groupBy === 'none' || !isCollapsed(group.key)" class="expand-shell">
+                  <div class="expand-inner">
+                    <div class="card-grid">
+                      <AthleteCard
+                        v-for="athlete in group.items"
+                        :key="athlete.athlete_id"
+                        :athlete="athlete"
+                        :teams="teams"
+                        :sync-status="syncStatuses[athlete.athlete_id] || 'idle'"
+                        :sync-error="syncErrors[athlete.athlete_id]"
+                        :sync-disabled="syncRunning"
+                        :claim-url="claimLinks[athlete.athlete_id]"
+                        :claim-pending="Boolean(pendingClaimFor(athlete))"
+                        :claim-busy="claimLinkBusyId === athlete.athlete_id"
+                        @sync="syncOne(athlete)"
+                        @claim="openClaimLink(athlete)"
+                        @set-team="assignTeam"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </Transition>
+            </section>
+          </div>
+        </Transition>
 
         <div v-if="inviteOpen && !inviteResult" class="invite-panel">
           <WelcomeInviteAthletesStep
@@ -953,17 +978,6 @@ onMounted(async () => {
     font-weight: var(--font-weight-medium);
   }
 
-  .sort-select,
-  .team-input {
-    padding: var(--numbers-4) var(--numbers-8);
-    border: var(--stroke-width-md) solid var(--border-secondary);
-    border-radius: var(--radius-sm);
-    background: var(--background-primary);
-    color: var(--content-primary);
-    font: inherit;
-    font-size: var(--text-size-caption);
-  }
-
   .direction-button {
     width: var(--numbers-28);
     height: var(--numbers-28);
@@ -999,6 +1013,13 @@ onMounted(async () => {
   .team-input {
     width: calc(var(--numbers-16) * 12);
     max-width: 100%;
+    padding: var(--numbers-4) var(--numbers-8);
+    border: var(--stroke-width-md) solid var(--border-secondary);
+    border-radius: var(--radius-sm);
+    background: var(--background-primary);
+    color: var(--content-primary);
+    font: inherit;
+    font-size: var(--text-size-caption);
   }
 
   .color-picker {
@@ -1083,7 +1104,73 @@ onMounted(async () => {
 
   .group-chevron {
     color: var(--content-tertiary);
-    font-size: var(--text-size-caption);
+    font-size: var(--text-size-tiny);
+    transition: transform var(--workspace-collapse-duration) var(--workspace-collapse-easing);
+  }
+
+  .group-chevron.collapsed {
+    transform: rotate(-90deg);
+  }
+
+  .expand-shell {
+    display: grid;
+    grid-template-rows: 1fr;
+  }
+
+  .expand-inner {
+    min-height: 0;
+  }
+
+  .roster-expand-enter-active,
+  .roster-expand-leave-active {
+    overflow: hidden;
+    transition:
+      grid-template-rows var(--workspace-collapse-duration) var(--workspace-collapse-easing),
+      opacity var(--workspace-collapse-duration) var(--workspace-collapse-easing);
+  }
+
+  .roster-expand-enter-active .expand-inner,
+  .roster-expand-leave-active .expand-inner {
+    overflow: hidden;
+  }
+
+  .roster-expand-enter-from,
+  .roster-expand-leave-to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+
+  .roster-expand-enter-to,
+  .roster-expand-leave-from {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+
+  .roster-switch-enter-active,
+  .roster-switch-leave-active {
+    transition:
+      opacity 0.16s ease,
+      transform 0.16s ease;
+  }
+
+  .roster-switch-enter-from {
+    opacity: 0;
+    transform: translateY(var(--numbers-4));
+  }
+
+  .roster-switch-leave-to {
+    opacity: 0;
+    transform: translateY(calc(var(--numbers-4) * -1));
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .group-chevron,
+    .roster-expand-enter-active,
+    .roster-expand-leave-active,
+    .roster-switch-enter-active,
+    .roster-switch-leave-active {
+      transition: none;
+    }
   }
 
   .card-grid {

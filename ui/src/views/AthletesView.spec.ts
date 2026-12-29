@@ -430,17 +430,21 @@ describe("AthletesView", () => {
     await button(wrapper, "None").trigger("click");
     expect(wrapper.findAll(".group-toggle")).toHaveLength(0);
     expect(card(wrapper, "Léa Martin").isVisible()).toBe(true);
-    const expectations = {
-      name: ["Léa Martin", "Marc Dubois", "Pia Vide"],
-      lastRide: ["Léa Martin", "Marc Dubois", "Pia Vide"],
-      form: ["Léa Martin", "Marc Dubois", "Pia Vide"],
-      fitness: ["Léa Martin", "Marc Dubois", "Pia Vide"],
-      ftp: ["Léa Martin", "Marc Dubois", "Pia Vide"],
-    };
-    for (const [sort, expected] of Object.entries(expectations)) {
-      await wrapper.get("#roster-sort").setValue(sort);
+    const expectations: Array<{ label: string; dir: "↑" | "↓"; expected: string[] }> = [
+      { label: "Name", dir: "↑", expected: ["Léa Martin", "Marc Dubois", "Pia Vide"] },
+      { label: "Last ride", dir: "↓", expected: ["Léa Martin", "Marc Dubois", "Pia Vide"] },
+      { label: "Form (TSB)", dir: "↓", expected: ["Léa Martin", "Marc Dubois", "Pia Vide"] },
+      { label: "Fitness (CTL)", dir: "↓", expected: ["Léa Martin", "Marc Dubois", "Pia Vide"] },
+      { label: "FTP", dir: "↓", expected: ["Léa Martin", "Marc Dubois", "Pia Vide"] },
+    ];
+    for (const { label, dir, expected } of expectations) {
+      await wrapper.get('.menu-select button[aria-haspopup="menu"]').trigger("click");
+      const option = wrapper
+        .findAll('.menu-select [role="menuitem"]')
+        .find((row) => row.text() === label)!;
+      await option.trigger("click");
       expect(cardNames(wrapper)).toEqual(expected);
-      expect(wrapper.get(".direction-button").text()).toBe(sort === "name" ? "↑" : "↓");
+      expect(wrapper.get(".direction-button").text()).toBe(dir);
     }
     await wrapper.get(".direction-button").trigger("click");
     expect(cardNames(wrapper)).toEqual(["Marc Dubois", "Léa Martin", "Pia Vide"]);
