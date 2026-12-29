@@ -421,6 +421,22 @@ async function selectView(wrapper: VueWrapper, label: "Cards" | "Compact") {
   await flushPromises();
 }
 
+function stubCompactOverlay(wrapper: VueWrapper, width = 200) {
+  const overlay = wrapper.get(".x-cursors").element as HTMLDivElement;
+  overlay.getBoundingClientRect = () =>
+    ({
+      left: 0,
+      right: width,
+      top: 0,
+      bottom: 140,
+      width,
+      height: 140,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }) as DOMRect;
+}
+
 let scrollIntoView: Mock;
 
 beforeEach(() => {
@@ -2358,7 +2374,7 @@ describe("WorkoutView", () => {
     expect(wrapper.get(".bar-heading .bar-title").text()).toBe("Sweet spot 8");
   });
 
-  it("resets metric smoothing and axes when the workout id changes", async () => {
+  it("resets all metric smoothing when the workout id changes", async () => {
     const { wrapper } = await mountWorkout();
     const titles = ["Power", "Heart rate", "Cadence", "Elevation"] as const;
     await card(wrapper, "Overview").get(".more").trigger("click");
@@ -2367,9 +2383,7 @@ describe("WorkoutView", () => {
       const chart = metricChart(wrapper, title);
       await chart.get("[data-dropdown-trigger]").trigger("click");
       await chart.get(`[aria-label="${title} smoothing"]`).findAll("button")[1].trigger("click");
-      await chart.get('[aria-label="X-axis"]').findAll("button")[0].trigger("click");
       expect(chart.props("smoothing")).toBe(5);
-      expect(chart.props("xDomain")).toBe("time");
     }
 
     await wrapper.setProps({ workoutId: "8" });
@@ -2377,9 +2391,7 @@ describe("WorkoutView", () => {
     await card(wrapper, "Overview").get(".more").trigger("click");
 
     for (const title of titles) {
-      const chart = metricChart(wrapper, title);
-      expect(chart.props("smoothing")).toBe(1);
-      expect(chart.props("xDomain")).toBe("distance");
+      expect(metricChart(wrapper, title).props("smoothing")).toBe(1);
     }
   });
 
@@ -2579,6 +2591,19 @@ describe("WorkoutView compact", () => {
     expect(restored.wrapper.findComponent(CompactRideCurves).exists()).toBe(true);
   });
 
+  it("cancels a pending expansion scroll when switching views", async () => {
+    const { wrapper } = await mountExpansion();
+    await panelItem(wrapper, "Map").trigger("click");
+    await flushPromises();
+    const inner = wrapper.get("#card-overview > .inner").element;
+
+    await selectView(wrapper, "Compact");
+    fireOverviewTransition(inner, "transitionend");
+    await flushPromises();
+
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
   it("keeps Overview statistics identical to Cards", async () => {
     const { wrapper } = await mountWorkout();
     const cardsHtml = card(wrapper, "Overview").getComponent(RideOverviewStats).html();
@@ -2725,6 +2750,44 @@ describe("WorkoutView compact", () => {
     expect(scrollIntoView).toHaveBeenCalledTimes(2);
   });
 
+  it("commits a shared brush to every curve and RouteMap on drop", async () => {
+    storeCompact();
+    const points = track.points.map((point, index) => ({
+      ...point,
+      lat: 46 + index * 0.01,
+      lng: 8 + index * 0.01,
+    }));
+    vi.mocked(api.track).mockResolvedValue({ ...track, points, has_gps: true });
+    const { wrapper } = await mountWorkout({ stubs: { RouteMap: true } });
+    await card(wrapper, "Overview").get(".more").trigger("click");
+    const map = wrapper.getComponent(RouteMap);
+    const compact = wrapper.getComponent(CompactRideCurves);
+    stubCompactOverlay(wrapper);
+
+    await compact.findAll(".plot")[0].trigger("pointerdown", {
+      button: 0,
+      clientX: 50,
+      clientY: 50,
+      pointerId: 1,
+    });
+    window.dispatchEvent(
+      new PointerEvent("pointermove", { clientX: 150, clientY: 50, pointerId: 1 })
+    );
+    await wrapper.vm.$nextTick();
+    expect(compact.findAll(".brush-band")).toHaveLength(4);
+    expect(map.props("selectedRange")).toBeNull();
+
+    window.dispatchEvent(
+      new PointerEvent("pointerup", { clientX: 150, clientY: 50, pointerId: 1 })
+    );
+    await wrapper.vm.$nextTick();
+    const expected = { start: 900, end: 2700 };
+    compact
+      .findAllComponents(MetricChart)
+      .forEach((chart) => expect(chart.props("range")).toEqual(expected));
+    expect(map.props("selectedRange")).toEqual(expected);
+  });
+
   it("updates RouteMap only when a range is committed", async () => {
     storeCompact();
     const points = track.points.map((point, index) => ({
@@ -2841,6 +2904,29 @@ describe("WorkoutView compact", () => {
     const compact = wrapper.getComponent(CompactRideCurves);
     expect(
       compact.findAllComponents(MetricChart).every((chart) => chart.props("xDomain") === "distance")
+    ).toBe(true);
+  });
+
+  it("resets shared zoom when switching views", async () => {
+    storeCompact();
+    const { wrapper } = await mountWorkout();
+    const compact = wrapper.getComponent(CompactRideCurves);
+    compact.findComponent(MetricChart).vm.$emit("update:range", { start: 0, end: 1800 });
+    await wrapper.vm.$nextTick();
+    await wrapper.get('button[aria-label="Zoom interval"]').trigger("click");
+    expect(
+      compact.findAllComponents(MetricChart).every((chart) => chart.props("zoomRange") !== null)
+    ).toBe(true);
+
+    await selectView(wrapper, "Cards");
+    expect(wrapper.findComponent(CompactRideCurves).exists()).toBe(false);
+    await selectView(wrapper, "Compact");
+    const restored = wrapper.getComponent(CompactRideCurves);
+    expect(
+      restored.findAllComponents(MetricChart).every((chart) => chart.props("zoomRange") === null)
+    ).toBe(true);
+    expect(
+      restored.findAllComponents(MetricChart).every((chart) => chart.props("range") === null)
     ).toBe(true);
   });
 

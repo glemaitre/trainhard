@@ -986,6 +986,8 @@ function waitForExpansion(card: HTMLElement | null): Promise<boolean> {
 
 function setRideView(next: RideView) {
   if (props.embedded || storedRideView.value === next) return;
+  selectToken += 1;
+  stopExpansionWait();
   storedRideView.value = next;
   activeCard.value = "overview";
   compactRange.value = null;
@@ -1311,10 +1313,6 @@ async function load() {
   heartRateRange.value = null;
   cadenceRange.value = null;
   compactRange.value = null;
-  powerXDomain.value = "distance";
-  heartRateXDomain.value = "distance";
-  cadenceXDomain.value = "distance";
-  elevationXDomain.value = "distance";
   powerLapSource.value = "detected";
   heartRateLapSource.value = "detected";
   cadenceLapSource.value = "detected";

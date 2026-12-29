@@ -14,7 +14,7 @@ import {
   Tooltip,
   type TooltipItem,
 } from "chart.js";
-import { useChartRangeDrag } from "../composables/useChartRangeDrag";
+import { useChartRangeDrag, type ChartRange } from "../composables/useChartRangeDrag";
 import { useTheme } from "../composables/useTheme";
 import { fmtPower, hasPositiveWeight, scalePower } from "../lib/format";
 import { fmtChartDistance, fmtChartTime } from "../lib/metrics";
@@ -59,6 +59,10 @@ const props = withDefaults(
     yAxisWidth?: number;
     /** Shared plot bounds measured by the stacked parent. */
     plotArea?: { left: number; right: number } | null;
+    /** Controlled viewport shared by stacked charts; local zoom is used when absent. */
+    zoomRange?: ChartRange | null;
+    /** Controlled brush preview shared by stacked charts; local preview is used when absent. */
+    brushRange?: ChartRange | null;
     /** Show a rolling-average selector when the parent smooths `ys`. */
     smoothing?: MetricSmoothing;
     fill?: boolean;
@@ -90,6 +94,8 @@ const emit = defineEmits<{
   "update:range": [value: { start: number; end: number } | null];
   "update:smoothing": [value: MetricSmoothing];
   "commit:range": [value: { start: number; end: number } | null];
+  "update:zoomRange": [value: ChartRange | null];
+  "update:brushRange": [value: ChartRange | null];
   /** Plot-area insets in px, measured from this component's own box. */
   "plot-area": [insets: { left: number; right: number }];
   "axis-width": [width: number];
@@ -101,10 +107,10 @@ const xDomain = defineModel<ChartXDomain>("xDomain", { default: "distance" });
 const { resolved } = useTheme();
 const {
   dragging,
-  brushRange,
-  brushing,
+  brushRange: localBrushRange,
+  brushing: localBrushing,
   gestureActive,
-  displayRange,
+  displayRange: localDisplayRange,
   startDrag,
   startBrush,
   cancel,
@@ -117,12 +123,6 @@ const {
   timeAtRatio: (ratio) => timeAtPlotX(plotXAtTime(viewBounds.value.start) + ratio * axisSpan.value),
   moveCursor: (which, time) => moveCursor(which, time),
   commitRange: (range) => emitRange(range.start, range.end),
-  onCursorEnd: () => {
-    if (draggedRange === undefined) return;
-    const committed = draggedRange;
-    draggedRange = undefined;
-    emit("commit:range", committed);
-  },
   onBrushActivate: () => emit("hover", null),
 });
 
@@ -137,12 +137,22 @@ const chartChromeRightPx = ref(0);
 const overlay = ref<HTMLDivElement | null>(null);
 let draggedRange: { start: number; end: number } | null | undefined;
 const visibleSeries = ref(["measured", "planned"]);
-const zoomRange = ref<{ start: number; end: number } | null>(null);
+const localZoomRange = ref<ChartRange | null>(null);
+const zoomRange = computed(() =>
+  props.zoomRange !== undefined ? props.zoomRange : localZoomRange.value
+);
 
 watch(
   dragging,
-  (active) => {
-    if (active) draggedRange = undefined;
+  (active, previous) => {
+    if (active) {
+      draggedRange = undefined;
+      return;
+    }
+    if (!props.compact || !previous || draggedRange === undefined) return;
+    const committed = draggedRange;
+    draggedRange = undefined;
+    emit("commit:range", committed);
   },
   { flush: "sync" }
 );
@@ -165,6 +175,17 @@ const chartOverlayYs = computed(() =>
 );
 
 const effectiveRange = computed(() => props.range ?? { start: 0, end: props.totalDuration });
+const brushRange = computed(() =>
+  props.brushRange !== undefined ? props.brushRange : localBrushRange.value
+);
+const brushing = computed(() =>
+  props.brushRange !== undefined ? props.brushRange !== null : localBrushing.value
+);
+const displayRange = computed(() =>
+  props.brushRange !== undefined
+    ? (props.brushRange ?? effectiveRange.value)
+    : localDisplayRange.value
+);
 const viewBounds = computed(() => zoomRange.value ?? { start: 0, end: props.totalDuration });
 const canZoomIn = computed(() => {
   const range = props.range;
@@ -382,7 +403,7 @@ const options = computed(() => {
     // Keeps the plot clear of the corner legend, which overhangs the frame.
     layout: { padding: { top: props.compact ? 0 : selectorBarHeight.value } },
     onHover: (_event: unknown, elements: { datasetIndex: number; index: number }[]) => {
-      if (gestureActive.value) return;
+      if (gestureActive.value || brushing.value) return;
       const element =
         elements.find((item) => item.datasetIndex === 1) ??
         (props.compact ? undefined : elements[0]);
@@ -520,18 +541,24 @@ function pct(time: number): number {
   return Math.max(0, Math.min(100, ((plotXAtTime(time) - start) / axisSpan.value) * 100));
 }
 
+function setZoom(range: ChartRange | null) {
+  if (props.zoomRange !== undefined) emit("update:zoomRange", range);
+  else localZoomRange.value = range;
+}
+
 function zoomToRange() {
   if (!canZoomIn.value || !props.range) return;
-  zoomRange.value = { ...props.range };
+  setZoom({ ...props.range });
 }
 
 function resetZoom() {
-  zoomRange.value = null;
+  if (zoomRange.value) setZoom(null);
 }
 
 function emitRange(start: number, end: number) {
   const next = start <= 0.5 && end >= props.totalDuration - 0.5 ? null : { start, end };
   emit("update:range", next);
+  if (!props.compact) return;
   if (dragging.value) draggedRange = next;
   else emit("commit:range", next);
 }
@@ -564,7 +591,7 @@ function onCursorKey(which: "start" | "end", event: KeyboardEvent) {
 watch(
   () => props.selectable,
   (selectable) => {
-    if (!selectable) zoomRange.value = null;
+    if (!selectable) resetZoom();
   }
 );
 watch(
@@ -572,14 +599,24 @@ watch(
   (range) => {
     const zoom = zoomRange.value;
     if (!zoom) return;
-    if (!range || range.start < zoom.start || range.end > zoom.end) zoomRange.value = null;
+    if (!range || range.start < zoom.start || range.end > zoom.end) resetZoom();
   }
 );
 watch([() => props.totalDuration, () => props.xs], () => {
   cancel();
-  zoomRange.value = null;
+  resetZoom();
 });
 watch([viewBounds, axisSpan], () => cancel());
+watch([xDomain, zoomRange], () => {
+  reportedXTicks = [];
+});
+watch(
+  localBrushRange,
+  (range) => {
+    if (props.compact) emit("update:brushRange", range);
+  },
+  { flush: "sync" }
+);
 watch(
   hasDistance,
   (ok) => {

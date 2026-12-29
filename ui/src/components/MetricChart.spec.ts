@@ -297,8 +297,76 @@ describe("MetricChart", () => {
     expect(wrapper.get(".x-cursors").attributes("style")).toContain("right: 6px");
   });
 
-  it("does not emit range events for a click without dragging", async () => {
+  it("re-emits identical ticks after zoom and domain changes", async () => {
     const wrapper = mount(MetricChart, { props: baseProps });
+    const root = wrapper.element as HTMLElement;
+    const rect = (left: number, right: number) =>
+      ({ left, right, width: right - left, toJSON: () => ({}) }) as DOMRect;
+    root.getBoundingClientRect = () => rect(0, 500);
+    const canvas = document.createElement("canvas");
+    canvas.getBoundingClientRect = () => rect(17, 483);
+    const chart = {
+      canvas,
+      width: 466,
+      height: 140,
+      chartArea: { left: 30, right: 460, top: 10, bottom: 120 },
+      scales: {
+        y: { width: 30 },
+        x: {
+          ticks: [{ value: 0 }, { value: 1800 }, { value: 3600 }],
+          getPixelForValue: (value: number) => 30 + (value / 3600) * 430,
+        },
+      },
+    };
+    const plugin = wrapper.findComponent({ name: "Line" }).props("plugins")[0];
+
+    plugin.afterLayout(chart);
+    plugin.afterLayout(chart);
+    expect(wrapper.emitted("x-axis-ticks")).toHaveLength(1);
+
+    await wrapper.setProps({ zoomRange: { start: 0, end: 1800 } });
+    plugin.afterLayout(chart);
+    expect(wrapper.emitted("x-axis-ticks")).toHaveLength(2);
+  });
+
+  it("re-emits identical ticks after an x-domain change", async () => {
+    const wrapper = mount(MetricChart, {
+      props: {
+        ...baseProps,
+        distanceXs: [0, 1000, 2000, 3000, 4000],
+        xDomain: "distance",
+      },
+    });
+    const root = wrapper.element as HTMLElement;
+    const rect = (left: number, right: number) =>
+      ({ left, right, width: right - left, toJSON: () => ({}) }) as DOMRect;
+    root.getBoundingClientRect = () => rect(0, 500);
+    const canvas = document.createElement("canvas");
+    canvas.getBoundingClientRect = () => rect(17, 483);
+    const chart = {
+      canvas,
+      width: 466,
+      height: 140,
+      chartArea: { left: 30, right: 460, top: 10, bottom: 120 },
+      scales: {
+        y: { width: 30 },
+        x: {
+          ticks: [{ value: 0 }, { value: 1800 }, { value: 3600 }],
+          getPixelForValue: (value: number) => 30 + (value / 3600) * 430,
+        },
+      },
+    };
+    const plugin = wrapper.findComponent({ name: "Line" }).props("plugins")[0];
+
+    plugin.afterLayout(chart);
+    expect(wrapper.emitted("x-axis-ticks")).toHaveLength(1);
+    await wrapper.setProps({ xDomain: "time" });
+    plugin.afterLayout(chart);
+    expect(wrapper.emitted("x-axis-ticks")).toHaveLength(2);
+  });
+
+  it("does not emit range events for a click without dragging", async () => {
+    const wrapper = mount(MetricChart, { props: { ...baseProps, compact: true } });
 
     await wrapper.findAll(".x-cursor")[0].trigger("mousedown");
     window.dispatchEvent(new MouseEvent("mouseup"));
@@ -317,7 +385,33 @@ describe("MetricChart", () => {
     expect(wrapper.emitted("update:range")?.[0]).toEqual([{ start: 900, end: 3600 }]);
     expect(wrapper.emitted("commit:range")).toBeUndefined();
     window.dispatchEvent(new MouseEvent("mouseup"));
+    expect(wrapper.emitted("commit:range")).toBeUndefined();
+  });
+
+  it("commits a compact handle drag only on drop", async () => {
+    const wrapper = mount(MetricChart, { props: { ...baseProps, compact: true } });
+    stubOverlayWidth(wrapper);
+
+    await wrapper.findAll(".x-cursor")[0].trigger("mousedown");
+    window.dispatchEvent(new MouseEvent("mousemove", { clientX: 50 }));
+    expect(wrapper.emitted("commit:range")).toBeUndefined();
+    window.dispatchEvent(new MouseEvent("mouseup"));
+
     expect(wrapper.emitted("commit:range")).toEqual([[{ start: 900, end: 3600 }]]);
+  });
+
+  it("commits a compact cursor drag when it is interrupted", async () => {
+    const wrapper = mount(MetricChart, { props: { ...baseProps, compact: true } });
+    stubOverlayWidth(wrapper);
+
+    await wrapper.findAll(".x-cursor")[0].trigger("pointerdown", { pointerId: 1 });
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 50, pointerId: 1 }));
+    expect(wrapper.emitted("commit:range")).toBeUndefined();
+
+    window.dispatchEvent(new Event("blur"));
+    expect(wrapper.emitted("commit:range")).toEqual([[{ start: 900, end: 3600 }]]);
+    window.dispatchEvent(new PointerEvent("pointermove", { clientX: 100, pointerId: 1 }));
+    expect(wrapper.emitted("update:range")).toHaveLength(1);
   });
 
   it("keeps following the pointer once the range it emitted comes back in", async () => {
@@ -410,6 +504,57 @@ describe("MetricChart", () => {
     line.props("options").scales.y.afterFit(fractional);
     expect(fractional.width).toBe(90);
     expect(wrapper.emitted("axis-width")?.at(-1)).toEqual([81]);
+  });
+});
+
+describe("MetricChart controlled compact ranges", () => {
+  it("uses a controlled zoom for slicing and hover", async () => {
+    const wrapper = mount(MetricChart, {
+      props: {
+        ...baseProps,
+        compact: true,
+        range: { start: 900, end: 2700 },
+        zoomRange: { start: 900, end: 2700 },
+      },
+    });
+    const line = wrapper.findComponent({ name: "Line" });
+
+    expect(line.props("options").scales.x.min).toBe(900);
+    expect(line.props("options").scales.x.max).toBe(2700);
+    expect(line.props("data").datasets[1].data).toEqual([
+      { x: 900, y: 150 },
+      { x: 1800, y: 200 },
+      { x: 2700, y: 175 },
+    ]);
+    line.props("options").onHover(null, [{ datasetIndex: 1, index: 0 }]);
+    line.props("options").onHover(null, [{ datasetIndex: 1, index: 2 }]);
+    expect(wrapper.emitted("hover")).toEqual([[900], [2700]]);
+
+    await wrapper.setProps({ zoomRange: null });
+    expect(line.props("options").scales.x.min).toBeUndefined();
+    expect(line.props("data").datasets[1].data).toHaveLength(baseProps.xs.length);
+  });
+
+  it("uses a controlled brush preview for the band, readout, and cursors", async () => {
+    const wrapper = mount(MetricChart, {
+      props: { ...baseProps, compact: true, brushRange: { start: 900, end: 1800 } },
+    });
+
+    expect(wrapper.get(".brush-band").attributes("style")).toContain("left: 25%");
+    expect(wrapper.get(".brush-band").attributes("style")).toContain("width: 25%");
+    expect(wrapper.get(".brush-readout").text()).toBe("15m – 30m");
+    const cursors = wrapper.findAll(".x-cursor");
+    expect(cursors[0].attributes("style")).toContain("left: 25%");
+    expect(cursors[1].attributes("style")).toContain("left: 50%");
+    const line = wrapper.findComponent({ name: "Line" });
+    line.props("options").onHover(null, [{ datasetIndex: 1, index: 0 }]);
+    expect(wrapper.emitted("hover")).toBeUndefined();
+
+    await wrapper.setProps({ brushRange: null });
+    expect(wrapper.find(".brush-band").exists()).toBe(false);
+    expect(wrapper.find(".brush-readout").exists()).toBe(false);
+    line.props("options").onHover(null, [{ datasetIndex: 1, index: 0 }]);
+    expect(wrapper.emitted("hover")).toEqual([[0]]);
   });
 });
 
