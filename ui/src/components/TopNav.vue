@@ -78,10 +78,7 @@ const showAthleteBreadcrumb = computed(
         </nav>
       </div>
 
-      <nav class="navbar-nav" aria-label="Account and help">
-        <a href="/help" class="help-button" title="Help" aria-label="Help">
-          <i class="fa-solid fa-circle-question" aria-hidden="true" />
-        </a>
+      <nav class="navbar-nav" aria-label="Account">
         <UserMenu
           :user="user"
           :view-mode="viewMode"
@@ -215,30 +212,6 @@ const showAthleteBreadcrumb = computed(
   gap: var(--numbers-10);
 }
 
-.help-button {
-  display: flex;
-  width: var(--numbers-40);
-  height: var(--numbers-40);
-  align-items: center;
-  justify-content: center;
-  padding: 0;
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  background: var(--background-primary);
-  color: var(--content-secondary);
-  cursor: pointer;
-  font-size: var(--text-size-section-title);
-  text-decoration: none;
-  transition: all 0.15s ease;
-}
-
-.help-button:hover {
-  border-color: var(--border-secondary);
-  background: var(--background-hover);
-  color: var(--content-brand);
-  text-decoration: none;
-}
-
 @media (width <= 800px) {
   .brand-name {
     font-size: var(--text-size-nav-mobile);
@@ -269,12 +242,6 @@ const showAthleteBreadcrumb = computed(
 
   .brand-short {
     display: inline-flex;
-  }
-
-  .help-button {
-    width: var(--numbers-32);
-    height: var(--numbers-32);
-    font-size: var(--text-size-base);
   }
 }
 </style>
