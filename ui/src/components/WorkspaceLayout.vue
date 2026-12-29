@@ -977,13 +977,17 @@ defineExpose({
 }
 
 .stats-toggle {
-  position: relative;
+  display: flex;
   width: 100%;
-  padding: 0 var(--numbers-4);
+  min-height: var(--numbers-32);
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0;
   border: 0;
   background: transparent;
   cursor: pointer;
   font-family: inherit;
+  gap: var(--numbers-6);
 }
 
 .stats-toggle:hover {
@@ -997,10 +1001,25 @@ defineExpose({
 }
 
 .stats-chevron {
-  position: absolute;
-  right: 0;
-  font-size: var(--text-size-tiny);
-  transition: transform var(--workspace-collapse-duration) var(--workspace-collapse-easing);
+  display: inline-flex;
+  width: var(--numbers-32);
+  height: var(--numbers-32);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  margin-left: auto;
+  color: var(--content-tertiary);
+  font-size: var(--text-size-control);
+  transition:
+    transform var(--workspace-collapse-duration) var(--workspace-collapse-easing),
+    color var(--workspace-collapse-duration) var(--workspace-collapse-easing),
+    background var(--workspace-collapse-duration) var(--workspace-collapse-easing);
+}
+
+.stats-toggle:hover .stats-chevron {
+  background: var(--background-hover);
+  color: var(--content-primary);
 }
 
 .stats-chevron.open {
