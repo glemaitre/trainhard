@@ -163,8 +163,9 @@ break without warning, and are kept behind one client class each.
 - **Registered backfills are idempotent and serving-safe.** To add one, append a
   stable name and callable to `BACKFILLS`; never rename a released entry, because
   its completion record is keyed by that name. The API must keep serving while its
-  data is missing or partially backfilled. Curve endpoints return empty points and
-  the UI shows its no-data state until the backfill commits.
+  data is missing or partially backfilled. After-work points above zero and
+  durability levels beyond Fresh remain empty until their backfill commits; Fresh
+  durability uses the available fresh power curves throughout.
 - **The stored track is derived with the ride.** `store_parsed_ride` builds the
   default track from the same parsed records as the laps and curves, so replacing
   a workout file replaces the cache. `track backfill` rebuilds missing tracks and

@@ -1162,3 +1162,47 @@ def test_durability_level_zero_matches_power_curve_ftp_and_map(
     assert all(point["duration_s"] != 3600 for point in level_500["points"])
     assert level_500["ftp"]["ftp_60min"] is None
     assert level_500["ftp"]["ftp_20min"] is not None
+
+
+def test_durability_uses_fresh_rows_until_after_work_backfill(
+    client: TestClient, registered_user: dict[str, str]
+) -> None:
+    athlete_id = _owned_id(client, registered_user)
+    headers = _headers(registered_user)
+    day = date.today() - timedelta(days=2)
+    peaks = ((60, 450.0), (300, 340.0), (600, 310.0), (1200, 290.0), (3600, 250.0))
+    _seed_power_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 9_600_000,
+        day,
+        peaks,
+    )
+    url = f"/api/athletes/{athlete_id}/durability"
+    params = {"period": "all", "exclude_outliers": "false"}
+
+    response = client.get(url, headers=headers, params=params)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ride_count"] == 1
+    assert body["max_work"] == 0
+    assert [level["after"] for level in body["levels"]] == [0.0]
+    fresh = body["levels"][0]
+    assert fresh["ride_count"] == 1
+    assert [(point["duration_s"], point["max_power"]) for point in fresh["points"]] == list(peaks)
+
+    _seed_after_work_ride(
+        athlete_id,
+        uuid.uuid4().int % 2_000_000_000 + 9_600_000,
+        day - timedelta(days=1),
+        {60: [400.0] * 6, 300: [350.0] * 6},
+    )
+    response = client.get(url, headers=headers, params=params)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert [level["after"] for level in body["levels"]] == [0.0, 500.0]
+    assert body["levels"][0]["ride_count"] == 2
+    assert body["levels"][1]["ride_count"] == 1
+    assert [(point["duration_s"], point["max_power"]) for point in body["levels"][1]["points"]] == [
+        (60, 400.0),
+        (300, 350.0),
+    ]

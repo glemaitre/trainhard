@@ -246,7 +246,31 @@ def _load_after_work_rows(
         stmt = stmt.where(Workout.workout_day >= start)
     if end is not None:
         stmt = stmt.where(Workout.workout_day <= end)
-    return list(session.execute(stmt).all())
+    rows = list(session.execute(stmt).all())
+
+    fresh_stmt = (
+        select(
+            RidePowerCurve.ride_id,
+            RidePowerCurve.duration_s,
+            RidePowerCurve.max_power,
+            RidePowerCurve.workout_id,
+            Workout.workout_day,
+        )
+        .join(Workout, RidePowerCurve.workout_id == Workout.workout_id)
+        .where(Workout.athlete_id == athlete_id)
+    )
+    if start is not None:
+        fresh_stmt = fresh_stmt.where(Workout.workout_day >= start)
+    if end is not None:
+        fresh_stmt = fresh_stmt.where(Workout.workout_day <= end)
+    existing = {(row[0], row[1]) for row in rows}
+    # A one-item fresh series fills level zero without inventing positive-effort data.
+    rows.extend(
+        (ride_id, duration_s, [max_power], workout_id, day)
+        for ride_id, duration_s, max_power, workout_id, day in session.execute(fresh_stmt).all()
+        if (ride_id, duration_s) not in existing
+    )
+    return rows
 
 
 def _history_outlier_ride_ids(session: Session, athlete_id: uuid.UUID) -> set[Any]:
