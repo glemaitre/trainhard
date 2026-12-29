@@ -49,6 +49,8 @@ from trainhard_hub.infrastructure.database.models import (
     AthleteRecoveryDay,
     AthleteThresholdEvent,
     CoachAthlete,
+    CoachTeam,
+    CoachTeamMember,
     PlannedWorkout,
     SavedRoute,
     User,
@@ -100,6 +102,11 @@ _DEMO_SOURCE = "manual"
 _SPORT = "Bike"
 _NO_POWER_EVERY = 17
 _NO_HR_EVERY = 23
+
+_DEMO_TEAMS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
+    ("road-squad", "Road Squad", "#0ea5e9", ("anna", "bruno")),
+    ("gravel-ultra", "Gravel & Ultra", "#10b981", ("chloe",)),
+)
 
 
 @dataclass(frozen=True)
@@ -230,6 +237,10 @@ def demo_athlete_id(slot: str) -> uuid.UUID:
     return uuid.uuid5(DEMO_NAMESPACE, slot)
 
 
+def demo_team_id(slug: str) -> uuid.UUID:
+    return uuid.uuid5(DEMO_NAMESPACE, f"team:{slug}")
+
+
 def _demo_profiles() -> tuple[_AthleteProfile, ...]:
     return tuple(profile for profile in _PROFILES if profile.demo)
 
@@ -294,6 +305,7 @@ def seed_demo_dataset(run_date: date, *, reset: bool = False) -> SeedSummary:
         _reset_demo_rows()
     for index, profile in enumerate(_PROFILES):
         _seed_athlete(index, profile, run_date, dev_workspace_id)
+    _ensure_demo_teams()
     with session_scope() as session:
         return _summary(session, elapsed_s=time.perf_counter() - started)
 
@@ -362,6 +374,11 @@ def _preflight_seed(
 def _reset_demo_rows() -> None:
     """Delete demo athletes and only the reserved demo rows in the dev workspace."""
     with session_scope() as session:
+        session.execute(
+            delete(CoachTeam).where(
+                CoachTeam.id.in_([demo_team_id(team[0]) for team in _DEMO_TEAMS])
+            )
+        )
         session.execute(delete(Athlete).where(Athlete.id.in_(_demo_athlete_ids())))
         workspace_id = session.scalar(
             select(Athlete.id).where(Athlete.owner_user_id == DEV_USER_ID)
@@ -487,6 +504,36 @@ def _workspace_id(
         )
         session.flush()
     return athlete_id
+
+
+def _ensure_demo_teams() -> None:
+    """Create missing demo teams without restoring user-changed assignments."""
+    with session_scope() as session:
+        for slug, name, color, slots in _DEMO_TEAMS:
+            team_id = demo_team_id(slug)
+            if session.get(CoachTeam, team_id) is not None:
+                continue
+            name_taken = session.scalar(
+                select(CoachTeam.id).where(
+                    CoachTeam.coach_user_id == DEV_USER_ID,
+                    func.lower(CoachTeam.name) == name.lower(),
+                )
+            )
+            if name_taken is not None:
+                continue
+            session.add(CoachTeam(id=team_id, coach_user_id=DEV_USER_ID, name=name, color=color))
+            session.flush()
+            for slot in slots:
+                athlete_id = demo_athlete_id(slot)
+                if session.get(CoachTeamMember, (DEV_USER_ID, athlete_id)) is None:
+                    session.add(
+                        CoachTeamMember(
+                            coach_user_id=DEV_USER_ID,
+                            athlete_id=athlete_id,
+                            team_id=team_id,
+                        )
+                    )
+            session.flush()
 
 
 def _ensure_thresholds(

@@ -21,8 +21,11 @@ presentation, chart series, and route guards — no domain logic beyond that.
 - **`composables/`:** shared composables (`useBreadcrumb`, `useChartRangeDrag`,
   `usePowerUnit`, `useStoredPlotHeight`, `useTheme`, `useWorkspaceStats`).
   **`views/`:** the smart views and their view-private composables
-  (`useAppShell.ts`, `views/activities/`, `views/planning/`, `views/components/`).
+  (`useAppShell.ts`, `useRosterSync.ts`, `useRosterPreferences.ts`,
+  `views/activities/`, `views/planning/`, `views/components/`).
 - **`components/`:** the dumb components, each with a colocated `*.spec.ts`.
+  `AthleteCard.vue` renders the roster card and emits sync, claim, and team
+  actions without calling the API.
 - **`styles/_theme.css`:** the design tokens (colors, type, the `--numbers-N`
   spacing primitives).
 
@@ -257,13 +260,21 @@ presentation, chart series, and route guards — no domain logic beyond that.
     `ToggleField` component.
 
 20. **The coach home and the view-only integration state are view-fed.** The coach
-    home (`AthletesView`, `/athletes`) lists `GET /api/athletes` with an Open button
-    for workspaces and an "Imported, no account yet" row with Open and Send claim
-    link together for a linked workspace with no owner (`has_owner` false). Send
-    claim link creates a `coach_invites_athlete` invitation with `athlete_id` (no
-    email binding) and shows the copyable link with `CopyLink`; once a claim is
-    pending the row offers New link (replacing the token) instead of creating a
-    second pending claim. The shared
+    home (`AthletesView`, `/athletes`) loads `GET /api/athletes` and `GET /api/teams`
+    into a responsive grid of `AthleteCard` components. A stretched `RouterLink`
+    opens the athlete while the boxed `DropdownMenu` keeps settings, sync, claim,
+    and team actions outside that link. Cards always show last ride and team, then
+    FTP/CTL/Form chips or the empty-triage state. Send claim link creates a
+    `coach_invites_athlete` invitation with `athlete_id` (no email binding) and
+    reveals `CopyLink`; a pending claim offers New claim link instead of creating
+    a second invitation. The toolbar persists team grouping, metric sorting, and
+    direction in `localStorage`; team groups collapse and Unassigned stays last.
+    Manage teams creates, renames, recolors, and deletes coach teams inline.
+    `useRosterSync` drives Sync all and single-card sync through the existing SSE
+    stream with three concurrent requests, per-athlete status, progress, failure
+    isolation, refresh on completion, and abort on unmount. Sync all is disabled
+    when no row has `can_sync`. The existing invite panel, Waiting for an answer,
+    and Requests sections remain below the grid. The shared
     `WelcomeInviteAthletesStep` (`coach_invites_athlete`, no integration toggle)
     whose email form success shows C3 with `CopyLink` and Done and whose
     TrainingPeaks roster shows Linked with Open for athletes the coach already
@@ -364,6 +375,9 @@ presentation, chart series, and route guards — no domain logic beyond that.
   typed surface is what keeps the dumb components testable from fixtures.
 - **View-private composables instead of Pinia:** one view owns its state today;
   a store would add indirection with nothing to share.
+- **Bounded browser streams instead of a batch-sync endpoint:** roster sync
+  reuses the process-owned per-athlete stream, so authorization, progress
+  persistence, and single-process coordination remain in one backend path.
 - **Wrappers on chart.js, leaflet, marked, and simplebar instead of raw calls or a
   second library:** one place owns theme integration, resizing, and sanitizing.
 - **A DEV-only playground instead of Storybook:** components already render from

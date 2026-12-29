@@ -20,6 +20,7 @@ from trainhard_hub.devtools.seed import (
     DEV_USER_ID,
     WINDOW_DAYS,
     demo_athlete_id,
+    demo_team_id,
     seed_demo_dataset,
 )
 from trainhard_hub.domain.athletes.service import upsert_threshold_events
@@ -31,6 +32,8 @@ from trainhard_hub.infrastructure.database.models import (
     AthleteRecoveryDay,
     AthleteThresholdEvent,
     CoachAthlete,
+    CoachTeam,
+    CoachTeamMember,
     PlannedWorkout,
     Ride,
     SavedRoute,
@@ -575,6 +578,136 @@ def test_second_run_creates_nothing(engine: object, seeded: str) -> None:
     # Same ids and values: a rebuild or an upsert would change these fingerprints.
     assert _stored_rows() == (before_files, before_rides)
     assert _new_row_fingerprint() == before_new_rows
+
+
+def test_seed_demo_teams_and_roster_assignments(client: TestClient, seeded: str) -> None:
+    _ = seeded
+    headers = _dev_headers()
+    response = client.get("/api/teams", headers=headers)
+    assert response.status_code == 200, response.text
+    teams = {row["name"]: row for row in response.json()}
+    assert set(teams) == {"Road Squad", "Gravel & Ultra"}
+    assert teams["Road Squad"]["id"] == str(demo_team_id("road-squad"))
+    assert teams["Road Squad"]["color"] == "#0ea5e9"
+    assert teams["Gravel & Ultra"]["id"] == str(demo_team_id("gravel-ultra"))
+    assert teams["Gravel & Ultra"]["color"] == "#10b981"
+
+    listed = client.get("/api/athletes", headers=headers)
+    assert listed.status_code == 200, listed.text
+    rows = {row["athlete_id"]: row for row in listed.json()}
+    road_id = teams["Road Squad"]["id"]
+    gravel_id = teams["Gravel & Ultra"]["id"]
+    assert rows[str(demo_athlete_id("anna"))]["team_id"] == road_id
+    assert rows[str(demo_athlete_id("bruno"))]["team_id"] == road_id
+    assert rows[str(demo_athlete_id("chloe"))]["team_id"] == gravel_id
+    assert rows[str(demo_athlete_id("diego"))]["team_id"] is None
+    assert rows[str(_dev_workspace_id())]["team_id"] is None
+
+
+def test_seed_team_reruns_preserve_changes_and_reset_preserves_custom_teams(
+    engine: object, seeded: str, reduced_dataset: None
+) -> None:
+    _ = engine, seeded
+    assert _summary(_reseed_reduced()) == REDUCED_COUNTS
+    road_id = demo_team_id("road-squad")
+    custom_id = uuid.uuid4()
+    try:
+        with session_scope() as session:
+            road = session.get(CoachTeam, road_id)
+            assert road is not None
+            road.name = "My road"
+            road.color = "#8b5cf6"
+            anna_membership = session.get(CoachTeamMember, (DEV_USER_ID, demo_athlete_id("anna")))
+            assert anna_membership is not None
+            session.delete(anna_membership)
+        assert runner.invoke(app, ["db", "seed"]).exit_code == 0
+        with session_scope() as session:
+            road = session.get(CoachTeam, road_id)
+            assert road is not None
+            assert (road.name, road.color) == ("My road", "#8b5cf6")
+            assert session.get(CoachTeamMember, (DEV_USER_ID, demo_athlete_id("anna"))) is None
+            session.add(
+                CoachTeam(
+                    id=custom_id,
+                    coach_user_id=DEV_USER_ID,
+                    name="Custom",
+                    color="#f97316",
+                )
+            )
+            session.flush()
+            session.add(
+                CoachTeamMember(
+                    coach_user_id=DEV_USER_ID,
+                    athlete_id=demo_athlete_id("anna"),
+                    team_id=custom_id,
+                )
+            )
+            session.delete(road)
+        assert runner.invoke(app, ["db", "seed"]).exit_code == 0
+        with session_scope() as session:
+            road = session.get(CoachTeam, road_id)
+            assert road is not None
+            assert (road.name, road.color) == ("Road Squad", "#0ea5e9")
+            anna = session.get(CoachTeamMember, (DEV_USER_ID, demo_athlete_id("anna")))
+            bruno = session.get(CoachTeamMember, (DEV_USER_ID, demo_athlete_id("bruno")))
+            assert anna is not None and anna.team_id == custom_id
+            assert bruno is not None and bruno.team_id == road_id
+
+        assert _summary(_reseed_reduced()) == REDUCED_COUNTS
+        with session_scope() as session:
+            assert session.get(CoachTeam, custom_id) is not None
+            assert session.get(CoachTeam, road_id) is not None
+            assert session.get(CoachTeam, demo_team_id("gravel-ultra")) is not None
+    finally:
+        with session_scope() as session:
+            custom = session.get(CoachTeam, custom_id)
+            if custom is not None:
+                session.delete(custom)
+
+
+def test_seed_skips_demo_team_when_custom_team_has_same_name(
+    engine: object, seeded: str, reduced_dataset: None
+) -> None:
+    _ = engine, seeded
+    assert _summary(_reseed_reduced()) == REDUCED_COUNTS
+    road_id = demo_team_id("road-squad")
+    custom_id = uuid.uuid4()
+    try:
+        with session_scope() as session:
+            road = session.get(CoachTeam, road_id)
+            assert road is not None
+            session.delete(road)
+            session.flush()
+            session.add(
+                CoachTeam(
+                    id=custom_id,
+                    coach_user_id=DEV_USER_ID,
+                    name="road squad",
+                    color="#8b5cf6",
+                )
+            )
+
+        for arguments in (["db", "seed"], ["db", "seed", "--reset"]):
+            result = runner.invoke(app, arguments)
+            assert result.exit_code == 0, result.output
+            with session_scope() as session:
+                assert session.get(CoachTeam, custom_id) is not None
+                assert session.get(CoachTeam, road_id) is None
+                matching_names = session.scalar(
+                    select(func.count())
+                    .select_from(CoachTeam)
+                    .where(
+                        CoachTeam.coach_user_id == DEV_USER_ID,
+                        func.lower(CoachTeam.name) == "road squad",
+                    )
+                )
+                assert matching_names == 1
+    finally:
+        with session_scope() as session:
+            custom = session.get(CoachTeam, custom_id)
+            if custom is not None:
+                session.delete(custom)
+        assert _summary(_reseed_reduced()) == REDUCED_COUNTS
 
 
 def test_later_run_date_keeps_seeded_rows(

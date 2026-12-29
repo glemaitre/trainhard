@@ -19,9 +19,12 @@ from trainhard_hub.domain.athletes.service import (
     threshold_event_effective_on,
     upsert_threshold_events,
 )
+from trainhard_hub.domain.athletes.teams import set_athlete_team
 from trainhard_hub.domain.athletes.triage import roster_triage
 from trainhard_hub.domain.identity.service import (
     accessible_athlete_ids,
+    coach_integration_permissions,
+    integration_permission_from_links,
     integration_permission_state,
     mark_tp_cookie_used,
     require_athlete_access,
@@ -40,6 +43,7 @@ from trainhard_hub.infrastructure.database.models import (
     Athlete,
     AthleteRecoveryDay,
     AthleteThresholdEvent,
+    CoachTeamMember,
     Ride,
     User,
     Workout,
@@ -52,6 +56,8 @@ from trainhard_hub.interfaces.http.schemas import (
     AthleteDetailOut,
     AthleteEditIn,
     AthleteOut,
+    AthleteTeamIn,
+    AthleteTeamOut,
     CoachIntegrationPermissionIn,
     CoachLinkOut,
     EffectiveThresholdOut,
@@ -76,39 +82,61 @@ def list_athletes(
     if not allowed:
         return []
     rows = session.execute(
-        select(
-            Athlete.id,
-            Athlete.tp_athlete_id,
-            Athlete.first_name,
-            Athlete.last_name,
-            Athlete.email,
-            Athlete.owner_user_id,
-            Athlete.ftp_watts,
-            func.count(Workout.workout_id),
-        )
+        select(Athlete, func.count(Workout.workout_id))
         .outerjoin(Workout, Workout.athlete_id == Athlete.id)
         .where(Athlete.id.in_(allowed))
         .group_by(Athlete.id)
         .order_by(Athlete.last_name, Athlete.first_name)
     ).all()
+    integration_links = coach_integration_permissions(session, current_user, allowed)
+    assignments = dict(
+        session.execute(
+            select(CoachTeamMember.athlete_id, CoachTeamMember.team_id).where(
+                CoachTeamMember.coach_user_id == current_user.id,
+                CoachTeamMember.athlete_id.in_(allowed),
+            )
+        ).all()
+    )
     triage = roster_triage(session, allowed)
     return [
         AthleteOut(
-            athlete_id=aid,
-            tp_athlete_id=tp_id,
-            first_name=first,
-            last_name=last,
-            email=email,
+            athlete_id=athlete.id,
+            tp_athlete_id=athlete.tp_athlete_id,
+            first_name=athlete.first_name,
+            last_name=athlete.last_name,
+            email=athlete.email,
             workout_count=int(count or 0),
-            has_owner=owner_id is not None,
-            last_ride_day=triage[aid].last_ride_day,
-            ftp_watts=ftp,
-            ctl=triage[aid].ctl,
-            atl=triage[aid].atl,
-            tsb=triage[aid].tsb,
+            has_owner=athlete.owner_user_id is not None,
+            last_ride_day=triage[athlete.id].last_ride_day,
+            ftp_watts=athlete.ftp_watts,
+            ctl=triage[athlete.id].ctl,
+            atl=triage[athlete.id].atl,
+            tsb=triage[athlete.id].tsb,
+            team_id=assignments.get(athlete.id),
+            can_sync=integration_permission_from_links(athlete, current_user.id, integration_links)
+            and (
+                athlete.tp_athlete_id is not None
+                or athlete.polar_access_token_encrypted is not None
+            ),
         )
-        for aid, tp_id, first, last, email, owner_id, ftp, count in rows
+        for athlete, count in rows
     ]
+
+
+@router.put("/api/athletes/{athlete_id}/team", response_model=AthleteTeamOut)
+def put_athlete_team(
+    athlete_id: uuid.UUID,
+    body: AthleteTeamIn,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> AthleteTeamOut:
+    team_id = set_athlete_team(
+        session,
+        athlete_id=athlete_id,
+        team_id=body.team_id,
+        user=current_user,
+    )
+    return AthleteTeamOut(athlete_id=athlete_id, team_id=team_id)
 
 
 @router.get("/api/athletes/{athlete_id}", response_model=AthleteDetailOut)

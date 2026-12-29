@@ -14,6 +14,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
 - **`domain/`:** `exceptions.py` (the `DomainError` family, which carries its own
   `status_code`) and one package per use case — `identity`, `invitations`,
   `athletes`, `workouts`, `planning`, `ingest`. No HTTP, no CLI, no route models.
+  `athletes/teams.py` owns coach-team CRUD, validation, and team assignment.
 - **`domain/workouts/track.py`:** `build_track_data`,
   `DEFAULT_TRACK_MAX_POINTS`, and `parse_activity_in_process`, the shared
   downsampling and non-blocking fallback parser used by ingest and HTTP readers.
@@ -29,7 +30,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
 - **`interfaces/http/`:** `app.py` (`create_app`, `serve`, the expected-startup-error
   lifespan middleware), `deps.py` (request dependencies), `errors.py` (`DomainError`
   → HTTP), `schemas.py` (response models
-  and shared authorization helpers), `routers/` (11 routers).
+  and shared authorization helpers), `routers/` (12 routers).
 - **`interfaces/cli/app.py`:** the Typer app — sub-apps `db` (`init`, `seed`,
   `post-deploy`), `athletes`, `power-curve`, `hr-curve`, `track` (`backfill`),
   `users`, `files` (`migrate-to-db`, `migrate-to-s3`, `gc`), plus `serve` and `sync`.
@@ -54,7 +55,10 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   rides. User threshold rows, including null values, are never overwritten.
   Catalog and threshold preflight checks run before a reset. The seed is
   deterministic for a given run date and idempotent through reserved demo ids.
-  **Reset scope:** demo athletes and their cascaded rows are deleted. In the dev
+  It also creates the reserved Road Squad and Gravel & Ultra coach teams and
+  their initial assignments without restoring user-changed teams or assignments
+  on ordinary re-runs. **Reset scope:** demo athletes, reserved demo teams, and
+  their cascaded rows are deleted; custom teams survive. In the dev
   workspace, only reserved-id plans, routes, recovery days and threshold events,
   plus workouts in the reserved workout range, are deleted. Autoincrement user
   rows and every other workspace survive—the reset never guesses that an
@@ -108,9 +112,10 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    against the `trainhard` database, starts the container in production mode with
    valid non-development placeholder settings, and polls `GET /openapi.json` until
    it returns 200.
-3. **Schema:** 20 tables in `models.py`, grouped as identity (`users`,
+3. **Schema:** 24 tables in `models.py`, grouped as identity (`users`,
    `user_api_keys`, `auth_oauth_states`), workspace (`athletes`, `coach_athletes`,
-   `invitations`, `polar_oauth_states`, `syncs`), activity (`workouts`, `workout_files`,
+   `coach_teams`, `coach_team_members`, `invitations`, `polar_oauth_states`, `syncs`),
+   activity (`workouts`, `workout_files`,
    `rides`, `ride_laps`, `ride_detected_laps`), curves (`ride_power_curve`,
    `ride_power_curve_after_work`, `ride_hr_curve`), planning (`workout_session_templates`, `planned_workouts`,
    `saved_routes`), thresholds (`athlete_threshold_events`), recovery
@@ -120,6 +125,15 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    real column.
    `rides.track` is a deferred JSON stored track containing the default
    2,000-point chart representation, so workout-detail queries do not load it.
+   Coach-team names have a unique `(coach_user_id, lower(name))` index. A
+   membership's composite `(coach_user_id, athlete_id)` primary key permits at
+   most one team per coach and athlete; team, athlete, and user deletes cascade.
+   Team endpoints scope every read and mutation to the current user, and roster
+   assignment also requires workspace access. `GET /api/athletes` returns the
+   caller's `team_id` and a `can_sync` flag derived from the same integration
+   permission rule as the sync endpoint plus the presence of TrainingPeaks or
+   Polar. Browser Sync all reuses the process-owned per-athlete SSE endpoint;
+   there is no backend batch-sync manager.
 4. **One engine, short SQLAlchemy scopes.** `session_scope()` commits on success,
    rolls back on exception, and always closes. The engine is a lazily built
    singleton with `expire_on_commit=False`. Route handlers take the session from
@@ -174,7 +188,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    the API. `db post-deploy` uses the same read-only head check in every environment
    and never applies migrations itself.
 7. **Entry points:** `create_app()` builds FastAPI from settings (CORS from
-   `settings.cors`, one `DomainError` handler, 11 routers); the Typer app maps
+   `settings.cors`, one `DomainError` handler, 12 routers); the Typer app maps
    domain exceptions to a one-line `error: …` and exposes `files migrate-to-db`,
    `files migrate-to-s3` (exit 1 on any failed row, 2 on a fatal error), and
    `files gc` (dry run by default, `--delete` opt-in, exit 2 on failure), and
@@ -259,6 +273,12 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   `hub/config.toml` overrides the default. The Postgres volume, Keycloak, S3,
   Mailpit, and host ports remain shared. `pixi run clean` preserves every volume;
   deleting one worktree's database requires an explicit, targeted `DROP DATABASE`.
+- **Coach teams are an organizational boundary, not an access grant.** Every
+  team lookup is scoped to `current_user.id`; assignment independently calls
+  `require_athlete_access`. Domain validation trims names and enforces non-empty
+  80-character names and `#rrggbb` colors, while the functional unique index
+  resolves case-insensitive conflicts as 409. Removing a coach link explicitly
+  removes that coach's membership so an unlinked athlete leaves no stale row.
 - **Use `Depends(get_session)` in handlers.** Opening `session_scope()` inside a
   route is a bug. Never create a second engine; use `get_engine` / `reset_engine`.
 - **Migrations are append-only and idempotent-safe.** One logical revision per

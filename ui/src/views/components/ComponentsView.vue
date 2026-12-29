@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import WorkspaceLayout, { type WorkspaceNavItem } from "../../components/WorkspaceLayout.vue";
+import ComponentsViewAthleteCard from "./ComponentsViewAthleteCard.vue";
 import ComponentsViewBreadcrumb from "./ComponentsViewBreadcrumb.vue";
 import ComponentsViewCalendarEntry from "./ComponentsViewCalendarEntry.vue";
 import ComponentsViewDropdown from "./ComponentsViewDropdown.vue";
@@ -30,6 +31,7 @@ const catalogItems: WorkspaceNavItem[] = [
   { key: "user-menu", label: "User menu", icon: "fa-solid fa-user" },
   { key: "workspace", label: "Workspace", icon: "fa-solid fa-table-columns" },
   { key: "card", label: "Card", icon: "fa-solid fa-address-card" },
+  { key: "athlete-card", label: "Athlete card", icon: "fa-solid fa-id-card" },
   { key: "inputs", label: "Inputs", icon: "fa-solid fa-keyboard" },
   { key: "markdown", label: "Markdown", icon: "fa-solid fa-heading" },
   { key: "workout-notes", label: "Workout notes", icon: "fa-solid fa-align-left" },
@@ -82,6 +84,7 @@ function onSelect(key: string) {
       <ComponentsViewUserMenu v-else-if="activeTab === 'user-menu'" />
       <ComponentsViewWorkspace v-else-if="activeTab === 'workspace'" />
       <ComponentsViewExpandableCard v-else-if="activeTab === 'card'" />
+      <ComponentsViewAthleteCard v-else-if="activeTab === 'athlete-card'" />
       <ComponentsViewInputs v-else-if="activeTab === 'inputs'" />
       <ComponentsViewMarkdown v-else-if="activeTab === 'markdown'" />
       <ComponentsViewWorkoutNotes v-else-if="activeTab === 'workout-notes'" />

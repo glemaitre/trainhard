@@ -32,6 +32,13 @@ fixes that: pick the word these tables give you, and never use a bare
 - **coach**: a user who may read and write the workspaces they are linked to.
 - **coach link**: the `coach_athletes` row that grants one coach access to one
   workspace. Access is "owner or linked coach", nothing else.
+- **coach team**: a coach-owned name and color used to group roster cards
+  (`coach_teams`). Names are trimmed and unique case-insensitively per coach; a
+  team grants no workspace access.
+- **team assignment**: the `coach_team_members` row that places one athlete in
+  at most one of the caller's coach teams. It works for coached athletes and the
+  coach's own workspace, and is removed when the coach link, athlete, or team is
+  deleted.
 - **connector**: the user whose stored TrainingPeaks cookie a workspace syncs with
   (`athletes.tp_connected_by_user_id`). An athlete may be their own connector; a
   linked coach becomes it by connecting the workspace through their own roster.

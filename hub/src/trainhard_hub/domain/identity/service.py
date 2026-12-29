@@ -6,6 +6,7 @@ import hashlib
 import logging
 import secrets
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -190,6 +191,29 @@ def _fresh_coach_link(
     )
 
 
+def coach_integration_permissions(
+    session: Session, user: User, athlete_ids: set[uuid.UUID]
+) -> dict[uuid.UUID, bool]:
+    if not athlete_ids:
+        return {}
+    return dict(
+        session.execute(
+            select(CoachAthlete.athlete_id, CoachAthlete.can_manage_integrations).where(
+                CoachAthlete.coach_user_id == user.id,
+                CoachAthlete.athlete_id.in_(athlete_ids),
+            )
+        ).all()
+    )
+
+
+def integration_permission_from_links(
+    athlete: Athlete, user_id: uuid.UUID, links: Mapping[uuid.UUID, bool]
+) -> bool:
+    if athlete.owner_user_id == user_id:
+        return True
+    return athlete.id in links and (athlete.owner_user_id is None or links[athlete.id])
+
+
 def require_integration_access(session: Session, athlete_id: uuid.UUID, user: User) -> Athlete:
     athlete = session.get(Athlete, athlete_id)
     if athlete is None:
@@ -199,7 +223,9 @@ def require_integration_access(session: Session, athlete_id: uuid.UUID, user: Us
     link = _fresh_coach_link(session, user.id, athlete_id)
     if link is None:
         raise ForbiddenError("No access to this workspace")
-    if athlete.owner_user_id is None or link.can_manage_integrations:
+    if integration_permission_from_links(
+        athlete, user.id, {athlete.id: link.can_manage_integrations}
+    ):
         return athlete
     raise ForbiddenError("Only the athlete or a coach they allow can change integrations")
 
@@ -210,9 +236,8 @@ def integration_permission_state(
     link = _fresh_coach_link(session, user.id, athlete.id)
     if athlete.owner_user_id == user.id:
         return True, link.integrations_requested_at if link is not None else None
-    can_manage = link is not None and (
-        athlete.owner_user_id is None or link.can_manage_integrations
-    )
+    links = {athlete.id: link.can_manage_integrations} if link is not None else {}
+    can_manage = integration_permission_from_links(athlete, user.id, links)
     return can_manage, link.integrations_requested_at if link is not None else None
 
 

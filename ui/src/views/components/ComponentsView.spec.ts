@@ -9,7 +9,7 @@ async function mountCatalog(hash = "") {
     routes: [
       { path: "/components", name: "components", component: ComponentsView },
       { path: "/athletes", component: { template: "<div />" } },
-      { path: "/athletes/:athleteId", component: { template: "<div />" } },
+      { path: "/athletes/:athleteId", name: "athlete", component: { template: "<div />" } },
       { path: "/coach/profile", component: { template: "<div />" } },
       { path: "/workouts/:workoutId", name: "workout", component: { template: "<div />" } },
       {
@@ -39,6 +39,7 @@ describe("ComponentsView", () => {
       "User menu",
       "Workspace",
       "Card",
+      "Athlete card",
       "Inputs",
       "Markdown",
       "Workout notes",
@@ -71,6 +72,14 @@ describe("ComponentsView", () => {
     expect(wrapper.text()).toContain("--text-size-base");
     expect(wrapper.text()).toContain("--font-weight-semibold");
     expect(wrapper.text()).not.toContain("Open menu");
+  });
+
+  it("shows the athlete card playground", async () => {
+    const { wrapper } = await mountCatalog("#athlete-card");
+
+    expect(wrapper.text()).toContain("Léa Martin");
+    expect(wrapper.text()).toContain("Road Squad");
+    expect(wrapper.text()).toContain("Fixture-only actions");
   });
 
   it("shows the calendar entry playground", async () => {

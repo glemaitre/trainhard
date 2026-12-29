@@ -33,6 +33,7 @@ from trainhard_hub.infrastructure.database.models import (
     AthleteRecoveryDay,
     AthleteThresholdEvent,
     CoachAthlete,
+    CoachTeamMember,
     Invitation,
     PlannedWorkout,
     SavedRoute,
@@ -358,6 +359,9 @@ def remove_coach_link(
             )
     if athlete.tp_connected_by_user_id == coach_user_id:
         athlete.tp_connected_by_user_id = None
+    membership = session.get(CoachTeamMember, (coach_user_id, athlete_id))
+    if membership is not None:
+        session.delete(membership)
     session.delete(link)
     session.flush()
 
