@@ -183,12 +183,11 @@ presentation, chart series, and route guards — no domain logic beyond that.
 16. **The profile Durability view is view-fed.** `AthleteView` loads
     `GET .../durability` with `work_unit` and `per_kg` following the shared power
     unit (500 kJ or 5 kJ/kg levels, W or W/kg) and drops stale replies.
-    `PowerDurability` renders the fan chart, the level table (percent of fresh at
-    1, 5, 20, and 60 min, FTP and MAP method menus, ride counts), and the
-    FTP/MAP-vs-work chart from that one response. Method choices, chart chips,
-    and the row-hover highlight are local display state; durability estimates are
-    never saved as thresholds. Changing the time of interest in the chart legend
-    refetches once and redraws the charts and table.
+    `PowerDurability` renders the fan chart and the level table (percent of fresh at
+    1, 5, 20, and 60 min, FTP and MAP method menus, ride counts) from that one
+    response. Method choices and the row-hover highlight are local display state;
+    durability estimates are never saved as thresholds. Changing the time of
+    interest in the chart legend refetches once and redraws the chart and table.
 
 17. **The welcome flow and account page are view-fed.** `WelcomeView` owns the
     athlete and coach onboarding steps: role choice (`PATCH /api/users/me/roles`),
