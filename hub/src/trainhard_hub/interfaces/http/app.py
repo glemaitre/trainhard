@@ -31,6 +31,7 @@ from trainhard_hub.interfaces.http.routers import planned as planned_router
 from trainhard_hub.interfaces.http.routers import polar as polar_router
 from trainhard_hub.interfaces.http.routers import saved_routes as saved_routes_router
 from trainhard_hub.interfaces.http.routers import sync as sync_router
+from trainhard_hub.interfaces.http.routers import teams as teams_router
 from trainhard_hub.interfaces.http.routers import users as users_router
 from trainhard_hub.interfaces.http.routers import workouts as workouts_router
 
@@ -106,6 +107,7 @@ def create_app() -> FastAPI:
     api.include_router(api_keys_router.router)
     api.include_router(invitations_router.router)
     api.include_router(athletes_router.router)
+    api.include_router(teams_router.router)
     api.include_router(polar_router.router)
     api.include_router(planned_router.router)
     api.include_router(saved_routes_router.router)

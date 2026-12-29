@@ -323,6 +323,45 @@ class CoachAthlete(Base):
     )
 
 
+class CoachTeam(Base):
+    __tablename__ = "coach_teams"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    coach_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(80))
+    color: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        Index(
+            "uq_coach_teams_coach_name",
+            coach_user_id,
+            func.lower(name),
+            unique=True,
+        ),
+    )
+
+
+class CoachTeamMember(Base):
+    __tablename__ = "coach_team_members"
+
+    coach_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("athletes.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    team_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("coach_teams.id", ondelete="CASCADE"), index=True
+    )
+
+
 class Invitation(Base):
     __tablename__ = "invitations"
 

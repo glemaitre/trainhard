@@ -18,6 +18,15 @@ export interface Athlete {
   ctl?: number | null;
   atl?: number | null;
   tsb?: number | null;
+  team_id?: string | null;
+  can_sync?: boolean;
+}
+
+export interface CoachTeam {
+  id: string;
+  name: string;
+  color: string;
+  created_at: string;
 }
 
 export interface ZoneRow {
@@ -955,6 +964,16 @@ async function readSseJsonStream<T>(resp: Response, onEvent: (event: T) => void)
 export const api = {
   athletes: () => get<Athlete[]>("/api/athletes"),
   athlete: (athleteId: string) => get<AthleteDetail>(`/api/athletes/${athleteId}`),
+  listTeams: () => get<CoachTeam[]>("/api/teams"),
+  createTeam: (body: { name: string; color?: string }) =>
+    postJsonBody<CoachTeam>("/api/teams", body),
+  updateTeam: (teamId: string, body: { name?: string; color?: string }) =>
+    patchJsonBody<CoachTeam>(`/api/teams/${teamId}`, body),
+  deleteTeam: (teamId: string) => deleteRequest(`/api/teams/${teamId}`),
+  setAthleteTeam: (athleteId: string, teamId: string | null) =>
+    putJsonBody<{ athlete_id: string; team_id: string | null }>(`/api/athletes/${athleteId}/team`, {
+      team_id: teamId,
+    }),
   editAthlete: (athleteId: string, body: AthleteEditPayload) =>
     patchJsonBody<AthleteDetail>(`/api/athletes/${athleteId}`, body),
   connectAthleteTrainingPeaks: (athleteId: string, tpAthleteId: number) =>
@@ -975,9 +994,13 @@ export const api = {
     deleteRequest(`/api/athletes/${athleteId}/thresholds/${eventId}`),
   syncAthlete: (athleteId: string) => postJson<SyncStats>(`/api/athletes/${athleteId}/sync`),
   syncStatus: (athleteId: string) => get<SyncStatus>(`/api/athletes/${athleteId}/sync/status`),
-  syncAthleteStream: async (athleteId: string, onEvent: (event: SyncProgressEvent) => void) => {
+  syncAthleteStream: async (
+    athleteId: string,
+    onEvent: (event: SyncProgressEvent) => void,
+    signal?: AbortSignal
+  ) => {
     const path = `/api/athletes/${athleteId}/sync/stream`;
-    const resp = await fetchAuthed(path, { method: "POST" });
+    const resp = await fetchAuthed(path, { method: "POST", signal });
     if (!resp.ok) {
       let msg = `POST ${path} -> HTTP ${resp.status}`;
       try {

@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from trainhard_hub.domain.athletes.teams import DEFAULT_TEAM_COLOR
 from trainhard_hub.domain.exceptions import DomainError, NotFoundError
 from trainhard_hub.domain.identity.service import (
     athlete_display_name,
@@ -56,6 +57,49 @@ class AthleteOut(BaseModel):
     ctl: float | None = None
     atl: float | None = None
     tsb: float | None = None
+    team_id: uuid.UUID | None = None
+    can_sync: bool = False
+
+
+class CoachTeamOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    name: str
+    color: str
+    created_at: datetime
+
+
+class CoachTeamCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    color: str = DEFAULT_TEAM_COLOR
+
+
+class CoachTeamPatchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    color: str | None = None
+
+    @model_validator(mode="after")
+    def reject_explicit_nulls(self) -> CoachTeamPatchIn:
+        for field in ("name", "color"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} must not be null")
+        return self
+
+
+class AthleteTeamIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    team_id: uuid.UUID | None
+
+
+class AthleteTeamOut(BaseModel):
+    athlete_id: uuid.UUID
+    team_id: uuid.UUID | None
 
 
 class TpConnectedByOut(BaseModel):
