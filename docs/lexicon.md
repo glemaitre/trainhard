@@ -249,3 +249,9 @@ fixes that: pick the word these tables give you, and never use a bare
 - **ride curves**: the Compact view's stacked Elevation, Power, Heart rate, and Cadence
   traces, with one shared x-axis and selection. This is distinct from the analytical
   **power curve** and **HR curve** above.
+- **interval zoom**: a restricted viewport into a ride curve, held separately from the
+  selected range. Manual reset preserves the selected range; clearing it or selecting
+  outside the viewport resets zoom.
+- **interval brush**: the click-drag range preview shared by stacked curves. Movement
+  beyond 4 px creates the preview, drop commits the range, and cancellation or a short
+  click creates no range event.

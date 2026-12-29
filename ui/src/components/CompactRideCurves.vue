@@ -64,6 +64,8 @@ const emit = defineEmits<{
 const smoothing = ref<MetricSmoothing>(1);
 const xDomain = ref<ChartXDomain>("distance");
 const range = ref<TrackRange>(null);
+const zoomRange = ref<TrackRange>(null);
+const brushRange = ref<TrackRange>(null);
 const lapSource = ref<LapSource>("detected");
 const lapIndex = ref<number | null>(null);
 const hoverT = ref<number | null>(null);
@@ -94,6 +96,13 @@ const selectedRange = computed<TrackRange>(() => {
     return { start: selectedLap.value.start, end: selectedLap.value.end };
   }
   return range.value;
+});
+const viewBounds = computed(() => zoomRange.value ?? { start: 0, end: props.totalDuration });
+const canZoomIn = computed(() => {
+  const range = selectedRange.value;
+  if (!range) return false;
+  const view = viewBounds.value;
+  return range.end > range.start && (range.start > view.start + 0.5 || range.end < view.end - 0.5);
 });
 const smoothedSeries = computed<SmoothedCurve[]>(() =>
   visibleCurves.value.map((curve) => ({
@@ -205,6 +214,27 @@ function onHover(t: number | null) {
   emit("hover", t);
 }
 
+function zoomToRange() {
+  if (!canZoomIn.value || !selectedRange.value) return;
+  zoomRange.value = { ...selectedRange.value };
+}
+
+function resetZoom() {
+  zoomRange.value = null;
+}
+
+function resetZoomIfOutside() {
+  const zoom = zoomRange.value;
+  const selected = selectedRange.value;
+  if (zoom && (!selected || selected.start < zoom.start || selected.end > zoom.end)) {
+    zoomRange.value = null;
+  }
+}
+
+function onBrushRange(next: TrackRange) {
+  brushRange.value = next;
+}
+
 function matchingLapIndex(next: TrackRange): number | null {
   if (!next) return null;
   const index = laps.value.findIndex(
@@ -216,6 +246,7 @@ function matchingLapIndex(next: TrackRange): number | null {
 function onRange(next: TrackRange) {
   range.value = next;
   lapIndex.value = matchingLapIndex(next);
+  resetZoomIfOutside();
 }
 
 function onRangeCommit(next: TrackRange) {
@@ -229,12 +260,16 @@ function onLapIndex(next: number | null) {
   }
   lapIndex.value = next;
   range.value = null;
+  brushRange.value = null;
+  resetZoomIfOutside();
   emit("commit:range", selectedRange.value);
 }
 
 function clearSelection() {
   range.value = null;
   lapIndex.value = null;
+  zoomRange.value = null;
+  brushRange.value = null;
   emit("commit:range", selectedRange.value);
 }
 
@@ -271,6 +306,15 @@ watch(selectedRange, (next) => emit("update:range", next), { flush: "sync" });
 watch(xDomain, () => {
   xAxisTicks.value = {};
 });
+watch(zoomRange, () => {
+  xAxisTicks.value = {};
+});
+watch(
+  () => props.hiddenCurves,
+  () => {
+    brushRange.value = null;
+  }
+);
 watch(
   hasDistance,
   (ok) => {
@@ -323,6 +367,28 @@ defineExpose({
     </template>
     <template #actions>
       <div class="curve-actions">
+        <div v-if="canZoomIn || zoomRange" class="zoom-controls">
+          <button
+            v-if="canZoomIn"
+            type="button"
+            class="zoom-button"
+            aria-label="Zoom interval"
+            title="Zoom interval"
+            @click="zoomToRange"
+          >
+            <i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true" />
+          </button>
+          <button
+            v-if="zoomRange"
+            type="button"
+            class="zoom-button"
+            aria-label="Reset zoom"
+            title="Reset zoom"
+            @click="resetZoom"
+          >
+            <i class="fa-solid fa-magnifying-glass-minus" aria-hidden="true" />
+          </button>
+        </div>
         <ChartAxisToggle
           v-model="xDomain"
           :show-heading="false"
@@ -372,6 +438,8 @@ defineExpose({
           :ys="row.displayedYs"
           :total-duration="totalDuration"
           :range="selectedRange"
+          :zoom-range="zoomRange"
+          :brush-range="brushRange"
           :hover-time="hoverT"
           :y-axis-width="yAxisWidth"
           :plot-area="plotArea"
@@ -381,6 +449,8 @@ defineExpose({
           v-model:x-domain="xDomain"
           @hover="onHover"
           @update:range="onRange"
+          @update:zoom-range="zoomRange = $event"
+          @update:brush-range="onBrushRange"
           @commit:range="onRangeCommit"
           @axis-width="onAxisWidth(row.key, $event)"
           @x-axis-ticks="onAxisTicks(row.key, $event)"
@@ -475,6 +545,39 @@ defineExpose({
     align-items: center;
     justify-content: flex-end;
     gap: var(--numbers-8);
+  }
+
+  .zoom-controls {
+    display: inline-flex;
+    min-height: var(--numbers-24);
+    flex-shrink: 0;
+    align-items: center;
+    padding-right: var(--numbers-12);
+    border-right: var(--stroke-width-md) solid var(--border-primary);
+    gap: var(--numbers-4);
+  }
+
+  .zoom-button {
+    display: grid;
+    width: var(--numbers-24);
+    height: var(--numbers-24);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--content-tertiary);
+    line-height: var(--line-height-none);
+    place-items: center;
+  }
+
+  .zoom-button:hover {
+    background: var(--background-hover);
+    color: var(--content-brand);
+  }
+
+  .zoom-button:focus-visible {
+    outline: var(--stroke-width-lg) solid var(--border-focus);
+    outline-offset: var(--numbers-2);
   }
 
   .curves,

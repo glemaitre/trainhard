@@ -159,17 +159,24 @@ presentation, chart series, and route guards — no domain logic beyond that.
     Cards, including its statistics, editing, notes, Block layout, and Map (while
     Elevation moves into Ride curves). One Ride curves card stacks available
     Elevation, Power, Heart rate, and Cadence traces in that order. The card owns
-    one x-axis, smoothing choice, range, lap selection, and hover time.
-    `MetricChart` reports natural y-axis widths and Chart.js tick positions so the
-    card can align plot areas and shared labels exactly; hover cursors are DOM
-    overlays and do not update the charts. Range commits update `RouteMap` only after
-    dragging or lap selection. Overview and Ride curves stay expanded in Contents.
-    Curve entries are show/hide toggles with stable accessible names and `aria-pressed`,
-    remain visible and labelled on the icon rail, and do not close the mobile drawer.
-    Laps analysis reuses `LapAnalysisBar` above one combined `metricWindowStats` table,
-    including NP for power. Lap selection, smoothing, axis, and range are transient and
-    reset for another workout; the lap-by-lap Laps table, Distribution, and Mean max
-    remain Cards-only.
+    one x-axis, smoothing choice, selected range, zoom viewport, brush preview, lap
+    selection, and hover time. Controlled `zoomRange` and `brushRange` props reuse
+    the same viewport slicing and `useChartRangeDrag`; Cards and embedded charts keep their local
+    behavior when those props are absent. Zoom interval and Reset zoom follow the
+    selected range: manual reset preserves it, while clearing it or selecting outside
+    the viewport resets zoom. Click-drag shows the same 4 px-threshold band/readout on
+    every visible curve, commits the shared range and `RouteMap` on drop, and cancels
+    without an event. Shared ticks follow the zoomed viewport in Time and Distance,
+    natural y-axis widths and plot bounds stay aligned, and DOM hover cursors retain
+    exact seconds. `LapAnalysisBar` intentionally keeps its full-ride domain as in
+    Cards; the summary follows the selected range, an inside lap preserves zoom, and
+    an outside lap resets it. Switching views or workouts resets shared zoom. Overview
+    and Ride curves stay expanded in Contents. Curve entries are show/hide toggles
+    with stable accessible names and `aria-pressed`, remain visible and labelled on the
+    icon rail, and do not close the mobile drawer. Laps analysis reuses `LapAnalysisBar`
+    above one combined `metricWindowStats` table, including NP for power. Lap selection,
+    smoothing, axis, and range are transient and reset for another workout; the
+    lap-by-lap Laps table, Distribution, and Mean max remain Cards-only.
 16. **The profile Durability view is view-fed.** `AthleteView` loads
     `GET .../durability` with `work_unit` and `per_kg` following the shared power
     unit (500 kJ or 5 kJ/kg levels, W or W/kg) and drops stale replies.
