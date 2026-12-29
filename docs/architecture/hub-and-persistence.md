@@ -336,9 +336,11 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   `ride_power_curve_after_work` holds one row per (ride, duration) with a JSON
   `max_power_by_step` list, unique per (ride, duration), denormalized
   `workout_id`, and `WORK_STEP_KJ` (100 kJ) as a storage contract. The fresh
-  `ride_power_curve` rows and queries are unchanged. Rides missing after-work
-  rows are simply absent from after-work responses, so the API works before the
-  `power-curve-after-work` backfill finishes. Outliers are judged once from the
+  `ride_power_curve` rows and queries are unchanged. A missing after-work row
+  contributes its fresh peak as a one-item series at effort zero only; positive
+  effort levels remain absent until the `power-curve-after-work` backfill finishes.
+  Fresh durability therefore stays available during partial backfills without
+  inventing later levels. Outliers are judged once from the
   fresh full-history watt fences and dropped from every effort level and both
   work units; percentiles are null on after-work responses. `after_kj` must be a
   non-negative multiple of `WORK_STEP_KJ`, `after_kj_per_kg` uses the ride day's
