@@ -20,13 +20,10 @@ import type { AthleteDurability, FtpMethod } from "../lib/api";
 import {
   DURABILITY_DURATIONS,
   DURABILITY_MAP_METHOD_LABELS,
-  DURABILITY_METHOD_IDS,
-  DURABILITY_METHOD_SERIES,
   FTP_METHOD_LABELS,
   FTP_METHODS,
   durabilityLevelLabel,
   durabilityMapValue,
-  durabilityMethodPoints,
   durabilityMethodValue,
   durationMaxPower,
   formatPercent,
@@ -34,9 +31,7 @@ import {
   percentOfFresh,
   rampColors,
   type DurabilityMapMethod,
-  type DurabilityMethodId,
 } from "../lib/durability";
-import { formatEffortLevel } from "../lib/effort";
 import { fmtDurationShort, fmtPower } from "../lib/format";
 import { timeWindowRangeLabels, type TimeWindow } from "../lib/timeWindow";
 import { readThemeNumber, readThemeToken } from "../lib/theme";
@@ -78,7 +73,6 @@ const { resolved } = useTheme();
 
 const ftpMethod = ref<FtpMethod>("ftp_20min");
 const mapMethod = ref<DurabilityMapMethod>("estimate");
-const visibleMethods = ref<DurabilityMethodId[]>([...DURABILITY_METHOD_IDS]);
 const hoveredLevel = ref<number | null>(null);
 const selectorBarHeight = ref(CHART_SELECTOR_BAR_PADDING);
 
@@ -91,9 +85,6 @@ const chartTheme = computed(() => {
     axis: readThemeToken("--content-secondary"),
     fontTick: readThemeNumber("--chart-font-size-tick"),
     fontAxis: readThemeNumber("--chart-font-size-axis"),
-    methodColors: Object.fromEntries(
-      DURABILITY_METHOD_SERIES.map((series) => [series.id, readThemeToken(series.colorToken)])
-    ) as Record<DurabilityMethodId, string>,
   };
 });
 
@@ -222,87 +213,8 @@ const fanOptions = computed<ChartOptions<"line">>(() => ({
   },
 }));
 
-const methodsChartData = computed<ChartData<"line">>(() => {
-  void chartTheme.value;
-  return {
-    datasets: DURABILITY_METHOD_SERIES.filter((series) =>
-      visibleMethods.value.includes(series.id)
-    ).map((series) => {
-      const color = chartTheme.value.methodColors[series.id];
-      return {
-        label: series.label,
-        data: durabilityMethodPoints(levels.value, series.id),
-        borderColor: color,
-        backgroundColor: color,
-        borderWidth: 2,
-        pointRadius: 4,
-        pointHoverRadius: 6,
-        spanGaps: false,
-        tension: 0,
-      };
-    }),
-  };
-});
-
-const methodsOptions = computed<ChartOptions<"line">>(() => ({
-  responsive: true,
-  maintainAspectRatio: false,
-  animation: false,
-  interaction: { mode: "index", intersect: false },
-  layout: { padding: { top: 8, right: 12, left: 4, bottom: 4 } },
-  scales: {
-    x: {
-      type: "linear",
-      title: {
-        display: true,
-        text: `Work done (${props.perKg ? "kJ/kg" : "kJ"})`,
-        color: chartTheme.value.axis,
-        font: { size: chartTheme.value.fontAxis },
-      },
-      grid: { color: chartTheme.value.grid },
-      ticks: {
-        color: chartTheme.value.axis,
-        font: { size: chartTheme.value.fontTick },
-        callback: (value) => {
-          const n = Number(value);
-          return n <= 0 ? "Fresh" : formatEffortLevel(n, props.perKg);
-        },
-      },
-    },
-    y: {
-      title: {
-        display: true,
-        text: `Power (${props.perKg ? "W/kg" : "W"})`,
-        color: chartTheme.value.axis,
-        font: { size: chartTheme.value.fontAxis },
-      },
-      grid: { color: chartTheme.value.grid },
-      ticks: { color: chartTheme.value.axis, font: { size: chartTheme.value.fontTick } },
-    },
-  },
-  plugins: {
-    legend: { display: false },
-    tooltip: {
-      callbacks: {
-        title: (items: TooltipItem<"line">[]) => {
-          const x = items[0]?.parsed.x ?? 0;
-          return x <= 0 ? "Fresh" : `≥${formatEffortLevel(x, props.perKg)}`;
-        },
-        label: (ctx: TooltipItem<"line">) =>
-          `${ctx.dataset.label}: ${fmtPower(ctx.parsed.y, props.perKg)}`,
-      },
-    },
-  },
-}));
-
 function onSelectorBarHeight(px: number) {
   selectorBarHeight.value = px + CHART_SELECTOR_BAR_GAP;
-}
-
-function toggleMethod(id: DurabilityMethodId) {
-  visibleMethods.value = visibleMethods.value.includes(id)
-    ? visibleMethods.value.filter((item) => item !== id)
-    : DURABILITY_METHOD_IDS.filter((item) => item === id || visibleMethods.value.includes(item));
 }
 </script>
 
@@ -400,32 +312,6 @@ function toggleMethod(id: DurabilityMethodId) {
           </tbody>
         </table>
       </div>
-
-      <section class="methods-section" aria-label="FTP and MAP against work done">
-        <div class="chips" role="group" aria-label="Compare methods">
-          <button
-            v-for="series in DURABILITY_METHOD_SERIES"
-            :key="series.id"
-            type="button"
-            class="chip"
-            :class="{ active: visibleMethods.includes(series.id) }"
-            :aria-pressed="visibleMethods.includes(series.id)"
-            @click="toggleMethod(series.id)"
-          >
-            <span
-              class="chip-swatch"
-              :style="{ background: `var(${series.colorToken})` }"
-              aria-hidden="true"
-            />
-            {{ series.label }}
-          </button>
-        </div>
-        <div class="chart-wrap method-wrap">
-          <div class="plot">
-            <Line :data="methodsChartData" :options="methodsOptions" />
-          </div>
-        </div>
-      </section>
     </template>
   </div>
 </template>
@@ -452,10 +338,6 @@ function toggleMethod(id: DurabilityMethodId) {
 
 .fan-wrap {
   height: clamp(320px, 55vh, 460px);
-}
-
-.method-wrap {
-  height: clamp(260px, 42vh, 380px);
 }
 
 .plot {
@@ -535,54 +417,5 @@ function toggleMethod(id: DurabilityMethodId) {
 
 .durability-table .muted {
   color: var(--content-tertiary);
-}
-
-.methods-section {
-  display: flex;
-  flex-direction: column;
-  gap: var(--numbers-8);
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--numbers-6);
-}
-
-.chip {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--numbers-4) var(--numbers-9);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-md);
-  background: var(--background-card);
-  color: var(--content-tertiary);
-  cursor: pointer;
-  font: inherit;
-  font-size: var(--text-size-caption);
-  gap: var(--numbers-6);
-}
-
-.chip.active {
-  border-color: var(--border-brand-muted);
-  background: var(--background-brand-muted);
-  color: var(--content-primary);
-}
-
-.chip:hover {
-  background: var(--background-hover);
-}
-
-.chip:focus-visible {
-  outline: var(--stroke-width-lg) solid var(--border-focus);
-  outline-offset: var(--numbers-2);
-}
-
-.chip-swatch {
-  display: inline-block;
-  width: var(--numbers-10);
-  height: var(--numbers-10);
-  flex-shrink: 0;
-  border-radius: 50%;
 }
 </style>

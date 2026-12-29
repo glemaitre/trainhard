@@ -324,63 +324,12 @@ describe("PowerDurability", () => {
     expect(chartDatasets(wrapper, 0)[1]!.borderWidth).toBe(1.8);
   });
 
-  it("plots every method against work done and toggles one line per chip", async () => {
+  it("renders only the fan chart and level table without the method comparison chart", () => {
     const wrapper = mountDurability();
-    const datasets = chartDatasets(wrapper, 1);
 
-    expect(datasets.map((dataset) => dataset.label)).toEqual([
-      "20-min × 0.95",
-      "60-min direct",
-      "CP (2-param)",
-      "CP (3-param Morton)",
-      "MAP (Pinot & Grappe)",
-    ]);
-    expect(new Set(datasets.map((dataset) => dataset.borderColor)).size).toBe(5);
-    expect(datasets.map((dataset) => dataset.borderColor)).toEqual([
-      "#64748b",
-      "#dc2626",
-      "#0ea5e9",
-      "#a855f7",
-      "#16a34a",
-    ]);
-    expect(datasets[0]!.data).toEqual([
-      { x: 0, y: 300 },
-      { x: 500, y: 270 },
-      { x: 1000, y: 225 },
-    ]);
-    expect(datasets[1]!.data).toEqual([{ x: 0, y: 400 }]);
-    expect(datasets[2]!.data).toEqual([
-      { x: 0, y: 280 },
-      { x: 500, y: 250 },
-    ]);
-    expect(datasets[4]!.data).toEqual([
-      { x: 0, y: 480 },
-      { x: 500, y: 430 },
-    ]);
-    expect(chartOptions(wrapper, 1).scales.x.title.text).toBe("Work done (kJ)");
-    expect(chartOptions(wrapper, 1).scales.y.title.text).toBe("Power (W)");
-
-    const chips = wrapper.findAll(".chip");
-    expect(chips.map((chip) => chip.attributes("aria-pressed"))).toEqual([
-      "true",
-      "true",
-      "true",
-      "true",
-      "true",
-    ]);
-
-    await chips[1]!.trigger("click");
-
-    expect(chartDatasets(wrapper, 1).map((dataset) => dataset.label)).toEqual([
-      "20-min × 0.95",
-      "CP (2-param)",
-      "CP (3-param Morton)",
-      "MAP (Pinot & Grappe)",
-    ]);
-    expect(wrapper.findAll(".chip")[1]!.attributes("aria-pressed")).toBe("false");
-
-    await wrapper.findAll(".chip")[1]!.trigger("click");
-    expect(chartDatasets(wrapper, 1)).toHaveLength(5);
+    expect(wrapper.findAllComponents(Line)).toHaveLength(1);
+    expect(wrapper.find(".method-wrap").exists()).toBe(false);
+    expect(wrapper.find('[aria-label="Compare methods"]').exists()).toBe(false);
   });
 
   it("follows the W/kg setting for values, effort labels, and axes", () => {
@@ -398,8 +347,6 @@ describe("PowerDurability", () => {
       "2",
     ]);
     expect(chartOptions(wrapper, 0).scales.y.title.text).toBe("Power (W/kg)");
-    expect(chartOptions(wrapper, 1).scales.x.title.text).toBe("Work done (kJ/kg)");
-    expect(chartOptions(wrapper, 1).scales.y.title.text).toBe("Power (W/kg)");
   });
 
   it("shows loading, error, and empty states inside the fan frame", () => {
