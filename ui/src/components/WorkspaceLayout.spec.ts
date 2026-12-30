@@ -560,4 +560,31 @@ describe("WorkspaceLayout", () => {
     expect(drawerToggle.get(".toggle-state").classes()).toContain("fa-eye-slash");
     expect(mobile.find(".workspace-panel.drawer").exists()).toBe(true);
   });
+
+  it("renders icon-only trailing tabs with accessible label and right alignment class", () => {
+    stubViewport(false);
+    const wrapper = mountLayout({
+      activeTab: "profile",
+      items: [
+        { key: "profile", label: "Profile", icon: "fa-solid fa-user" },
+        { key: "performance", label: "Performance", icon: "fa-solid fa-gauge-high" },
+        {
+          key: "settings",
+          label: "Settings",
+          icon: "fa-solid fa-gear",
+          iconOnly: true,
+          trailing: true,
+        },
+      ],
+    });
+
+    const slots = wrapper.findAll(".tab-slot");
+    expect(slots[2].classes()).toContain("trailing");
+    const settingsTab = slots[2].get(".tab");
+    expect(settingsTab.classes()).toContain("icon-only");
+    expect(settingsTab.text()).toBe("");
+    expect(settingsTab.attributes("aria-label")).toBe("Settings");
+    expect(settingsTab.attributes("title")).toBe("Settings");
+    expect(settingsTab.find(".fa-gear").exists()).toBe(true);
+  });
 });

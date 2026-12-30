@@ -123,6 +123,19 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    upstream payloads (`workouts.raw`, `rides.raw_session`, `ride_laps.raw_lap`,
    recovery `raw` and `hypnogram`, `saved_routes.geometry`); anything queried is a
    real column.
+   `athlete_threshold_events` accepts 13 metrics through its
+   `threshold_event_metric` check constraint: `ftp`, `map`, `hr_max`, `weight_kg`,
+   `lthr`, `lt1_watts`, `lt1_hr`, `lt2_watts`, `lt2_hr`, `vt1_watts`, `vt1_hr`,
+   `vt2_watts`, and `vt2_hr`. Each metric has a nullable latest-value column and
+   source column on `athletes`, recomputed after upserts and deletes. The
+   non-null `power_zone_reference` and `hr_zone_reference` columns default to
+   `'esie'` on the server and have `athlete_power_zone_reference` and
+   `athlete_hr_zone_reference` checks allowing `coggan`, `esie`, `lactate`, and
+   `ventilatory`. `PATCH /api/athletes/{id}` changes either reference without
+   `threshold_effective_on` and without creating a threshold event. Threshold
+   writes require an effective date and enforce positive watts up to 3000, HRmax
+   from 100 to 240 bpm, submaximal HR from 40 to 240 bpm, and `T1 < T2` when both
+   sides of an LT or VT pair are supplied; explicit null clears a metric.
    `rides.track` is a deferred JSON stored track containing the default
    2,000-point chart representation, so workout-detail queries do not load it.
    Coach-team names have a unique `(coach_user_id, lower(name))` index. A

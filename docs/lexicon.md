@@ -114,10 +114,23 @@ fixes that: pick the word these tables give you, and never use a bare
 - **saved route**: a reusable route geometry owned by a workspace
   (`saved_routes`). Duplicates are allowed; only `upsert_from_planned` reuses an
   existing row with the same `geometry_hash`.
-- **threshold event**: a date-effective FTP, MAP, HRmax, or body-weight value
-  (`athlete_threshold_events`). The `ftp_watts` / `map_watts` / `hr_max_bpm` /
-  `weight_kg` columns on `athletes` are a cache of the latest event, not the
-  source of truth.
+- **threshold event**: a date-effective physiological value in
+  `athlete_threshold_events`. The 13 metrics are `ftp`, `map`, `hr_max`,
+  `weight_kg`, `lthr`, `lt1_watts`, `lt1_hr`, `lt2_watts`, `lt2_hr`,
+  `vt1_watts`, `vt1_hr`, `vt2_watts`, and `vt2_hr`. Latest value/source pairs on
+  `athletes` cache the newest event: `ftp_watts`/`ftp_source`,
+  `map_watts`/`map_source`, `hr_max_bpm`/`hr_source`, `weight_kg`/`weight_source`,
+  `lthr_bpm`/`lthr_source`, `lt1_watts`/`lt1_watts_source`,
+  `lt1_hr_bpm`/`lt1_hr_source`, `lt2_watts`/`lt2_watts_source`,
+  `lt2_hr_bpm`/`lt2_hr_source`, `vt1_watts`/`vt1_watts_source`,
+  `vt1_hr_bpm`/`vt1_hr_source`, `vt2_watts`/`vt2_watts_source`, and
+  `vt2_hr_bpm`/`vt2_hr_source`. Events remain the source of truth.
+- **zone reference**: `athletes.power_zone_reference` and
+  `athletes.hr_zone_reference` choose among the `coggan`, `esie`, `lactate`, and
+  `ventilatory` zone references. Analytics use the selected reference when its
+  anchors are configured, then fall back to the first configured reference.
+- **ESIE**: the zone reference anchored on MAP for power and %HRmax for heart
+  rate. The legacy code alias `grappe` normalizes to `esie`.
 - **body weight**: the athlete's mass in kilograms, stored as `weight_kg`
   threshold events with `weight_source`. A ride uses the latest event on or
   before its day, or the oldest event when the ride predates the first one.

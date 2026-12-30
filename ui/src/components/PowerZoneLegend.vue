@@ -1,27 +1,57 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { ZONE_COLOR_TOKENS, type ZoneDisplay } from "../lib/zones";
+import { ZONE_COLOR_TOKENS, type PowerZoneDisplay } from "../lib/zones";
 
-const { ftpAvailable, mapAvailable } = defineProps<{
+const {
+  ftpAvailable,
+  mapAvailable,
+  lactateAvailable = false,
+  ventilatoryAvailable = false,
+  showConfigured = false,
+} = defineProps<{
   ftpAvailable: boolean;
   mapAvailable: boolean;
+  lactateAvailable?: boolean;
+  ventilatoryAvailable?: boolean;
+  showConfigured?: boolean;
 }>();
 
-const zoneDisplay = defineModel<ZoneDisplay>({ required: true });
+const zoneDisplay = defineModel<PowerZoneDisplay>({ required: true });
 
 const emit = defineEmits<{
   done: [];
 }>();
 
+const normalizedDisplay = computed(() =>
+  zoneDisplay.value === "grappe" ? "esie" : zoneDisplay.value
+);
 const options = computed(() => [
   { value: "none" as const, label: "No zones", disabled: false },
   { value: "coggan" as const, label: "Coggan (FTP)", disabled: !ftpAvailable },
-  { value: "grappe" as const, label: "Grappe (MAP)", disabled: !mapAvailable },
+  { value: "esie" as const, label: "ESIE (MAP)", disabled: !mapAvailable },
+  ...(lactateAvailable || showConfigured
+    ? [
+        {
+          value: "lactate" as const,
+          label: "Lactate (LT1/LT2)",
+          disabled: !lactateAvailable,
+        },
+      ]
+    : []),
+  ...(ventilatoryAvailable || showConfigured
+    ? [
+        {
+          value: "ventilatory" as const,
+          label: "Ventilatory (VT1/VT2)",
+          disabled: !ventilatoryAvailable,
+        },
+      ]
+    : []),
 ]);
 
-function select(value: ZoneDisplay, disabled: boolean) {
+function select(value: PowerZoneDisplay, disabled: boolean) {
   if (disabled) return;
-  zoneDisplay.value = value;
+  zoneDisplay.value = value === "grappe" ? "esie" : value;
   emit("done");
 }
 </script>
@@ -34,10 +64,10 @@ function select(value: ZoneDisplay, disabled: boolean) {
       :key="option.value"
       type="button"
       class="option"
-      :class="{ selected: option.value === zoneDisplay }"
+      :class="{ selected: option.value === normalizedDisplay }"
       :disabled="option.disabled"
       role="menuitemradio"
-      :aria-checked="option.value === zoneDisplay"
+      :aria-checked="option.value === normalizedDisplay"
       @click="select(option.value, option.disabled)"
     >
       <span v-if="option.value !== 'none'" class="preview" aria-hidden="true">

@@ -59,10 +59,10 @@ function mountCard(overrides: Partial<InstanceType<typeof ProfileWeightCard>["$p
 }
 
 describe("ProfileWeightCard", () => {
-  it("shows the current weight and filters the step chart to the time of interest", async () => {
+  it("filters the step chart to the time of interest without a header pill", async () => {
     const wrapper = mountCard();
 
-    expect(wrapper.get(".pill").text()).toBe("Weight 72.4 kg");
+    expect(wrapper.find(".pill").exists()).toBe(false);
     const chart = wrapper.getComponent(Line);
     expect(chart.props("data").datasets[0].data).toHaveLength(2);
     expect(chart.props("data").datasets[0].stepped).toBe("after");
@@ -104,15 +104,15 @@ describe("ProfileWeightCard", () => {
     expect(wrapper.emitted("save")?.[0]?.[0]).toMatchObject({ weight_kg: 72.5 });
   });
 
-  it("emits time-window changes and warns when weight is not set", async () => {
+  it("emits time-window changes and shows an empty chart when weight is not set", async () => {
     const wrapper = mountCard({
       storedWeight: null,
       events: [],
       history: { ...history, items: [], total: 0 },
     });
 
-    expect(wrapper.get(".pill").text()).toBe("Weight not set");
-    expect(wrapper.get(".pill .warn").attributes("title")).toContain("Weight is not set");
+    expect(wrapper.find(".pill").exists()).toBe(false);
+    expect(wrapper.text()).toContain("No weight entries in this time of interest.");
 
     await wrapper.get('[aria-label="Time of interest"]').trigger("click");
     wrapper.getComponent(TimeWindowSelect).vm.$emit("update:modelValue", { preset: "6m" });

@@ -27,6 +27,10 @@ export interface WorkspaceNavItem {
   label: string;
   /** Optional Font Awesome class (e.g. 'fa-solid fa-user'). */
   icon?: string;
+  /** Render only the icon in the tab bar, keeping label as aria-label/title. */
+  iconOnly?: boolean;
+  /** Push this tab to the trailing (right) end of the tab bar. */
+  trailing?: boolean;
   disabled?: boolean;
   /** Render a show/hide toggle instead of a navigating entry. */
   toggle?: boolean;
@@ -404,21 +408,29 @@ defineExpose({
         role="tablist"
         aria-label="Workspace sections"
       >
-        <div v-for="tab in tabs" :key="tab.key" class="tab-slot" role="presentation">
+        <div
+          v-for="tab in tabs"
+          :key="tab.key"
+          class="tab-slot"
+          :class="{ trailing: tab.trailing }"
+          role="presentation"
+        >
           <button
             :id="tabId(tab.key)"
             type="button"
             class="tab"
-            :class="{ active: tab.key === activeTab }"
+            :class="{ active: tab.key === activeTab, 'icon-only': tab.iconOnly }"
             role="tab"
             :aria-selected="tab.key === activeTab"
+            :aria-label="tab.iconOnly ? tab.label : undefined"
+            :title="tab.iconOnly ? tab.label : undefined"
             :tabindex="tab.key === focusableTabKey ? 0 : -1"
             :disabled="tab.disabled"
             @click="selectTab(tab)"
             @keydown="onTabKeydown($event, tab)"
           >
             <i v-if="tab.icon" :class="['tab-icon', tab.icon]" aria-hidden="true" />
-            <span>{{ tab.label }}</span>
+            <span v-if="!tab.iconOnly">{{ tab.label }}</span>
           </button>
         </div>
       </div>
@@ -770,6 +782,10 @@ defineExpose({
   align-items: center;
 }
 
+.tab-slot.trailing {
+  margin-left: auto;
+}
+
 .bar-action {
   display: inline-flex;
   flex-shrink: 0;
@@ -838,6 +854,11 @@ defineExpose({
   color: var(--content-brand);
 }
 
+.tab.icon-only {
+  justify-content: center;
+  padding: 0 var(--numbers-8);
+}
+
 .tab.active {
   border-bottom-color: var(--border-brand);
   color: var(--content-brand);
@@ -852,7 +873,8 @@ defineExpose({
   font-size: var(--text-size-nav-relative);
 }
 
-.tab.active .tab-icon {
+.tab.active .tab-icon,
+.tab:hover:not(:disabled) .tab-icon {
   color: var(--content-brand);
 }
 

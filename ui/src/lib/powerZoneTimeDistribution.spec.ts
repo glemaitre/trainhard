@@ -41,6 +41,13 @@ describe("computePowerZoneTimes", () => {
     expect(rows.map((row) => row.seconds)).toEqual([10, 15]);
   });
 
+  it("uses custom zone keys such as ESIE I1/I2", () => {
+    const keyed = zones.map((zone, index) => ({ ...zone, key: `I${index + 1}` }));
+    const { rows } = computePowerZoneTimes([pt(0, 100), pt(10, 200)], keyed);
+    expect(rows.map((row) => row.zoneShortLabel)).toEqual(["I1", "I2"]);
+    expect(rows.map((row) => row.rowKey)).toEqual(["I1", "I2"]);
+  });
+
   it("returns no rows without zones", () => {
     expect(computePowerZoneTimes([pt(0, 100)], []).rows).toEqual([]);
   });

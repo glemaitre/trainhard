@@ -35,8 +35,6 @@ import TimeWindowSelect from "./TimeWindowSelect.vue";
 
 ChartJS.register(CategoryScale, LinearScale, LineElement, PointElement, Title, Tooltip);
 
-const UNSET_HINT = "Weight is not set. Open See more, then save your weight.";
-
 const props = defineProps<{
   storedWeight: number | null;
   window: TimeWindow;
@@ -213,21 +211,6 @@ defineExpose({ expand: () => card.value?.expand() });
     icon="fa-solid fa-weight-scale"
     @expanded="emit('expanded', $event)"
   >
-    <template #actions>
-      <div class="header-actions">
-        <span class="pill" :class="{ ghost: storedWeight == null }">
-          <i
-            v-if="storedWeight == null"
-            class="fa-solid fa-triangle-exclamation warn"
-            role="img"
-            :title="UNSET_HINT"
-            :aria-label="UNSET_HINT"
-          />
-          Weight {{ storedWeight != null ? `${storedWeight.toFixed(1)} kg` : "not set" }}
-        </span>
-      </div>
-    </template>
-
     <ResizablePlot storage-key="profile-weight" label="Resize weight chart height">
       <div class="chart framed">
         <ChartSelectorBar @height="onSelectorBarHeight">
@@ -317,32 +300,6 @@ defineExpose({ expand: () => card.value?.expand() });
 .input-unit {
   display: flex;
   align-items: center;
-}
-
-.header-actions {
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: var(--numbers-8) var(--numbers-12);
-}
-
-.pill {
-  display: inline-flex;
-  align-items: center;
-  color: var(--content-secondary);
-  font-family: var(--font-family-mono);
-  font-size: var(--text-size-caption);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--font-weight-medium);
-  gap: var(--numbers-4);
-  white-space: nowrap;
-}
-
-.pill.ghost {
-  color: var(--content-tertiary);
-}
-
-.warn {
-  color: var(--content-warning);
 }
 
 .chart {

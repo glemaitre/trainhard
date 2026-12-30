@@ -169,7 +169,7 @@ const options = computed(() => ({
     <p v-if="loading" class="state-line">Loading heart-rate distribution…</p>
     <p v-else-if="error" class="state-line error">{{ error }}</p>
     <p v-else-if="hrMax == null" class="state-line">
-      Set an HRmax to split the recorded time into Grappe ESIE zones.
+      Set an HRmax to split the recorded time into ESIE zones.
     </p>
     <div v-else-if="hasData" class="chart-wrap">
       <Bar :data="chartData" :options="options" />

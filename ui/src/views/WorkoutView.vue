@@ -11,6 +11,7 @@ import {
   type WorkoutDetail,
   type RidePowerCurve,
   type AthletePowerCurve,
+  type EffectiveThreshold,
   type EffectiveThresholds,
   type TrackPoint,
   type WorkoutTemplate,
@@ -42,7 +43,16 @@ import { currentPmcPoint } from "../lib/pmc";
 import { fmtActivityWhen, fmtPowerWithWeight, hasPositiveWeight } from "../lib/format";
 import { workoutOverviewStats } from "../lib/workoutOverviewStats";
 import { METRIC_SPECS, fmtChartTime, type MetricSpec } from "../lib/metrics";
-import { heartRateZoneRowsFromMax, powerZoneRowsFromMap } from "../lib/zones";
+import {
+  hrAnchorDatesFromEffective,
+  hrAnchorsFromAthlete,
+  hrAnchorsFromEffective,
+  powerAnchorDatesFromEffective,
+  powerAnchorsFromAthlete,
+  powerAnchorsFromEffective,
+  resolveHrZones,
+  resolvePowerZones,
+} from "../lib/zones";
 import { computeHrZoneTimes, computePowerZoneTimes } from "../lib/powerZoneTimeDistribution";
 import { rollingMean } from "../lib/track";
 import { useTrack } from "../lib/useTrack";
@@ -673,31 +683,98 @@ const cadenceOverlay = computed(() => {
     : null;
 });
 
-const powerZonesRows = computed(() =>
-  powerZoneRowsFromMap(effectiveThresholds.value?.map?.value ?? null)
+const ridePowerAnchors = computed(() => powerAnchorsFromEffective(effectiveThresholds.value));
+const rideHrAnchors = computed(() => hrAnchorsFromEffective(effectiveThresholds.value));
+const resolvedRidePowerZones = computed(() =>
+  resolvePowerZones(athleteDetail.value?.power_zone_reference, ridePowerAnchors.value)
 );
+const resolvedRideHrZones = computed(() =>
+  resolveHrZones(athleteDetail.value?.hr_zone_reference, rideHrAnchors.value)
+);
+const powerZonesRows = computed(() => resolvedRidePowerZones.value?.rows ?? []);
+const hrZonesRows = computed(() => resolvedRideHrZones.value?.rows ?? []);
 
-const hrZonesRows = computed(() =>
-  heartRateZoneRowsFromMax(effectiveThresholds.value?.hr_max?.value ?? null)
-);
+function latestEffectiveDay(thresholds: (EffectiveThreshold | null | undefined)[]): string | null {
+  const days = thresholds
+    .flatMap((threshold) => (threshold?.effective_on ? [threshold.effective_on] : []))
+    .sort();
+  const latest = days.at(-1);
+  return latest ? formatIsoDay(latest) : null;
+}
+
+function formatRidePower(value: number | null | undefined): string {
+  return fmtPowerWithWeight(value, workout.value?.weight_kg, ridePowerPerKg.value);
+}
+
+function formatRideBpm(value: number | null | undefined): string {
+  return value == null ? "—" : `${Math.round(value)} bpm`;
+}
 
 const powerDistributionThreshold = computed(() => {
-  const threshold = effectiveThresholds.value?.map;
-  if (!threshold || threshold.value == null) return null;
+  const reference = resolvedRidePowerZones.value?.reference;
+  const thresholds = effectiveThresholds.value;
+  if (!reference || !thresholds) return null;
+  if (reference === "esie") {
+    const threshold = thresholds.map;
+    return threshold?.value == null
+      ? null
+      : {
+          label: "MAP",
+          value: formatRidePower(threshold.value),
+          date: latestEffectiveDay([threshold]),
+        };
+  }
+  if (reference === "coggan") {
+    const threshold = thresholds.ftp;
+    return threshold?.value == null
+      ? null
+      : {
+          label: "FTP",
+          value: formatRidePower(threshold.value),
+          date: latestEffectiveDay([threshold]),
+        };
+  }
+  const first = reference === "lactate" ? thresholds.lt1_watts : thresholds.vt1_watts;
+  const second = reference === "lactate" ? thresholds.lt2_watts : thresholds.vt2_watts;
+  if (first?.value == null || second?.value == null) return null;
   return {
-    label: "MAP",
-    value: fmtPowerWithWeight(threshold.value, workout.value?.weight_kg, ridePowerPerKg.value),
-    date: formatIsoDay(threshold.effective_on),
+    label: reference === "lactate" ? "LT1 / LT2" : "VT1 / VT2",
+    value: `${formatRidePower(first.value)} / ${formatRidePower(second.value)}`,
+    date: latestEffectiveDay([first, second]),
   };
 });
 
 const heartRateDistributionThreshold = computed(() => {
-  const threshold = effectiveThresholds.value?.hr_max;
-  if (!threshold || threshold.value == null) return null;
+  const reference = resolvedRideHrZones.value?.reference;
+  const thresholds = effectiveThresholds.value;
+  if (!reference || !thresholds) return null;
+  if (reference === "esie") {
+    const threshold = thresholds.hr_max;
+    return threshold?.value == null
+      ? null
+      : {
+          label: "HRmax",
+          value: formatRideBpm(threshold.value),
+          date: latestEffectiveDay([threshold]),
+        };
+  }
+  if (reference === "coggan") {
+    const threshold = thresholds.lthr;
+    return threshold?.value == null
+      ? null
+      : {
+          label: "LTHR",
+          value: formatRideBpm(threshold.value),
+          date: latestEffectiveDay([threshold]),
+        };
+  }
+  const first = reference === "lactate" ? thresholds.lt1_hr : thresholds.vt1_hr;
+  const second = reference === "lactate" ? thresholds.lt2_hr : thresholds.vt2_hr;
+  if (first?.value == null || second?.value == null) return null;
   return {
-    label: "HRmax",
-    value: `${Math.round(threshold.value)} bpm`,
-    date: formatIsoDay(threshold.effective_on),
+    label: reference === "lactate" ? "LT1 / LT2 HR" : "VT1 / VT2 HR",
+    value: `${formatRideBpm(first.value)} / ${formatRideBpm(second.value)}`,
+    date: latestEffectiveDay([first, second]),
   };
 });
 
@@ -714,6 +791,27 @@ const hrZoneTimeDistribution = computed(() =>
 );
 
 const glancePmc = computed(() => currentPmcPoint(glancePmcData.value?.points));
+const workspaceStatsProps = computed(() => ({
+  mapWatts: athleteDetail.value?.map_watts ?? null,
+  ftpWatts: athleteDetail.value?.ftp_watts ?? null,
+  perKg: workspacePowerPerKg.value,
+  weightKg: athleteDetail.value?.weight_kg ?? null,
+  hrMaxBpm: athleteDetail.value?.hr_max_bpm ?? null,
+  ctl: glancePmc.value?.ctl ?? null,
+  atl: glancePmc.value?.atl ?? null,
+  tsb: glancePmc.value?.tsb ?? null,
+  mapSetOn: currentThresholds.value?.map?.effective_on ?? null,
+  ftpSetOn: currentThresholds.value?.ftp?.effective_on ?? null,
+  hrMaxSetOn: currentThresholds.value?.hr_max?.effective_on ?? null,
+  weightSetOn: currentThresholds.value?.weight_kg?.effective_on ?? null,
+  pmcDay: glancePmc.value?.day ?? null,
+  powerZoneReference: athleteDetail.value?.power_zone_reference,
+  hrZoneReference: athleteDetail.value?.hr_zone_reference,
+  powerAnchors: powerAnchorsFromAthlete(athleteDetail.value),
+  powerAnchorDates: powerAnchorDatesFromEffective(currentThresholds.value),
+  hrAnchors: hrAnchorsFromAthlete(athleteDetail.value),
+  hrAnchorDates: hrAnchorDatesFromEffective(currentThresholds.value),
+}));
 
 const workspaceItems = computed<WorkspaceNavItem[]>(() => {
   const hasRide = Boolean(workout.value?.ride);
@@ -1473,21 +1571,7 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
       </div>
     </template>
     <template v-if="!embedded && athleteDetail" #panel-stats="{ collapsed }">
-      <WorkspaceStatsPane
-        :map-watts="athleteDetail.map_watts"
-        :ftp-watts="athleteDetail.ftp_watts"
-        :per-kg="workspacePowerPerKg"
-        :weight-kg="athleteDetail.weight_kg"
-        :hr-max-bpm="athleteDetail.hr_max_bpm"
-        :ctl="glancePmc?.ctl ?? null"
-        :atl="glancePmc?.atl ?? null"
-        :tsb="glancePmc?.tsb ?? null"
-        :map-set-on="currentThresholds?.map?.effective_on ?? null"
-        :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
-        :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
-        :pmc-day="glancePmc?.day ?? null"
-        :collapsed="collapsed"
-      />
+      <WorkspaceStatsPane v-bind="workspaceStatsProps" :collapsed="collapsed" />
     </template>
     <div class="workout" :class="{ page: !embedded }">
       <p v-if="loading" class="state">Loading…</p>
@@ -1788,14 +1872,14 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             aria-labelledby="power-view-distribution"
           >
             <p v-if="powerZonesRows.length === 0" class="empty text-muted">
-              No MAP history is available for this workout date.
+              No power thresholds are available for this workout date.
             </p>
             <PowerZoneDistributionTable
               v-else
               :title="powerSpec.label"
               :threshold-label="powerDistributionThreshold?.label"
               :threshold-value="powerDistributionThreshold?.value"
-              :threshold-date="powerDistributionThreshold?.date"
+              :threshold-date="powerDistributionThreshold?.date ?? undefined"
               :rows="powerZoneTimeDistribution.rows"
               :total-seconds="powerZoneTimeDistribution.totalSeconds"
             />
@@ -1807,8 +1891,11 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             >
               <WorkoutMeanMaxChart
                 title="Mean Max Power"
+                :anchors="ridePowerAnchors"
+                :default-zone-reference="resolvedRidePowerZones?.reference ?? null"
+                :zone-display="resolvedRidePowerZones?.reference ?? 'none'"
                 :per-kg="ridePowerPerKg"
-                :weight-kg="workout.weight_kg"
+                :weight-kg="workout?.weight_kg ?? null"
                 :ride="powerRideCurve"
                 :ride-range="powerRideCurveRange"
                 :ride-after-work="rideAfterWork"
@@ -1965,14 +2052,14 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
             </p>
             <template v-else-if="heartRateView === 'distribution'">
               <p v-if="hrZonesRows.length === 0" class="empty text-muted">
-                No HRmax history is available for this workout date.
+                No heart-rate thresholds are available for this workout date.
               </p>
               <PowerZoneDistributionTable
                 v-else
                 :title="heartRateSpec.label"
                 :threshold-label="heartRateDistributionThreshold?.label"
                 :threshold-value="heartRateDistributionThreshold?.value"
-                :threshold-date="heartRateDistributionThreshold?.date"
+                :threshold-date="heartRateDistributionThreshold?.date ?? undefined"
                 :rows="hrZoneTimeDistribution.rows"
                 :total-seconds="hrZoneTimeDistribution.totalSeconds"
                 range-column-label="Heart-rate range"

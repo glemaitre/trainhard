@@ -30,6 +30,7 @@ export interface CoachTeam {
 }
 
 export interface ZoneRow {
+  key?: string;
   label?: string | null;
   minimum: number;
   maximum: number;
@@ -65,7 +66,26 @@ export type MapSource = "estimate" | "manual" | "ftp";
 export type FtpMethod = "ftp_20min" | "ftp_60min" | "ftp_cp2" | "ftp_cp3";
 export type HrSource = "window_3m" | "window_6m" | "window_1y" | "observed" | "tp" | "manual";
 export type WeightSource = "manual" | "tp";
-export type ThresholdMetric = "ftp" | "map" | "hr_max" | "weight_kg";
+export type PowerZoneReference = "coggan" | "esie" | "lactate" | "ventilatory";
+export type HrZoneReference = "esie" | "coggan" | "lactate" | "ventilatory";
+export type LthrSource = "lthr_20min" | "lthr_30min" | "field_test" | "tp" | "manual";
+export type LactateSource =
+  "lactate_mod_dmax" | "lactate_baseline_4mmol" | "mlss_30min" | "field_proxy" | "manual";
+export type VentilatorySource = "cpet_ramp" | "cpet_step" | "talk_test" | "manual";
+export type ThresholdMetric =
+  | "ftp"
+  | "map"
+  | "hr_max"
+  | "weight_kg"
+  | "lthr"
+  | "lt1_watts"
+  | "lt1_hr"
+  | "lt2_watts"
+  | "lt2_hr"
+  | "vt1_watts"
+  | "vt1_hr"
+  | "vt2_watts"
+  | "vt2_hr";
 
 export interface ThresholdEvent {
   id: number;
@@ -96,6 +116,15 @@ export interface EffectiveThresholds {
   map: EffectiveThreshold | null;
   hr_max: EffectiveThreshold | null;
   weight_kg: EffectiveThreshold | null;
+  lthr?: EffectiveThreshold | null;
+  lt1_watts?: EffectiveThreshold | null;
+  lt1_hr?: EffectiveThreshold | null;
+  lt2_watts?: EffectiveThreshold | null;
+  lt2_hr?: EffectiveThreshold | null;
+  vt1_watts?: EffectiveThreshold | null;
+  vt1_hr?: EffectiveThreshold | null;
+  vt2_watts?: EffectiveThreshold | null;
+  vt2_hr?: EffectiveThreshold | null;
 }
 
 export interface TpConnectedBy {
@@ -129,6 +158,8 @@ export interface AthleteDetail {
   settings: AthleteSettings | null;
   settings_synced_at: string | null;
   last_workout_synced_at: string | null;
+  power_zone_reference?: PowerZoneReference;
+  hr_zone_reference?: HrZoneReference;
   ftp_watts: number | null;
   map_watts: number | null;
   ftp_source: FtpSource | null;
@@ -137,6 +168,24 @@ export interface AthleteDetail {
   hr_source: HrSource | null;
   weight_kg: number | null;
   weight_source: WeightSource | null;
+  lthr_bpm?: number | null;
+  lthr_source?: LthrSource | null;
+  lt1_watts?: number | null;
+  lt1_watts_source?: LactateSource | null;
+  lt1_hr_bpm?: number | null;
+  lt1_hr_source?: LactateSource | null;
+  lt2_watts?: number | null;
+  lt2_watts_source?: LactateSource | null;
+  lt2_hr_bpm?: number | null;
+  lt2_hr_source?: LactateSource | null;
+  vt1_watts?: number | null;
+  vt1_watts_source?: VentilatorySource | null;
+  vt1_hr_bpm?: number | null;
+  vt1_hr_source?: VentilatorySource | null;
+  vt2_watts?: number | null;
+  vt2_watts_source?: VentilatorySource | null;
+  vt2_hr_bpm?: number | null;
+  vt2_hr_source?: VentilatorySource | null;
   thresholds_updated_at: string | null;
   can_manage_integrations: boolean;
   integrations_requested_at: string | null;
@@ -182,6 +231,26 @@ export interface AthleteEditPayload {
   hr_source?: HrSource | null;
   weight_kg?: number | null;
   weight_source?: WeightSource | null;
+  power_zone_reference?: PowerZoneReference;
+  hr_zone_reference?: HrZoneReference;
+  lthr_bpm?: number | null;
+  lthr_source?: LthrSource | null;
+  lt1_watts?: number | null;
+  lt1_watts_source?: LactateSource | null;
+  lt1_hr_bpm?: number | null;
+  lt1_hr_source?: LactateSource | null;
+  lt2_watts?: number | null;
+  lt2_watts_source?: LactateSource | null;
+  lt2_hr_bpm?: number | null;
+  lt2_hr_source?: LactateSource | null;
+  vt1_watts?: number | null;
+  vt1_watts_source?: VentilatorySource | null;
+  vt1_hr_bpm?: number | null;
+  vt1_hr_source?: VentilatorySource | null;
+  vt2_watts?: number | null;
+  vt2_watts_source?: VentilatorySource | null;
+  vt2_hr_bpm?: number | null;
+  vt2_hr_source?: VentilatorySource | null;
   threshold_effective_on?: string;
 }
 

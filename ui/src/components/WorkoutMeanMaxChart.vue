@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { AthletePowerCurvePoint, RidePowerCurve } from "../lib/api";
+import type { AthletePowerCurvePoint, PowerZoneReference, RidePowerCurve } from "../lib/api";
 import { afterWorkToLevel, effortChip } from "../lib/effort";
 import { hasPositiveWeight, scalePower } from "../lib/format";
 import { cssVar, type PowerCurveWindow } from "../lib/powerCurveWindows";
 import type { ThemeToken } from "../lib/theme";
 import { timeWindowLabel, timeWindowRangeLabels } from "../lib/timeWindow";
+import type { PowerZoneAnchors, PowerZoneDisplay } from "../lib/zones";
 import ChartLegendSelect from "./ChartLegendSelect.vue";
 import PowerCurveCompare from "./PowerCurveCompare.vue";
 import PowerCurveWindows from "./PowerCurveWindows.vue";
@@ -13,6 +14,9 @@ import PowerCurveWindows from "./PowerCurveWindows.vue";
 const props = withDefaults(
   defineProps<{
     title: string;
+    anchors?: PowerZoneAnchors;
+    defaultZoneReference?: PowerZoneReference | null;
+    zoneDisplay?: PowerZoneDisplay;
     unit?: "W" | "W/kg" | "bpm" | "rpm";
     perKg?: boolean;
     weightKg?: number | null;
@@ -42,6 +46,9 @@ const props = withDefaults(
   }>(),
   {
     unit: "W",
+    anchors: undefined,
+    defaultZoneReference: null,
+    zoneDisplay: "none",
     perKg: false,
     weightKg: null,
     ride: null,
@@ -140,6 +147,10 @@ const rideCounts = computed(() =>
     :windows="chartWindows"
     :heading="false"
     :unit="chartUnit"
+    :anchors="anchors"
+    :weight-kg="weightKg"
+    :default-zone-reference="defaultZoneReference"
+    :zone-display="zoneDisplay"
   >
     <template #selectors>
       <ChartLegendSelect :title="title" :series="legendSeries">

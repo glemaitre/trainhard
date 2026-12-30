@@ -50,6 +50,7 @@ describe("ComponentsView", () => {
       "Route records",
       "Recovery",
       "Weight",
+      "Thresholds",
       "Power unit",
       "Effort slider",
       "Durability",
@@ -110,8 +111,16 @@ describe("ComponentsView", () => {
   it("shows the weight playground", async () => {
     const { wrapper } = await mountCatalog("#weight");
 
-    expect(wrapper.text()).toContain("72.4 kg");
+    expect(wrapper.text()).toContain("Weight");
     expect(wrapper.find('[aria-label="Time of interest"]').exists()).toBe(true);
+  });
+
+  it("shows both threshold card playgrounds", async () => {
+    const { wrapper } = await mountCatalog("#thresholds");
+
+    expect(wrapper.text()).toContain("Power thresholds");
+    expect(wrapper.text()).toContain("Heart rate thresholds");
+    expect(wrapper.find(".domain-bar").exists()).toBe(true);
   });
 
   it("shows the power-unit playground", async () => {

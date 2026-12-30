@@ -51,6 +51,8 @@ describe("HrZoneDistribution", () => {
 
     expect(wrapper.findComponent(Bar).exists()).toBe(false);
     expect(wrapper.get(".state-line").text()).toContain("Set an HRmax");
+    expect(wrapper.get(".state-line").text()).toContain("ESIE zones");
+    expect(wrapper.get(".state-line").text()).not.toContain("Grappe");
   });
 
   it("reports loading, errors and empty windows", () => {

@@ -629,6 +629,7 @@ defineExpose({ save, setTitle, setDay, beginEdit });
         :map-set-on="currentThresholds?.map?.effective_on ?? null"
         :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
         :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
+        :weight-set-on="currentThresholds?.weight_kg?.effective_on ?? null"
         :pmc-day="glancePmc?.day ?? null"
         :recovery-baselines="glanceRecoveryBaselines"
         :collapsed="collapsed"

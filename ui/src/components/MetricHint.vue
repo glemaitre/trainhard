@@ -4,7 +4,12 @@ import {
   CP_DEFINITION,
   FTP_DEFINITION,
   K_DEFINITION,
+  LT1_DEFINITION,
+  LT2_DEFINITION,
   MAP_DEFINITION,
+  VT1_DEFINITION,
+  VT2_DEFINITION,
+  WEIGHT_DEFINITION,
   W_PRIME_DEFINITION,
 } from "../lib/powerMetrics";
 import {
@@ -14,7 +19,7 @@ import {
   IF_DEFINITION,
   TSS_DEFINITION,
 } from "../lib/trainingLoad";
-import { HR_MAX_DEFINITION } from "../lib/heartRate";
+import { HR_MAX_DEFINITION, LTHR_DEFINITION } from "../lib/heartRate";
 import {
   ANS_CHARGE_DEFINITION,
   BEAT_TO_BEAT_DEFINITION,
@@ -34,7 +39,13 @@ const HINTS = {
   form: { label: "Form", hint: FORM_DEFINITION },
   ftp: { label: "FTP", hint: FTP_DEFINITION },
   map: { label: "MAP", hint: MAP_DEFINITION },
+  lt1: { label: "LT1", hint: LT1_DEFINITION },
+  lt2: { label: "LT2", hint: LT2_DEFINITION },
+  vt1: { label: "VT1", hint: VT1_DEFINITION },
+  vt2: { label: "VT2", hint: VT2_DEFINITION },
+  lthr: { label: "LTHR", hint: LTHR_DEFINITION },
   hrmax: { label: "HRmax", hint: HR_MAX_DEFINITION },
+  weight: { label: "Weight", hint: WEIGHT_DEFINITION },
   cp: { label: "CP", hint: CP_DEFINITION },
   wprime: { label: "W′", hint: W_PRIME_DEFINITION },
   k: { label: "k", hint: K_DEFINITION },

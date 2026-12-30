@@ -12,7 +12,21 @@ from sqlalchemy.orm import Session
 
 from trainhard_hub.infrastructure.database.models import Athlete, AthleteThresholdEvent
 
-ThresholdMetric = Literal["ftp", "map", "hr_max", "weight_kg"]
+ThresholdMetric = Literal[
+    "ftp",
+    "map",
+    "hr_max",
+    "weight_kg",
+    "lthr",
+    "lt1_watts",
+    "lt1_hr",
+    "lt2_watts",
+    "lt2_hr",
+    "vt1_watts",
+    "vt1_hr",
+    "vt2_watts",
+    "vt2_hr",
+]
 
 
 class ThresholdUpdate(TypedDict, total=False):
@@ -25,7 +39,17 @@ _CACHE_FIELDS: dict[ThresholdMetric, tuple[str, str]] = {
     "map": ("map_watts", "map_source"),
     "hr_max": ("hr_max_bpm", "hr_source"),
     "weight_kg": ("weight_kg", "weight_source"),
+    "lthr": ("lthr_bpm", "lthr_source"),
+    "lt1_watts": ("lt1_watts", "lt1_watts_source"),
+    "lt1_hr": ("lt1_hr_bpm", "lt1_hr_source"),
+    "lt2_watts": ("lt2_watts", "lt2_watts_source"),
+    "lt2_hr": ("lt2_hr_bpm", "lt2_hr_source"),
+    "vt1_watts": ("vt1_watts", "vt1_watts_source"),
+    "vt1_hr": ("vt1_hr_bpm", "vt1_hr_source"),
+    "vt2_watts": ("vt2_watts", "vt2_watts_source"),
+    "vt2_hr": ("vt2_hr_bpm", "vt2_hr_source"),
 }
+ALL_THRESHOLD_METRICS: tuple[ThresholdMetric, ...] = tuple(_CACHE_FIELDS)
 
 
 def threshold_event_effective_on(
