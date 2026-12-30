@@ -20,6 +20,14 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
   `compute_ftp`, `compute_map`, the 2- and 3-parameter CP fits, `hampel_filter`,
   `outlier_fences`, `outlier_rides`, `percentiles_from_hist`,
   `aggregate_histograms`, `enforce_monotonic_decreasing`.
+- **`analytics/_physiology.py`:** `CapacityProfile`, `ThresholdPriors`, the
+  lactate/CPET input dataclasses, `fit_capacity_model`,
+  `predict_capacity_power`, `decompose_power_curve`, `DurabilityDecay`,
+  `compute_domain_work`, and `compute_w_prime_balance`.
+- **`analytics/_metabolic.py`:** `MetabolicProfile`,
+  `calibrate_metabolic_model`, `mader_lactate_rates`, and the Mader constants;
+  CPET/lactate calibration also supplies Level 3 inputs to
+  `fit_capacity_model`.
 - **`analytics/_hr_curve.py`:** the HR bin constants, `build_1hz_hr_series`,
   `compute_hr_curve`, `has_hr_data`.
 - **`analytics/_align.py`, `_elastic.py`:** `align_series` plus
@@ -65,10 +73,24 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
    level change retains the free cool-down edge. Autocorrelated noise often
    prevents extension, leaving the bound unchanged. Same-mean tails within the
    remaining slack and 30–120 s near-target cool-downs may still be absorbed.
+7. **Unified physiology has three calibration levels.** `fit_capacity_model`
+   fits Level 1 from power alone, Level 2 with Gaussian LT/VT threshold priors,
+   and Level 3 when lactate or CPET inputs are present. Total power is
+   `max(0, CP + W_eff / t - fade)`, approaches Pmax as duration approaches zero,
+   and remains monotonic across the omni-domain ladder; aerobic, lactic, and
+   alactic components stay additive. `decompose_power_curve` returns the raw
+   components and `DurabilityDecay` models exponential post-work fade.
+   `calibrate_metabolic_model` applies the Mader (2003) rates and bounded
+   four-parameter lactate fitting to estimate VO₂max, VLamax, gross efficiency,
+   LT1, MLSS, FatMax, and carbohydrate use. Level 3 refits CP around
+   `MLSS / CP_TO_FTP_RATIO` rather than applying a downward FTP bias.
+   `compute_w_prime_balance` depletes W′ linearly above CP and recovers it
+   exponentially at or below CP; `compute_domain_work` reports moderate,
+   heavy, severe, total, and above-T1 work in kJ.
 
 ## Invariants & protected boundaries
 
-- **Runtime dependencies are `fitparse`, `numpy`, and `pandas` only** — no
+- **Runtime dependencies are `fitparse`, `numpy`, `pandas`, and `scipy` only** — no
   FastAPI, SQLAlchemy, httpx, or `trainhard_hub` import, no config, no ORM, and no
   external API client ([ADR 0001](../adr/2026-12-21-library-hub-boundary.md)).
 - **Modules with a leading `_` are private.** Public names are re-exported from the
@@ -95,7 +117,7 @@ Standalone — installable and testable with no database, no HTTP, and no hub.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")
 
-- **Standalone three-dependency library instead of one package with extras
+- **Standalone four-dependency library instead of one package with extras
   ([ADR 0001](../adr/2026-12-21-library-hub-boundary.md)):** the wheel stays light,
   the dependency direction stays checkable, and `pixi run test-lib` needs no Docker.
 - **Per-ride histograms instead of peaks only, or the full rolling series

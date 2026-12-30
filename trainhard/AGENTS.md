@@ -25,7 +25,7 @@ trainhard/
 - Public names are re-exported from package `__init__.py` files and listed in `__all__`.
 - Modules with a leading `_` are private; hub and examples should import the public names.
 - Public API documentation follows [Documentation](#documentation).
-- Runtime deps stay `fitparse`, `numpy`, `pandas` only (see [`pyproject.toml`](pyproject.toml)).
+- Runtime deps stay `fitparse`, `numpy`, `pandas`, `scipy` only (see [`pyproject.toml`](pyproject.toml)).
 
 ## Documentation
 

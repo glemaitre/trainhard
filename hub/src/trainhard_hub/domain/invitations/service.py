@@ -30,6 +30,7 @@ from trainhard_hub.domain.identity.service import (
 )
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
+    AthleteLabTest,
     AthleteRecoveryDay,
     AthleteThresholdEvent,
     CoachAthlete,
@@ -81,6 +82,7 @@ _WORKSPACE_DATA_TABLES = (
     ("saved_routes", SavedRoute),
     ("threshold_events", AthleteThresholdEvent),
     ("recovery_days", AthleteRecoveryDay),
+    ("lab_tests", AthleteLabTest),
     ("coach_links", CoachAthlete),
 )
 

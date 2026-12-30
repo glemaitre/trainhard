@@ -125,6 +125,54 @@ link to their canonical top-level pages.
 
    Dimensionless critical-power-to-FTP conversion factor, multiplying CP by 0.96.
 
+Unified physiology capacity
+---------------------------
+
+.. autosummary::
+   :toctree: generated/
+   :nosignatures:
+
+   trainhard.analytics.fit_capacity_model
+   trainhard.analytics.predict_capacity_power
+   trainhard.analytics.decompose_power_curve
+   trainhard.analytics.compute_domain_work
+   trainhard.analytics.compute_w_prime_balance
+   trainhard.analytics.ParameterEstimate
+   trainhard.analytics.ThresholdPriors
+   trainhard.analytics.LactateStage
+   trainhard.analytics.LactateStepTest
+   trainhard.analytics.CpetStage
+   trainhard.analytics.CpetTest
+   trainhard.analytics.DurabilityDecay
+   trainhard.analytics.PowerDecompositionPoint
+   trainhard.analytics.DomainWorkSummary
+   trainhard.analytics.CapacityProfile
+
+Mader metabolic calibration
+---------------------------
+
+.. autosummary::
+   :toctree: generated/
+   :nosignatures:
+
+   trainhard.analytics.mader_lactate_rates
+   trainhard.analytics.calibrate_metabolic_model
+   trainhard.analytics.MetabolicProfile
+
+.. py:data:: trainhard.analytics.MADER_KS1
+   :value: 0.0635
+
+   Oxidative phosphorylation ADP affinity in mmol²/L².
+
+.. py:data:: trainhard.analytics.MADER_KS2
+   :value: 1.331
+
+   Glycolytic PFK ADP affinity in mmol³/L³.
+
+.. py:data:: trainhard.analytics.MADER_OX_PER_VO2
+
+   Lactate combustion per mL/(min*kg) of VO2 in mmol/(L*s).
+
 Heart-rate curve
 ----------------
 

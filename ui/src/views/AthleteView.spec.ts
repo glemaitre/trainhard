@@ -10,9 +10,15 @@ import ProfilePowerCard from "../components/ProfilePowerCard.vue";
 import ProfilePowerThresholdsCard from "../components/ProfilePowerThresholdsCard.vue";
 import ProfileHrThresholdsCard from "../components/ProfileHrThresholdsCard.vue";
 import ProfileWeightCard from "../components/ProfileWeightCard.vue";
+import PhysiologyCapacityCard from "../components/PhysiologyCapacityCard.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import type { WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
-import type { SyncProgressEvent, ThresholdEvent, ThresholdMetric } from "../lib/api";
+import type {
+  LabTestCreatePayload,
+  SyncProgressEvent,
+  ThresholdEvent,
+  ThresholdMetric,
+} from "../lib/api";
 import { currentUser, type UserSummary } from "../lib/auth";
 import AthleteHomeEmpty from "../components/AthleteHomeEmpty.vue";
 import SyncProgressLog from "../components/SyncProgressLog.vue";
@@ -21,6 +27,7 @@ import AthleteSettings from "../components/AthleteSettings.vue";
 import ConfirmDialog from "../components/ConfirmDialog.vue";
 import AthleteRequests from "../components/AthleteRequests.vue";
 import { timeWindowRangeLabels } from "../lib/timeWindow";
+import { labTestFixtures, makePhysiologyFixture } from "./components/physiologyFixtures";
 
 const apiMock = vi.hoisted(() => ({
   athlete: vi.fn(),
@@ -37,6 +44,10 @@ const apiMock = vi.hoisted(() => ({
   athleteMap: vi.fn(),
   athleteFtp: vi.fn(),
   athleteDurability: vi.fn(),
+  athletePhysiologyModel: vi.fn(),
+  listLabTests: vi.fn(),
+  createLabTest: vi.fn(),
+  deleteLabTest: vi.fn(),
   athleteHrMax: vi.fn(),
   athleteHrDistribution: vi.fn(),
   listInvitations: vi.fn(),
@@ -203,6 +214,32 @@ describe("AthleteView", () => {
     apiMock.athleteMap.mockResolvedValue({ points: [], candidates: [] });
     apiMock.athleteFtp.mockResolvedValue({ points: [], fit_points: [] });
     apiMock.athleteDurability.mockResolvedValue({ levels: [], ride_count: 0 });
+    apiMock.athletePhysiologyModel.mockResolvedValue({
+      athlete_id: athleteId,
+      start: null,
+      end: null,
+      period: null,
+      ride_count: 0,
+      weight_kg: null,
+      available: false,
+      profile: null,
+      observed_points: [],
+      decomposition: [],
+      durability_curves: [],
+      active_lab_tests: [],
+      warnings: [],
+    });
+    apiMock.listLabTests.mockResolvedValue([]);
+    apiMock.createLabTest.mockImplementation((_id, body) =>
+      Promise.resolve({
+        id: 99,
+        athlete_id: athleteId,
+        ...body,
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      })
+    );
+    apiMock.deleteLabTest.mockResolvedValue(undefined);
     apiMock.athleteHrMax.mockResolvedValue({ observed: null, periods: {} });
     apiMock.athleteHrDistribution.mockResolvedValue({ seconds_per_bpm: [], periods: [] });
     apiMock.listInvitations.mockResolvedValue([]);
@@ -333,6 +370,7 @@ describe("AthleteView", () => {
     expect(wrapper.get('[data-testid="active-tab"]').text()).toBe("performance");
     expect(wrapper.findComponent(ProfilePowerCard).exists()).toBe(true);
     expect(wrapper.findComponent(ProfileHrCard).exists()).toBe(true);
+    expect(wrapper.findComponent(PhysiologyCapacityCard).exists()).toBe(false);
     expect(wrapper.findComponent(ProfilePowerThresholdsCard).exists()).toBe(false);
     expect(wrapper.findComponent(ProfileHrThresholdsCard).exists()).toBe(false);
     expect(wrapper.findComponent(ProfileWeightCard).exists()).toBe(false);
@@ -342,6 +380,7 @@ describe("AthleteView", () => {
     await nextTick();
     await flushPromises();
     expect(wrapper.get('[data-testid="active-tab"]').text()).toBe("profile");
+    expect(wrapper.findComponent(PhysiologyCapacityCard).exists()).toBe(true);
     expect(wrapper.findComponent(ProfilePowerThresholdsCard).exists()).toBe(true);
     expect(wrapper.findComponent(ProfileHrThresholdsCard).exists()).toBe(true);
     expect(wrapper.findComponent(ProfileWeightCard).exists()).toBe(true);
@@ -1709,6 +1748,113 @@ describe("AthleteView", () => {
     expect(text).toContain("54.3");
     expect(text).toContain("TSB");
     expect(strip.get(".value.negative").text()).toBe("-4.1");
+    wrapper.unmount();
+  });
+
+  it("loads physiology lazily and reloads when the window changes", async () => {
+    const wrapper = await mountLoadedView();
+    expect(apiMock.athletePhysiologyModel).not.toHaveBeenCalled();
+
+    useRoute().query.section = "profile";
+    await nextTick();
+    await flushPromises();
+    expect(apiMock.athletePhysiologyModel).toHaveBeenCalledTimes(1);
+    expect(apiMock.listLabTests).toHaveBeenCalledTimes(1);
+
+    wrapper.getComponent(PhysiologyCapacityCard).vm.$emit("update:window", { preset: "6m" });
+    await flushPromises();
+    expect(apiMock.athletePhysiologyModel).toHaveBeenCalledTimes(2);
+    expect(apiMock.athletePhysiologyModel).toHaveBeenLastCalledWith(
+      athleteId,
+      expect.objectContaining({ period: "6m", excludeOutliers: true })
+    );
+    wrapper.unmount();
+  });
+
+  it("discards stale physiology responses", async () => {
+    const first = deferred<ReturnType<typeof makePhysiologyFixture>>();
+    const second = deferred<ReturnType<typeof makePhysiologyFixture>>();
+    apiMock.athletePhysiologyModel.mockReset();
+    apiMock.athletePhysiologyModel
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+    const wrapper = await mountLoadedView();
+
+    useRoute().query.section = "profile";
+    await nextTick();
+    await vi.waitFor(() => expect(apiMock.athletePhysiologyModel).toHaveBeenCalledTimes(1));
+    wrapper.getComponent(PhysiologyCapacityCard).vm.$emit("update:window", { preset: "6m" });
+    await vi.waitFor(() => expect(apiMock.athletePhysiologyModel).toHaveBeenCalledTimes(2));
+
+    const newer = makePhysiologyFixture(2);
+    const older = makePhysiologyFixture(1);
+    second.resolve(newer);
+    await flushPromises();
+    first.resolve(older);
+    await flushPromises();
+    expect(wrapper.getComponent(PhysiologyCapacityCard).props("model")?.profile).toMatchObject({
+      calibration_level: 2,
+      calibration_label: "Threshold-anchored",
+    });
+    wrapper.unmount();
+  });
+
+  it("refreshes physiology after threshold and lab mutations", async () => {
+    const wrapper = await mountLoadedView();
+    useRoute().query.section = "profile";
+    await nextTick();
+    await flushPromises();
+    await vi.waitFor(() => expect(apiMock.athletePhysiologyModel).toHaveBeenCalled());
+    apiMock.athletePhysiologyModel.mockClear();
+    apiMock.listLabTests.mockClear();
+
+    wrapper.getComponent(ProfilePowerThresholdsCard).vm.$emit("save", { ftp_watts: 301 });
+    await flushPromises();
+    expect(apiMock.editAthlete).toHaveBeenCalledWith(athleteId, { ftp_watts: 301 });
+    expect(apiMock.athletePhysiologyModel).toHaveBeenCalled();
+
+    const card = wrapper.getComponent(PhysiologyCapacityCard);
+    const payload: LabTestCreatePayload = {
+      tested_on: "2026-01-01",
+      test_type: "cpet",
+      stages: [
+        { power_watts: 100, vo2_ml_min: 1500 },
+        { power_watts: 200, vo2_ml_min: 2500 },
+      ],
+      vo2_max_ml_min: 4000,
+    };
+    card.vm.$emit("create-lab-test", payload);
+    await flushPromises();
+    expect(apiMock.createLabTest).toHaveBeenCalledWith(athleteId, payload);
+    expect(apiMock.listLabTests).toHaveBeenCalled();
+
+    card.vm.$emit("delete-lab-test", labTestFixtures[0]);
+    await nextTick();
+    const dialogs = wrapper.findAllComponents(ConfirmDialog);
+    dialogs[dialogs.length - 1].vm.$emit("confirm");
+    await flushPromises();
+    expect(apiMock.deleteLabTest).toHaveBeenCalledWith(athleteId, 1);
+    wrapper.unmount();
+  });
+
+  it("routes physiology apply errors and busy state only to the physiology card", async () => {
+    const wrapper = await mountLoadedView();
+    useRoute().query.section = "profile";
+    await nextTick();
+    await flushPromises();
+    const pending = deferred<Record<string, unknown>>();
+    apiMock.editAthlete.mockReturnValueOnce(pending.promise);
+    const card = wrapper.getComponent(PhysiologyCapacityCard);
+
+    card.vm.$emit("apply-thresholds", { ftp_watts: 301 });
+    await nextTick();
+    expect(card.props("applyingThresholds")).toBe(true);
+    pending.reject(new Error("Physiology PATCH failed"));
+    await flushPromises();
+
+    expect(card.props("applyingThresholds")).toBe(false);
+    expect(card.props("actionError")).toBe("Physiology PATCH failed");
+    expect(wrapper.getComponent(ProfilePowerThresholdsCard).props("error")).toBeNull();
     wrapper.unmount();
   });
 

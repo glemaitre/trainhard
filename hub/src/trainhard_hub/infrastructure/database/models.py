@@ -207,6 +207,10 @@ class Athlete(Base):
         back_populates="athlete",
         cascade="all, delete-orphan",
     )
+    lab_tests: Mapped[list[AthleteLabTest]] = relationship(
+        back_populates="athlete",
+        cascade="all, delete-orphan",
+    )
 
 
 class Sync(Base):
@@ -325,6 +329,37 @@ class AthleteThresholdEvent(Base):
     )
 
     athlete: Mapped[Athlete] = relationship(back_populates="threshold_events")
+
+
+class AthleteLabTest(Base):
+    __tablename__ = "athlete_lab_tests"
+    __table_args__ = (
+        CheckConstraint(
+            "test_type IN ('lactate_step', 'cpet')",
+            name="athlete_lab_test_type",
+        ),
+        Index("ix_athlete_lab_tests_lookup", "athlete_id", "test_type", "tested_on"),
+    )
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    athlete_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("athletes.id", ondelete="CASCADE"), index=True
+    )
+    tested_on: Mapped[date] = mapped_column(Date)
+    test_type: Mapped[str] = mapped_column(String(24))
+    protocol: Mapped[str | None] = mapped_column(String(64))
+    stages: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    sprint_power_watts: Mapped[float | None] = mapped_column(Float)
+    sprint_duration_s: Mapped[float | None] = mapped_column(Float)
+    sprint_delta_lactate_mmol_l: Mapped[float | None] = mapped_column(Float)
+    vo2_max_ml_min: Mapped[float | None] = mapped_column(Float)
+    notes: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    athlete: Mapped[Athlete] = relationship(back_populates="lab_tests")
 
 
 class CoachAthlete(Base):

@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from trainhard_hub.common.config import Settings
+from trainhard_hub.domain.athletes import physiology as physiology_service
 from trainhard_hub.domain.athletes.service import (
     _CACHE_FIELDS,
     ALL_THRESHOLD_METRICS,
@@ -64,6 +65,8 @@ from trainhard_hub.interfaces.http.schemas import (
     CoachLinkOut,
     EffectiveThresholdOut,
     EffectiveThresholdsOut,
+    LabTestCreateIn,
+    LabTestOut,
     RecoveryDayOut,
     ThresholdEventOut,
     ThresholdHistoryPageOut,
@@ -716,3 +719,59 @@ def recovery_day_detail(
     if row is None:
         raise HTTPException(status_code=404, detail="Recovery day not found")
     return _recovery_day_out(row, include_samples=True)
+
+
+@router.get("/api/athletes/{athlete_id}/lab-tests", response_model=list[LabTestOut])
+def list_athlete_lab_tests(
+    athlete_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> list[LabTestOut]:
+    require_athlete_access(session, athlete_id, current_user)
+    return [
+        LabTestOut.model_validate(row)
+        for row in physiology_service.list_lab_tests(session, athlete_id)
+    ]
+
+
+@router.post(
+    "/api/athletes/{athlete_id}/lab-tests",
+    response_model=LabTestOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_athlete_lab_test(
+    athlete_id: uuid.UUID,
+    body: LabTestCreateIn,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> LabTestOut:
+    require_athlete_access(session, athlete_id, current_user)
+    row = physiology_service.create_lab_test(
+        session,
+        athlete_id,
+        tested_on=body.tested_on,
+        test_type=body.test_type,
+        protocol=body.protocol,
+        stages=body.stages,
+        sprint_power_watts=body.sprint_power_watts,
+        sprint_duration_s=body.sprint_duration_s,
+        sprint_delta_lactate_mmol_l=body.sprint_delta_lactate_mmol_l,
+        vo2_max_ml_min=body.vo2_max_ml_min,
+        notes=body.notes,
+    )
+    return LabTestOut.model_validate(row)
+
+
+@router.delete(
+    "/api/athletes/{athlete_id}/lab-tests/{test_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_athlete_lab_test(
+    athlete_id: uuid.UUID,
+    test_id: int,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+) -> Response:
+    require_athlete_access(session, athlete_id, current_user)
+    physiology_service.delete_lab_test(session, athlete_id, test_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

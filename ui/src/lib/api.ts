@@ -254,6 +254,157 @@ export interface AthleteEditPayload {
   threshold_effective_on?: string;
 }
 
+export type LabTestType = "lactate_step" | "cpet";
+
+export interface LactateStagePayload {
+  power_watts: number;
+  lactate_mmol_l: number;
+  duration_s?: number;
+  hr_bpm?: number | null;
+}
+
+export interface CpetStagePayload {
+  power_watts: number;
+  vo2_ml_min: number;
+  vco2_ml_min?: number | null;
+  hr_bpm?: number | null;
+}
+
+export interface LabTestCreatePayload {
+  tested_on: string;
+  test_type: LabTestType;
+  protocol?: string | null;
+  stages: Array<LactateStagePayload | CpetStagePayload>;
+  sprint_power_watts?: number | null;
+  sprint_duration_s?: number | null;
+  sprint_delta_lactate_mmol_l?: number | null;
+  vo2_max_ml_min?: number | null;
+  notes?: string | null;
+}
+
+export interface LabTest {
+  id: number;
+  athlete_id: string;
+  tested_on: string;
+  test_type: LabTestType;
+  protocol: string | null;
+  stages: Array<LactateStagePayload | CpetStagePayload>;
+  sprint_power_watts: number | null;
+  sprint_duration_s: number | null;
+  sprint_delta_lactate_mmol_l: number | null;
+  vo2_max_ml_min: number | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ParameterSource = "measured" | "prior_guided" | "power_fit" | "derived";
+
+export interface ParameterEstimate {
+  value: number;
+  stderr: number | null;
+  source: ParameterSource;
+}
+
+export interface DurabilityDecay {
+  cp_decay_per_kj_kg: number;
+  w_prime_decay_per_kj_kg: number;
+  onset_kj_kg: number;
+  cp_drop_15_kj_kg_pct: number;
+  w_prime_drop_15_kj_kg_pct: number;
+  work_basis: "total_kj_kg" | "above_t1_kj_kg";
+  sample_levels: number;
+}
+
+export interface PowerDecompositionPoint {
+  duration_s: number;
+  total_watts: number;
+  alactic_watts: number;
+  lactic_watts: number;
+  aerobic_watts: number;
+  ci_low_watts: number;
+  ci_high_watts: number;
+}
+
+export interface DurabilityCurvePoint {
+  duration_s: number;
+  power_watts: number;
+}
+
+export interface DurabilityCurveSeries {
+  work_kj_kg: number;
+  points: DurabilityCurvePoint[];
+}
+
+export interface CapacityProfile {
+  calibration_level: 1 | 2 | 3;
+  calibration_label: string;
+  weight_kg: number | null;
+  p_max: ParameterEstimate;
+  e_alac_kj: ParameterEstimate;
+  w_prime_kj: ParameterEstimate;
+  vlamax_mmol_l_s: ParameterEstimate;
+  cp: ParameterEstimate;
+  map_watts: ParameterEstimate;
+  t_map_s: number;
+  vo2_max_ml_min_kg: ParameterEstimate | null;
+  gross_efficiency: ParameterEstimate;
+  endurance_decay_w: number;
+  t_cp_max_s: number;
+  lt1: ParameterEstimate;
+  lt2: ParameterEstimate;
+  ftp: ParameterEstimate;
+  fatmax: ParameterEstimate;
+  cho_g_per_h_at_lt2: number | null;
+  durability: DurabilityDecay | null;
+  r_squared: number;
+  warnings: string[];
+}
+
+export interface PhysiologyModel {
+  athlete_id: string;
+  start: string | null;
+  end: string | null;
+  period: string | null;
+  ride_count: number;
+  weight_kg: number | null;
+  available: boolean;
+  profile: CapacityProfile | null;
+  observed_points: FtpFitPoint[];
+  decomposition: PowerDecompositionPoint[];
+  durability_curves: DurabilityCurveSeries[];
+  active_lab_tests: LabTest[];
+  warnings: string[];
+}
+
+export interface DomainWork {
+  total_kj: number;
+  moderate_kj: number;
+  heavy_kj: number;
+  severe_kj: number;
+  above_t1_kj: number;
+}
+
+export interface WPrimeBalancePoint {
+  t: number;
+  w_prime_bal_kj: number;
+  cp_eff_w: number;
+}
+
+export interface RideWPrimeBalance {
+  workout_id: number;
+  athlete_id: string;
+  available: boolean;
+  calibration_level: 1 | 2 | 3 | null;
+  domain_work: DomainWork | null;
+  points: WPrimeBalancePoint[];
+  matches_burned: number;
+  initial_w_prime_kj: number | null;
+  min_w_prime_bal_kj: number | null;
+  cho_g: number | null;
+  warnings: string[];
+}
+
 export interface WorkoutSummary {
   workout_id: number;
   workout_day: string | null;
@@ -1061,6 +1212,27 @@ export const api = {
     ),
   deleteThresholdEvent: (athleteId: string, eventId: number) =>
     deleteRequest(`/api/athletes/${athleteId}/thresholds/${eventId}`),
+  listLabTests: (athleteId: string) => get<LabTest[]>(`/api/athletes/${athleteId}/lab-tests`),
+  createLabTest: (athleteId: string, body: LabTestCreatePayload) =>
+    postJsonBody<LabTest>(`/api/athletes/${athleteId}/lab-tests`, body),
+  deleteLabTest: (athleteId: string, testId: number) =>
+    deleteRequest(`/api/athletes/${athleteId}/lab-tests/${testId}`),
+  athletePhysiologyModel: (
+    athleteId: string,
+    opts: { start?: string; end?: string; period?: string; excludeOutliers?: boolean } = {}
+  ) => {
+    const params = new URLSearchParams();
+    if (opts.start) params.set("start", opts.start);
+    if (opts.end) params.set("end", opts.end);
+    if (opts.period) params.set("period", opts.period);
+    if (opts.excludeOutliers !== undefined) {
+      params.set("exclude_outliers", String(opts.excludeOutliers));
+    }
+    const qs = params.toString();
+    return get<PhysiologyModel>(`/api/athletes/${athleteId}/physiology-model${qs ? `?${qs}` : ""}`);
+  },
+  workoutWPrimeBalance: (workoutId: number, maxPoints = 500) =>
+    get<RideWPrimeBalance>(`/api/workouts/${workoutId}/w-prime-balance?max_points=${maxPoints}`),
   syncAthlete: (athleteId: string) => postJson<SyncStats>(`/api/athletes/${athleteId}/sync`),
   syncStatus: (athleteId: string) => get<SyncStatus>(`/api/athletes/${athleteId}/sync/status`),
   syncAthleteStream: async (

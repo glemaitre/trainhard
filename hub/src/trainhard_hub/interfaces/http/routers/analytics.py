@@ -6,6 +6,7 @@ import uuid
 from datetime import date, timedelta
 from typing import Annotated, Any, Literal
 
+import numpy as np
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -17,6 +18,7 @@ from trainhard.analytics import (
     HR_BIN_WIDTH_BPM,
     HR_NBINS,
     WORK_STEP_KJ,
+    CapacityProfile,
     aggregate_histograms,
     compute_ftp,
     compute_map,
@@ -27,6 +29,7 @@ from trainhard.analytics import (
     percentiles_from_hist,
 )
 
+from trainhard_hub.domain.athletes import physiology as physiology_service
 from trainhard_hub.domain.athletes.service import weights_on
 from trainhard_hub.domain.exceptions import DomainError
 from trainhard_hub.domain.identity.service import require_athlete_access
@@ -40,8 +43,11 @@ from trainhard_hub.infrastructure.database.models import (
 )
 from trainhard_hub.interfaces.http.deps import get_current_active_user, get_session
 from trainhard_hub.interfaces.http.schemas import (
+    CapacityProfileOut,
     CpThreeParamOut,
     CpTwoParamOut,
+    DurabilityCurvePointOut,
+    DurabilityCurveSeriesOut,
     DurabilityFtp,
     DurabilityLevel,
     DurabilityMap,
@@ -54,13 +60,16 @@ from trainhard_hub.interfaces.http.schemas import (
     HrDistributionOut,
     HrMaxOut,
     HrMaxWindowOut,
+    LabTestOut,
     MapCandidatePoint,
     MapFitPoint,
     MapOut,
+    PhysiologyModelOut,
     PmcOut,
     PmcPointOut,
     PowerCurveOut,
     PowerCurvePoint,
+    PowerDecompositionPointOut,
     RidePowerCurveOut,
     RidePowerCurvePoint,
     _require_workout_access,
@@ -153,6 +162,50 @@ def _power_rows_for_aggregation(
         )
         for ride_id, duration_s, histogram, max_power, samples_count, workout_id, day in kept_rows
     ], excluded_count
+
+
+def _prepared_power_rows(
+    session: Session,
+    athlete_id: uuid.UUID,
+    start: date | None,
+    end: date | None,
+    exclude_outliers: bool,
+) -> tuple[list[tuple[int, float]], int, int]:
+    """Load, filter, and aggregate fresh MMP points for physiology fits."""
+    statement = (
+        select(
+            RidePowerCurve.ride_id,
+            RidePowerCurve.duration_s,
+            RidePowerCurve.histogram,
+            RidePowerCurve.max_power,
+            RidePowerCurve.samples_count,
+            RidePowerCurve.workout_id,
+            Workout.workout_day,
+        )
+        .join(Workout, RidePowerCurve.workout_id == Workout.workout_id)
+        .where(Workout.athlete_id == athlete_id)
+    )
+    if start is not None:
+        statement = statement.where(Workout.workout_day >= start)
+    if end is not None:
+        statement = statement.where(Workout.workout_day <= end)
+    rows = list(session.execute(statement).all())
+    ride_ids = {row[5] for row in rows}
+    rows, excluded = _power_rows_for_aggregation(
+        rows,
+        _history_fences(session, athlete_id) if exclude_outliers else None,
+        None,
+    )
+    aggregated, _ = aggregate_histograms(
+        [(row[1], row[2], row[3], row[4], row[6]) for row in rows],
+        fences=None,
+    )
+    points = sorted(
+        (int(duration), float(entry["max_power"]))
+        for duration, entry in aggregated.items()
+        if duration > 0 and np.isfinite(entry["max_power"]) and entry["max_power"] > 0
+    )
+    return points, len(ride_ids), excluded
 
 
 def _validate_effort(
@@ -387,6 +440,168 @@ def _prepared_after_work(
     flagged = _history_outlier_ride_ids(session, athlete_id) if exclude_outliers else set()
     kept = [row for row in rows if row[0] not in flagged]
     return rows, kept, ride_ids, len(rows) - len(kept), flagged
+
+
+def _after_work_for_capacity(
+    session: Session,
+    athlete_id: uuid.UUID,
+    start: date | None,
+    end: date | None,
+    exclude_outliers: bool,
+    weight_kg: float | None,
+) -> dict[float, tuple[list[float], list[float]]] | None:
+    """Aggregate after-work curves in kJ/kg without requiring them for a fit."""
+    if weight_kg is None or weight_kg <= 0:
+        return None
+    rows, kept, _ride_ids, _excluded, _flagged = _prepared_after_work(
+        session, athlete_id, start, end, exclude_outliers
+    )
+    if not kept:
+        return None
+    try:
+        weights = _require_weights(session, athlete_id, {row[4] for row in rows})
+    except DomainError:
+        return None
+    max_work = _window_max_work(kept, "kj_per_kg", weights)
+    curves: dict[float, tuple[list[float], list[float]]] = {}
+    for level in np.arange(0.0, min(float(max_work), 30.0) + 1e-9, 5.0):
+        aggregated, _ = _aggregate_after_work_level(
+            kept,
+            work_unit="kj_per_kg",
+            level=float(level),
+            weights=weights,
+            per_kg=False,
+        )
+        points = sorted(
+            (int(duration), float(entry["max_power"]))
+            for duration, entry in aggregated.items()
+            if entry["max_power"] is not None
+        )
+        if len(points) >= 3:
+            curves[float(level)] = (
+                [duration for duration, _power in points],
+                [power for _duration, power in points],
+            )
+    return curves or None
+
+
+def _capacity_model_for_window(
+    session: Session,
+    athlete_id: uuid.UUID,
+    *,
+    start: date | None,
+    end: date | None,
+    period: str | None,
+    exclude_outliers: bool,
+) -> tuple[PhysiologyModelOut, CapacityProfile | None]:
+    """Build the shared athlete/workout capacity response and library profile."""
+    effective_on = end or date.today()
+    weight_kg = physiology_service.resolve_weight_kg(session, athlete_id, effective_on)
+    thresholds, threshold_warnings = physiology_service.threshold_priors_on(
+        session, athlete_id, effective_on
+    )
+    lactate_row = physiology_service.latest_lab_test_on(
+        session, athlete_id, "lactate_step", effective_on
+    )
+    cpet_row = physiology_service.latest_lab_test_on(session, athlete_id, "cpet", effective_on)
+    active_rows = [row for row in (lactate_row, cpet_row) if row is not None]
+    active_lab_tests = [LabTestOut.model_validate(row) for row in active_rows]
+    points, ride_count, _excluded = _prepared_power_rows(
+        session, athlete_id, start, end, exclude_outliers
+    )
+    observed_points = [
+        FtpFitPoint(duration_s=duration, max_power=power) for duration, power in points
+    ]
+    if len(points) < 3:
+        return (
+            PhysiologyModelOut(
+                athlete_id=athlete_id,
+                start=start,
+                end=end,
+                period=period,
+                ride_count=ride_count,
+                weight_kg=weight_kg,
+                available=False,
+                profile=None,
+                observed_points=observed_points,
+                active_lab_tests=active_lab_tests,
+                warnings=[
+                    *threshold_warnings,
+                    "At least 3 power-curve durations are needed to fit the capacity model.",
+                ],
+            ),
+            None,
+        )
+
+    after_work = _after_work_for_capacity(
+        session, athlete_id, start, end, exclude_outliers, weight_kg
+    )
+    try:
+        data = physiology_service.build_capacity_profile(
+            [duration for duration, _power in points],
+            [power for _duration, power in points],
+            weight_kg=weight_kg,
+            after_work_curves=after_work,
+            thresholds=thresholds,
+            lactate_test=(
+                physiology_service.to_lactate_step_test(lactate_row)
+                if lactate_row is not None
+                else None
+            ),
+            cpet_test=physiology_service.to_cpet_test(cpet_row) if cpet_row is not None else None,
+        )
+    except ValueError as exc:
+        raise DomainError(str(exc), status_code=422) from exc
+    response = PhysiologyModelOut(
+        athlete_id=athlete_id,
+        start=start,
+        end=end,
+        period=period,
+        ride_count=ride_count,
+        weight_kg=data.profile.weight_kg,
+        available=True,
+        profile=CapacityProfileOut.model_validate(data.profile),
+        observed_points=[
+            FtpFitPoint(duration_s=duration, max_power=power)
+            for duration, power in data.observed_points
+        ],
+        decomposition=[
+            PowerDecompositionPointOut.model_validate(point) for point in data.decomposition
+        ],
+        durability_curves=[
+            DurabilityCurveSeriesOut(
+                work_kj_kg=curve.work_kj_kg,
+                points=[DurabilityCurvePointOut.model_validate(point) for point in curve.points],
+            )
+            for curve in data.durability_curves
+        ],
+        active_lab_tests=active_lab_tests,
+        warnings=[*threshold_warnings, *data.profile.warnings],
+    )
+    return response, data.profile
+
+
+@router.get("/api/athletes/{athlete_id}/physiology-model", response_model=PhysiologyModelOut)
+def athlete_physiology_model(
+    athlete_id: uuid.UUID,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+    start: date | None = None,
+    end: date | None = None,
+    period: Literal["3m", "6m", "1y", "all"] | None = Query(default=None),
+    exclude_outliers: bool = Query(default=True),
+) -> PhysiologyModelOut:
+    resolved_start, resolved_end = _resolve_period(period, start, end)
+    require_athlete_access(session, athlete_id, current_user)
+    response, _profile = _capacity_model_for_window(
+        session,
+        athlete_id,
+        start=resolved_start,
+        end=resolved_end,
+        period=period,
+        exclude_outliers=exclude_outliers,
+    )
+    return response
 
 
 def _athlete_power_curve_after_work(

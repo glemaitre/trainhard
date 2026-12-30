@@ -12,6 +12,7 @@ vi.mock("../lib/api", () => ({
     effectiveThresholds: vi.fn(),
     track: vi.fn(),
     ridePowerCurve: vi.fn(),
+    workoutWPrimeBalance: vi.fn(),
     athletePowerCurve: vi.fn(),
     athleteHrCurve: vi.fn(),
   },
@@ -44,6 +45,7 @@ import {
   type BlockLayout,
   type Lap,
   type RidePowerCurve,
+  type RideWPrimeBalance,
   type Track,
   type WorkoutDetail,
   type WorkoutTemplate,
@@ -68,10 +70,12 @@ import PowerUnitToggle from "../components/PowerUnitToggle.vue";
 import PowerCurveCompare from "../components/PowerCurveCompare.vue";
 import BlockLayoutEditor from "../components/BlockLayoutEditor.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
+import RideWPrimeCard from "../components/RideWPrimeCard.vue";
 import WorkspaceLayout from "../components/WorkspaceLayout.vue";
 import CompactRideCurves from "../components/CompactRideCurves.vue";
 import WorkoutView from "./WorkoutView.vue";
 import { COMPACT_RIDE_STORAGE_KEY } from "./useCompactRide";
+import { rideWPrimeFixture } from "./components/physiologyFixtures";
 
 const lap: Lap = {
   lap_index: 1,
@@ -240,6 +244,12 @@ const ridePowerCurve: RidePowerCurve = {
   workout_id: 7,
   athlete_id: "a1",
   points: [{ duration_s: 60, max_power: 400, samples_count: 1 }],
+};
+
+const rideWPrimeBalance: RideWPrimeBalance = {
+  ...rideWPrimeFixture,
+  workout_id: 7,
+  athlete_id: "a1",
 };
 
 function athleteWithZones(): AthleteDetail {
@@ -474,6 +484,7 @@ beforeEach(() => {
   });
   vi.mocked(api.track).mockResolvedValue(track);
   vi.mocked(api.ridePowerCurve).mockResolvedValue(ridePowerCurve);
+  vi.mocked(api.workoutWPrimeBalance).mockResolvedValue(rideWPrimeBalance);
   vi.mocked(api.athletePowerCurve).mockResolvedValue(athletePowerCurve);
   vi.mocked(api.athleteHrCurve).mockResolvedValue({
     athlete_id: "a1",
@@ -694,6 +705,65 @@ describe("WorkoutView", () => {
     await clickPowerView(wrapper, "Mean max");
     await flushPromises();
     expect(api.athletePowerCurve).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads and renders W′ balance only from the Power tab", async () => {
+    const { wrapper } = await mountWorkout();
+
+    expect(api.workoutWPrimeBalance).not.toHaveBeenCalled();
+    expect(
+      card(wrapper, "Power")
+        .findAll('[role="tab"]')
+        .map((button) => button.text())
+    ).toEqual(["Ride curve", "Distribution", "Mean max", "W′ balance"]);
+    expect(
+      card(wrapper, "Heart rate")
+        .findAll('[role="tab"]')
+        .map((button) => button.text())
+    ).toEqual(["Ride curve", "Distribution", "Mean max"]);
+    expect(
+      card(wrapper, "Cadence")
+        .findAll('[role="tab"]')
+        .map((button) => button.text())
+    ).toEqual(["Ride curve", "Distribution"]);
+
+    await clickPowerView(wrapper, "W′ balance");
+    await flushPromises();
+
+    expect(api.workoutWPrimeBalance).toHaveBeenCalledTimes(1);
+    expect(api.workoutWPrimeBalance).toHaveBeenCalledWith(7);
+    expect(wrapper.find("#power-panel-wprime").exists()).toBe(true);
+    const rideCard = card(wrapper, "Power").getComponent(RideWPrimeCard);
+    expect(rideCard.props("data")).toMatchObject({ workout_id: 7, calibration_level: 2 });
+    expect(rideCard.props("perKg")).toBe(false);
+    expect(rideCard.props("weightKg")).toBe(50);
+  });
+
+  it("ignores stale W′ replies and resets when the workout changes", async () => {
+    const stale = deferred<RideWPrimeBalance>();
+    const current = deferred<RideWPrimeBalance>();
+    vi.mocked(api.workoutWPrimeBalance)
+      .mockImplementationOnce(() => stale.promise)
+      .mockImplementationOnce(() => current.promise);
+    const { wrapper } = await mountWorkout();
+    await clickPowerView(wrapper, "W′ balance");
+
+    await wrapper.setProps({ workoutId: "8" });
+    await flushPromises();
+    expect(api.workout).toHaveBeenCalledWith(8);
+    expect(wrapper.findComponent(RideWPrimeCard).exists()).toBe(false);
+
+    await clickPowerView(wrapper, "W′ balance");
+    current.resolve({ ...rideWPrimeBalance, workout_id: 8, calibration_level: 3 });
+    await flushPromises();
+    stale.resolve({ ...rideWPrimeBalance, workout_id: 7, calibration_level: 1 });
+    await flushPromises();
+
+    expect(api.workoutWPrimeBalance).toHaveBeenLastCalledWith(8);
+    expect(card(wrapper, "Power").getComponent(RideWPrimeCard).props("data")).toMatchObject({
+      workout_id: 8,
+      calibration_level: 3,
+    });
   });
 
   it("ignores stale comparison replies without refetching ride or HR curves", async () => {

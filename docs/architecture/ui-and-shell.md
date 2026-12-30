@@ -25,7 +25,9 @@ presentation, chart series, and route guards — no domain logic beyond that.
   `views/activities/`, `views/planning/`, `views/components/`).
 - **`components/`:** the dumb components, each with a colocated `*.spec.ts`.
   `AthleteCard.vue` renders the roster card and emits sync, claim, and team
-  actions without calling the API.
+  actions without calling the API. `PhysiologyCapacityCard.vue` renders the
+  unified capacity profile and lab-test actions; `RideWPrimeCard.vue` renders
+  ride W′ balance, effective CP, and domain work from props.
 - **`styles/_theme.css`:** the design tokens (colors, type, the `--numbers-N`
   spacing primitives).
 
@@ -346,6 +348,23 @@ presentation, chart series, and route guards — no domain logic beyond that.
     replacing duplicate threshold pills in card headers. Planning's
     `blockLayout.ts` remains anchored on %FTP, %MAP, and watts; TSS and IF remain
     anchored on FTP.
+24. **Physiology stays view-owned and fixture-driven.** `AthleteView` owns
+    capacity-model and lab-test requests, stale-response guards, mutation
+    refreshes, and the dedicated threshold-application busy/error route.
+    `PhysiologyCapacityCard` only renders props and emits window, unit, lab-test,
+    and threshold actions. Its decomposition stacks are cumulative while
+    tooltips preserve the raw aerobic/lactic/alactic slices. The profile shows
+    Level 1 power-only, Level 2 threshold-anchored, or Level 3 lab-calibrated
+    calibration, parameter provenance, warnings, and LT1/LT2 rounding guards.
+25. **Ride W′ balance is a lazy Power tab.** `WorkoutView` adds `W′ balance`
+    only to Power; Cadence and Heart rate keep their existing tabs. Selecting it
+    calls `api.workoutWPrimeBalance(Number(workoutId))`, with request tokens,
+    workout-id guards, and reset on workout changes; initial ride load makes no
+    W′ request. `RideWPrimeCard` renders loading, error, unavailable, and
+    available states, calibration and summary metrics, exact three-segment
+    domain-work kJ/percent labels, warnings, and a reactive dual-axis
+    `ResizablePlot` for W′ balance and effective CP. `/components#physiology`
+    shows both physiology cards below one static-fixture bar with zero API calls.
 
 ## Invariants & protected boundaries
 

@@ -15,6 +15,9 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   `status_code`) and one package per use case — `identity`, `invitations`,
   `athletes`, `workouts`, `planning`, `ingest`. No HTTP, no CLI, no route models.
   `athletes/teams.py` owns coach-team CRUD, validation, and team assignment.
+  `athletes/physiology.py` owns lab-test persistence and conversion, threshold
+  and weight resolution, the shared capacity-profile builder, bounded ride
+  resampling, domain work, and W′ balance summaries.
 - **`domain/workouts/track.py`:** `build_track_data`,
   `DEFAULT_TRACK_MAX_POINTS`, and `parse_activity_in_process`, the shared
   downsampling and non-blocking fallback parser used by ingest and HTTP readers.
@@ -112,17 +115,17 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    against the `trainhard` database, starts the container in production mode with
    valid non-development placeholder settings, and polls `GET /openapi.json` until
    it returns 200.
-3. **Schema:** 24 tables in `models.py`, grouped as identity (`users`,
+3. **Schema:** 25 tables in `models.py`, grouped as identity (`users`,
    `user_api_keys`, `auth_oauth_states`), workspace (`athletes`, `coach_athletes`,
    `coach_teams`, `coach_team_members`, `invitations`, `polar_oauth_states`, `syncs`),
    activity (`workouts`, `workout_files`,
    `rides`, `ride_laps`, `ride_detected_laps`), curves (`ride_power_curve`,
    `ride_power_curve_after_work`, `ride_hr_curve`), planning (`workout_session_templates`, `planned_workouts`,
-   `saved_routes`), thresholds (`athlete_threshold_events`), recovery
-   (`athlete_recovery_days`), and platform (`backfills`). JSON/JSONB columns hold
-   upstream payloads (`workouts.raw`, `rides.raw_session`, `ride_laps.raw_lap`,
-   recovery `raw` and `hypnogram`, `saved_routes.geometry`); anything queried is a
-   real column.
+   `saved_routes`), physiology (`athlete_threshold_events`, `athlete_lab_tests`),
+   recovery (`athlete_recovery_days`), and platform (`backfills`). JSON/JSONB
+   columns hold upstream payloads (`workouts.raw`, `rides.raw_session`,
+   `ride_laps.raw_lap`, `athlete_lab_tests.stages`, recovery `raw` and
+   `hypnogram`, `saved_routes.geometry`); anything queried is a real column.
    `athlete_threshold_events` accepts 13 metrics through its
    `threshold_event_metric` check constraint: `ftp`, `map`, `hr_max`, `weight_kg`,
    `lthr`, `lt1_watts`, `lt1_hr`, `lt2_watts`, `lt2_hr`, `vt1_watts`, `vt1_hr`,
@@ -136,6 +139,10 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    writes require an effective date and enforce positive watts up to 3000, HRmax
    from 100 to 240 bpm, submaximal HR from 40 to 240 bpm, and `T1 < T2` when both
    sides of an LT or VT pair are supplied; explicit null clears a metric.
+   `athlete_lab_tests` stores dated `lactate_step` and `cpet` records through an
+   `athlete_lab_test_type` check, an `(athlete_id, test_type, tested_on)` lookup
+   index, JSONB stages, and nullable sprint/VO₂max fields; athlete deletion
+   cascades to its lab tests.
    `rides.track` is a deferred JSON stored track containing the default
    2,000-point chart representation, so workout-detail queries do not load it.
    Coach-team names have a unique `(coach_user_id, lower(name))` index. A
@@ -225,6 +232,21 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
    the previous reachable CalVer tag, or from all migrations at the release
    commit for the first release. The fine-grained infra PAT is present only in
    the final PR step.
+9. **Physiology uses one shared capacity builder.** Lab-test list/create/delete
+   routes live under `/api/athletes/{id}/lab-tests`; the newest lactate or CPET
+   test on or before the model date automatically selects Level 3.
+   `GET /api/athletes/{id}/physiology-model` combines windowed power curves,
+   optional threshold priors, active lab tests, decomposition, and durability.
+   `GET /api/workouts/{id}/w-prime-balance` reuses that builder for the ride day,
+   reads FIT bytes through injected `FitFileStorage`, and returns domain work,
+   effective CP, W′ balance points, matches, minimum balance, and CHO use.
+   Ride resampling is gap-aware and bounded to 48 hours; long pause interiors
+   contain 0 W. Missing models or tracks return `available=false` with warnings.
+   Invalid historical thresholds are discarded with HTTP 200 warnings rather
+   than failing the new endpoints. Legacy `/api/athletes/{id}/ftp` and `/map`
+   remain stored-curve fit endpoints: they do not consume lab tests or threshold
+   priors, and their existing query validation and 422 response for missing
+   ride-day weight with `per_kg=true` are unchanged.
 
 ## Invariants & protected boundaries
 
@@ -271,7 +293,7 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   locks the claimed workspace row and the claimer's own workspace row
   (`SELECT … FOR UPDATE`), then deletes the own workspace only when `workouts`,
   `planned_workouts`, `saved_routes`, `athlete_threshold_events`,
-  `athlete_recovery_days`, and `coach_athletes` have no row for it and it has no
+  `athlete_lab_tests`, `athlete_recovery_days`, and `coach_athletes` have no row for it and it has no
   TrainingPeaks or Polar connection. `invitations`, `syncs`, and
   `polar_oauth_states` rows on that empty workspace are deleted with it through
   `ON DELETE CASCADE`. The delete and the ownership change commit in one
@@ -365,6 +387,10 @@ path is `trainhard_hub`; the product CLI is still `trainhard`.
   each level's points. `max_work`, `history_max_work`, and `total_work` are the
   highest effort level with data, floored to `WORK_STEP_KJ`; they are not the
   ride's energy, and any displayed total kJ should come from the ride itself.
+- **Lab tests are claim protection and calibration inputs, not thresholds.**
+  They never overwrite date-effective threshold events. Workspace claims count
+  `athlete_lab_tests` as data blockers, and only the newest applicable lactate
+  and CPET records feed the shared capacity builder.
 - **The SDK stays HTTP-only.** It must not import `domain` or `infrastructure`.
 
 ## Key decisions & rejected alternatives ("Why we didn't do X")
