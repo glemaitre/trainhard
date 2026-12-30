@@ -83,6 +83,9 @@ def mader_lactate_rates(
 class MetabolicProfile:
     """Store lab-calibrated Mader metabolic and coaching parameters.
 
+    The profile combines measured laboratory kinetics with derived coaching thresholds and
+    uncertainty estimates.
+
     Attributes
     ----------
     vo2_max_ml_min_kg : ParameterEstimate
@@ -314,7 +317,7 @@ def calibrate_metabolic_model(
         float(vo2_max_relative), float(vo2_max_stderr), vo2_max_source
     )
 
-    def rates_at_power(
+    def _rates_at_power(
         power: float, vlamax: float, vo2_max_override: float | None = None
     ) -> tuple[float, float]:
         vo2_absolute = vo2_base + vo2_slope * power
@@ -324,14 +327,14 @@ def calibrate_metabolic_model(
 
     p_at_vo2max = max(1.0, (vo2_max_absolute - vo2_base) / vo2_slope)
 
-    def mlss_for(vlamax: float, vo2_max_override: float | None = None) -> float:
+    def _mlss_for(vlamax: float, vo2_max_override: float | None = None) -> float:
         upper = max(1.001, p_at_vo2max * 0.99)
 
-        def difference(power: float) -> float:
-            formation, oxidation = rates_at_power(power, vlamax, vo2_max_override)
+        def _difference(power: float) -> float:
+            formation, oxidation = _rates_at_power(power, vlamax, vo2_max_override)
             return formation - oxidation
 
-        return _root_scan(difference, 1.0, upper)
+        return _root_scan(_difference, 1.0, upper)
 
     # Step B: estimate VLamax from sprint and/or the sorted step-test stages.
     sprint_vlamax = None
@@ -361,7 +364,7 @@ def calibrate_metabolic_model(
 
         def predict_lactate(parameters: np.ndarray) -> np.ndarray:
             vlamax, la_base, submax_scale, dist_scale = parameters
-            rates = [rates_at_power(float(power), float(vlamax)) for power in stage_powers]
+            rates = [_rates_at_power(float(power), float(vlamax)) for power in stage_powers]
             formation = np.asarray([rate[0] for rate in rates], dtype=np.float64)
             oxidation = np.asarray([rate[1] for rate in rates], dtype=np.float64)
             submax_ratio = np.minimum(1.0, formation / np.maximum(oxidation, 1e-6)) ** 2
@@ -431,7 +434,7 @@ def calibrate_metabolic_model(
         target_mlss = cp_watts * 0.96
         vlamax_value = float(
             np.clip(
-                _root_scan(lambda value: mlss_for(value) - target_mlss, 0.15, 1.30),
+                _root_scan(lambda value: _mlss_for(value) - target_mlss, 0.15, 1.30),
                 0.15,
                 1.30,
             )
@@ -444,34 +447,34 @@ def calibrate_metabolic_model(
     vlamax_estimate = ParameterEstimate(vlamax_value, vlamax_stderr, vlamax_source)
 
     # Step C: solve coaching roots and propagate laboratory uncertainty.
-    mlss_value = mlss_for(vlamax_value)
+    mlss_value = _mlss_for(vlamax_value)
     if not np.isfinite(mlss_value):
         mlss_value = float(np.clip(cp_watts * 0.96, 1.0, p_at_vo2max * 0.99))
         warnings.append("MLSS root was outside the aerobic domain; used the CP anchor.")
     delta_vlamax = max(1e-4, abs(vlamax_value) * 1e-3)
     delta_vo2max = max(1e-3, abs(vo2_max_relative) * 1e-3)
 
-    def mlss_for_uncertainty(vlamax: float, vo2_max: float) -> float:
-        value = mlss_for(vlamax, vo2_max)
+    def _mlss_for_uncertainty(vlamax: float, vo2_max: float) -> float:
+        value = _mlss_for(vlamax, vo2_max)
         return value if np.isfinite(value) else mlss_value
 
     vlamax_sensitivity = (
-        mlss_for_uncertainty(vlamax_value + delta_vlamax, vo2_max_relative)
-        - mlss_for_uncertainty(vlamax_value - delta_vlamax, vo2_max_relative)
+        _mlss_for_uncertainty(vlamax_value + delta_vlamax, vo2_max_relative)
+        - _mlss_for_uncertainty(vlamax_value - delta_vlamax, vo2_max_relative)
     ) / (2.0 * delta_vlamax)
     vo2max_sensitivity = (
-        mlss_for_uncertainty(vlamax_value, vo2_max_relative + delta_vo2max)
-        - mlss_for_uncertainty(vlamax_value, vo2_max_relative - delta_vo2max)
+        _mlss_for_uncertainty(vlamax_value, vo2_max_relative + delta_vo2max)
+        - _mlss_for_uncertainty(vlamax_value, vo2_max_relative - delta_vo2max)
     ) / (2.0 * delta_vo2max)
     mlss_variance = (vlamax_sensitivity * vlamax_stderr) ** 2
     mlss_variance += (vo2max_sensitivity * vo2_max_stderr) ** 2
     mlss_stderr = _finite_stderr(float(np.sqrt(mlss_variance)))
 
-    def lt1_difference(power: float) -> float:
-        formation, oxidation = rates_at_power(power, vlamax_value)
+    def _lt1_difference(power: float) -> float:
+        formation, oxidation = _rates_at_power(power, vlamax_value)
         return formation / max(oxidation, 1e-12) - 0.25
 
-    lt1_value = _root_scan(lt1_difference, 1.0, mlss_value)
+    lt1_value = _root_scan(_lt1_difference, 1.0, mlss_value)
     if not np.isfinite(lt1_value):
         lt1_value = 0.75 * mlss_value
         warnings.append("LT1 root was outside the MLSS domain; used 75% of MLSS.")
@@ -480,13 +483,13 @@ def calibrate_metabolic_model(
 
     lower_fatmax = 0.15 * p_at_vo2max
 
-    def fat_flux(power: float) -> float:
-        formation, oxidation = rates_at_power(power, vlamax_value)
+    def _fat_flux(power: float) -> float:
+        formation, oxidation = _rates_at_power(power, vlamax_value)
         return max(0.0, oxidation - formation)
 
     if lower_fatmax < mlss_value:
         fatmax_result = minimize_scalar(
-            lambda power: -fat_flux(power),
+            lambda power: -_fat_flux(power),
             bounds=(lower_fatmax, mlss_value),
             method="bounded",
         )
@@ -496,7 +499,7 @@ def calibrate_metabolic_model(
     # FatMax is reported below LT1, as in the unified coaching profile.
     fatmax_value = float(min(fatmax_value, 0.85 * lt1_value))
     fatmax_stderr = _finite_stderr(mlss_stderr * fatmax_value / max(mlss_value, 1.0))
-    formation_at_fatmax, oxidation_at_fatmax = rates_at_power(fatmax_value, vlamax_value)
+    formation_at_fatmax, oxidation_at_fatmax = _rates_at_power(fatmax_value, vlamax_value)
     fat_fraction = float(
         np.clip(1.0 - formation_at_fatmax / max(oxidation_at_fatmax, 1e-12), 0.0, 1.0)
     )

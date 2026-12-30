@@ -23,6 +23,8 @@ from trainhard.analytics._power_curve import CP_TO_FTP_RATIO, DURATIONS_S
 class ParameterEstimate:
     """Store one estimated physiological parameter and its uncertainty.
 
+    Keeping uncertainty and provenance beside the value preserves how each model input was obtained.
+
     Attributes
     ----------
     value : float
@@ -43,6 +45,9 @@ class ParameterEstimate:
 @dataclass(frozen=True)
 class ThresholdPriors:
     """Store optional laboratory or field threshold anchors.
+
+    These optional anchors regularize the power-only fit without requiring a complete
+    laboratory profile.
 
     Attributes
     ----------
@@ -69,6 +74,9 @@ class ThresholdPriors:
 class LactateStage:
     """Store one stage of a lactate step test.
 
+    Each stage pairs mechanical power with the lactate response used to calibrate glycolytic
+    metabolism.
+
     Attributes
     ----------
     power_watts : float
@@ -90,6 +98,9 @@ class LactateStage:
 @dataclass(frozen=True)
 class LactateStepTest:
     """Store a lactate step test and an optional sprint measurement.
+
+    The optional sprint measurement provides an independent glycolytic-rate estimate alongside
+    the staged curve.
 
     Attributes
     ----------
@@ -113,6 +124,9 @@ class LactateStepTest:
 class CpetStage:
     """Store one stage of a cardiopulmonary exercise test.
 
+    Each stage links mechanical power to oxygen uptake and optional ventilatory and heart-rate
+    responses.
+
     Attributes
     ----------
     power_watts : float
@@ -135,6 +149,8 @@ class CpetStage:
 class CpetTest:
     """Store a cardiopulmonary exercise test.
 
+    The optional maximal oxygen uptake anchors the staged VO2-power relation when available.
+
     Attributes
     ----------
     stages : tuple[CpetStage, ...]
@@ -150,6 +166,9 @@ class CpetTest:
 @dataclass(frozen=True)
 class DurabilityDecay:
     """Store exponential capacity decay with accumulated work.
+
+    The coefficients reduce critical power and W prime exponentially after normalized work passes
+    the onset.
 
     Attributes
     ----------
@@ -182,6 +201,9 @@ class DurabilityDecay:
 class PowerDecompositionPoint:
     """Store the three-system decomposition at one duration.
 
+    The raw components and confidence bounds support stacked plots while preserving total modeled
+    power.
+
     Attributes
     ----------
     duration_s : float
@@ -213,6 +235,8 @@ class PowerDecompositionPoint:
 class DomainWorkSummary:
     """Store work performed in each power domain.
 
+    The T1 and T2 boundaries partition total ride work and its above-T1 subset.
+
     Attributes
     ----------
     total_kj : float
@@ -237,6 +261,9 @@ class DomainWorkSummary:
 @dataclass(frozen=True)
 class CapacityProfile:
     """Store a unified physiological capacity profile.
+
+    Power-curve, threshold, and laboratory evidence share one calibration level and explicit
+    parameter provenance.
 
     Attributes
     ----------
@@ -425,6 +452,9 @@ def predict_capacity_power(
 ) -> float:
     """Predict unified capacity power at a duration and accumulated work.
 
+    The prediction includes duration-dependent anaerobic capacity, alactic ceiling, and
+    accumulated-work durability.
+
     Parameters
     ----------
     profile : CapacityProfile
@@ -462,6 +492,9 @@ def decompose_power_curve(
     work_kj_kg: float = 0.0,
 ) -> list[PowerDecompositionPoint]:
     """Decompose predicted power into aerobic, lactic, and alactic components.
+
+    Each point retains the additive components, total power, and a confidence interval for plotting
+    and analysis.
 
     Parameters
     ----------
@@ -523,6 +556,8 @@ def compute_domain_work(
     power_1hz: np.ndarray, lt1_watts: float, lt2_watts: float
 ) -> DomainWorkSummary:
     """Sum one-hertz power samples into moderate, heavy, and severe work.
+
+    Each one-second sample contributes its watt-seconds to exactly one threshold-defined domain.
 
     Parameters
     ----------
@@ -760,7 +795,7 @@ def _fit_after_work_level(
     )
     initial = np.minimum(np.maximum(initial, lower + 1e-9), upper - 1e-9)
 
-    def residuals(parameters: np.ndarray) -> np.ndarray:
+    def _residuals(parameters: np.ndarray) -> np.ndarray:
         predicted = _model_components(
             parameters[0],
             parameters[1],
@@ -773,7 +808,7 @@ def _fit_after_work_level(
 
     try:
         fit = least_squares(
-            residuals,
+            _residuals,
             initial,
             bounds=(lower, upper),
             method="trf",
@@ -833,7 +868,7 @@ def _fit_durability(
     log_cp_ratio = np.log(np.maximum(cp_values, 1e-12) / cp0)
     log_wp_ratio = np.log(np.maximum(wp_values, 1e-12) / wp0)
 
-    def residuals(parameters: np.ndarray) -> np.ndarray:
+    def _residuals(parameters: np.ndarray) -> np.ndarray:
         lambda_cp, lambda_wp, onset = parameters
         effective_work = np.maximum(0.0, work - onset)
         return np.concatenate(
@@ -844,7 +879,7 @@ def _fit_durability(
     upper_onset = float(work[-1])
     try:
         fit = least_squares(
-            residuals,
+            _residuals,
             initial,
             bounds=([0.0, 0.0, 0.0], [10.0, 10.0, upper_onset]),
             x_scale="jac",
@@ -873,16 +908,16 @@ def _map_power(
 ) -> tuple[float, float]:
     """Return the MAP duration and power for fitted Omni-Domain parameters."""
 
-    def components_at(duration: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    def _components_at(duration: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         return _model_components(cp, w_prime_j, p_max, endurance_decay_w, duration)
 
     t_map = 360.0
     for candidate in np.linspace(240.0, 420.0, 181):
-        aerobic, _, _, total = components_at(float(candidate))
+        aerobic, _, _, total = _components_at(float(candidate))
         if total > 0 and aerobic / total >= 0.85:
             t_map = float(candidate)
             break
-    return t_map, float(components_at(t_map)[3])
+    return t_map, float(_components_at(t_map)[3])
 
 
 def _vlamax_value(
@@ -1035,7 +1070,7 @@ def fit_capacity_model(
     sigma_curve = 1.0
     prior_scale = 1.0
 
-    def residuals(parameters: np.ndarray) -> np.ndarray:
+    def _residuals(parameters: np.ndarray) -> np.ndarray:
         cp, w_prime_j, p_max, endurance_decay = parameters
         predicted = _model_components(cp, w_prime_j, p_max, endurance_decay, durations)[3]
         relative = ((predicted - powers) / powers) / sigma_curve
@@ -1053,14 +1088,14 @@ def fit_capacity_model(
         np.array([cp0 * 1.2, wp0 * 0.5, p_max0 * 0.9, max(a0, 0.05 * cp0)]),
     ]
 
-    def run_fit() -> object | None:
+    def _run_fit() -> object | None:
         best_result = None
         best_cost = np.inf
         for start in starts:
             start = np.minimum(np.maximum(start, lower + 1e-9), upper - 1e-9)
             try:
                 result = least_squares(
-                    residuals,
+                    _residuals,
                     start,
                     bounds=(lower, upper),
                     method="trf",
@@ -1078,14 +1113,14 @@ def fit_capacity_model(
                 best_cost = cost
         return best_result
 
-    best_result = run_fit()
+    best_result = _run_fit()
     if best_result is None:
         raise ValueError("the capacity model could not be fitted")
     if cp_target is not None:
         raw_curve_residuals = np.asarray(best_result.fun[: durations.size], dtype=np.float64)
         sigma_curve = max(0.02, float(np.sqrt(np.mean(raw_curve_residuals**2))))
         prior_scale = 0.03
-        refined_result = run_fit()
+        refined_result = _run_fit()
         if refined_result is not None:
             best_result = refined_result
         else:
@@ -1117,7 +1152,7 @@ def fit_capacity_model(
         sigma_curve = max(0.02, float(np.sqrt(np.mean(raw_curve_residuals**2))))
         upper[0] = max(upper[0], 1.5 * cp_target)
         upper[2] = max(upper[2], 2.0 * upper[0])
-        refined_result = run_fit()
+        refined_result = _run_fit()
         if refined_result is not None:
             best_result = refined_result
             metabolic_prior_active = True
