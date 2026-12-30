@@ -51,7 +51,7 @@ import {
 import { clearCrumb, setCrumb, useBreadcrumb } from "../composables/useBreadcrumb";
 import { usePowerUnit } from "../composables/usePowerUnit";
 import { useWorkspaceStats } from "../composables/useWorkspaceStats";
-import { timeWindowRangeLabels, todayIso } from "../lib/timeWindow";
+import { formatIsoDay, timeWindowRangeLabels, todayIso } from "../lib/timeWindow";
 import MetricChart from "../components/MetricChart.vue";
 import ChartAxisToggle from "../components/ChartAxisToggle.vue";
 import RouteMap from "../components/RouteMap.vue";
@@ -273,6 +273,10 @@ function athleteWithZones(): AthleteDetail {
     polar_connected_at: null,
     polar_last_synced_at: null,
   };
+}
+
+function effective(value: number, day: string) {
+  return { value, source: "manual", effective_on: day };
 }
 
 const athletePmc: AthletePmc = {
@@ -1182,6 +1186,7 @@ describe("WorkoutView", () => {
       "MAP",
       "FTP",
       "HRmax",
+      "Weight",
       "Fitness",
       "Fatigue",
       "Form",
@@ -1190,6 +1195,7 @@ describe("WorkoutView", () => {
       "—",
       "250 W",
       "180 bpm",
+      "72.4 kg",
       "48.4",
       "55.1",
       "-6.7",
@@ -1226,7 +1232,8 @@ describe("WorkoutView", () => {
       .map((hint) => hint.props("note"));
     expect(notes[1]).toBe("Set on Feb 1, 2026");
     expect(notes[2]).toBe("Set on Feb 5, 2026");
-    expect(notes[3]).toBe("As of Jan 1, 2020");
+    expect(notes[3]).toBe("Set on Feb 5, 2026");
+    expect(notes[4]).toBe("As of Jan 1, 2020");
   });
 
   it("skips the key stats pane and its panel fetches when embedded", async () => {
@@ -1933,6 +1940,198 @@ describe("WorkoutView", () => {
     ).toEqual([false, false, false]);
   });
 
+  it("uses date-effective lactate power and HR zones with pair dates", async () => {
+    vi.mocked(api.athlete).mockResolvedValue({
+      ...athleteWithZones(),
+      power_zone_reference: "lactate",
+      hr_zone_reference: "lactate",
+      map_watts: 400,
+      lt1_watts: 200,
+      lt2_watts: 300,
+      lt1_hr_bpm: 150,
+      lt2_hr_bpm: 180,
+    });
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: null,
+      map: effective(400, "2026-02-01"),
+      hr_max: null,
+      weight_kg: null,
+      lt1_watts: effective(200, "2026-01-01"),
+      lt2_watts: effective(300, "2026-02-01"),
+      lt1_hr: effective(150, "2026-01-15"),
+      lt2_hr: effective(180, "2026-02-15"),
+    });
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+
+    await clickPowerView(wrapper, "Mean max");
+    const meanMax = power.getComponent(WorkoutMeanMaxChart);
+    expect(meanMax.props("defaultZoneReference")).toBe("lactate");
+    expect(meanMax.props("zoneDisplay")).toBe("lactate");
+    expect(meanMax.props("anchors")).toMatchObject({ lt1: 200, lt2: 300, map: 400 });
+    expect(meanMax.props("weightKg")).toBe(50);
+    expect(meanMax.getComponent(PowerCurveCompare).props("weightKg")).toBe(50);
+
+    await clickPowerView(wrapper, "Distribution");
+    const powerTable = power.getComponent(PowerZoneDistributionTable);
+    expect(powerTable.props("thresholdLabel")).toBe("LT1 / LT2");
+    expect(powerTable.props("thresholdValue")).toBe("200 W / 300 W");
+    expect(powerTable.props("thresholdDate")).toBe(formatIsoDay("2026-02-01"));
+    expect(powerTable.props("rows").map((row) => row.zoneShortLabel)).toEqual([
+      "Z1",
+      "Z2",
+      "Z3",
+      "Z4",
+      "Z5",
+      "Z6",
+    ]);
+
+    const heartRate = card(wrapper, "Heart rate");
+    await heartRate
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Distribution")!
+      .trigger("click");
+    const hrTable = heartRate.getComponent(PowerZoneDistributionTable);
+    expect(hrTable.props("thresholdLabel")).toBe("LT1 / LT2 HR");
+    expect(hrTable.props("thresholdValue")).toBe("150 bpm / 180 bpm");
+    expect(hrTable.props("thresholdDate")).toBe(formatIsoDay("2026-02-15"));
+    expect(hrTable.props("rows").map((row) => row.zoneShortLabel)).toEqual([
+      "Z1",
+      "Z2",
+      "Z3",
+      "Z4",
+      "Z5",
+    ]);
+
+    const stats = wrapper.getComponent(WorkspaceStatsPane);
+    expect(stats.props("powerZoneReference")).toBe("lactate");
+    expect(stats.props("hrZoneReference")).toBe("lactate");
+    expect(stats.props("powerAnchors")).toMatchObject({ lt1: 200, lt2: 300 });
+    expect(stats.props("hrAnchors")).toMatchObject({ lt1Hr: 150, lt2Hr: 180 });
+  });
+
+  it("uses Coggan FTP and LTHR ride zones", async () => {
+    vi.mocked(api.athlete).mockResolvedValue({
+      ...athleteWithZones(),
+      power_zone_reference: "coggan",
+      hr_zone_reference: "coggan",
+      ftp_watts: 250,
+      hr_max_bpm: 188,
+      lthr_bpm: 170,
+    });
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: effective(250, "2026-02-01"),
+      map: null,
+      hr_max: effective(188, "2026-02-05"),
+      weight_kg: null,
+      lthr: effective(170, "2026-02-03"),
+    });
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+    await clickPowerView(wrapper, "Distribution");
+    const powerTable = power.getComponent(PowerZoneDistributionTable);
+    expect(powerTable.props("thresholdLabel")).toBe("FTP");
+    expect(powerTable.props("thresholdValue")).toBe("250 W");
+    expect(powerTable.props("rows").map((row) => row.zoneShortLabel)).toEqual([
+      "Z1",
+      "Z2",
+      "Z3",
+      "Z4",
+      "Z5",
+      "Z6",
+      "Z7",
+    ]);
+
+    const heartRate = card(wrapper, "Heart rate");
+    await heartRate
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Distribution")!
+      .trigger("click");
+    const hrTable = heartRate.getComponent(PowerZoneDistributionTable);
+    expect(hrTable.props("thresholdLabel")).toBe("LTHR");
+    expect(hrTable.props("thresholdValue")).toBe("170 bpm");
+    expect(hrTable.props("rows").map((row) => row.zoneShortLabel)).toEqual([
+      "Z1",
+      "Z2",
+      "Z3",
+      "Z4",
+      "Z5",
+    ]);
+  });
+
+  it("uses ventilatory power and HR zones", async () => {
+    vi.mocked(api.athlete).mockResolvedValue({
+      ...athleteWithZones(),
+      power_zone_reference: "ventilatory",
+      hr_zone_reference: "ventilatory",
+      map_watts: 400,
+      vt1_watts: 180,
+      vt2_watts: 280,
+      vt1_hr_bpm: 145,
+      vt2_hr_bpm: 175,
+    });
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: null,
+      map: effective(400, "2026-02-01"),
+      hr_max: null,
+      weight_kg: null,
+      vt1_watts: effective(180, "2026-01-01"),
+      vt2_watts: effective(280, "2026-02-01"),
+      vt1_hr: effective(145, "2026-01-15"),
+      vt2_hr: effective(175, "2026-02-15"),
+    });
+    const { wrapper } = await mountWorkout();
+    const power = card(wrapper, "Power");
+    await clickPowerView(wrapper, "Distribution");
+    const powerTable = power.getComponent(PowerZoneDistributionTable);
+    expect(powerTable.props("thresholdLabel")).toBe("VT1 / VT2");
+    expect(powerTable.props("thresholdValue")).toBe("180 W / 280 W");
+    expect(powerTable.props("rows")).toHaveLength(6);
+
+    const heartRate = card(wrapper, "Heart rate");
+    await heartRate
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Distribution")!
+      .trigger("click");
+    const hrTable = heartRate.getComponent(PowerZoneDistributionTable);
+    expect(hrTable.props("thresholdLabel")).toBe("VT1 / VT2 HR");
+    expect(hrTable.props("thresholdValue")).toBe("145 bpm / 175 bpm");
+    expect(hrTable.props("rows")).toHaveLength(5);
+  });
+
+  it("falls back silently when ride-day convention anchors are unset", async () => {
+    vi.mocked(api.athlete).mockResolvedValue({
+      ...athleteWithZones(),
+      power_zone_reference: "lactate",
+      hr_zone_reference: "ventilatory",
+      ftp_watts: 250,
+      hr_max_bpm: 188,
+    });
+    vi.mocked(api.effectiveThresholds).mockResolvedValue({
+      ftp: effective(250, "2026-02-01"),
+      map: null,
+      hr_max: effective(188, "2026-02-05"),
+      weight_kg: null,
+    });
+    const { wrapper } = await mountWorkout();
+    expect(api.effectiveThresholds).toHaveBeenCalledWith("a1", "2026-03-12");
+
+    const power = card(wrapper, "Power");
+    await clickPowerView(wrapper, "Distribution");
+    const powerTable = power.getComponent(PowerZoneDistributionTable);
+    expect(powerTable.props("thresholdLabel")).toBe("FTP");
+    expect(powerTable.props("rows")).toHaveLength(7);
+
+    const heartRate = card(wrapper, "Heart rate");
+    await heartRate
+      .findAll(".segmented-btn")
+      .find((button) => button.text() === "Distribution")!
+      .trigger("click");
+    const hrTable = heartRate.getComponent(PowerZoneDistributionTable);
+    expect(hrTable.props("thresholdLabel")).toBe("HRmax");
+    expect(hrTable.props("rows")).toHaveLength(5);
+  });
+
   it("keeps independent ranges across card views and filters distributions", async () => {
     vi.mocked(api.athlete).mockResolvedValue(athleteWithZones());
     vi.mocked(api.effectiveThresholds).mockResolvedValue({
@@ -2336,7 +2535,9 @@ describe("WorkoutView", () => {
 
     await clickPowerView(wrapper, "Distribution");
     expect(power.find("#power-panel-meanmax").exists()).toBe(false);
-    expect(power.find("#power-panel-distribution").text()).toContain("No MAP history");
+    expect(power.find("#power-panel-distribution").text()).toContain(
+      "No power thresholds are available for this workout date."
+    );
   });
 
   it("disables elevation navigation and hides its section without altitude samples", async () => {

@@ -179,7 +179,7 @@ describe("BlockLayoutStepCard", () => {
     expect(wrapper.emitted("convert")).toHaveLength(1);
   });
 
-  it("titles a watts step from its Grappe zone", () => {
+  it("titles a watts step from its ESIE zone", () => {
     const wrapper = factory({
       ...step(),
       power: { basis: "watts", value: 240 },

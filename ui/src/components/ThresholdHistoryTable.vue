@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import type { ThresholdEvent } from "../lib/api";
+import type { ThresholdEvent, ThresholdMetric } from "../lib/api";
 import { fmtPowerWithWeight } from "../lib/format";
 import { formatIsoDay } from "../lib/timeWindow";
 
@@ -32,22 +32,58 @@ const rangeLabel = computed(() => {
   return `${start}–${end} of ${props.total} entries`;
 });
 
-function metricLabel(metric: ThresholdEvent["metric"]): string {
-  if (metric === "hr_max") return "HRmax";
-  if (metric === "weight_kg") return "Weight";
-  return metric.toUpperCase();
+const METRIC_LABELS: Record<ThresholdMetric, string> = {
+  ftp: "FTP",
+  map: "MAP",
+  hr_max: "HRmax",
+  weight_kg: "Weight",
+  lthr: "LTHR",
+  lt1_watts: "LT1",
+  lt1_hr: "LT1 HR",
+  lt2_watts: "LT2",
+  lt2_hr: "LT2 HR",
+  vt1_watts: "VT1",
+  vt1_hr: "VT1 HR",
+  vt2_watts: "VT2",
+  vt2_hr: "VT2 HR",
+};
+
+const HR_METRICS = new Set<ThresholdMetric>([
+  "hr_max",
+  "lthr",
+  "lt1_hr",
+  "lt2_hr",
+  "vt1_hr",
+  "vt2_hr",
+]);
+
+const SOURCE_LABELS: Record<string, string> = {
+  lactate_mod_dmax: "Lactate step · Mod-Dmax",
+  lactate_baseline_4mmol: "Lactate step · Baseline +0.5 / 4.0 mmol/L",
+  mlss_30min: "MLSS 30-min",
+  field_proxy: "Field proxy · Aerobic drift / DFA α1",
+  cpet_ramp: "CPET Ramp · V-slope / RCP",
+  cpet_step: "CPET Step",
+  talk_test: "Field Talk Test",
+  lthr_20min: "20-min test",
+  lthr_30min: "30-min test",
+  field_test: "Field test",
+};
+
+function metricLabel(metric: ThresholdMetric): string {
+  return METRIC_LABELS[metric];
 }
 
 function valueLabel(event: ThresholdEvent): string {
   if (event.value == null) return "Not set";
   if (event.metric === "weight_kg") return `${event.value.toFixed(1)} kg`;
-  if (event.metric === "hr_max") return `${Math.round(event.value)} bpm`;
+  if (HR_METRICS.has(event.metric)) return `${Math.round(event.value)} bpm`;
   return fmtPowerWithWeight(event.value, props.weightKg, props.perKg);
 }
 
 function sourceLabel(source: string | null): string {
   if (!source) return "—";
-  return source.replaceAll("_", " ");
+  return SOURCE_LABELS[source] ?? source.replaceAll("_", " ");
 }
 
 function savedLabel(value: string): string {
@@ -163,10 +199,6 @@ td {
   font-variant-numeric: tabular-nums;
   font-weight: var(--font-weight-medium);
   text-align: right;
-}
-
-.source {
-  text-transform: capitalize;
 }
 
 .actions {

@@ -24,6 +24,7 @@ import ComponentsViewEffortSlider from "./ComponentsViewEffortSlider.vue";
 import ComponentsViewDurability from "./ComponentsViewDurability.vue";
 import ComponentsViewWelcome from "./ComponentsViewWelcome.vue";
 import ComponentsViewCoaching from "./ComponentsViewCoaching.vue";
+import ComponentsViewThresholds from "./ComponentsViewThresholds.vue";
 
 const catalogItems: WorkspaceNavItem[] = [
   { key: "dropdown", label: "Dropdown", icon: "fa-solid fa-caret-down" },
@@ -46,6 +47,7 @@ const catalogItems: WorkspaceNavItem[] = [
   { key: "route-records", label: "Route records", icon: "fa-solid fa-route" },
   { key: "recovery", label: "Recovery", icon: "fa-solid fa-moon" },
   { key: "weight", label: "Weight", icon: "fa-solid fa-weight-scale" },
+  { key: "thresholds", label: "Thresholds", icon: "fa-solid fa-sliders" },
   { key: "power-unit", label: "Power unit", icon: "fa-solid fa-bolt" },
   { key: "effort-slider", label: "Effort slider", icon: "fa-solid fa-sliders" },
   { key: "durability", label: "Durability", icon: "fa-solid fa-layer-group" },
@@ -95,6 +97,7 @@ function onSelect(key: string) {
       <ComponentsViewRouteRecords v-else-if="activeTab === 'route-records'" />
       <ComponentsViewRecovery v-else-if="activeTab === 'recovery'" />
       <ComponentsViewWeight v-else-if="activeTab === 'weight'" />
+      <ComponentsViewThresholds v-else-if="activeTab === 'thresholds'" />
       <ComponentsViewPowerUnit v-else-if="activeTab === 'power-unit'" />
       <ComponentsViewEffortSlider v-else-if="activeTab === 'effort-slider'" />
       <ComponentsViewDurability v-else-if="activeTab === 'durability'" />

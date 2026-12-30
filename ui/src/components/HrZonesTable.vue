@@ -1,66 +1,121 @@
 <script setup lang="ts">
-import { HR_ZONE_ROWS, type HrZoneRow } from "../lib/zones";
+import { computed } from "vue";
+import type { HrZoneReference } from "../lib/api";
+import {
+  buildHrZones,
+  fmtComputedZoneHr,
+  HR_ZONE_REFERENCE_LABELS,
+  isHrConventionConfigured,
+  type HrZoneAnchors,
+} from "../lib/zones";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
-    hrMax: number;
+    hrMax?: number | null;
+    reference?: HrZoneReference;
+    anchors?: HrZoneAnchors;
     showSummary?: boolean;
   }>(),
-  { showSummary: true }
+  { hrMax: null, reference: "esie", anchors: undefined, showSummary: true }
 );
 
-function fmtBpm(z: HrZoneRow, hrMax: number): string {
-  if (!z.significant) return "N/S";
-  if (z.lower === null && z.upper !== null) {
-    return `<${Math.round(z.upper * hrMax)} bpm`;
+const effectiveAnchors = computed<HrZoneAnchors>(() => ({
+  hrMax: props.hrMax,
+  ...props.anchors,
+}));
+const zones = computed(() => buildHrZones(props.reference, effectiveAnchors.value));
+const configured = computed(() =>
+  isHrConventionConfigured(props.reference, effectiveAnchors.value)
+);
+const physiological = computed(
+  () => props.reference === "lactate" || props.reference === "ventilatory"
+);
+const anchorEntries = computed(() => {
+  const anchors = effectiveAnchors.value;
+  switch (props.reference) {
+    case "coggan":
+      return [{ key: "lthr", label: "LTHR", value: anchors.lthr }];
+    case "lactate":
+      return [
+        { key: "lt1", label: "LT1 HR", value: anchors.lt1Hr },
+        { key: "lt2", label: "LT2 HR", value: anchors.lt2Hr },
+      ];
+    case "ventilatory":
+      return [
+        { key: "vt1", label: "VT1 HR", value: anchors.vt1Hr },
+        { key: "vt2", label: "VT2 HR", value: anchors.vt2Hr },
+      ];
+    default:
+      return [];
   }
-  if (z.upper === null && z.lower !== null) {
-    return `>${Math.round(z.lower * hrMax)} bpm`;
-  }
-  if (z.lower !== null && z.upper !== null) {
-    return `${Math.round(z.lower * hrMax)}–${Math.round(z.upper * hrMax)} bpm`;
-  }
-  return "";
-}
-function fmtPct(z: HrZoneRow): string {
-  if (!z.significant) return "N/S";
-  if (z.lower === null && z.upper !== null) return `<${Math.round(z.upper * 100)}%`;
-  if (z.upper === null && z.lower !== null) return `>${Math.round(z.lower * 100)}%`;
-  if (z.lower !== null && z.upper !== null) {
-    return `${Math.round(z.lower * 100)}–${Math.round(z.upper * 100)}%`;
-  }
-  return "";
+});
+
+function bpmLabel(value: number | null | undefined): string {
+  return value == null ? "not set" : `${Math.round(value)} bpm`;
 }
 </script>
 
 <template>
   <div class="hr-zones">
     <div v-if="showSummary" class="anchor-row">
-      <span class="anchor-pill">HRmax {{ Math.round(hrMax) }} bpm</span>
-      <span class="anchor-pill ghost">Grappe ESIE — % of HRmax</span>
+      <span class="anchor-pill" :class="{ ghost: effectiveAnchors.hrMax == null }">
+        HRmax {{ bpmLabel(effectiveAnchors.hrMax) }}
+      </span>
+      <span
+        v-for="entry in anchorEntries"
+        :key="entry.key"
+        class="anchor-pill"
+        :class="{ ghost: entry.value == null }"
+      >
+        {{ entry.label }} {{ bpmLabel(entry.value) }}
+      </span>
+      <span class="anchor-pill ghost">{{ HR_ZONE_REFERENCE_LABELS[reference] }}</span>
     </div>
-    <table class="ztable">
-      <thead>
-        <tr>
-          <th>Effort</th>
-          <th>Zone</th>
-          <th class="num">% HRmax</th>
-          <th class="num">Heart rate</th>
-          <th>Sensation</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="z in HR_ZONE_ROWS" :key="z.key" :class="{ 'not-significant': !z.significant }">
-          <td class="effort">{{ z.label }}</td>
-          <td class="zone-key" :title="`${z.frenchName} / ${z.englishName}`">
-            {{ z.key }}
-          </td>
-          <td class="num">{{ fmtPct(z) }}</td>
-          <td class="num bpm">{{ fmtBpm(z, hrMax) }}</td>
-          <td class="sensation">{{ z.sensation }}</td>
-        </tr>
-      </tbody>
-    </table>
+
+    <p v-if="!configured" class="empty">
+      Set {{ HR_ZONE_REFERENCE_LABELS[reference] }} anchors to compute heart-rate zones.
+    </p>
+    <div v-else class="table-scroll">
+      <table class="ztable">
+        <thead>
+          <tr>
+            <th>Effort</th>
+            <th v-if="physiological">Domain</th>
+            <th>Zone</th>
+            <th class="num">% / anchor</th>
+            <th class="num">Heart rate</th>
+            <th v-if="reference === 'esie'">Sensation</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="zone in zones"
+            :key="zone.key"
+            :class="{ 'not-significant': !zone.significant }"
+          >
+            <td class="effort">{{ zone.label }}</td>
+            <td v-if="physiological" class="domain">{{ zone.domain }}</td>
+            <td
+              class="zone-key"
+              :title="
+                zone.frenchName && zone.englishName
+                  ? `${zone.frenchName} / ${zone.englishName}`
+                  : undefined
+              "
+            >
+              <span
+                class="zone-swatch"
+                :style="{ background: `var(${zone.colorToken})` }"
+                aria-hidden="true"
+              />{{ zone.key }}
+            </td>
+            <td class="num">{{ zone.pctLabel }}</td>
+            <td class="num bpm">{{ fmtComputedZoneHr(zone) }}</td>
+            <td v-if="reference === 'esie'" class="sensation">{{ zone.sensation }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </div>
 </template>
 
@@ -69,85 +124,103 @@ function fmtPct(z: HrZoneRow): string {
   display: flex;
   flex-direction: column;
   gap: var(--numbers-10);
-}
 
-.anchor-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--numbers-8);
-}
+  .anchor-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--numbers-8);
+  }
 
-.anchor-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: var(--numbers-4) var(--numbers-9);
-  border: var(--stroke-width-md) solid var(--border-primary);
-  border-radius: var(--radius-sm);
-  background: var(--background-tertiary);
-  color: var(--content-primary);
-  font-size: var(--text-size-supporting);
-  font-weight: var(--font-weight-semibold);
-}
+  .anchor-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: var(--numbers-4) var(--numbers-9);
+    border: var(--stroke-width-md) solid var(--border-primary);
+    border-radius: var(--radius-sm);
+    background: var(--background-tertiary);
+    color: var(--content-primary);
+    font-size: var(--text-size-supporting);
+    font-weight: var(--font-weight-semibold);
+  }
 
-.anchor-pill.ghost {
-  background: transparent;
-  color: var(--content-secondary);
-  font-weight: var(--font-weight-medium);
-}
+  .anchor-pill.ghost {
+    background: transparent;
+    color: var(--content-secondary);
+    font-weight: var(--font-weight-medium);
+  }
 
-.ztable {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--text-size-table);
-}
+  .empty {
+    margin: 0;
+    color: var(--content-secondary);
+    font-size: var(--text-size-supporting);
+  }
 
-.ztable th,
-.ztable td {
-  padding: var(--numbers-6) var(--numbers-9);
-  border-bottom: var(--stroke-width-md) solid var(--border-primary);
-  text-align: left;
-}
+  .table-scroll {
+    overflow-x: auto;
+  }
 
-.ztable th.num,
-.ztable td.num {
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
+  .ztable {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--text-size-table);
 
-.ztable th {
-  background: var(--background-tertiary);
-  color: var(--content-secondary);
-  font-weight: var(--font-weight-semibold);
-}
+    th,
+    td {
+      padding: var(--numbers-6) var(--numbers-9);
+      border-bottom: var(--stroke-width-md) solid var(--border-primary);
+      text-align: left;
+    }
 
-.ztable .effort {
-  color: var(--content-primary);
-  font-weight: var(--font-weight-semibold);
-}
+    th.num,
+    td.num {
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
 
-.ztable .zone-key {
-  color: var(--content-secondary);
-  font-family: var(--font-family-mono);
-  font-size: var(--text-size-supporting);
-}
+    th {
+      background: var(--background-tertiary);
+      color: var(--content-secondary);
+      font-weight: var(--font-weight-semibold);
+    }
 
-.ztable td.bpm {
-  font-weight: var(--font-weight-semibold);
-}
+    .effort {
+      color: var(--content-primary);
+      font-weight: var(--font-weight-semibold);
+    }
 
-.ztable .sensation {
-  color: var(--content-secondary);
-  font-size: var(--text-size-compact);
-}
+    .domain,
+    .sensation {
+      color: var(--content-secondary);
+      font-size: var(--text-size-compact);
+    }
 
-.ztable tr.not-significant {
-  color: var(--content-tertiary);
-}
+    .zone-key {
+      color: var(--content-secondary);
+      font-family: var(--font-family-mono);
+      font-size: var(--text-size-supporting);
+      white-space: nowrap;
+    }
 
-.ztable tr.not-significant .effort,
-.ztable tr.not-significant td.bpm {
-  color: var(--content-tertiary);
-  font-weight: var(--font-weight-medium);
+    .zone-swatch {
+      display: inline-block;
+      width: var(--numbers-8);
+      height: var(--numbers-8);
+      border-radius: var(--radius-sm);
+      margin-right: var(--numbers-6);
+    }
+
+    td.bpm {
+      font-weight: var(--font-weight-semibold);
+      white-space: nowrap;
+    }
+
+    tr.not-significant,
+    tr.not-significant .effort,
+    tr.not-significant td.bpm {
+      color: var(--content-tertiary);
+      font-weight: var(--font-weight-medium);
+    }
+  }
 }
 </style>

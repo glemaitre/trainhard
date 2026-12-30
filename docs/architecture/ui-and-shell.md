@@ -82,14 +82,15 @@ presentation, chart series, and route guards — no domain logic beyond that.
 8. **The ride page loads curves after its track.** `WorkoutView` waits for
    `useTrack` before requesting the ride power curve and the athlete power/HR
    comparison curves, so slow comparison requests do not hold up the chart.
-9. **The profile Weight card is view-fed.** `AthleteView` loads and mutates
-   weight threshold events; `ProfileWeightCard` only filters the selected time
-   window, draws the step chart, and emits save, paging, and delete events.
+9. **The Profile Weight card is view-fed.** `AthleteView` loads and mutates
+   weight threshold events on the Profile tab; `ProfileWeightCard` only filters
+   the selected time window, draws the step chart, and emits save, paging, and
+   delete events.
 10. **Power units stay in the views.** `usePowerUnit` persists one W/W/kg choice
     in localStorage. Views enable `perKg` only with a positive weight. `fmtPower`
     formats values already in the selected unit, while `fmtPowerWithWeight`
-    converts raw watts. Unit changes clear profile data; returning to Profile
-    reloads it instead of fetching while Planning is visible.
+    converts raw watts. Unit changes clear loaded data; Performance and Profile
+    reload only their visible data, and Planning does not fetch it.
 11. **Profile aggregates keep their API units.** `AthleteView` requests power
     curves and FTP/MAP charts with `per_kg` when selected and drops stale replies.
     Separate watt responses feed the threshold editor. Pills, zones, and history
@@ -180,7 +181,7 @@ presentation, chart series, and route guards — no domain logic beyond that.
     above one combined `metricWindowStats` table, including NP for power. Lap selection,
     smoothing, axis, and range are transient and reset for another workout; the
     lap-by-lap Laps table, Distribution, and Mean max remain Cards-only.
-16. **The profile Durability view is view-fed.** `AthleteView` loads
+16. **The Performance Durability view is view-fed.** `AthleteView` loads
     `GET .../durability` with `work_unit` and `per_kg` following the shared power
     unit (500 kJ or 5 kJ/kg levels, W or W/kg) and drops stale replies.
     `PowerDurability` renders the fan chart and the level table (percent of fresh at
@@ -313,6 +314,39 @@ presentation, chart series, and route guards — no domain logic beyond that.
     toggles expose their pressed state and stay open in the mobile drawer; ordinary
     entries keep the existing close-on-select behavior.
 
+22. **`AthleteView` separates Performance from Profile.** The tab bar orders
+    `profile`, `performance`, and `planning` on the left with `settings` as a
+    trailing icon-only gear tab on the right; `performance` remains the default
+    section. Legacy `?section=` values and hash-only links resolve old analytics
+    links to Performance and threshold-editing links to Profile. Performance
+    hosts read-only Fitness, Power, Heart rate, and Recovery cards. Those cards
+    read `power_zone_reference` and `hr_zone_reference` through `lib/zones.ts`,
+    fall back to the first configured reference when anchors are unset, and
+    contain no links to Profile editors. Profile hosts
+    `ProfilePowerThresholdsCard`, `ProfileHrThresholdsCard` with independent
+    HRmax editing, and `ProfileWeightCard`. Each threshold card places a
+    right-aligned `Zones | History` toggle in the main pane and scopes *See
+    more* to the active tab (threshold editors and estimation models on `Zones`,
+    `ThresholdHistoryTable` only on `History`). `FtpChart` offers `Compare` plus
+    per-model tabs with formulas, definitions, parameter chips, and on-curve
+    annotations; `MapChart` renders the matching Pinot & Grappe model brief and
+    MAP callout. The two threshold cards share `ThresholdHistoryChart` for step
+    lines, while the Weight card keeps its view-fed step chart.
+    `/components#thresholds` exercises both threshold cards with fixtures and no
+    API calls.
+23. **Zone rendering shares one engine and preserves Planning anchors.** `ESIE`
+    names the MAP / %HRmax reference; legacy `grappe` input still normalizes to
+    `esie`. `PowerCurveCompare` builds Coggan, ESIE, lactate, and ventilatory
+    bands from `lib/zones.ts`, keeps the y-axis minimum driven by the curve
+    rather than forcing `0`, scales bands and anchor lines by weight in W/kg
+    mode, and omits them when weight is missing or non-positive. `WorkoutView`
+    resolves date-effective thresholds for the ride day and falls back when a
+    convention is unset. `WorkspaceStatsPane` shows the active power anchors,
+    HRmax, any active non-ESIE HR anchors, and body weight under Thresholds,
+    replacing duplicate threshold pills in card headers. Planning's
+    `blockLayout.ts` remains anchored on %FTP, %MAP, and watts; TSS and IF remain
+    anchored on FTP.
+
 ## Invariants & protected boundaries
 
 - **Smart/dumb is mandatory.** A component importing `api.*` or a store, or a
@@ -351,8 +385,9 @@ presentation, chart series, and route guards — no domain logic beyond that.
   `WorkspaceNavItem`).
 - **The client formats, it does not recompute.** TSS, NP, IF, PMC, and curves come
   from the API; duplicated constants (the 0.79 FTP/MAP ratio) must move together.
-- **Legends expand in place and stay mounted.** Profile power/heart-rate cards,
-  the ride mean-max charts, and the Fitness–Fatigue card render one
+- **Legends expand in place and stay mounted.** Performance power/heart-rate
+  cards, Profile threshold history charts, the ride mean-max charts, and the
+  Fitness–Fatigue card render one
   `ChartLegendSelect` inside the plot's selector bar. `PowerCurveCompare` takes
   `#placeholder` (loading, empty, no curve points) and `#notice` (error beside
   drawn curves); `PmcChart` takes `#placeholder` only; the legend is never swapped

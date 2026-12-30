@@ -7,18 +7,20 @@ import {
   type AthleteDurability,
   type AthleteEditPayload,
   type AthleteFtp,
+  type HrZoneReference,
   type AthleteHrCurve,
   type AthleteMap,
   type AthletePmc,
   type AthletePowerCurve,
   type EffectiveThresholds,
-  type FtpSource,
   type HrSource,
-  type MapSource,
   type MatchAmbiguity,
   type PlannedWorkoutCreate,
+  type PowerZoneReference,
   type RecoveryDay,
   type ThresholdEvent,
+  type ThresholdHistoryPage,
+  type ThresholdMetric,
   type WorkoutTemplateCreate,
   type WorkoutTemplatePatch,
 } from "../lib/api";
@@ -31,6 +33,8 @@ import PmcChart, { PMC_SERIES, PMC_SERIES_ALL } from "../components/PmcChart.vue
 import ExpandableCard from "../components/ExpandableCard.vue";
 import ProfileHrCard from "../components/ProfileHrCard.vue";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
+import ProfilePowerThresholdsCard from "../components/ProfilePowerThresholdsCard.vue";
+import ProfileHrThresholdsCard from "../components/ProfileHrThresholdsCard.vue";
 import ProfileWeightCard from "../components/ProfileWeightCard.vue";
 import ProfileRecoveryCard from "../components/ProfileRecoveryCard.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
@@ -61,7 +65,13 @@ import { hasPositiveWeight } from "../lib/format";
 import { afterWorkToLevel, effortChip, snapAfterWork } from "../lib/effort";
 import { recoveryBaselines } from "../lib/recoveryBaseline";
 import { cssVar } from "../lib/powerCurveWindows";
-import { defaultGroup } from "../lib/zones";
+import {
+  defaultGroup,
+  hrAnchorDatesFromEffective,
+  hrAnchorsFromAthlete,
+  powerAnchorDatesFromEffective,
+  powerAnchorsFromAthlete,
+} from "../lib/zones";
 import type { PlannedRoute } from "../lib/plannedRoute";
 import { fetchRouteElevations, fetchRouteLeg } from "../lib/routeServices";
 import { clearCrumb, setCrumb, workspaceCrumbSelects } from "../composables/useBreadcrumb";
@@ -89,13 +99,13 @@ const pageHeading = computed(() => {
 });
 const loading = ref(true);
 const error = ref<string | null>(null);
-const activeSection = ref<string>("profile");
+const activeSection = ref<string>("performance");
 const activeBlock = ref<string | null>(null);
 const workspace = ref<InstanceType<typeof WorkspaceLayout> | null>(null);
 const fitnessCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
-const powerCard = ref<InstanceType<typeof ProfilePowerCard> | null>(null);
+const powerThresholdsCard = ref<InstanceType<typeof ProfilePowerThresholdsCard> | null>(null);
 const weightCard = ref<InstanceType<typeof ProfileWeightCard> | null>(null);
-const hrCard = ref<InstanceType<typeof ProfileHrCard> | null>(null);
+const hrThresholdsCard = ref<InstanceType<typeof ProfileHrThresholdsCard> | null>(null);
 const forecastingCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
 const forecastSummary = ref<InstanceType<typeof ForecastingWeeklySummary> | null>(null);
 const forecastingCalendar = ref<InstanceType<typeof ForecastingCalendar> | null>(null);
@@ -132,16 +142,31 @@ const {
   declineCoachingRequest,
   dismissIntegrationRequest,
 } = useCoaching(() => props.athleteId);
-const TOP_SECTIONS = new Set(["profile", "planning", "settings"]);
+const TOP_SECTIONS = new Set(["performance", "profile", "planning", "settings"]);
 const LEGACY_SUBITEM_TO_SECTION: Record<string, string> = {
-  overview: "profile",
-  summary: "profile",
-  calendar: "planning",
-  manager: "profile",
-  "power-curve": "profile",
-  hr: "profile",
-  map: "profile",
+  overview: "performance",
+  summary: "performance",
+  manager: "performance",
+  "power-curve": "performance",
+  "profile-power-curve": "performance",
+  "power-zones": "performance",
+  power: "performance",
+  hr: "performance",
+  "heart-rate": "performance",
+  recovery: "performance",
   ftp: "profile",
+  map: "profile",
+  "power-estimate": "profile",
+  "power-approach": "profile",
+  "power-history": "profile",
+  "power-thresholds": "profile",
+  "hr-max": "profile",
+  "heart-rate-history": "profile",
+  "hr-thresholds": "profile",
+  weight: "profile",
+  "weight-edit": "profile",
+  "weight-history": "profile",
+  calendar: "planning",
   "planning-summary": "planning",
   "planning-calendar": "planning",
   "planning-forecast": "planning",
@@ -149,19 +174,39 @@ const LEGACY_SUBITEM_TO_SECTION: Record<string, string> = {
 const LEGACY_BLOCK_KEYS: Record<string, string> = {
   overview: "fitness-status",
   summary: "fitness-weekly",
+  manager: "fitness-status",
+  "power-curve": "power",
+  "profile-power-curve": "power",
+  "power-zones": "power",
+  power: "power",
+  hr: "heart-rate",
+  "heart-rate": "heart-rate",
+  recovery: "recovery",
+  ftp: "power-estimate",
+  map: "power-estimate",
+  "power-estimate": "power-estimate",
+  "power-approach": "power-estimate",
+  "power-history": "power-history",
+  "power-thresholds": "power-thresholds",
+  "hr-max": "hr-max",
+  "heart-rate-history": "heart-rate-history",
+  "hr-thresholds": "hr-thresholds",
+  weight: "weight",
+  "weight-edit": "weight-edit",
+  "weight-history": "weight-history",
   calendar: "forecasting",
   "planning-summary": "forecasting-weekly",
   "planning-calendar": "forecasting",
   "planning-forecast": "forecasting",
-  "power-zones": "power",
-  "profile-power-curve": "power",
   "session-types": "workout-sessions",
 };
 
 function sectionFromRoute(): string {
-  const s = String(route.query.section ?? "");
-  if (TOP_SECTIONS.has(s)) return s;
-  return LEGACY_SUBITEM_TO_SECTION[s] ?? "profile";
+  const section = String(route.query.section ?? "");
+  if (TOP_SECTIONS.has(section)) return section;
+  if (section) return LEGACY_SUBITEM_TO_SECTION[section] ?? "performance";
+  const hash = route.hash.replace(/^#/, "");
+  return LEGACY_SUBITEM_TO_SECTION[hash] ?? "performance";
 }
 
 function blockFromRoute(): string | null {
@@ -186,11 +231,13 @@ function syncRouteState(scrollToBlock = false) {
   }
 }
 
-function cardForBlock(key: string): { expand: () => void } | null {
+function cardForBlock(
+  key: string
+): { expand?: () => void; showEditor?: () => void; showHistory?: () => void } | null {
   if (key === "fitness-status") return fitnessCard.value;
-  if (key === "power") return powerCard.value;
+  if (key === "power-thresholds") return powerThresholdsCard.value;
   if (key === "weight") return weightCard.value;
-  if (key === "heart-rate") return hrCard.value;
+  if (key === "hr-thresholds") return hrThresholdsCard.value;
   if (key === "forecasting") return forecastingCard.value;
   if (key === "route-records") return routeRecordsCard.value;
   return null;
@@ -201,7 +248,14 @@ async function revealBlock(key: string): Promise<void> {
   const parentKey = workspaceItems.value.find((item) => item.key === key)?.parentKey;
   const parent = workspaceItems.value.find((item) => item.key === parentKey);
   if (!parent?.parentKey) return;
-  cardForBlock(parent.key)?.expand();
+  const card = cardForBlock(parent.key);
+  if ((key === "power-history" || key === "heart-rate-history") && card?.showHistory) {
+    card.showHistory();
+  } else if ((key === "power-estimate" || key === "hr-max") && card?.showEditor) {
+    card.showEditor();
+  } else {
+    card?.expand?.();
+  }
   await nextTick();
 }
 
@@ -221,7 +275,7 @@ const profilePmcError = ref<string | null>(null);
 // Sidebar values keep the last good answer; a failed refresh must not blank them.
 const glancePmc = ref<ReturnType<typeof currentPmcPoint>>(null);
 const showGlanceStats = computed(
-  () => activeSection.value === "profile" || activeSection.value === "planning"
+  () => TOP_SECTIONS.has(activeSection.value) && activeSection.value !== "settings"
 );
 const powerPerKg = computed(
   () => storedPowerPerKg.value && hasPositiveWeight(athlete.value?.weight_kg)
@@ -229,10 +283,36 @@ const powerPerKg = computed(
 
 /** Dates the stored thresholds took effect, shown in the glance tooltips. */
 const currentThresholds = ref<EffectiveThresholds | null>(null);
+const athletePowerAnchors = computed(() => powerAnchorsFromAthlete(athlete.value));
+const athleteHrAnchors = computed(() => hrAnchorsFromAthlete(athlete.value));
+const powerAnchorDates = computed(() => powerAnchorDatesFromEffective(currentThresholds.value));
+const hrAnchorDates = computed(() => hrAnchorDatesFromEffective(currentThresholds.value));
 
 // Last month of nights: the newest one is the glance value, the rest its usual level.
 const glanceRecoveryDays = ref<RecoveryDay[]>([]);
 const glanceRecoveryBaselines = computed(() => recoveryBaselines(glanceRecoveryDays.value));
+const workspaceStatsProps = computed(() => ({
+  mapWatts: athlete.value?.map_watts ?? null,
+  ftpWatts: athlete.value?.ftp_watts ?? null,
+  perKg: powerPerKg.value,
+  weightKg: athlete.value?.weight_kg ?? null,
+  hrMaxBpm: athlete.value?.hr_max_bpm ?? null,
+  ctl: glancePmc.value?.ctl ?? null,
+  atl: glancePmc.value?.atl ?? null,
+  tsb: glancePmc.value?.tsb ?? null,
+  mapSetOn: currentThresholds.value?.map?.effective_on ?? null,
+  ftpSetOn: currentThresholds.value?.ftp?.effective_on ?? null,
+  hrMaxSetOn: currentThresholds.value?.hr_max?.effective_on ?? null,
+  weightSetOn: currentThresholds.value?.weight_kg?.effective_on ?? null,
+  pmcDay: glancePmc.value?.day ?? null,
+  recoveryBaselines: glanceRecoveryBaselines.value,
+  powerZoneReference: athlete.value?.power_zone_reference,
+  hrZoneReference: athlete.value?.hr_zone_reference,
+  powerAnchors: athletePowerAnchors.value,
+  powerAnchorDates: powerAnchorDates.value,
+  hrAnchors: athleteHrAnchors.value,
+  hrAnchorDates: hrAnchorDates.value,
+}));
 
 async function loadCurrentThresholds() {
   try {
@@ -243,6 +323,8 @@ async function loadCurrentThresholds() {
 }
 
 const profileWeightWindow = ref<TimeWindow>({ preset: "1y" });
+const profilePowerHistoryWindow = ref<TimeWindow>({ preset: "1y" });
+const profileHrHistoryWindow = ref<TimeWindow>({ preset: "1y" });
 
 const powerCardLoaded = ref(false);
 const durabilityLoaded = ref(false);
@@ -318,7 +400,7 @@ const profilePmcPlaceholder = computed<string | null>(() => {
 });
 
 watch(profilePmcWindow, () => {
-  if (activeSection.value === "profile") loadProfilePmc();
+  if (activeSection.value === "performance") loadProfilePmc();
 });
 
 const profilePcCurves = useCurveSeries<AthletePowerCurve>({
@@ -453,38 +535,112 @@ const profileDurabilityLoading = ref(false);
 const profileDurabilityError = ref<string | null>(null);
 let durabilityRequest = 0;
 const thresholdsSaving = ref(false);
-const ftpHistory = useThresholdHistory(() => props.athleteId, "ftp");
-const mapHistory = useThresholdHistory(() => props.athleteId, "map");
-const hrHistory = useThresholdHistory(() => props.athleteId, "hr_max");
-const weightHistory = useThresholdHistory(() => props.athleteId, "weight_kg");
-const weightChartEvents = ref<ThresholdEvent[]>([]);
-const weightChartLoading = ref(false);
-const weightChartError = ref<string | null>(null);
+const THRESHOLD_METRICS = [
+  "ftp",
+  "map",
+  "hr_max",
+  "weight_kg",
+  "lthr",
+  "lt1_watts",
+  "lt1_hr",
+  "lt2_watts",
+  "lt2_hr",
+  "vt1_watts",
+  "vt1_hr",
+  "vt2_watts",
+  "vt2_hr",
+] as const satisfies readonly ThresholdMetric[];
+const POWER_CONVENTION_METRICS: Record<PowerZoneReference, ThresholdMetric[]> = {
+  coggan: ["ftp"],
+  esie: ["map"],
+  lactate: ["lt1_watts", "lt2_watts"],
+  ventilatory: ["vt1_watts", "vt2_watts"],
+};
+const HR_CONVENTION_METRICS: Record<HrZoneReference, ThresholdMetric[]> = {
+  esie: ["hr_max"],
+  coggan: ["lthr"],
+  lactate: ["lt1_hr", "lt2_hr"],
+  ventilatory: ["vt1_hr", "vt2_hr"],
+};
+const thresholdHistories = Object.fromEntries(
+  THRESHOLD_METRICS.map((metric) => [metric, useThresholdHistory(() => props.athleteId, metric)])
+) as Record<ThresholdMetric, ReturnType<typeof useThresholdHistory>>;
+const weightHistory = thresholdHistories.weight_kg;
+const thresholdChartEvents = ref<Partial<Record<ThresholdMetric, ThresholdEvent[]>>>({});
+const thresholdChartLoading = ref<Partial<Record<ThresholdMetric, boolean>>>({});
+const thresholdChartError = ref<Partial<Record<ThresholdMetric, string | null>>>({});
+const thresholdChartRequests: Partial<Record<ThresholdMetric, number>> = {};
 const deletingHistoryId = ref<number | null>(null);
 
-let weightChartRequest = 0;
+const weightChartEvents = computed(() => thresholdChartEvents.value.weight_kg ?? []);
+const weightChartLoading = computed(() => thresholdChartLoading.value.weight_kg ?? false);
+const weightChartError = computed(() => thresholdChartError.value.weight_kg ?? null);
+const thresholdHistoryPages = computed(
+  () =>
+    Object.fromEntries(
+      THRESHOLD_METRICS.map((metric) => [metric, thresholdHistories[metric].page])
+    ) as Record<ThresholdMetric, ThresholdHistoryPage>
+);
+const powerThresholdError = ref<string | null>(null);
+const hrThresholdError = ref<string | null>(null);
+const powerRefRequest = ref(0);
+const hrRefRequest = ref(0);
+const powerHistoryLoading = computed(() =>
+  powerProfileMetrics().some(
+    (metric) => thresholdHistories[metric].loading || thresholdChartLoading.value[metric]
+  )
+);
+const powerHistoryError = computed(() => {
+  for (const metric of powerProfileMetrics()) {
+    const error = thresholdHistories[metric].error ?? thresholdChartError.value[metric];
+    if (error) return error;
+  }
+  return null;
+});
+const hrHistoryLoading = computed(() =>
+  hrProfileMetrics().some(
+    (metric) => thresholdHistories[metric].loading || thresholdChartLoading.value[metric]
+  )
+);
+const hrHistoryError = computed(() => {
+  for (const metric of hrProfileMetrics()) {
+    const error = thresholdHistories[metric].error ?? thresholdChartError.value[metric];
+    if (error) return error;
+  }
+  return null;
+});
 
-async function loadWeightChartHistory() {
-  const request = ++weightChartRequest;
-  weightChartLoading.value = true;
-  weightChartError.value = null;
+async function loadThresholdChartEvents(metric: ThresholdMetric) {
+  const request = (thresholdChartRequests[metric] ?? 0) + 1;
+  thresholdChartRequests[metric] = request;
+  thresholdChartLoading.value = { ...thresholdChartLoading.value, [metric]: true };
+  thresholdChartError.value = { ...thresholdChartError.value, [metric]: null };
   try {
-    const first = await api.thresholdHistory(props.athleteId, "weight_kg", 1, 100);
-    if (request !== weightChartRequest) return;
+    const first = await api.thresholdHistory(props.athleteId, metric, 1, 100);
+    if (request !== thresholdChartRequests[metric]) return;
     const rest = await Promise.all(
       Array.from({ length: Math.max(0, Math.ceil(first.total / 100) - 1) }, (_, index) =>
-        api.thresholdHistory(props.athleteId, "weight_kg", index + 2, 100)
+        api.thresholdHistory(props.athleteId, metric, index + 2, 100)
       )
     );
-    if (request !== weightChartRequest) return;
-    weightChartEvents.value = [...first.items, ...rest.flatMap((page) => page.items)];
+    if (request !== thresholdChartRequests[metric]) return;
+    thresholdChartEvents.value = {
+      ...thresholdChartEvents.value,
+      [metric]: [...first.items, ...rest.flatMap((page) => page.items)],
+    };
   } catch (e) {
-    if (request !== weightChartRequest) return;
-    weightChartEvents.value = [];
-    weightChartError.value = (e as Error).message;
+    if (request !== thresholdChartRequests[metric]) return;
+    thresholdChartEvents.value = { ...thresholdChartEvents.value, [metric]: [] };
+    thresholdChartError.value = { ...thresholdChartError.value, [metric]: (e as Error).message };
   } finally {
-    if (request === weightChartRequest) weightChartLoading.value = false;
+    if (request === thresholdChartRequests[metric]) {
+      thresholdChartLoading.value = { ...thresholdChartLoading.value, [metric]: false };
+    }
   }
+}
+
+function loadWeightChartHistory() {
+  return loadThresholdChartEvents("weight_kg");
 }
 
 let estimatesRequest = 0;
@@ -578,10 +734,14 @@ watch(powerPerKg, (next) => {
     afterWork: snapAfterWork(item.afterWork, next, weightKg),
   }));
   clearProfilePowerData();
-  if (activeSection.value !== "profile" || !athlete.value) return;
-  void loadProfilePowerCurve();
-  if (powerCardLoaded.value) void loadProfileEstimates();
-  if (durabilityLoaded.value) void loadProfileDurability();
+  if (!athlete.value) return;
+  if (activeSection.value === "performance") {
+    void loadProfilePowerCurve();
+    if (durabilityLoaded.value) void loadProfileDurability();
+  }
+  if (activeSection.value === "profile" && powerCardLoaded.value) {
+    void loadProfileEstimates();
+  }
 });
 
 watch(profileEstimateWindow, () => {
@@ -589,7 +749,9 @@ watch(profileEstimateWindow, () => {
 });
 
 watch(profileDurabilityWindow, () => {
-  if (activeSection.value === "profile" && durabilityLoaded.value) void loadProfileDurability();
+  if (activeSection.value === "performance" && durabilityLoaded.value) {
+    void loadProfileDurability();
+  }
 });
 
 const profileHrEstimateWindow = ref<TimeWindow>({ preset: "3m" });
@@ -681,6 +843,8 @@ function clearProfileHrData() {
 }
 
 function resetProfileCardState() {
+  powerThresholdError.value = null;
+  hrThresholdError.value = null;
   powerCardLoaded.value = false;
   durabilityLoaded.value = false;
   weightCardLoaded.value = false;
@@ -688,26 +852,65 @@ function resetProfileCardState() {
   recoveryLoaded.value = false;
   clearProfilePowerData();
   clearProfileHrData();
-  ftpHistory.reset();
-  mapHistory.reset();
-  hrHistory.reset();
-  weightHistory.reset();
-  weightChartRequest += 1;
-  weightChartEvents.value = [];
-  weightChartLoading.value = false;
-  weightChartError.value = null;
+  for (const metric of THRESHOLD_METRICS) {
+    thresholdHistories[metric].reset();
+    thresholdChartRequests[metric] = (thresholdChartRequests[metric] ?? 0) + 1;
+  }
+  thresholdChartEvents.value = {};
+  thresholdChartLoading.value = {};
+  thresholdChartError.value = {};
   recoveryRequest += 1;
   profileRecoveryDays.value = [];
   profileRecoveryLoading.value = false;
   profileRecoveryError.value = null;
 }
 
+function powerProfileMetrics(): ThresholdMetric[] {
+  return POWER_CONVENTION_METRICS[athlete.value?.power_zone_reference ?? "esie"];
+}
+
+function hrProfileMetrics(): ThresholdMetric[] {
+  return [
+    ...new Set<ThresholdMetric>([
+      "hr_max",
+      ...HR_CONVENTION_METRICS[athlete.value?.hr_zone_reference ?? "esie"],
+    ]),
+  ];
+}
+
+function loadMetricHistories(metrics: ThresholdMetric[]) {
+  return Promise.all(
+    metrics.flatMap((metric) => [
+      thresholdHistories[metric].load(1),
+      loadThresholdChartEvents(metric),
+    ])
+  );
+}
+
+function loadThresholdHistoryPage(metric: ThresholdMetric, page: number) {
+  return thresholdHistories[metric].load(page);
+}
+
+function setThresholdActionError(metrics: ThresholdMetric[], message: string | null) {
+  for (const metric of metrics) {
+    if (metric === "ftp" || metric === "map" || metric.endsWith("_watts")) {
+      powerThresholdError.value = message;
+    }
+    if (metric === "hr_max" || metric === "lthr" || metric.endsWith("_hr")) {
+      hrThresholdError.value = message;
+    }
+    if (metric === "weight_kg") {
+      weightHistory.error = message;
+      thresholdChartError.value = { ...thresholdChartError.value, weight_kg: message };
+    }
+  }
+}
+
 function ensurePowerCardLoaded() {
   if (!athlete.value || activeSection.value !== "profile" || powerCardLoaded.value) return;
   powerCardLoaded.value = true;
-  void ftpHistory.load(1);
-  void mapHistory.load(1);
   void loadProfileEstimates();
+  void loadMetricHistories(powerProfileMetrics());
 }
 
 function onPowerExpanded(expanded: boolean) {
@@ -717,7 +920,14 @@ function onPowerExpanded(expanded: boolean) {
 }
 
 function onPowerViewChange(view: string) {
-  if (view !== "durability" || !athlete.value || durabilityLoaded.value) return;
+  if (
+    view !== "durability" ||
+    activeSection.value !== "performance" ||
+    !athlete.value ||
+    durabilityLoaded.value
+  ) {
+    return;
+  }
   durabilityLoaded.value = true;
   void loadProfileDurability();
 }
@@ -726,6 +936,7 @@ function ensureWeightCardLoaded() {
   if (!athlete.value || activeSection.value !== "profile" || weightCardLoaded.value) return;
   weightCardLoaded.value = true;
   void weightHistory.load(1);
+  void loadWeightChartHistory();
 }
 
 function onWeightExpanded(expanded: boolean) {
@@ -737,9 +948,9 @@ function onWeightExpanded(expanded: boolean) {
 function ensureHrCardLoaded() {
   if (!athlete.value || activeSection.value !== "profile" || hrCardLoaded.value) return;
   hrCardLoaded.value = true;
-  void hrHistory.load(1);
   void loadProfileHrObserved();
   void loadProfileHrDistribution();
+  void loadMetricHistories(hrProfileMetrics());
 }
 
 function onHrExpanded(expanded: boolean) {
@@ -748,76 +959,101 @@ function onHrExpanded(expanded: boolean) {
   ensureHrCardLoaded();
 }
 
+async function changePowerZoneReference(reference: PowerZoneReference) {
+  const request = ++powerRefRequest.value;
+  const athleteId = props.athleteId;
+  const metrics = POWER_CONVENTION_METRICS[reference];
+  powerThresholdError.value = null;
+  try {
+    const updated = await api.editAthlete(athleteId, { power_zone_reference: reference });
+    if (request !== powerRefRequest.value || athleteId !== props.athleteId) return;
+    athlete.value = updated;
+    await loadMetricHistories(metrics);
+  } catch (e) {
+    if (request !== powerRefRequest.value || athleteId !== props.athleteId) return;
+    powerThresholdError.value = (e as Error).message;
+  }
+}
+
+async function changeHrZoneReference(reference: HrZoneReference) {
+  const request = ++hrRefRequest.value;
+  const athleteId = props.athleteId;
+  const metrics = [...new Set<ThresholdMetric>(["hr_max", ...HR_CONVENTION_METRICS[reference]])];
+  hrThresholdError.value = null;
+  try {
+    const updated = await api.editAthlete(athleteId, { hr_zone_reference: reference });
+    if (request !== hrRefRequest.value || athleteId !== props.athleteId) return;
+    athlete.value = updated;
+    await loadMetricHistories(metrics);
+  } catch (e) {
+    if (request !== hrRefRequest.value || athleteId !== props.athleteId) return;
+    hrThresholdError.value = (e as Error).message;
+  }
+}
+
 watch(profileHrEstimateWindow, () => {
   if (activeSection.value !== "profile" || !hrCardLoaded.value) return;
   void loadProfileHrObserved();
   void loadProfileHrDistribution();
 });
 
-async function saveThresholds(body: {
-  ftp_watts: number | null;
-  map_watts: number | null;
-  ftp_source: FtpSource | null;
-  map_source: MapSource | null;
-  threshold_effective_on: string;
-}) {
+const THRESHOLD_PAYLOAD_FIELDS: [ThresholdMetric, (keyof AthleteEditPayload)[]][] = [
+  ["ftp", ["ftp_watts", "ftp_source"]],
+  ["map", ["map_watts", "map_source"]],
+  ["hr_max", ["hr_max_bpm", "hr_source"]],
+  ["weight_kg", ["weight_kg", "weight_source"]],
+  ["lthr", ["lthr_bpm", "lthr_source"]],
+  ["lt1_watts", ["lt1_watts", "lt1_watts_source"]],
+  ["lt1_hr", ["lt1_hr_bpm", "lt1_hr_source"]],
+  ["lt2_watts", ["lt2_watts", "lt2_watts_source"]],
+  ["lt2_hr", ["lt2_hr_bpm", "lt2_hr_source"]],
+  ["vt1_watts", ["vt1_watts", "vt1_watts_source"]],
+  ["vt1_hr", ["vt1_hr_bpm", "vt1_hr_source"]],
+  ["vt2_watts", ["vt2_watts", "vt2_watts_source"]],
+  ["vt2_hr", ["vt2_hr_bpm", "vt2_hr_source"]],
+];
+
+function metricsFromPayload(payload: AthleteEditPayload): ThresholdMetric[] {
+  return THRESHOLD_PAYLOAD_FIELDS.flatMap(([metric, fields]) =>
+    fields.some((field) => payload[field] !== undefined) ? [metric] : []
+  );
+}
+
+async function saveThresholds(payload: AthleteEditPayload) {
+  const metrics = metricsFromPayload(payload);
+  setThresholdActionError(metrics, null);
   thresholdsSaving.value = true;
   try {
-    athlete.value = await api.editAthlete(props.athleteId, body);
-    await Promise.all([ftpHistory.load(1), mapHistory.load(1), loadCurrentThresholds()]);
+    athlete.value = await api.editAthlete(props.athleteId, payload);
+    await Promise.all([loadCurrentThresholds(), loadMetricHistories(metrics)]);
   } catch (e) {
-    const message = (e as Error).message;
-    ftpHistory.error = message;
-    mapHistory.error = message;
+    setThresholdActionError(metrics, (e as Error).message);
   } finally {
     thresholdsSaving.value = false;
   }
 }
 
-async function saveHrMax(body: {
-  hr_max_bpm: number | null;
-  hr_source: HrSource | null;
-  threshold_effective_on: string;
-}) {
-  thresholdsSaving.value = true;
-  try {
-    athlete.value = await api.editAthlete(props.athleteId, body);
-    await Promise.all([hrHistory.load(1), loadCurrentThresholds()]);
-  } catch (e) {
-    hrHistory.error = (e as Error).message;
-  } finally {
-    thresholdsSaving.value = false;
-  }
-}
-
-async function saveWeight(body: {
-  weight_kg: number;
-  weight_source: "manual";
-  threshold_effective_on: string;
-}) {
-  thresholdsSaving.value = true;
-  try {
-    athlete.value = await api.editAthlete(props.athleteId, body);
-    await Promise.all([weightHistory.load(1), loadWeightChartHistory(), loadCurrentThresholds()]);
-  } catch (e) {
-    weightHistory.error = (e as Error).message;
-  } finally {
-    thresholdsSaving.value = false;
-  }
-}
-
+const THRESHOLD_METRIC_LABELS: Record<ThresholdMetric, string> = {
+  ftp: "FTP",
+  map: "MAP",
+  hr_max: "HRmax",
+  weight_kg: "Weight",
+  lthr: "LTHR",
+  lt1_watts: "LT1",
+  lt1_hr: "LT1 HR",
+  lt2_watts: "LT2",
+  lt2_hr: "LT2 HR",
+  vt1_watts: "VT1",
+  vt1_hr: "VT1 HR",
+  vt2_watts: "VT2",
+  vt2_hr: "VT2 HR",
+};
 const pendingHistoryDelete = ref<ThresholdEvent | null>(null);
 
 const pendingHistoryDeleteMessage = computed(() => {
   const event = pendingHistoryDelete.value;
   if (!event) return "";
-  const label =
-    event.metric === "hr_max"
-      ? "HRmax"
-      : event.metric === "weight_kg"
-        ? "Weight"
-        : event.metric.toUpperCase();
-  return `Delete the ${label} entry effective on ${event.effective_on}?`;
+  return `Delete the ${THRESHOLD_METRIC_LABELS[event.metric]} entry effective on ${event.effective_on}?`;
 });
 
 function deleteThresholdHistory(event: ThresholdEvent) {
@@ -828,12 +1064,8 @@ async function confirmDeleteThresholdHistory() {
   const event = pendingHistoryDelete.value;
   pendingHistoryDelete.value = null;
   if (!event) return;
-  const history = {
-    ftp: ftpHistory,
-    map: mapHistory,
-    hr_max: hrHistory,
-    weight_kg: weightHistory,
-  }[event.metric];
+  const history = thresholdHistories[event.metric];
+  setThresholdActionError([event.metric], null);
   deletingHistoryId.value = event.id;
   try {
     await api.deleteThresholdEvent(props.athleteId, event.id);
@@ -844,10 +1076,10 @@ async function confirmDeleteThresholdHistory() {
         current.items.length === 1 && current.page > 1 ? current.page - 1 : current.page
       ),
       loadCurrentThresholds(),
-      event.metric === "weight_kg" ? loadWeightChartHistory() : Promise.resolve(),
+      loadThresholdChartEvents(event.metric),
     ]);
   } catch (e) {
-    history.error = (e as Error).message;
+    setThresholdActionError([event.metric], (e as Error).message);
   } finally {
     deletingHistoryId.value = null;
   }
@@ -911,7 +1143,7 @@ async function load() {
     // The workspace shell renders off the athlete record; the panels below fill in as they land.
     loading.value = false;
     const recoveryTask =
-      activeSection.value === "profile" ? loadProfileRecovery() : loadGlanceRecovery();
+      activeSection.value === "performance" ? loadProfileRecovery() : loadGlanceRecovery();
     await Promise.all([
       loadProfilePmc(),
       loadCurrentThresholds(),
@@ -1185,6 +1417,10 @@ onBeforeUnmount(() => {
 watch(
   () => props.athleteId,
   () => {
+    powerRefRequest.value += 1;
+    hrRefRequest.value += 1;
+    powerThresholdError.value = null;
+    hrThresholdError.value = null;
     sync.stop();
     void initialize();
   }
@@ -1211,12 +1447,9 @@ watch(
   [activeSection, athlete],
   ([section, ath]) => {
     if (!ath) return;
-    if (section === "profile") {
+    if (section === "performance") {
       if (!profilePcSeries.value.some((item) => item.data || item.loading)) {
         void loadProfilePowerCurve();
-      }
-      if (powerCardLoaded.value && !profileMapData.value && !profileMapLoading.value) {
-        void loadProfileEstimates();
       }
       if (durabilityLoaded.value && !profileDurability.value && !profileDurabilityLoading.value) {
         void loadProfileDurability();
@@ -1224,64 +1457,58 @@ watch(
       if (!profileHrSeries.value.some((item) => item.data || item.loading)) {
         void loadProfileHrCurve();
       }
-      if (hrCardLoaded.value) {
-        if (!profileHrObservedLoading.value && profileHrObserved.value == null) {
-          void loadProfileHrObserved();
-        }
-        if (!profileHrDistributionLoading.value && profileHrDistribution.value.length === 0) {
-          void loadProfileHrDistribution();
-        }
-      }
-      if (!weightChartLoading.value && weightChartEvents.value.length === 0) {
-        void loadWeightChartHistory();
-      }
       if (!recoveryLoaded.value && !profileRecoveryLoading.value) {
         void loadProfileRecovery();
       }
       if (!profilePmcData.value && !profilePmcLoading.value) loadProfilePmc();
+    }
+    if (section === "profile") {
+      ensurePowerCardLoaded();
+      ensureHrCardLoaded();
+      ensureWeightCardLoaded();
     }
   },
   { immediate: true }
 );
 
 watch(profileRecoveryWindow, () => {
-  if (activeSection.value === "profile") void loadProfileRecovery();
+  if (activeSection.value === "performance") void loadProfileRecovery();
 });
 
 const workspaceItems = computed<WorkspaceNavItem[]>(() => {
   const items: WorkspaceNavItem[] = [
     { key: "profile", label: "Profile", icon: "fa-solid fa-user" },
     {
-      key: "fitness-status",
-      label: "Fitness",
-      parentKey: "profile",
-      icon: "fa-solid fa-dumbbell",
-    },
-    {
-      key: "fitness-weekly",
-      label: "Weekly summary",
-      parentKey: "fitness-status",
-    },
-    {
-      key: "power",
-      label: "Power",
+      key: "power-thresholds",
+      label: "Power thresholds",
       parentKey: "profile",
       icon: "fa-solid fa-bolt",
     },
     {
       key: "power-estimate",
-      label: "Set MAP and FTP",
-      parentKey: "power",
-    },
-    {
-      key: "power-approach",
-      label: "Estimation approach",
-      parentKey: "power",
+      label: "Set thresholds",
+      parentKey: "power-thresholds",
     },
     {
       key: "power-history",
       label: "History",
-      parentKey: "power",
+      parentKey: "power-thresholds",
+    },
+    {
+      key: "hr-thresholds",
+      label: "Heart rate thresholds",
+      parentKey: "profile",
+      icon: "fa-solid fa-heart-pulse",
+    },
+    {
+      key: "hr-max",
+      label: "Set HR thresholds",
+      parentKey: "hr-thresholds",
+    },
+    {
+      key: "heart-rate-history",
+      label: "History",
+      parentKey: "hr-thresholds",
     },
     {
       key: "weight",
@@ -1299,26 +1526,29 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       label: "History",
       parentKey: "weight",
     },
+    { key: "performance", label: "Performance", icon: "fa-solid fa-gauge-high" },
+    {
+      key: "fitness-status",
+      label: "Fitness",
+      parentKey: "performance",
+      icon: "fa-solid fa-dumbbell",
+    },
+    {
+      key: "fitness-weekly",
+      label: "Weekly summary",
+      parentKey: "fitness-status",
+    },
+    { key: "power", label: "Power", parentKey: "performance", icon: "fa-solid fa-bolt" },
     {
       key: "heart-rate",
       label: "Heart rate",
-      parentKey: "profile",
+      parentKey: "performance",
       icon: "fa-solid fa-heart-pulse",
-    },
-    {
-      key: "hr-max",
-      label: "Set HRmax",
-      parentKey: "heart-rate",
-    },
-    {
-      key: "heart-rate-history",
-      label: "History",
-      parentKey: "heart-rate",
     },
     {
       key: "recovery",
       label: "Recovery",
-      parentKey: "profile",
+      parentKey: "performance",
       icon: "fa-solid fa-moon",
     },
   ];
@@ -1356,7 +1586,13 @@ const workspaceItems = computed<WorkspaceNavItem[]>(() => {
       label: "Route list",
       parentKey: "route-records",
     },
-    { key: "settings", label: "Settings", icon: "fa-solid fa-gear" },
+    {
+      key: "settings",
+      label: "Settings",
+      icon: "fa-solid fa-gear",
+      iconOnly: true,
+      trailing: true,
+    },
     ...(isOwnProfile.value
       ? [
           {
@@ -1399,10 +1635,6 @@ async function onSelect(key: string) {
   const switched = activeSection.value !== section;
   activeSection.value = section;
   activeBlock.value = key;
-  const cardKey = item.parentKey === "profile" ? key : item.parentKey;
-  if (cardKey === "power") ensurePowerCardLoaded();
-  if (cardKey === "weight") ensureWeightCardLoaded();
-  if (cardKey === "heart-rate") ensureHrCardLoaded();
   await router.replace({
     query: { ...route.query, section },
     hash: `#${key}`,
@@ -1430,22 +1662,7 @@ async function onSelect(key: string) {
     @action="syncActivities"
   >
     <template v-if="showGlanceStats" #panel-stats="{ collapsed }">
-      <WorkspaceStatsPane
-        :map-watts="athlete.map_watts"
-        :ftp-watts="athlete.ftp_watts"
-        :per-kg="powerPerKg"
-        :weight-kg="athlete.weight_kg"
-        :hr-max-bpm="athlete.hr_max_bpm"
-        :ctl="glancePmc?.ctl ?? null"
-        :atl="glancePmc?.atl ?? null"
-        :tsb="glancePmc?.tsb ?? null"
-        :map-set-on="currentThresholds?.map?.effective_on ?? null"
-        :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
-        :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
-        :pmc-day="glancePmc?.day ?? null"
-        :recovery-baselines="glanceRecoveryBaselines"
-        :collapsed="collapsed"
-      />
+      <WorkspaceStatsPane v-bind="workspaceStatsProps" :collapsed="collapsed" />
     </template>
     <SyncProgressLog
       :open="syncLogOpen"
@@ -1456,7 +1673,7 @@ async function onSelect(key: string) {
     />
     <div class="athlete-content">
       <p v-if="syncNotice" class="sync-notice" role="status">{{ syncNotice }}</p>
-      <template v-if="activeSection === 'profile'">
+      <template v-if="activeSection === 'performance'">
         <AthleteRequests
           v-if="isOwnProfile"
           :requests="coachingRequests"
@@ -1484,21 +1701,7 @@ async function onSelect(key: string) {
           @submit-invitation="submitCoachInvitation($event, 'home')"
         />
         <div class="mobile-stats" data-testid="mobile-stats">
-          <WorkspaceStatsPane
-            strip
-            :map-watts="athlete.map_watts"
-            :ftp-watts="athlete.ftp_watts"
-            :per-kg="powerPerKg"
-            :weight-kg="athlete.weight_kg"
-            :hr-max-bpm="athlete.hr_max_bpm"
-            :ctl="glancePmc?.ctl ?? null"
-            :atl="glancePmc?.atl ?? null"
-            :tsb="glancePmc?.tsb ?? null"
-            :map-set-on="currentThresholds?.map?.effective_on ?? null"
-            :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
-            :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
-            :pmc-day="glancePmc?.day ?? null"
-          />
+          <WorkspaceStatsPane v-bind="workspaceStatsProps" strip />
         </div>
         <ExpandableCard
           id="block-fitness-status"
@@ -1564,27 +1767,12 @@ async function onSelect(key: string) {
         </ExpandableCard>
         <div id="block-power" data-block-key="power" class="block">
           <ProfilePowerCard
-            ref="powerCard"
-            @expanded="onPowerExpanded"
+            :power-zone-reference="athlete.power_zone_reference ?? 'esie'"
+            :anchors="athletePowerAnchors"
             @view-change="onPowerViewChange"
             :per-kg="powerPerKg"
             :weight-kg="athlete.weight_kg"
             @update:per-kg="storedPowerPerKg = $event"
-            :stored-ftp="athlete.ftp_watts"
-            :stored-map="athlete.map_watts"
-            :stored-ftp-source="athlete.ftp_source"
-            :stored-map-source="athlete.map_source"
-            :thresholds-updated-at="athlete.thresholds_updated_at"
-            :ftp-data="profileFtpData"
-            :map-data="profileMapData"
-            :ftp-chart-data="profileFtpChartData"
-            :map-chart-data="profileMapChartData"
-            :ftp-loading="profileFtpLoading"
-            :map-loading="profileMapLoading"
-            :ftp-error="profileFtpError"
-            :map-error="profileMapError"
-            :tp-ftp="tpFtp"
-            :estimate-window="profileEstimateWindow"
             :power-curve-windows="profilePcWindows"
             :power-curve-chart-windows="profilePcChartWindows"
             :power-curve-legend-series="profilePcLegendSeries"
@@ -1599,20 +1787,108 @@ async function onSelect(key: string) {
             :durability-window="profileDurabilityWindow"
             :durability-loading="profileDurabilityLoading"
             :durability-error="profileDurabilityError"
-            :saving="thresholdsSaving"
-            :ftp-history="ftpHistory.page"
-            :map-history="mapHistory.page"
-            :ftp-history-loading="ftpHistory.loading"
-            :map-history-loading="mapHistory.loading"
-            :ftp-history-error="ftpHistory.error"
-            :map-history-error="mapHistory.error"
-            :deleting-history-id="deletingHistoryId"
-            @update:estimate-window="profileEstimateWindow = $event"
             @update:durability-window="profileDurabilityWindow = $event"
             @update:power-curve-windows="profilePcWindows = $event"
-            @history-page="
-              (metric, page) => (metric === 'ftp' ? ftpHistory : mapHistory).load(page)
-            "
+          />
+        </div>
+        <div id="block-heart-rate" data-block-key="heart-rate" class="block">
+          <ProfileHrCard
+            :hr-zone-reference="athlete.hr_zone_reference ?? 'esie'"
+            :anchors="athleteHrAnchors"
+            :hr-curve-windows="profileHrWindows"
+            :hr-curve-chart-windows="profileHrChartWindows"
+            :hr-curve-legend-series="profileHrLegendSeries"
+            :hr-curve-ride-counts="profileHrRideCounts"
+            :hr-curve-has-chart="profileHrHasChart"
+            :hr-curve-loading="profileHrLoading"
+            :hr-curve-error="profileHrError"
+            :hr-curve-loading-ids="profileHrLoadingIds"
+            @update:hr-curve-windows="profileHrWindows = $event"
+          />
+        </div>
+        <div id="block-recovery" data-block-key="recovery" class="block">
+          <ProfileRecoveryCard
+            v-model:window="profileRecoveryWindow"
+            :days="profileRecoveryDays"
+            :loading="profileRecoveryLoading"
+            :error="profileRecoveryError"
+          />
+        </div>
+      </template>
+
+      <template v-else-if="activeSection === 'profile'">
+        <div class="mobile-stats" data-testid="mobile-stats-profile">
+          <WorkspaceStatsPane v-bind="workspaceStatsProps" strip />
+        </div>
+        <div id="block-power-thresholds" data-block-key="power-thresholds" class="block">
+          <ProfilePowerThresholdsCard
+            ref="powerThresholdsCard"
+            :power-zone-reference="athlete.power_zone_reference ?? 'esie'"
+            :anchors="athletePowerAnchors"
+            :per-kg="powerPerKg"
+            :weight-kg="athlete.weight_kg"
+            :stored-ftp-source="athlete.ftp_source"
+            :stored-map-source="athlete.map_source"
+            :lactate-source="athlete.lt1_watts_source ?? athlete.lt2_watts_source ?? null"
+            :ventilatory-source="athlete.vt1_watts_source ?? athlete.vt2_watts_source ?? null"
+            :ftp-data="profileFtpData"
+            :map-data="profileMapData"
+            :ftp-chart-data="profileFtpChartData"
+            :map-chart-data="profileMapChartData"
+            :ftp-loading="profileFtpLoading"
+            :map-loading="profileMapLoading"
+            :ftp-error="profileFtpError"
+            :map-error="profileMapError"
+            :tp-ftp="tpFtp"
+            :estimate-window="profileEstimateWindow"
+            :history-window="profilePowerHistoryWindow"
+            :events="thresholdChartEvents"
+            :history="thresholdHistoryPages"
+            :history-loading="powerHistoryLoading"
+            :history-error="powerHistoryError"
+            :error="powerThresholdError"
+            :saving="thresholdsSaving"
+            :deleting-history-id="deletingHistoryId"
+            @expanded="onPowerExpanded"
+            @update:power-zone-reference="changePowerZoneReference"
+            @update:per-kg="storedPowerPerKg = $event"
+            @update:estimate-window="profileEstimateWindow = $event"
+            @update:history-window="profilePowerHistoryWindow = $event"
+            @history-page="loadThresholdHistoryPage"
+            @delete-history="deleteThresholdHistory"
+            @save="saveThresholds"
+          />
+        </div>
+        <div id="block-hr-thresholds" data-block-key="hr-thresholds" class="block">
+          <ProfileHrThresholdsCard
+            ref="hrThresholdsCard"
+            :hr-zone-reference="athlete.hr_zone_reference ?? 'esie'"
+            :anchors="athleteHrAnchors"
+            :stored-hr-source="athlete.hr_source"
+            :lthr-source="athlete.lthr_source"
+            :lactate-source="athlete.lt1_hr_source ?? athlete.lt2_hr_source ?? null"
+            :ventilatory-source="athlete.vt1_hr_source ?? athlete.vt2_hr_source ?? null"
+            :observed-hr-max="profileHrObserved?.hr_max ?? null"
+            :observed-best-day="profileHrObserved?.best_day ?? null"
+            :observed-loading="profileHrObservedLoading"
+            :observed-error="profileHrObservedError"
+            :estimate-window="profileHrEstimateWindow"
+            :history-window="profileHrHistoryWindow"
+            :hr-distribution-seconds="profileHrDistribution"
+            :hr-distribution-loading="profileHrDistributionLoading"
+            :hr-distribution-error="profileHrDistributionError"
+            :events="thresholdChartEvents"
+            :history="thresholdHistoryPages"
+            :history-loading="hrHistoryLoading"
+            :history-error="hrHistoryError"
+            :error="hrThresholdError"
+            :saving="thresholdsSaving"
+            :deleting-history-id="deletingHistoryId"
+            @expanded="onHrExpanded"
+            @update:hr-zone-reference="changeHrZoneReference"
+            @update:estimate-window="profileHrEstimateWindow = $event"
+            @update:history-window="profileHrHistoryWindow = $event"
+            @history-page="loadThresholdHistoryPage"
             @delete-history="deleteThresholdHistory"
             @save="saveThresholds"
           />
@@ -1634,74 +1910,14 @@ async function onSelect(key: string) {
             @update:window="profileWeightWindow = $event"
             @history-page="weightHistory.load($event)"
             @delete-history="deleteThresholdHistory"
-            @save="saveWeight"
-          />
-        </div>
-        <div id="block-heart-rate" data-block-key="heart-rate" class="block">
-          <ProfileHrCard
-            ref="hrCard"
-            :stored-hr-max="athlete.hr_max_bpm"
-            :stored-hr-source="athlete.hr_source"
-            :thresholds-updated-at="athlete.thresholds_updated_at"
-            :observed-hr-max="profileHrObserved?.hr_max ?? null"
-            :observed-best-day="profileHrObserved?.best_day ?? null"
-            :observed-loading="profileHrObservedLoading"
-            :observed-error="profileHrObservedError"
-            :estimate-window="profileHrEstimateWindow"
-            :hr-curve-windows="profileHrWindows"
-            :hr-curve-chart-windows="profileHrChartWindows"
-            :hr-curve-legend-series="profileHrLegendSeries"
-            :hr-curve-ride-counts="profileHrRideCounts"
-            :hr-curve-has-chart="profileHrHasChart"
-            :hr-curve-loading="profileHrLoading"
-            :hr-curve-error="profileHrError"
-            :hr-curve-loading-ids="profileHrLoadingIds"
-            :hr-distribution-seconds="profileHrDistribution"
-            :hr-distribution-loading="profileHrDistributionLoading"
-            :hr-distribution-error="profileHrDistributionError"
-            :saving="thresholdsSaving"
-            :history="hrHistory.page.items"
-            :history-total="hrHistory.page.total"
-            :history-page="hrHistory.page.page"
-            :history-page-size="hrHistory.page.page_size"
-            :history-loading="hrHistory.loading"
-            :history-error="hrHistory.error"
-            :deleting-history-id="deletingHistoryId"
-            @expanded="onHrExpanded"
-            @update:estimate-window="profileHrEstimateWindow = $event"
-            @update:hr-curve-windows="profileHrWindows = $event"
-            @history-page="hrHistory.load($event)"
-            @delete-history="deleteThresholdHistory"
-            @save="saveHrMax"
-          />
-        </div>
-        <div id="block-recovery" data-block-key="recovery" class="block">
-          <ProfileRecoveryCard
-            v-model:window="profileRecoveryWindow"
-            :days="profileRecoveryDays"
-            :loading="profileRecoveryLoading"
-            :error="profileRecoveryError"
+            @save="saveThresholds"
           />
         </div>
       </template>
 
       <template v-else-if="activeSection === 'planning'">
         <div class="mobile-stats" data-testid="mobile-stats-planning">
-          <WorkspaceStatsPane
-            strip
-            :map-watts="athlete.map_watts"
-            :ftp-watts="athlete.ftp_watts"
-            :per-kg="powerPerKg"
-            :weight-kg="athlete.weight_kg"
-            :hr-max-bpm="athlete.hr_max_bpm"
-            :ctl="glancePmc?.ctl ?? null"
-            :atl="glancePmc?.atl ?? null"
-            :tsb="glancePmc?.tsb ?? null"
-            :map-set-on="currentThresholds?.map?.effective_on ?? null"
-            :ftp-set-on="currentThresholds?.ftp?.effective_on ?? null"
-            :hr-max-set-on="currentThresholds?.hr_max?.effective_on ?? null"
-            :pmc-day="glancePmc?.day ?? null"
-          />
+          <WorkspaceStatsPane v-bind="workspaceStatsProps" strip />
         </div>
         <ExpandableCard
           id="block-forecasting"

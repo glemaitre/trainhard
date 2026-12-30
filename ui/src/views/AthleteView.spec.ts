@@ -7,19 +7,25 @@ import { usePowerUnit } from "../composables/usePowerUnit";
 import ProfileHrCard from "../components/ProfileHrCard.vue";
 import TimeWindowSelect from "../components/TimeWindowSelect.vue";
 import ProfilePowerCard from "../components/ProfilePowerCard.vue";
+import ProfilePowerThresholdsCard from "../components/ProfilePowerThresholdsCard.vue";
+import ProfileHrThresholdsCard from "../components/ProfileHrThresholdsCard.vue";
 import ProfileWeightCard from "../components/ProfileWeightCard.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
-import type { SyncProgressEvent } from "../lib/api";
+import type { WorkspaceNavItem } from "../components/WorkspaceLayout.vue";
+import type { SyncProgressEvent, ThresholdEvent, ThresholdMetric } from "../lib/api";
 import { currentUser, type UserSummary } from "../lib/auth";
 import AthleteHomeEmpty from "../components/AthleteHomeEmpty.vue";
 import SyncProgressLog from "../components/SyncProgressLog.vue";
 import InvitationForm from "../components/InvitationForm.vue";
 import AthleteSettings from "../components/AthleteSettings.vue";
+import ConfirmDialog from "../components/ConfirmDialog.vue";
 import AthleteRequests from "../components/AthleteRequests.vue";
 import { timeWindowRangeLabels } from "../lib/timeWindow";
 
 const apiMock = vi.hoisted(() => ({
   athlete: vi.fn(),
+  editAthlete: vi.fn(),
+  deleteThresholdEvent: vi.fn(),
   thresholdHistory: vi.fn(),
   athletePmc: vi.fn(),
   effectiveThresholds: vi.fn(),
@@ -91,11 +97,14 @@ const WorkspaceLayoutStub = defineComponent({
   props: {
     action: { type: Object, default: null },
     activeTab: { type: String, default: "" },
+    activeAnchor: { type: String, default: "" },
+    items: { type: Array, default: () => [] },
   },
   emits: ["action"],
   template: `
     <div>
       <span data-testid="active-tab">{{ activeTab }}</span>
+      <span data-testid="active-block">{{ activeAnchor }}</span>
       <button data-testid="sync-action" @click="$emit('action')">{{ action?.label }}</button>
       <slot name="panel-stats" :collapsed="false" />
       <slot />
@@ -104,15 +113,40 @@ const WorkspaceLayoutStub = defineComponent({
 });
 
 const athleteId = "13ce7507-448e-5483-8843-7ac4fc555398";
+let athleteResponse: Record<string, unknown>;
 
 async function expandCard(wrapper: ReturnType<typeof shallowMount>, component: Component) {
   await vi.waitFor(() => expect(wrapper.findComponent(component).exists()).toBe(true));
+  if (component === ProfilePowerCard || component === ProfileHrCard) return;
   wrapper.findComponent(component).vm.$emit("expanded", true);
 }
 
 async function selectDurabilityTab(wrapper: ReturnType<typeof shallowMount>) {
   await vi.waitFor(() => expect(wrapper.findComponent(ProfilePowerCard).exists()).toBe(true));
   wrapper.getComponent(ProfilePowerCard).vm.$emit("view-change", "durability");
+}
+
+async function mountLoadedView() {
+  const wrapper = shallowMount(AthleteView, {
+    props: { athleteId },
+    global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+  });
+  await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
+  await flushPromises();
+  return wrapper;
+}
+
+function historyEvent(metric: ThresholdMetric, id = 1): ThresholdEvent {
+  return {
+    id,
+    athlete_id: athleteId,
+    metric,
+    value: 200,
+    source: "manual",
+    effective_on: "2026-01-01",
+    created_at: "2026-01-01T10:00:00Z",
+    updated_at: "2026-01-01T10:00:00Z",
+  };
 }
 
 function deferred<T>() {
@@ -132,7 +166,7 @@ describe("AthleteView", () => {
     useRoute().query = {};
     useRoute().hash = "";
     usePowerUnit().perKg.value = false;
-    apiMock.athlete.mockResolvedValue({
+    athleteResponse = {
       athlete_id: athleteId,
       tp_athlete_id: 4242,
       polar_user_id: null,
@@ -148,7 +182,12 @@ describe("AthleteView", () => {
       thresholds_updated_at: null,
       weight_kg: 72.4,
       weight_source: "manual",
-    });
+    };
+    apiMock.athlete.mockResolvedValue(athleteResponse);
+    apiMock.editAthlete.mockImplementation((_id, body) =>
+      Promise.resolve({ ...athleteResponse, ...body })
+    );
+    apiMock.deleteThresholdEvent.mockResolvedValue(undefined);
     apiMock.thresholdHistory.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 10 });
     apiMock.athletePmc.mockResolvedValue({ points: [], ride_count: 0 });
     apiMock.effectiveThresholds.mockResolvedValue({
@@ -274,14 +313,262 @@ describe("AthleteView", () => {
     wrapper.unmount();
   });
 
-  it("refetches per-kg charts and watt editor estimates when the unit changes", async () => {
+  it("defaults to Performance and moves threshold editors and weight to Profile", async () => {
+    const wrapper = await mountLoadedView();
+    const topTabs = (
+      wrapper.getComponent(WorkspaceLayoutStub).props("items") as WorkspaceNavItem[]
+    ).filter((item) => item.parentKey == null);
+    expect(topTabs.map((tab) => tab.key)).toEqual([
+      "profile",
+      "performance",
+      "planning",
+      "settings",
+    ]);
+    expect(topTabs[3]).toMatchObject({
+      key: "settings",
+      icon: "fa-solid fa-gear",
+      iconOnly: true,
+      trailing: true,
+    });
+    expect(wrapper.get('[data-testid="active-tab"]').text()).toBe("performance");
+    expect(wrapper.findComponent(ProfilePowerCard).exists()).toBe(true);
+    expect(wrapper.findComponent(ProfileHrCard).exists()).toBe(true);
+    expect(wrapper.findComponent(ProfilePowerThresholdsCard).exists()).toBe(false);
+    expect(wrapper.findComponent(ProfileHrThresholdsCard).exists()).toBe(false);
+    expect(wrapper.findComponent(ProfileWeightCard).exists()).toBe(false);
+    expect(wrapper.text()).not.toContain("Edit in Profile");
+
+    useRoute().query.section = "profile";
+    await nextTick();
+    await flushPromises();
+    expect(wrapper.get('[data-testid="active-tab"]').text()).toBe("profile");
+    expect(wrapper.findComponent(ProfilePowerThresholdsCard).exists()).toBe(true);
+    expect(wrapper.findComponent(ProfileHrThresholdsCard).exists()).toBe(true);
+    expect(wrapper.findComponent(ProfileWeightCard).exists()).toBe(true);
+    expect(wrapper.findComponent(ProfilePowerCard).exists()).toBe(false);
+    expect(wrapper.findComponent(ProfileHrCard).exists()).toBe(false);
+    wrapper.unmount();
+  });
+
+  it.each([
+    { query: { section: "overview" }, hash: "", section: "performance", block: "fitness-status" },
+    { query: {}, hash: "#profile-power-curve", section: "performance", block: "power" },
+    { query: {}, hash: "#power", section: "performance", block: "power" },
+    { query: {}, hash: "#hr", section: "performance", block: "heart-rate" },
+    { query: {}, hash: "#weight", section: "profile", block: "weight" },
+    { query: {}, hash: "#ftp", section: "profile", block: "power-estimate" },
+    { query: { section: "ftp" }, hash: "", section: "profile", block: "power-estimate" },
+    {
+      query: { section: "power-approach" },
+      hash: "",
+      section: "profile",
+      block: "power-estimate",
+    },
+  ])("resolves legacy route $query$hash", async ({ query, hash, section, block }) => {
+    useRoute().query = query as Record<string, string>;
+    useRoute().hash = hash;
+    const wrapper = await mountLoadedView();
+    expect(wrapper.get('[data-testid="active-tab"]').text()).toBe(section);
+    expect(wrapper.get('[data-testid="active-block"]').text()).toBe(block);
+    wrapper.unmount();
+  });
+
+  it("switches zone references without an effective date and loads new metric histories", async () => {
+    useRoute().query.section = "profile";
+    const wrapper = await mountLoadedView();
+    const powerCard = wrapper.getComponent(ProfilePowerThresholdsCard);
+    powerCard.vm.$emit("update:powerZoneReference", "lactate");
+    await flushPromises();
+
+    expect(apiMock.editAthlete).toHaveBeenCalledWith(athleteId, {
+      power_zone_reference: "lactate",
+    });
+    expect(apiMock.editAthlete.mock.calls[0][1]).not.toHaveProperty("threshold_effective_on");
+    expect(powerCard.props("powerZoneReference")).toBe("lactate");
+    expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "lt1_watts", 1, 10);
+    expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "lt1_watts", 1, 100);
+    expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "lt2_watts", 1, 10);
+
+    const hrCard = wrapper.getComponent(ProfileHrThresholdsCard);
+    hrCard.vm.$emit("update:hrZoneReference", "coggan");
+    await flushPromises();
+    expect(apiMock.editAthlete).toHaveBeenCalledWith(athleteId, { hr_zone_reference: "coggan" });
+    expect(apiMock.editAthlete.mock.calls[1][1]).not.toHaveProperty("threshold_effective_on");
+    expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "lthr", 1, 10);
+    expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "lthr", 1, 100);
+    wrapper.unmount();
+  });
+
+  it("keeps weight history failures out of Power and HR card state", async () => {
+    useRoute().query.section = "profile";
+    apiMock.thresholdHistory.mockImplementation((_id, metric) =>
+      metric === "weight_kg"
+        ? Promise.reject(new Error("weight failed"))
+        : Promise.resolve({ items: [], total: 0, page: 1, page_size: 10 })
+    );
+    const wrapper = await mountLoadedView();
+    const weightCard = wrapper.getComponent(ProfileWeightCard);
+    await vi.waitFor(() => expect(weightCard.props("error")).toBe("weight failed"));
+    await flushPromises();
+
+    const powerCard = wrapper.getComponent(ProfilePowerThresholdsCard);
+    const hrCard = wrapper.getComponent(ProfileHrThresholdsCard);
+    expect(powerCard.props("historyError")).toBeNull();
+    expect(powerCard.props("historyLoading")).toBe(false);
+    expect(powerCard.props("error")).toBeNull();
+    expect(hrCard.props("historyError")).toBeNull();
+    expect(hrCard.props("historyLoading")).toBe(false);
+    expect(hrCard.props("error")).toBeNull();
+    wrapper.unmount();
+  });
+
+  it("keeps reference action errors and history state scoped to their own card", async () => {
+    useRoute().query.section = "profile";
+    apiMock.editAthlete.mockRejectedValueOnce(new Error("power switch failed"));
+    const wrapper = await mountLoadedView();
+    const powerCard = wrapper.getComponent(ProfilePowerThresholdsCard);
+    const hrCard = wrapper.getComponent(ProfileHrThresholdsCard);
+
+    powerCard.vm.$emit("update:powerZoneReference", "lactate");
+    await vi.waitFor(() => expect(powerCard.props("error")).toBe("power switch failed"));
+    expect(powerCard.props("historyError")).toBeNull();
+    expect(hrCard.props("error")).toBeNull();
+    expect(hrCard.props("historyError")).toBeNull();
+    expect(hrCard.props("historyLoading")).toBe(false);
+
+    apiMock.editAthlete.mockRejectedValueOnce(new Error("hr switch failed"));
+    hrCard.vm.$emit("update:hrZoneReference", "coggan");
+    await vi.waitFor(() => expect(hrCard.props("error")).toBe("hr switch failed"));
+    expect(powerCard.props("error")).toBe("power switch failed");
+    expect(powerCard.props("historyError")).toBeNull();
+    expect(powerCard.props("historyLoading")).toBe(false);
+    expect(hrCard.props("historyError")).toBeNull();
+    expect(hrCard.props("historyLoading")).toBe(false);
+    wrapper.unmount();
+  });
+
+  it("discards an out-of-order successful reference reply", async () => {
+    useRoute().query.section = "profile";
+    const first = deferred<unknown>();
+    const second = deferred<unknown>();
+    apiMock.editAthlete
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+    const wrapper = await mountLoadedView();
+    const card = wrapper.getComponent(ProfilePowerThresholdsCard);
+
+    card.vm.$emit("update:powerZoneReference", "lactate");
+    card.vm.$emit("update:powerZoneReference", "ventilatory");
+    second.resolve({ ...athleteResponse, power_zone_reference: "ventilatory" });
+    await flushPromises();
+    expect(card.props("powerZoneReference")).toBe("ventilatory");
+
+    first.resolve({ ...athleteResponse, power_zone_reference: "lactate" });
+    await flushPromises();
+    expect(card.props("powerZoneReference")).toBe("ventilatory");
+    expect(card.props("error")).toBeNull();
+    wrapper.unmount();
+  });
+
+  it("discards a stale reference error after the latest selection succeeds", async () => {
+    useRoute().query.section = "profile";
+    const first = deferred<unknown>();
+    const second = deferred<unknown>();
+    apiMock.editAthlete
+      .mockImplementationOnce(() => first.promise)
+      .mockImplementationOnce(() => second.promise);
+    const wrapper = await mountLoadedView();
+    const card = wrapper.getComponent(ProfilePowerThresholdsCard);
+
+    card.vm.$emit("update:powerZoneReference", "lactate");
+    card.vm.$emit("update:powerZoneReference", "ventilatory");
+    second.resolve({ ...athleteResponse, power_zone_reference: "ventilatory" });
+    await flushPromises();
+    first.reject(new Error("stale failure"));
+    await flushPromises();
+
+    expect(card.props("powerZoneReference")).toBe("ventilatory");
+    expect(card.props("error")).toBeNull();
+    wrapper.unmount();
+  });
+
+  it("saves threshold payloads and refreshes the athlete, effective values, and changed histories", async () => {
+    useRoute().query.section = "profile";
+    const wrapper = await mountLoadedView();
+    const card = wrapper.getComponent(ProfilePowerThresholdsCard);
+    const payload = {
+      lt1_watts: 200,
+      lt1_watts_source: "manual",
+      lt2_watts: 280,
+      lt2_watts_source: "manual",
+      ftp_watts: 280,
+      ftp_source: "manual",
+      threshold_effective_on: "2026-01-15",
+    };
+    card.vm.$emit("save", payload);
+    await flushPromises();
+
+    expect(apiMock.editAthlete).toHaveBeenCalledWith(athleteId, payload);
+    expect(card.props("anchors")).toMatchObject({ lt1: 200, lt2: 280, ftp: 280 });
+    expect(apiMock.effectiveThresholds.mock.calls.length).toBeGreaterThanOrEqual(2);
+    for (const metric of ["lt1_watts", "lt2_watts", "ftp"] as const) {
+      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, metric, 1, 10);
+      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, metric, 1, 100);
+    }
+    wrapper.unmount();
+  });
+
+  it("deletes an event and refreshes its paginated history and chart events", async () => {
+    useRoute().query.section = "profile";
+    const wrapper = await mountLoadedView();
+    const event = historyEvent("lt1_watts", 42);
+    wrapper.getComponent(ProfilePowerThresholdsCard).vm.$emit("delete-history", event);
+    await nextTick();
+    wrapper.getComponent(ConfirmDialog).vm.$emit("confirm");
+    await flushPromises();
+
+    expect(apiMock.deleteThresholdEvent).toHaveBeenCalledWith(athleteId, 42);
+    expect(apiMock.athlete).toHaveBeenCalledTimes(2);
+    expect(apiMock.effectiveThresholds.mock.calls.length).toBeGreaterThanOrEqual(2);
+    expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "lt1_watts", 1, 10);
+    expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "lt1_watts", 1, 100);
+    wrapper.unmount();
+  });
+
+  it("labels every threshold metric in the delete confirmation", async () => {
+    useRoute().query.section = "profile";
+    const wrapper = await mountLoadedView();
+    const card = wrapper.getComponent(ProfilePowerThresholdsCard);
+    const labels: [ThresholdMetric, string][] = [
+      ["ftp", "FTP"],
+      ["map", "MAP"],
+      ["hr_max", "HRmax"],
+      ["weight_kg", "Weight"],
+      ["lthr", "LTHR"],
+      ["lt1_watts", "LT1"],
+      ["lt1_hr", "LT1 HR"],
+      ["lt2_watts", "LT2"],
+      ["lt2_hr", "LT2 HR"],
+      ["vt1_watts", "VT1"],
+      ["vt1_hr", "VT1 HR"],
+      ["vt2_watts", "VT2"],
+      ["vt2_hr", "VT2 HR"],
+    ];
+    for (const [metric, label] of labels) {
+      card.vm.$emit("delete-history", historyEvent(metric));
+      await nextTick();
+      expect(wrapper.getComponent(ConfirmDialog).props("message")).toContain(label);
+    }
+    wrapper.unmount();
+  });
+
+  it("refetches per-kg performance charts when the unit changes", async () => {
     const wrapper = shallowMount(AthleteView, {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
-    await expandCard(wrapper, ProfilePowerCard);
     await selectDurabilityTab(wrapper);
-    await vi.waitFor(() => expect(apiMock.athleteFtp).toHaveBeenCalled());
+    await vi.waitFor(() => expect(apiMock.athleteDurability).toHaveBeenCalled());
     await flushPromises();
     apiMock.athletePowerCurve.mockClear();
     apiMock.athleteMap.mockClear();
@@ -292,16 +579,41 @@ describe("AthleteView", () => {
 
     await vi.waitFor(() => {
       expect(apiMock.athletePowerCurve).toHaveBeenCalled();
-      expect(apiMock.athleteMap).toHaveBeenCalledTimes(2);
-      expect(apiMock.athleteFtp).toHaveBeenCalledTimes(2);
       expect(apiMock.athleteDurability).toHaveBeenCalledWith(
         athleteId,
         expect.objectContaining({ perKg: true, workUnit: "kj_per_kg" })
       );
     });
+    expect(apiMock.athleteMap).not.toHaveBeenCalled();
+    expect(apiMock.athleteFtp).not.toHaveBeenCalled();
     expect(wrapper.getComponent(WorkspaceStatsPane).props("perKg")).toBe(true);
     expect(wrapper.getComponent(WorkspaceStatsPane).props("weightKg")).toBe(72.4);
     expect(apiMock.athletePowerCurve.mock.calls[0][1]).toMatchObject({ perKg: true });
+    wrapper.unmount();
+  });
+
+  it("refetches watt estimates per kilogram only while Profile is visible", async () => {
+    useRoute().query.section = "profile";
+    const wrapper = shallowMount(AthleteView, {
+      props: { athleteId },
+      global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
+    });
+    await expandCard(wrapper, ProfilePowerThresholdsCard);
+    await vi.waitFor(() => expect(apiMock.athleteFtp).toHaveBeenCalled());
+    await flushPromises();
+    apiMock.athletePowerCurve.mockClear();
+    apiMock.athleteMap.mockClear();
+    apiMock.athleteFtp.mockClear();
+    apiMock.athleteDurability.mockClear();
+
+    usePowerUnit().perKg.value = true;
+
+    await vi.waitFor(() => {
+      expect(apiMock.athleteMap).toHaveBeenCalledTimes(2);
+      expect(apiMock.athleteFtp).toHaveBeenCalledTimes(2);
+    });
+    expect(apiMock.athletePowerCurve).not.toHaveBeenCalled();
+    expect(apiMock.athleteDurability).not.toHaveBeenCalled();
     expect(apiMock.athleteMap.mock.calls.some((call) => call[1]?.perKg === true)).toBe(true);
     expect(apiMock.athleteFtp.mock.calls.some((call) => call[1]?.perKg === true)).toBe(true);
     expect(apiMock.athleteMap.mock.calls.some((call) => call[1]?.perKg == null)).toBe(true);
@@ -309,14 +621,13 @@ describe("AthleteView", () => {
     wrapper.unmount();
   });
 
-  it("does not fetch profile data in Planning and reloads it on return", async () => {
+  it("does not fetch performance data in Planning and reloads it on return", async () => {
     const wrapper = shallowMount(AthleteView, {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
-    await expandCard(wrapper, ProfilePowerCard);
     await selectDurabilityTab(wrapper);
-    await vi.waitFor(() => expect(apiMock.athleteFtp).toHaveBeenCalled());
+    await vi.waitFor(() => expect(apiMock.athleteDurability).toHaveBeenCalled());
     await flushPromises();
 
     useRoute().query.section = "planning";
@@ -335,19 +646,19 @@ describe("AthleteView", () => {
     expect(apiMock.athleteFtp).not.toHaveBeenCalled();
     expect(apiMock.athleteDurability).not.toHaveBeenCalled();
 
-    useRoute().query.section = "profile";
+    useRoute().query.section = "performance";
     await nextTick();
     await vi.waitFor(() => {
       expect(apiMock.athletePowerCurve).toHaveBeenCalled();
-      expect(apiMock.athleteMap).toHaveBeenCalledTimes(2);
-      expect(apiMock.athleteFtp).toHaveBeenCalledTimes(2);
       expect(apiMock.athleteDurability).toHaveBeenCalled();
     });
+    expect(apiMock.athleteMap).not.toHaveBeenCalled();
+    expect(apiMock.athleteFtp).not.toHaveBeenCalled();
     expect(apiMock.athletePowerCurve.mock.calls[0][1]).toMatchObject({ perKg: true });
     wrapper.unmount();
   });
 
-  it("loads visible summary charts on mount but defers collapsed details and durability", async () => {
+  it("loads Performance on mount and Profile details only on Profile", async () => {
     const wrapper = shallowMount(AthleteView, {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
@@ -355,79 +666,69 @@ describe("AthleteView", () => {
     await vi.waitFor(() => expect(apiMock.syncStatus).toHaveBeenCalled());
     await flushPromises();
 
+    expect(wrapper.get('[data-testid="active-tab"]').text()).toBe("performance");
     expect(apiMock.athletePowerCurve).toHaveBeenCalled();
     expect(apiMock.athleteHrCurve).toHaveBeenCalled();
-    expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "weight_kg", 1, 100);
     expect(apiMock.recoveryDays).toHaveBeenCalledTimes(1);
-    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "ftp", 1, 10);
-    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "map", 1, 10);
-    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "weight_kg", 1, 10);
-    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "hr_max", 1, 10);
+    expect(apiMock.thresholdHistory).not.toHaveBeenCalled();
     expect(apiMock.athleteMap).not.toHaveBeenCalled();
     expect(apiMock.athleteFtp).not.toHaveBeenCalled();
     expect(apiMock.athleteHrMax).not.toHaveBeenCalled();
     expect(apiMock.athleteHrDistribution).not.toHaveBeenCalled();
     expect(apiMock.athleteDurability).not.toHaveBeenCalled();
 
-    await expandCard(wrapper, ProfilePowerCard);
+    useRoute().query.section = "profile";
+    await nextTick();
+    await expandCard(wrapper, ProfilePowerThresholdsCard);
     await vi.waitFor(() => {
       expect(apiMock.athleteMap).toHaveBeenCalled();
       expect(apiMock.athleteFtp).toHaveBeenCalled();
-      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "ftp", 1, 10);
       expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "map", 1, 10);
+      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "map", 1, 100);
     });
+    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "ftp", 1, 10);
     expect(apiMock.athleteDurability).not.toHaveBeenCalled();
-    expect(apiMock.athleteHrMax).not.toHaveBeenCalled();
-    expect(apiMock.athleteHrDistribution).not.toHaveBeenCalled();
-    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "weight_kg", 1, 10);
-    expect(apiMock.thresholdHistory).not.toHaveBeenCalledWith(athleteId, "hr_max", 1, 10);
-
-    await selectDurabilityTab(wrapper);
-    await vi.waitFor(() => expect(apiMock.athleteDurability).toHaveBeenCalled());
 
     await expandCard(wrapper, ProfileWeightCard);
-    await vi.waitFor(() =>
-      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "weight_kg", 1, 10)
-    );
+    await vi.waitFor(() => {
+      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "weight_kg", 1, 10);
+      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "weight_kg", 1, 100);
+    });
 
-    await expandCard(wrapper, ProfileHrCard);
+    await expandCard(wrapper, ProfileHrThresholdsCard);
     await vi.waitFor(() => {
       expect(apiMock.athleteHrMax).toHaveBeenCalled();
       expect(apiMock.athleteHrDistribution).toHaveBeenCalled();
       expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "hr_max", 1, 10);
+      expect(apiMock.thresholdHistory).toHaveBeenCalledWith(athleteId, "hr_max", 1, 100);
     });
+
+    useRoute().query.section = "performance";
+    await nextTick();
+    await selectDurabilityTab(wrapper);
+    await vi.waitFor(() => expect(apiMock.athleteDurability).toHaveBeenCalled());
     wrapper.unmount();
   });
 
-  it("ignores replies from the previous power unit", async () => {
+  it("ignores stale estimate replies from the previous power unit", async () => {
+    useRoute().query.section = "profile";
     const wrapper = shallowMount(AthleteView, {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
-    await expandCard(wrapper, ProfilePowerCard);
-    await selectDurabilityTab(wrapper);
+    await expandCard(wrapper, ProfilePowerThresholdsCard);
     await vi.waitFor(() => expect(apiMock.athleteFtp).toHaveBeenCalled());
     await flushPromises();
 
-    const staleCurve = deferred<unknown>();
-    const currentCurve = deferred<unknown>();
     const staleMap = deferred<unknown>();
     const currentMap = deferred<unknown>();
     const staleFtp = deferred<unknown>();
     const currentFtp = deferred<unknown>();
-    const staleDurability = deferred<unknown>();
-    const currentDurability = deferred<unknown>();
-    apiMock.athletePowerCurve.mockImplementation((_id, opts) =>
-      opts?.perKg ? staleCurve.promise : currentCurve.promise
-    );
     apiMock.athleteMap.mockImplementation((_id, opts) =>
       opts?.perKg ? staleMap.promise : currentMap.promise
     );
     apiMock.athleteFtp.mockImplementation((_id, opts) =>
       opts?.perKg ? staleFtp.promise : currentFtp.promise
-    );
-    apiMock.athleteDurability.mockImplementation((_id, opts) =>
-      opts?.perKg ? staleDurability.promise : currentDurability.promise
     );
 
     usePowerUnit().perKg.value = true;
@@ -435,25 +736,18 @@ describe("AthleteView", () => {
     usePowerUnit().perKg.value = false;
     await nextTick();
 
-    currentCurve.resolve({ points: [{ duration_s: 60, max_power: 400 }], ride_count: 1 });
     currentMap.resolve({ map_power: 320, fit_points: [], candidates: [] });
     currentFtp.resolve({ ftp_20min: 250, fit_points: [] });
-    currentDurability.resolve({ ride_count: 3, levels: [] });
     await flushPromises();
-
-    staleCurve.resolve({ points: [{ duration_s: 60, max_power: 999 }], ride_count: 1 });
     staleMap.resolve({ map_power: 999, fit_points: [], candidates: [] });
     staleFtp.resolve({ ftp_20min: 999, fit_points: [] });
-    staleDurability.resolve({ ride_count: 99, levels: [] });
     await flushPromises();
 
-    const card = wrapper.getComponent(ProfilePowerCard);
-    expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(400);
+    const card = wrapper.getComponent(ProfilePowerThresholdsCard);
     expect(card.props("ftpChartData")!.ftp_20min).toBe(250);
     expect(card.props("mapChartData")!.map_power).toBe(320);
     expect(card.props("ftpData")!.ftp_20min).toBe(250);
     expect(card.props("mapData")!.map_power).toBe(320);
-    expect(card.props("durabilityData")!.ride_count).toBe(3);
     wrapper.unmount();
   });
 
@@ -964,10 +1258,11 @@ describe("AthleteView", () => {
     wrapper.unmount();
   });
 
-  it("clears profile power data when switching athletes", async () => {
+  it("clears profile estimate data when switching athletes", async () => {
     const otherId = "other-athlete";
     const nextAthlete = deferred<unknown>();
-    const nextDurability = deferred<unknown>();
+    const nextMap = deferred<unknown>();
+    const nextFtp = deferred<unknown>();
     const athleteDetail = (id: string) => ({
       athlete_id: id,
       tp_athlete_id: null,
@@ -990,68 +1285,45 @@ describe("AthleteView", () => {
     apiMock.athlete.mockImplementation((id: string) =>
       id === otherId ? nextAthlete.promise : Promise.resolve(athleteDetail(id))
     );
-    apiMock.athleteDurability.mockImplementation((id: string) =>
-      id === otherId ? nextDurability.promise : Promise.resolve({ levels: [], ride_count: 4 })
-    );
-    apiMock.athletePowerCurve.mockImplementation((id: string) =>
-      Promise.resolve({
-        points: [{ duration_s: 60, max_power: id === otherId ? 350 : 400 }],
-        ride_count: 1,
-      })
-    );
     apiMock.athleteMap.mockImplementation((id: string) =>
-      Promise.resolve({
-        map_power: id === otherId ? 300 : 320,
-        fit_points: [],
-        candidates: [],
-      })
+      id === otherId
+        ? nextMap.promise
+        : Promise.resolve({ map_power: 320, fit_points: [], candidates: [] })
     );
     apiMock.athleteFtp.mockImplementation((id: string) =>
-      Promise.resolve({ ftp_20min: id === otherId ? 230 : 250, fit_points: [] })
+      id === otherId ? nextFtp.promise : Promise.resolve({ ftp_20min: 250, fit_points: [] })
     );
+    useRoute().query.section = "profile";
     const wrapper = shallowMount(AthleteView, {
       props: { athleteId },
       global: { stubs: { WorkspaceLayout: WorkspaceLayoutStub } },
     });
-    await expandCard(wrapper, ProfilePowerCard);
-    await selectDurabilityTab(wrapper);
-    await vi.waitFor(() => expect(apiMock.athleteDurability).toHaveBeenCalled());
+    await expandCard(wrapper, ProfilePowerThresholdsCard);
+    await vi.waitFor(() => expect(apiMock.athleteFtp).toHaveBeenCalled());
     await flushPromises();
-    let card = wrapper.getComponent(ProfilePowerCard);
-    expect(card.props("durabilityData")?.ride_count).toBe(4);
+    let card = wrapper.getComponent(ProfilePowerThresholdsCard);
     expect(card.props("ftpData")?.ftp_20min).toBe(250);
     expect(card.props("mapData")?.map_power).toBe(320);
-    expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(400);
 
     await wrapper.setProps({ athleteId: otherId });
     await vi.waitFor(() => expect(apiMock.athlete).toHaveBeenCalledWith(otherId));
     await flushPromises();
-    expect(wrapper.findComponent(ProfilePowerCard).exists()).toBe(false);
+    expect(wrapper.findComponent(ProfilePowerThresholdsCard).exists()).toBe(false);
 
     nextAthlete.resolve(athleteDetail(otherId));
-    await vi.waitFor(() => expect(wrapper.findComponent(ProfilePowerCard).exists()).toBe(true));
-    await flushPromises();
-    card = wrapper.getComponent(ProfilePowerCard);
-    expect(card.props("durabilityData")).toBeNull();
+    await vi.waitFor(() =>
+      expect(wrapper.findComponent(ProfilePowerThresholdsCard).exists()).toBe(true)
+    );
+    card = wrapper.getComponent(ProfilePowerThresholdsCard);
     expect(card.props("ftpData")).toBeNull();
     expect(card.props("mapData")).toBeNull();
-    expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(350);
 
-    await expandCard(wrapper, ProfilePowerCard);
-    await selectDurabilityTab(wrapper);
-    await vi.waitFor(() =>
-      expect(apiMock.athleteDurability).toHaveBeenCalledWith(otherId, expect.anything())
-    );
-    await flushPromises();
-    expect(card.props("durabilityData")).toBeNull();
-    expect(card.props("ftpData")?.ftp_20min).toBe(230);
-    expect(card.props("mapData")?.map_power).toBe(300);
-    expect(card.props("powerCurveChartWindows")[0].points[0].max_power).toBe(350);
-
-    nextDurability.resolve({ levels: [], ride_count: 9 });
-    await vi.waitFor(() =>
-      expect(wrapper.getComponent(ProfilePowerCard).props("durabilityData")?.ride_count).toBe(9)
-    );
+    nextFtp.resolve({ ftp_20min: 230, fit_points: [] });
+    nextMap.resolve({ map_power: 300, fit_points: [], candidates: [] });
+    await vi.waitFor(() => {
+      expect(card.props("ftpData")?.ftp_20min).toBe(230);
+      expect(card.props("mapData")?.map_power).toBe(300);
+    });
     wrapper.unmount();
   });
 

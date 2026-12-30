@@ -17,16 +17,16 @@ import {
   type TooltipItem,
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
-import type { RidePowerCurve, AthletePowerCurve } from "../lib/api";
-import { fmtDurationShort, fmtPower } from "../lib/format";
+import type { RidePowerCurve, AthletePowerCurve, PowerZoneReference } from "../lib/api";
+import { fmtDurationShort, fmtPower, hasPositiveWeight, scalePower } from "../lib/format";
 import { readThemeToken, type ThemeToken } from "../lib/theme";
 import { formatIsoDay } from "../lib/timeWindow";
 import {
-  POWER_ZONE_ROWS,
+  buildPowerZones,
+  normalizePowerZoneReference,
   ZONE_COLOR_TOKENS,
-  zoneSpec,
-  zoneWattBounds,
-  type ZoneDisplay,
+  type PowerZoneAnchors,
+  type PowerZoneDisplay,
   type ZoneSystem,
 } from "../lib/zones";
 import ChartSelectorBar, {
@@ -54,6 +54,9 @@ const props = defineProps<{
   heading?: string | false;
   ftp?: number | null;
   map?: number | null;
+  anchors?: PowerZoneAnchors;
+  weightKg?: number | null;
+  defaultZoneReference?: PowerZoneReference | null;
   zoneSystem?: ZoneSystem | null;
   /** Overlay MMP curves for extra time windows. Replaces the single athlete series. */
   windows?: {
@@ -66,6 +69,7 @@ const props = defineProps<{
   unit?: "W" | "W/kg" | "bpm" | "rpm";
 }>();
 
+const scaleForPerKg = computed(() => props.unit === "W/kg" && hasPositiveWeight(props.weightKg));
 const unitSuffix = computed(() =>
   props.unit === "bpm" ? "bpm" : props.unit === "rpm" ? "rpm" : "W"
 );
@@ -77,7 +81,7 @@ const yAxisTitle = computed(() =>
       : `Power (${props.unit ?? "W"})`
 );
 
-const zoneDisplay = defineModel<ZoneDisplay>("zoneDisplay", { default: "none" });
+const zoneDisplay = defineModel<PowerZoneDisplay>("zoneDisplay", { default: "none" });
 
 const slots = useSlots();
 const hasSelectorBar = computed(() => Boolean(slots.selectors));
@@ -105,28 +109,57 @@ const chartTheme = computed(() => {
   };
 });
 
-const activeZoneSystem = computed<ZoneSystem | null>(() => {
-  if (zoneDisplay.value !== "none") return zoneDisplay.value;
-  return props.zoneSystem ?? null;
-});
+const effectiveAnchors = computed<PowerZoneAnchors>(() => ({
+  ftp: props.ftp,
+  map: props.map,
+  ...props.anchors,
+}));
 
-const zoneAnchor = computed(() => {
-  if (activeZoneSystem.value === "coggan") return props.ftp ?? null;
-  if (activeZoneSystem.value === "grappe") return props.map ?? null;
-  return null;
+const activeZoneSystem = computed<PowerZoneReference | null>(() => {
+  const system =
+    zoneDisplay.value !== "none"
+      ? zoneDisplay.value
+      : (props.defaultZoneReference ?? props.zoneSystem ?? null);
+  return system == null ? null : normalizePowerZoneReference(system);
 });
 
 const zoneBands = computed(() => {
-  const anchor = zoneAnchor.value;
+  if (props.unit === "W/kg" && !hasPositiveWeight(props.weightKg)) return [];
   const system = activeZoneSystem.value;
-  if (anchor == null || system == null) return [];
-  return POWER_ZONE_ROWS.map((row, i) => ({
-    key: zoneSpec(row, system).key,
-    label: row.label,
-    ...zoneWattBounds(zoneSpec(row, system), anchor),
-    fill: chartTheme.value.zoneFills[i],
+  if (system == null) return [];
+  return buildPowerZones(system, effectiveAnchors.value).map((zone, index) => ({
+    key: zone.key,
+    label: zone.label,
+    min:
+      zone.minWatts == null ? null : scalePower(zone.minWatts, scaleForPerKg.value, props.weightKg),
+    max:
+      zone.maxWatts == null ? null : scalePower(zone.maxWatts, scaleForPerKg.value, props.weightKg),
+    fill: chartTheme.value.zoneFills[index],
   }));
 });
+
+const zoneAnchorValues = computed(() => {
+  if (props.unit === "W/kg" && !hasPositiveWeight(props.weightKg)) return [];
+  const system = activeZoneSystem.value;
+  if (system == null || zoneBands.value.length === 0) return [];
+  const anchors = effectiveAnchors.value;
+  let values: (number | null | undefined)[] = [];
+  if (system === "coggan") values = [anchors.ftp];
+  else if (system === "esie") values = [anchors.map];
+  else {
+    const t1 = system === "lactate" ? anchors.lt1 : anchors.vt1;
+    const t2 = system === "lactate" ? anchors.lt2 : anchors.vt2;
+    const map = zoneBands.value.length >= 6 && positive(anchors.map) ? [anchors.map] : [];
+    values = [t1, t2, ...map];
+  }
+  return values
+    .filter(positive)
+    .map((value) => scalePower(value, scaleForPerKg.value, props.weightKg));
+});
+
+function positive(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0;
+}
 
 const zoneBandsPlugin: Plugin<"line"> = {
   id: "zoneWattBands",
@@ -147,8 +180,7 @@ const zoneBandsPlugin: Plugin<"line"> = {
       ctx.fillStyle = band.fill;
       ctx.fillRect(left, pyTop, right - left, pyBot - pyTop);
     }
-    const anchor = zoneAnchor.value;
-    if (anchor != null) {
+    for (const anchor of zoneAnchorValues.value) {
       const py = yScale.getPixelForValue(anchor);
       if (py >= top && py <= bottom) {
         ctx.globalAlpha = 1;
@@ -276,7 +308,6 @@ const options = computed<ChartOptions<"line">>(() => ({
       },
     },
     y: {
-      min: zoneBands.value.length > 0 ? 0 : undefined,
       title: { display: true, text: yAxisTitle.value, color: chartTheme.value.axis },
       grid: { color: chartTheme.value.grid },
       ticks: { color: chartTheme.value.axis },

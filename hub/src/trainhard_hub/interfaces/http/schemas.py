@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from trainhard_hub.domain.athletes.service import _CACHE_FIELDS, ThresholdMetric
 from trainhard_hub.domain.athletes.teams import DEFAULT_TEAM_COLOR
 from trainhard_hub.domain.exceptions import DomainError, NotFoundError
 from trainhard_hub.domain.identity.service import (
@@ -26,7 +27,13 @@ FtpSource = Literal["ftp_20min", "ftp_60min", "ftp_cp2", "ftp_cp3", "tp", "map",
 MapSource = Literal["estimate", "ftp", "manual"]
 HrSource = Literal["window_3m", "window_6m", "window_1y", "observed", "tp", "manual"]
 WeightSource = Literal["manual", "tp"]
-ThresholdMetric = Literal["ftp", "map", "hr_max", "weight_kg"]
+PowerZoneReference = Literal["coggan", "esie", "lactate", "ventilatory"]
+HrZoneReference = Literal["esie", "coggan", "lactate", "ventilatory"]
+LthrSource = Literal["lthr_20min", "lthr_30min", "field_test", "tp", "manual"]
+LactateSource = Literal[
+    "lactate_mod_dmax", "lactate_baseline_4mmol", "mlss_30min", "field_proxy", "manual"
+]
+VentilatorySource = Literal["cpet_ramp", "cpet_step", "talk_test", "manual"]
 
 
 def _athlete_display_name(ath: Athlete | None) -> str | None:
@@ -139,6 +146,8 @@ class AthleteDetailOut(BaseModel):
     settings: dict[str, Any] | None
     settings_synced_at: datetime | None
     last_workout_synced_at: datetime | None
+    power_zone_reference: PowerZoneReference = "esie"
+    hr_zone_reference: HrZoneReference = "esie"
     ftp_watts: float | None = None
     map_watts: float | None = None
     ftp_source: str | None = None
@@ -147,6 +156,24 @@ class AthleteDetailOut(BaseModel):
     hr_source: str | None = None
     weight_kg: float | None = None
     weight_source: str | None = None
+    lthr_bpm: float | None = None
+    lthr_source: str | None = None
+    lt1_watts: float | None = None
+    lt1_watts_source: str | None = None
+    lt1_hr_bpm: float | None = None
+    lt1_hr_source: str | None = None
+    lt2_watts: float | None = None
+    lt2_watts_source: str | None = None
+    lt2_hr_bpm: float | None = None
+    lt2_hr_source: str | None = None
+    vt1_watts: float | None = None
+    vt1_watts_source: str | None = None
+    vt1_hr_bpm: float | None = None
+    vt1_hr_source: str | None = None
+    vt2_watts: float | None = None
+    vt2_watts_source: str | None = None
+    vt2_hr_bpm: float | None = None
+    vt2_hr_source: str | None = None
     thresholds_updated_at: datetime | None = None
     can_manage_integrations: bool
     integrations_requested_at: datetime | None
@@ -196,32 +223,63 @@ class AthleteEditIn(BaseModel):
     last_name: str | None = None
     email: str | None = None
     settings_patch: dict[str, Any] | None = None
-    ftp_watts: float | None = None
-    map_watts: float | None = None
+    power_zone_reference: PowerZoneReference | None = None
+    hr_zone_reference: HrZoneReference | None = None
+    ftp_watts: float | None = Field(default=None, gt=0, le=3000)
+    map_watts: float | None = Field(default=None, gt=0, le=3000)
     ftp_source: FtpSource | None = None
     map_source: MapSource | None = None
-    hr_max_bpm: float | None = None
+    hr_max_bpm: float | None = Field(default=None, ge=100, le=240)
     hr_source: HrSource | None = None
     weight_kg: float | None = Field(default=None, ge=30, le=200)
     weight_source: WeightSource | None = None
+    lthr_bpm: float | None = Field(default=None, ge=40, le=240)
+    lthr_source: LthrSource | None = None
+    lt1_watts: float | None = Field(default=None, gt=0, le=3000)
+    lt1_watts_source: LactateSource | None = None
+    lt1_hr_bpm: float | None = Field(default=None, ge=40, le=240)
+    lt1_hr_source: LactateSource | None = None
+    lt2_watts: float | None = Field(default=None, gt=0, le=3000)
+    lt2_watts_source: LactateSource | None = None
+    lt2_hr_bpm: float | None = Field(default=None, ge=40, le=240)
+    lt2_hr_source: LactateSource | None = None
+    vt1_watts: float | None = Field(default=None, gt=0, le=3000)
+    vt1_watts_source: VentilatorySource | None = None
+    vt1_hr_bpm: float | None = Field(default=None, ge=40, le=240)
+    vt1_hr_source: VentilatorySource | None = None
+    vt2_watts: float | None = Field(default=None, gt=0, le=3000)
+    vt2_watts_source: VentilatorySource | None = None
+    vt2_hr_bpm: float | None = Field(default=None, ge=40, le=240)
+    vt2_hr_source: VentilatorySource | None = None
     threshold_effective_on: date | None = None
 
     @model_validator(mode="after")
-    def require_threshold_effective_on(self) -> AthleteEditIn:
+    def validate_thresholds(self) -> AthleteEditIn:
+        for field in ("power_zone_reference", "hr_zone_reference"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} must not be null")
+
         threshold_fields = {
-            "ftp_watts",
-            "map_watts",
-            "ftp_source",
-            "map_source",
-            "hr_max_bpm",
-            "hr_source",
-            "weight_kg",
-            "weight_source",
+            field
+            for value_field, source_field in _CACHE_FIELDS.values()
+            for field in (value_field, source_field)
         }
         if self.model_fields_set & threshold_fields and self.threshold_effective_on is None:
             raise ValueError(
                 "threshold_effective_on is required when updating threshold values or sources"
             )
+
+        # Only pairs in the same payload are ordered; sequential raises and clears stay valid.
+        for lower_field, upper_field in (
+            ("lt1_watts", "lt2_watts"),
+            ("vt1_watts", "vt2_watts"),
+            ("lt1_hr_bpm", "lt2_hr_bpm"),
+            ("vt1_hr_bpm", "vt2_hr_bpm"),
+        ):
+            lower = getattr(self, lower_field)
+            upper = getattr(self, upper_field)
+            if lower is not None and upper is not None and lower >= upper:
+                raise ValueError(f"{lower_field} must be less than {upper_field}")
         return self
 
 
@@ -256,6 +314,15 @@ class EffectiveThresholdsOut(BaseModel):
     map: EffectiveThresholdOut | None
     hr_max: EffectiveThresholdOut | None
     weight_kg: EffectiveThresholdOut | None
+    lthr: EffectiveThresholdOut | None
+    lt1_watts: EffectiveThresholdOut | None
+    lt1_hr: EffectiveThresholdOut | None
+    lt2_watts: EffectiveThresholdOut | None
+    lt2_hr: EffectiveThresholdOut | None
+    vt1_watts: EffectiveThresholdOut | None
+    vt1_hr: EffectiveThresholdOut | None
+    vt2_watts: EffectiveThresholdOut | None
+    vt2_hr: EffectiveThresholdOut | None
 
 
 class WorkoutSummaryOut(BaseModel):

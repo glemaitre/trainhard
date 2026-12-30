@@ -6,7 +6,8 @@ from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from trainhard_hub.infrastructure.database.models import Ride, Workout
+from sqlalchemy import func, select
+from trainhard_hub.infrastructure.database.models import AthleteThresholdEvent, Ride, Workout
 from trainhard_hub.infrastructure.database.session import session_scope
 
 from trainhard import compute_pmc
@@ -322,6 +323,15 @@ def test_threshold_events_save_upsert_and_effective_earliest_fallback(
         "map": {"value": 330.0, "source": "manual", "effective_on": "2026-02-01"},
         "hr_max": None,
         "weight_kg": None,
+        "lthr": None,
+        "lt1_watts": None,
+        "lt1_hr": None,
+        "lt2_watts": None,
+        "lt2_hr": None,
+        "vt1_watts": None,
+        "vt1_hr": None,
+        "vt2_watts": None,
+        "vt2_hr": None,
     }
 
 
@@ -439,6 +449,277 @@ def test_delete_threshold_event_recomputes_fallback_and_clear(
     empty = client.get(f"/api/athletes/{athlete_id}", headers=headers).json()
     assert empty["ftp_watts"] is None
     assert empty["ftp_source"] is None
+
+
+_NEW_METRIC_FIELDS = {
+    "lthr": ("lthr_bpm", "lthr_source"),
+    "lt1_watts": ("lt1_watts", "lt1_watts_source"),
+    "lt1_hr": ("lt1_hr_bpm", "lt1_hr_source"),
+    "lt2_watts": ("lt2_watts", "lt2_watts_source"),
+    "lt2_hr": ("lt2_hr_bpm", "lt2_hr_source"),
+    "vt1_watts": ("vt1_watts", "vt1_watts_source"),
+    "vt1_hr": ("vt1_hr_bpm", "vt1_hr_source"),
+    "vt2_watts": ("vt2_watts", "vt2_watts_source"),
+    "vt2_hr": ("vt2_hr_bpm", "vt2_hr_source"),
+}
+
+
+def _physiology_payload(effective_on: str, increment: int = 0) -> dict[str, object]:
+    return {
+        "lthr_bpm": 170 + increment,
+        "lthr_source": "lthr_30min",
+        "lt1_watts": 220 + increment,
+        "lt1_watts_source": "lactate_mod_dmax",
+        "lt1_hr_bpm": 150 + increment,
+        "lt1_hr_source": "lactate_baseline_4mmol",
+        "lt2_watts": 260 + increment,
+        "lt2_watts_source": "mlss_30min",
+        "lt2_hr_bpm": 170 + increment,
+        "lt2_hr_source": "field_proxy",
+        "vt1_watts": 210 + increment,
+        "vt1_watts_source": "cpet_ramp",
+        "vt1_hr_bpm": 140 + increment,
+        "vt1_hr_source": "cpet_step",
+        "vt2_watts": 280 + increment,
+        "vt2_watts_source": "talk_test",
+        "vt2_hr_bpm": 180 + increment,
+        "vt2_hr_source": "manual",
+        "threshold_effective_on": effective_on,
+    }
+
+
+def test_zone_references_default_and_change_without_threshold_events(
+    client: TestClient,
+    registered_user: dict[str, str],
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    detail = client.get(f"/api/athletes/{athlete_id}", headers=headers).json()
+    assert detail["power_zone_reference"] == "esie"
+    assert detail["hr_zone_reference"] == "esie"
+    assert all(detail[field] is None for fields in _NEW_METRIC_FIELDS.values() for field in fields)
+
+    for convention in ("coggan", "esie", "lactate", "ventilatory"):
+        response = client.patch(
+            f"/api/athletes/{athlete_id}",
+            headers=headers,
+            json={"power_zone_reference": convention, "hr_zone_reference": convention},
+        )
+        assert response.status_code == 200, response.text
+        assert response.json()["power_zone_reference"] == convention
+        assert response.json()["hr_zone_reference"] == convention
+
+    with session_scope() as session:
+        event_count = session.scalar(
+            select(func.count())
+            .select_from(AthleteThresholdEvent)
+            .where(AthleteThresholdEvent.athlete_id == uuid.UUID(athlete_id))
+        )
+    assert event_count == 0
+
+    for payload in (
+        {"power_zone_reference": None},
+        {"hr_zone_reference": None},
+        {"power_zone_reference": "invalid"},
+        {"hr_zone_reference": "invalid"},
+    ):
+        response = client.patch(f"/api/athletes/{athlete_id}", headers=headers, json=payload)
+        assert response.status_code == 422, payload
+
+
+def test_physiology_thresholds_update_all_cached_fields(
+    client: TestClient,
+    registered_user: dict[str, str],
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    payload = _physiology_payload("2026-03-01", increment=5)
+    payload.update({"hr_max_bpm": 190, "hr_source": "manual"})
+
+    response = client.patch(f"/api/athletes/{athlete_id}", headers=headers, json=payload)
+    assert response.status_code == 200, response.text
+    fetched = client.get(f"/api/athletes/{athlete_id}", headers=headers)
+    assert fetched.status_code == 200, fetched.text
+    expected = {key: value for key, value in payload.items() if key != "threshold_effective_on"}
+    for field, value in expected.items():
+        assert response.json()[field] == value, field
+        assert fetched.json()[field] == value, field
+
+
+def test_physiology_thresholds_resolve_effective_dates_and_earliest_fallback(
+    client: TestClient,
+    registered_user: dict[str, str],
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    first = _physiology_payload("2026-02-01")
+    second = _physiology_payload("2026-03-01", increment=10)
+    for payload in (first, second):
+        response = client.patch(f"/api/athletes/{athlete_id}", headers=headers, json=payload)
+        assert response.status_code == 200, response.text
+
+    for on, expected, effective_on in (
+        ("2020-01-01", first, "2026-02-01"),
+        ("2026-02-15", first, "2026-02-01"),
+        ("2026-03-15", second, "2026-03-01"),
+    ):
+        response = client.get(
+            f"/api/athletes/{athlete_id}/thresholds/effective",
+            headers=headers,
+            params={"on": on},
+        )
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert set(body) == {"ftp", "map", "hr_max", "weight_kg", *_NEW_METRIC_FIELDS}
+        for metric, (value_field, source_field) in _NEW_METRIC_FIELDS.items():
+            assert body[metric] == {
+                "value": expected[value_field],
+                "source": expected[source_field],
+                "effective_on": effective_on,
+            }
+
+
+@pytest.mark.parametrize("metric", tuple(_NEW_METRIC_FIELDS))
+def test_physiology_threshold_history_clear_and_delete_recompute_cache(
+    client: TestClient,
+    registered_user: dict[str, str],
+    metric: str,
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    value_field, source_field = _NEW_METRIC_FIELDS[metric]
+    template = _physiology_payload("2026-01-01")
+    source = str(template[source_field])
+    first = float(template[value_field])
+    second = first + 5
+
+    for effective_on, value, event_source in (
+        ("2026-01-01", first, source),
+        ("2026-02-01", second, source),
+        ("2026-03-01", None, None),
+    ):
+        response = client.patch(
+            f"/api/athletes/{athlete_id}",
+            headers=headers,
+            json={
+                value_field: value,
+                source_field: event_source,
+                "threshold_effective_on": effective_on,
+            },
+        )
+        assert response.status_code == 200, response.text
+
+    cleared = client.get(f"/api/athletes/{athlete_id}", headers=headers).json()
+    assert cleared[value_field] is None
+    assert cleared[source_field] is None
+
+    history = client.get(
+        f"/api/athletes/{athlete_id}/thresholds/history",
+        headers=headers,
+        params={"metric": metric},
+    )
+    assert history.status_code == 200, history.text
+    assert history.json()["total"] == 3
+    items = history.json()["items"]
+    assert [item["metric"] for item in items] == [metric] * 3
+    assert [item["value"] for item in items] == [None, second, first]
+    assert [item["source"] for item in items] == [None, source, source]
+
+    for item, (expected_value, expected_source) in zip(
+        items,
+        ((second, source), (first, source), (None, None)),
+        strict=True,
+    ):
+        deleted = client.delete(
+            f"/api/athletes/{athlete_id}/thresholds/{item['id']}",
+            headers=headers,
+        )
+        assert deleted.status_code == 204, deleted.text
+        detail = client.get(f"/api/athletes/{athlete_id}", headers=headers).json()
+        assert detail[value_field] == expected_value
+        assert detail[source_field] == expected_source
+
+
+def test_new_threshold_fields_require_an_effective_date(
+    client: TestClient,
+    registered_user: dict[str, str],
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    for fields in _NEW_METRIC_FIELDS.values():
+        for field in fields:
+            response = client.patch(
+                f"/api/athletes/{athlete_id}",
+                headers=headers,
+                json={field: None},
+            )
+            assert response.status_code == 422, field
+            assert "threshold_effective_on" in response.text
+
+
+def test_physiology_threshold_validation_rejects_invalid_bounds_sources_and_ordering(
+    client: TestClient,
+    registered_user: dict[str, str],
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    invalid_payloads = (
+        {"hr_max_bpm": 99},
+        {"hr_max_bpm": 241},
+        {"ftp_watts": 0},
+        {"map_watts": -1},
+        {"lt1_watts": 0},
+        {"lt2_watts": -1},
+        {"vt1_watts": 0},
+        {"vt2_watts": -1},
+        {"vt2_watts": 3001},
+        {"lthr_bpm": 0},
+        {"lthr_bpm": 39},
+        {"lthr_bpm": 241},
+        {"lt1_hr_bpm": 39},
+        {"lt2_hr_bpm": 241},
+        {"vt1_hr_bpm": 0},
+        {"vt2_hr_bpm": 241},
+        {"lthr_source": "cpet_ramp"},
+        {"lt1_watts_source": "cpet_ramp"},
+        {"vt1_hr_source": "lactate_mod_dmax"},
+        {"lt1_watts": 250, "lt2_watts": 250},
+        {"lt1_watts": 251, "lt2_watts": 250},
+        {"vt1_watts": 250, "vt2_watts": 250},
+        {"vt1_watts": 251, "vt2_watts": 250},
+        {"lt1_hr_bpm": 160, "lt2_hr_bpm": 160},
+        {"lt1_hr_bpm": 161, "lt2_hr_bpm": 160},
+        {"vt1_hr_bpm": 150, "vt2_hr_bpm": 150},
+        {"vt1_hr_bpm": 151, "vt2_hr_bpm": 150},
+    )
+    for payload in invalid_payloads:
+        response = client.patch(
+            f"/api/athletes/{athlete_id}",
+            headers=headers,
+            json={**payload, "threshold_effective_on": "2026-01-01"},
+        )
+        assert response.status_code == 422, payload
+
+
+def test_threshold_ordering_allows_sequential_raises(
+    client: TestClient,
+    registered_user: dict[str, str],
+) -> None:
+    headers = {"Authorization": f"Bearer {registered_user['token']}"}
+    athlete_id = client.get("/api/users/me", headers=headers).json()["owned_athlete_id"]
+    for payload in (
+        {
+            "lt1_watts": 200,
+            "lt2_watts": 300,
+            "threshold_effective_on": "2026-01-01",
+        },
+        {"lt1_watts": 350, "threshold_effective_on": "2026-02-01"},
+        {"lt2_watts": 400, "threshold_effective_on": "2026-02-01"},
+    ):
+        response = client.patch(f"/api/athletes/{athlete_id}", headers=headers, json=payload)
+        assert response.status_code == 200, response.text
+    assert response.json()["lt1_watts"] == 350
+    assert response.json()["lt2_watts"] == 400
 
 
 def test_patch_athlete_rejects_tp_athlete_id(

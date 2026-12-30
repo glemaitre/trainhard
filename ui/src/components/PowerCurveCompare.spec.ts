@@ -1,5 +1,5 @@
 import { mount } from "@vue/test-utils";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Line } from "vue-chartjs";
 import PowerCurveCompare from "./PowerCurveCompare.vue";
 import FloatingTooltip from "./FloatingTooltip.vue";
@@ -46,20 +46,144 @@ const athlete: AthletePowerCurve = {
   ],
 };
 
+function drawZoneBands(wrapper: ReturnType<typeof mount>) {
+  const plugins = wrapper.getComponent(Line).props("plugins") as unknown as {
+    id: string;
+    beforeDraw: (chart: unknown) => void;
+  }[];
+  const plugin = plugins.find((candidate) => candidate.id === "zoneWattBands")!;
+  const fillRect = vi.fn();
+  const stroke = vi.fn();
+  const ctx = {
+    save: vi.fn(),
+    restore: vi.fn(),
+    fillRect,
+    stroke,
+    beginPath: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    setLineDash: vi.fn(),
+    globalAlpha: 0,
+    fillStyle: "",
+    strokeStyle: "",
+    lineWidth: 1,
+  };
+  plugin.beforeDraw({
+    scales: { y: { min: 0, max: 1000, getPixelForValue: (value: number) => 1000 - value } },
+    chartArea: { left: 0, right: 100, top: 0, bottom: 1000 },
+    ctx,
+  });
+  return {
+    fills: fillRect.mock.calls.length,
+    anchors: stroke.mock.calls.length,
+    rects: fillRect.mock.calls,
+    anchorY: ctx.moveTo.mock.calls.map((call) => call[1]),
+  };
+}
+
 describe("PowerCurveCompare zone bands", () => {
-  it("uses Grappe zone bands from the zone-display model", () => {
+  it("uses ESIE zone bands for both esie and legacy grappe models", () => {
+    for (const zoneDisplay of ["esie", "grappe"] as const) {
+      const wrapper = mount(PowerCurveCompare, {
+        props: {
+          ride: null,
+          athlete,
+          heading: false,
+          ftp: 250,
+          map: 320,
+          zoneDisplay,
+        },
+      });
+      expect(wrapper.get(".pc-chart").attributes("data-zone-system")).toBe("esie");
+    }
+  });
+
+  it.each([
+    { reference: "coggan" as const, fills: 7, anchors: 1 },
+    { reference: "esie" as const, fills: 7, anchors: 1 },
+    { reference: "lactate" as const, fills: 6, anchors: 3 },
+    { reference: "ventilatory" as const, fills: 6, anchors: 3 },
+  ])(
+    "draws $reference bands and anchor lines from shared zone math",
+    ({ reference, fills, anchors }) => {
+      const wrapper = mount(PowerCurveCompare, {
+        props: {
+          ride: null,
+          athlete,
+          heading: false,
+          anchors: { ftp: 250, map: 400, lt1: 200, lt2: 300, vt1: 180, vt2: 280 },
+          defaultZoneReference: reference,
+          zoneDisplay: reference,
+        },
+      });
+      expect(wrapper.get(".pc-chart").attributes("data-zone-system")).toBe(reference);
+      expect(drawZoneBands(wrapper)).toMatchObject({ fills, anchors });
+    }
+  );
+
+  it("draws five open-ended physiological bands without MAP", () => {
     const wrapper = mount(PowerCurveCompare, {
       props: {
         ride: null,
         athlete,
         heading: false,
-        ftp: 250,
-        map: 320,
-        zoneDisplay: "grappe",
+        anchors: { lt1: 200, lt2: 300 },
+        defaultZoneReference: "lactate",
+        zoneDisplay: "lactate",
       },
     });
+    expect(drawZoneBands(wrapper)).toMatchObject({ fills: 5, anchors: 2 });
+  });
 
-    expect(wrapper.get(".pc-chart").attributes("data-zone-system")).toBe("grappe");
+  it("scales zone bands and anchor lines by ride weight in W/kg mode", () => {
+    const wrapper = mount(PowerCurveCompare, {
+      props: {
+        ride: null,
+        athlete,
+        heading: false,
+        unit: "W/kg",
+        weightKg: 50,
+        anchors: { ftp: 250 },
+        defaultZoneReference: "coggan",
+        zoneDisplay: "coggan",
+      },
+    });
+    const { rects, anchorY } = drawZoneBands(wrapper);
+    expect(rects[0][1]).toBeCloseTo(997.25);
+    expect(rects[0][3]).toBeCloseTo(2.75);
+    expect(anchorY).toEqual([995]);
+  });
+
+  it("scales every physiological anchor in W/kg mode", () => {
+    const wrapper = mount(PowerCurveCompare, {
+      props: {
+        ride: null,
+        athlete,
+        heading: false,
+        unit: "W/kg",
+        weightKg: 50,
+        anchors: { lt1: 200, lt2: 300, map: 400 },
+        defaultZoneReference: "lactate",
+        zoneDisplay: "lactate",
+      },
+    });
+    expect(drawZoneBands(wrapper).anchorY).toEqual([996, 994, 992]);
+  });
+
+  it.each([null, 0, -20])("omits bands and anchors in W/kg mode with weight %s", (weightKg) => {
+    const wrapper = mount(PowerCurveCompare, {
+      props: {
+        ride: null,
+        athlete,
+        heading: false,
+        unit: "W/kg",
+        weightKg,
+        anchors: { ftp: 250 },
+        defaultZoneReference: "coggan",
+        zoneDisplay: "coggan",
+      },
+    });
+    expect(drawZoneBands(wrapper)).toMatchObject({ fills: 0, anchors: 0, rects: [], anchorY: [] });
   });
 
   it("hosts parent-provided selectors in the corner bar and hides the Best series label", () => {
@@ -200,6 +324,22 @@ describe("PowerCurveCompare tooltip", () => {
     });
 
     expect(text).toBe("This ride: 400 W");
+  });
+
+  it("keeps the y-axis minimum driven by the power curve even when zone bands are shown", () => {
+    const wrapper = mount(PowerCurveCompare, {
+      props: {
+        ride: null,
+        athlete,
+        heading: false,
+        anchors: { ftp: 280, map: 350 },
+        zoneDisplay: "coggan",
+      },
+    });
+    const options = wrapper.findComponent(Line).props("options") as {
+      scales: { y: { min?: number } };
+    };
+    expect(options.scales.y.min).toBeUndefined();
   });
 
   it("labels axes and tooltips in W/kg without rescaling the series", () => {

@@ -398,6 +398,7 @@ describe("PlannedSessionDetail", () => {
       "MAP",
       "FTP",
       "HRmax",
+      "Weight",
       "Fitness",
       "Fatigue",
       "Form",
@@ -406,6 +407,7 @@ describe("PlannedSessionDetail", () => {
       "320 W",
       "250 W",
       "188 bpm",
+      "72.4 kg",
       "48.4",
       "55.1",
       "-6.7",
@@ -423,6 +425,7 @@ describe("PlannedSessionDetail", () => {
     expect(notes).toEqual([
       "Set on Feb 1, 2026",
       "Set on Feb 1, 2026",
+      "Set on Feb 5, 2026",
       "Set on Feb 5, 2026",
       "As of Jan 1, 2020",
       "As of Jan 1, 2020",

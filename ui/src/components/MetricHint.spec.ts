@@ -4,7 +4,11 @@ import {
   CP_DEFINITION,
   FTP_DEFINITION,
   K_DEFINITION,
+  LT1_DEFINITION,
+  LT2_DEFINITION,
   MAP_DEFINITION,
+  VT1_DEFINITION,
+  VT2_DEFINITION,
   W_PRIME_DEFINITION,
 } from "../lib/powerMetrics";
 import {
@@ -14,7 +18,7 @@ import {
   IF_DEFINITION,
   TSS_DEFINITION,
 } from "../lib/trainingLoad";
-import { HR_MAX_DEFINITION } from "../lib/heartRate";
+import { HR_MAX_DEFINITION, LTHR_DEFINITION } from "../lib/heartRate";
 import {
   ANS_CHARGE_DEFINITION,
   BEAT_TO_BEAT_DEFINITION,
@@ -42,6 +46,11 @@ describe("MetricHint", () => {
       { metric: "form" as const, label: "Form definition", hint: FORM_DEFINITION },
       { metric: "ftp" as const, label: "FTP definition", hint: FTP_DEFINITION },
       { metric: "map" as const, label: "MAP definition", hint: MAP_DEFINITION },
+      { metric: "lt1" as const, label: "LT1 definition", hint: LT1_DEFINITION },
+      { metric: "lt2" as const, label: "LT2 definition", hint: LT2_DEFINITION },
+      { metric: "vt1" as const, label: "VT1 definition", hint: VT1_DEFINITION },
+      { metric: "vt2" as const, label: "VT2 definition", hint: VT2_DEFINITION },
+      { metric: "lthr" as const, label: "LTHR definition", hint: LTHR_DEFINITION },
       { metric: "hrmax" as const, label: "HRmax definition", hint: HR_MAX_DEFINITION },
       { metric: "cp" as const, label: "CP definition", hint: CP_DEFINITION },
       { metric: "wprime" as const, label: "W′ definition", hint: W_PRIME_DEFINITION },

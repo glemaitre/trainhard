@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session, selectinload
 
 from trainhard_hub.common.config import Settings
 from trainhard_hub.domain.athletes.service import (
+    _CACHE_FIELDS,
+    ALL_THRESHOLD_METRICS,
     ThresholdMetric,
     ThresholdUpdate,
     delete_threshold_event,
@@ -177,6 +179,11 @@ def _athlete_detail_out(
     can_manage_integrations, integrations_requested_at = integration_permission_state(
         session, row, caller
     )
+    cache_fields = {
+        field: getattr(row, field)
+        for value_field, source_field in _CACHE_FIELDS.values()
+        for field in (value_field, source_field)
+    }
     return AthleteDetailOut(
         athlete_id=row.id,
         tp_athlete_id=row.tp_athlete_id,
@@ -200,17 +207,12 @@ def _athlete_detail_out(
         settings=row.settings,
         settings_synced_at=row.settings_synced_at,
         last_workout_synced_at=last_workout_synced_at,
-        ftp_watts=row.ftp_watts,
-        map_watts=row.map_watts,
-        ftp_source=row.ftp_source,
-        map_source=row.map_source,
-        hr_max_bpm=row.hr_max_bpm,
-        hr_source=row.hr_source,
-        weight_kg=row.weight_kg,
-        weight_source=row.weight_source,
+        power_zone_reference=row.power_zone_reference,
+        hr_zone_reference=row.hr_zone_reference,
         thresholds_updated_at=row.thresholds_updated_at,
         can_manage_integrations=can_manage_integrations,
         integrations_requested_at=integrations_requested_at,
+        **cache_fields,
     )
 
 
@@ -235,47 +237,25 @@ def edit_athlete(
     if body.settings_patch is not None:
         row.settings = {**(row.settings or {}), **body.settings_patch}
 
-    threshold_fields = (
-        "ftp_watts",
-        "map_watts",
-        "ftp_source",
-        "map_source",
-        "hr_max_bpm",
-        "hr_source",
-        "weight_kg",
-        "weight_source",
-    )
-    if fields & set(threshold_fields):
+    for field in ("power_zone_reference", "hr_zone_reference"):
+        if field in fields:
+            setattr(row, field, getattr(body, field))
+
+    updates: dict[ThresholdMetric, ThresholdUpdate] = {}
+    for metric, (value_field, source_field) in _CACHE_FIELDS.items():
+        update: ThresholdUpdate = {}
+        if value_field in fields:
+            update["value"] = getattr(body, value_field)
+        if source_field in fields:
+            update["source"] = getattr(body, source_field)
+        if update:
+            updates[metric] = update
+    if updates:
         if body.threshold_effective_on is None:
             raise HTTPException(
                 status_code=422,
                 detail="threshold_effective_on is required for threshold updates",
             )
-        updates: dict[ThresholdMetric, ThresholdUpdate] = {}
-        if fields & {"ftp_watts", "ftp_source"}:
-            updates["ftp"] = {}
-            if "ftp_watts" in fields:
-                updates["ftp"]["value"] = body.ftp_watts
-            if "ftp_source" in fields:
-                updates["ftp"]["source"] = body.ftp_source
-        if fields & {"map_watts", "map_source"}:
-            updates["map"] = {}
-            if "map_watts" in fields:
-                updates["map"]["value"] = body.map_watts
-            if "map_source" in fields:
-                updates["map"]["source"] = body.map_source
-        if fields & {"hr_max_bpm", "hr_source"}:
-            updates["hr_max"] = {}
-            if "hr_max_bpm" in fields:
-                updates["hr_max"]["value"] = body.hr_max_bpm
-            if "hr_source" in fields:
-                updates["hr_max"]["source"] = body.hr_source
-        if fields & {"weight_kg", "weight_source"}:
-            updates["weight_kg"] = {}
-            if "weight_kg" in fields:
-                updates["weight_kg"]["value"] = body.weight_kg
-            if "weight_source" in fields:
-                updates["weight_kg"]["source"] = body.weight_source
         upsert_threshold_events(
             session,
             row,
@@ -382,7 +362,7 @@ def effective_thresholds(
 ) -> EffectiveThresholdsOut:
     require_athlete_access(session, athlete_id, current_user)
     resolved: dict[ThresholdMetric, EffectiveThresholdOut | None] = {}
-    for metric in ("ftp", "map", "hr_max", "weight_kg"):
+    for metric in ALL_THRESHOLD_METRICS:
         event = threshold_event_effective_on(session, athlete_id, metric, on)
         resolved[metric] = (
             EffectiveThresholdOut(
@@ -393,12 +373,7 @@ def effective_thresholds(
             if event is not None
             else None
         )
-    return EffectiveThresholdsOut(
-        ftp=resolved["ftp"],
-        map=resolved["map"],
-        hr_max=resolved["hr_max"],
-        weight_kg=resolved["weight_kg"],
-    )
+    return EffectiveThresholdsOut(**resolved)
 
 
 @router.get(

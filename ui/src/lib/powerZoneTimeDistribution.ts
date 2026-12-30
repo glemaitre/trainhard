@@ -140,8 +140,8 @@ function computeZoneTimes(
     const rangeLabel = `${lo}–${hi}${u}`;
     const name = z.label?.trim() || "—";
     pushRow({
-      rowKey: `z${i}`,
-      zoneShortLabel: `Z${i + 1}`,
+      rowKey: z.key ?? `z${i}`,
+      zoneShortLabel: z.key ?? `Z${i + 1}`,
       name,
       rangeLabel,
       seconds: sec,

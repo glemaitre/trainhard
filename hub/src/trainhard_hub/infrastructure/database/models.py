@@ -112,6 +112,16 @@ class Athlete(Base):
     """A trainhard workspace — may or may not be linked to TrainingPeaks."""
 
     __tablename__ = "athletes"
+    __table_args__ = (
+        CheckConstraint(
+            "power_zone_reference IN ('coggan', 'esie', 'lactate', 'ventilatory')",
+            name="athlete_power_zone_reference",
+        ),
+        CheckConstraint(
+            "hr_zone_reference IN ('esie', 'coggan', 'lactate', 'ventilatory')",
+            name="athlete_hr_zone_reference",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     tp_athlete_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, index=True)
@@ -138,13 +148,19 @@ class Athlete(Base):
     synced_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    power_zone_reference: Mapped[str] = mapped_column(
+        String(16), default="esie", server_default="esie"
+    )
+    hr_zone_reference: Mapped[str] = mapped_column(
+        String(16), default="esie", server_default="esie"
+    )
 
     # Local athlete settings (FTP, zones, demographics). TrainingPeaks
     # ride sync does not overwrite this blob.
     settings: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     settings_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    # User-confirmed MAP/FTP used by Profile cards and planned-workout TSS.
+    # User-confirmed thresholds used by Profile cards and planned-workout TSS.
     ftp_watts: Mapped[float | None] = mapped_column(Float)
     map_watts: Mapped[float | None] = mapped_column(Float)
     ftp_source: Mapped[str | None] = mapped_column(String(32))
@@ -153,6 +169,24 @@ class Athlete(Base):
     hr_source: Mapped[str | None] = mapped_column(String(32))
     weight_kg: Mapped[float | None] = mapped_column(Float)
     weight_source: Mapped[str | None] = mapped_column(String(32))
+    lthr_bpm: Mapped[float | None] = mapped_column(Float)
+    lthr_source: Mapped[str | None] = mapped_column(String(32))
+    lt1_watts: Mapped[float | None] = mapped_column(Float)
+    lt1_watts_source: Mapped[str | None] = mapped_column(String(32))
+    lt1_hr_bpm: Mapped[float | None] = mapped_column(Float)
+    lt1_hr_source: Mapped[str | None] = mapped_column(String(32))
+    lt2_watts: Mapped[float | None] = mapped_column(Float)
+    lt2_watts_source: Mapped[str | None] = mapped_column(String(32))
+    lt2_hr_bpm: Mapped[float | None] = mapped_column(Float)
+    lt2_hr_source: Mapped[str | None] = mapped_column(String(32))
+    vt1_watts: Mapped[float | None] = mapped_column(Float)
+    vt1_watts_source: Mapped[str | None] = mapped_column(String(32))
+    vt1_hr_bpm: Mapped[float | None] = mapped_column(Float)
+    vt1_hr_source: Mapped[str | None] = mapped_column(String(32))
+    vt2_watts: Mapped[float | None] = mapped_column(Float)
+    vt2_watts_source: Mapped[str | None] = mapped_column(String(32))
+    vt2_hr_bpm: Mapped[float | None] = mapped_column(Float)
+    vt2_hr_source: Mapped[str | None] = mapped_column(String(32))
     thresholds_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     owner: Mapped[User | None] = relationship(
@@ -253,7 +287,8 @@ class AthleteThresholdEvent(Base):
     __tablename__ = "athlete_threshold_events"
     __table_args__ = (
         CheckConstraint(
-            "metric IN ('ftp', 'map', 'hr_max', 'weight_kg')",
+            "metric IN ('ftp', 'map', 'hr_max', 'weight_kg', 'lthr', 'lt1_watts', "
+            "'lt1_hr', 'lt2_watts', 'lt2_hr', 'vt1_watts', 'vt1_hr', 'vt2_watts', 'vt2_hr')",
             name="threshold_event_metric",
         ),
         UniqueConstraint(
