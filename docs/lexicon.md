@@ -125,6 +125,10 @@ fixes that: pick the word these tables give you, and never use a bare
   `lt2_hr_bpm`/`lt2_hr_source`, `vt1_watts`/`vt1_watts_source`,
   `vt1_hr_bpm`/`vt1_hr_source`, `vt2_watts`/`vt2_watts_source`, and
   `vt2_hr_bpm`/`vt2_hr_source`. Events remain the source of truth.
+- **lab test**: a dated `lactate_step` or `cpet` record in
+  `athlete_lab_tests`, with JSONB stages and optional sprint and VO₂max
+  measurements. The newest test on or before the model date can calibrate a
+  Level 3 capacity profile.
 - **zone reference**: `athletes.power_zone_reference` and
   `athletes.hr_zone_reference` choose among the `coggan`, `esie`, `lactate`, and
   `ventilatory` zone references. Analytics use the selected reference when its
@@ -197,6 +201,18 @@ fixes that: pick the word these tables give you, and never use a bare
   0.95, 60-min direct, 2-parameter CP, 3-parameter CP.
 - **MAP**: maximal aerobic power, via the Pinot & Grappe (2014) regression.
 - **CP**: critical power.
+- **capacity profile**: the unified physiological estimate (`CapacityProfile`).
+  Level 1 fits power only, Level 2 adds threshold priors, and Level 3 adds
+  lab-calibrated Mader metabolism; available inputs select the level automatically.
+- **VLamax**: maximal glycolytic rate in mmol·L⁻¹·s⁻¹ in the Mader model,
+  calibrated from lactate, CPET, sprint, or prior inputs.
+- **effective CP**: fatigue-adjusted critical power at one ride point
+  (`cp_eff_w`). It drives the W′ balance plot and is not a saved threshold.
+- **W′ balance**: remaining anaerobic work capacity (`w_prime_bal_kj`) during
+  a ride. Supra-CP effort depletes it linearly; at or below CP, Skiba's
+  exponential rule recovers it using the CP-to-power difference.
+- **domain work**: ride energy split by `compute_domain_work` into moderate
+  (<T1), heavy (T1–T2), and severe (>T2), with total and above-T1 kJ.
 - **PMC**: the Performance Manager Chart — `ctl` (fitness, 42-day EWMA), `atl`
   (fatigue, 7-day), `tsb` (form, CTL − ATL).
 - **alignment**: placing a prescribed block layout onto a ride's 1 Hz power.

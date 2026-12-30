@@ -11,5 +11,6 @@ how to interpret their results.
    one_hz_series
    curves
    thresholds
+   physiology_capacity
    pmc
    interval_detection

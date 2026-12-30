@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Annotated, Any
 
+import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from trainhard.analytics import build_1hz_power_series
 
+from trainhard_hub.domain.athletes import physiology as physiology_service
 from trainhard_hub.domain.athletes.service import weights_on
 from trainhard_hub.domain.planning.resolve import resolved_template_id
 from trainhard_hub.domain.workouts.align import (
@@ -31,16 +35,25 @@ from trainhard_hub.infrastructure.database.models import (
     WorkoutFile,
     WorkoutSessionTemplate,
 )
-from trainhard_hub.interfaces.http.deps import get_current_active_user, get_session
+from trainhard_hub.infrastructure.storage import FitFileStorage
+from trainhard_hub.interfaces.http.deps import (
+    get_current_active_user,
+    get_fit_storage,
+    get_session,
+)
+from trainhard_hub.interfaces.http.routers.analytics import _capacity_model_for_window
 from trainhard_hub.interfaces.http.schemas import (
+    DomainWorkOut,
     LapOut,
     RideOut,
+    RideWPrimeBalanceOut,
     TrackBounds,
     TrackLap,
     TrackOut,
     TrackPoint,
     WorkoutDetailOut,
     WorkoutPatchIn,
+    WPrimeBalancePointOut,
     _athlete_display_name,
     _require_workout_access,
 )
@@ -238,6 +251,7 @@ def workout_track(
     workout_id: int,
     current_user: Annotated[User, Depends(get_current_active_user)],
     session: Annotated[Session, Depends(get_session)],
+    storage: Annotated[FitFileStorage, Depends(get_fit_storage)],
     max_points: Annotated[int, Query(ge=1, le=10_000)] = DEFAULT_TRACK_MAX_POINTS,
 ) -> TrackOut:
     workout = _require_workout_access(session, workout_id, current_user)
@@ -264,10 +278,8 @@ def workout_track(
         track_data = ride.track
 
     if track_data is None:
-        from trainhard_hub.infrastructure.storage import get_fit_storage
-
         try:
-            data = get_fit_storage().get(wf)
+            data = storage.get(wf)
         except FileNotFoundError as exc:
             raise HTTPException(
                 status_code=410,
@@ -310,4 +322,84 @@ def workout_track(
         layout_matched=bool(ride.layout_matched),
         layout_default_power_watts=ride.layout_default_power_watts,
         detected_laps=[_detected_lap_out(row) for row in detected],
+    )
+
+
+def _workout_power_series(
+    session: Session,
+    workout: Workout,
+    ride: Ride | None,
+    storage: FitFileStorage,
+) -> np.ndarray:
+    """Read cached power first, parsing a workout file only on a cache miss."""
+    if ride is not None and ride.track is not None:
+        return physiology_service.power_from_track(ride.track)
+    workout_file = session.scalar(
+        select(WorkoutFile)
+        .where(WorkoutFile.workout_id == workout.workout_id)
+        .order_by(WorkoutFile.id)
+    )
+    if workout_file is None:
+        return np.array([], dtype=np.float64)
+    try:
+        data = storage.get(workout_file)
+    except FileNotFoundError:
+        return np.array([], dtype=np.float64)
+    parsed = parse_activity_in_process(data)
+    return build_1hz_power_series(parsed.records, parsed.start_time)
+
+
+def _unavailable_w_prime(workout: Workout, warnings: list[str]) -> RideWPrimeBalanceOut:
+    return RideWPrimeBalanceOut(
+        workout_id=workout.workout_id,
+        athlete_id=workout.athlete_id,
+        available=False,
+        warnings=warnings,
+    )
+
+
+@router.get("/api/workouts/{workout_id}/w-prime-balance", response_model=RideWPrimeBalanceOut)
+def workout_w_prime_balance(
+    workout_id: int,
+    current_user: Annotated[User, Depends(get_current_active_user)],
+    session: Annotated[Session, Depends(get_session)],
+    storage: Annotated[FitFileStorage, Depends(get_fit_storage)],
+    max_points: int = Query(default=500, ge=50, le=2000),
+) -> RideWPrimeBalanceOut:
+    workout = _require_workout_access(session, workout_id, current_user)
+    ride = session.scalar(select(Ride).where(Ride.workout_id == workout_id).order_by(Ride.id))
+    power = _workout_power_series(session, workout, ride, storage)
+    if power.size == 0:
+        return _unavailable_w_prime(workout, ["No power data is available for this workout."])
+
+    end = (
+        workout.workout_day
+        or session.scalar(
+            select(func.max(Workout.workout_day)).where(Workout.athlete_id == workout.athlete_id)
+        )
+        or date.today()
+    )
+    response, profile = _capacity_model_for_window(
+        session,
+        workout.athlete_id,
+        start=end - timedelta(days=365),
+        end=end,
+        period=None,
+        exclude_outliers=True,
+    )
+    if profile is None:
+        return _unavailable_w_prime(workout, response.warnings)
+    summary = physiology_service.compute_ride_w_prime_summary(power, profile, max_points=max_points)
+    return RideWPrimeBalanceOut(
+        workout_id=workout.workout_id,
+        athlete_id=workout.athlete_id,
+        available=True,
+        calibration_level=profile.calibration_level,
+        domain_work=DomainWorkOut.model_validate(summary.domain_work),
+        points=[WPrimeBalancePointOut.model_validate(point) for point in summary.points],
+        matches_burned=summary.matches_burned,
+        initial_w_prime_kj=summary.initial_w_prime_kj,
+        min_w_prime_bal_kj=summary.min_w_prime_bal_kj,
+        cho_g=summary.cho_g,
+        warnings=response.warnings,
     )

@@ -25,6 +25,7 @@ import ComponentsViewDurability from "./ComponentsViewDurability.vue";
 import ComponentsViewWelcome from "./ComponentsViewWelcome.vue";
 import ComponentsViewCoaching from "./ComponentsViewCoaching.vue";
 import ComponentsViewThresholds from "./ComponentsViewThresholds.vue";
+import ComponentsViewPhysiology from "./ComponentsViewPhysiology.vue";
 
 const catalogItems: WorkspaceNavItem[] = [
   { key: "dropdown", label: "Dropdown", icon: "fa-solid fa-caret-down" },
@@ -51,6 +52,7 @@ const catalogItems: WorkspaceNavItem[] = [
   { key: "power-unit", label: "Power unit", icon: "fa-solid fa-bolt" },
   { key: "effort-slider", label: "Effort slider", icon: "fa-solid fa-sliders" },
   { key: "durability", label: "Durability", icon: "fa-solid fa-layer-group" },
+  { key: "physiology", label: "Physiology", icon: "fa-solid fa-dna" },
   { key: "typography", label: "Typography", icon: "fa-solid fa-font" },
   { key: "welcome", label: "Welcome", icon: "fa-solid fa-hand-sparkles" },
   { key: "coaching", label: "Coaching", icon: "fa-solid fa-user-group" },
@@ -101,6 +103,7 @@ function onSelect(key: string) {
       <ComponentsViewPowerUnit v-else-if="activeTab === 'power-unit'" />
       <ComponentsViewEffortSlider v-else-if="activeTab === 'effort-slider'" />
       <ComponentsViewDurability v-else-if="activeTab === 'durability'" />
+      <ComponentsViewPhysiology v-else-if="activeTab === 'physiology'" />
       <ComponentsViewTypography v-else-if="activeTab === 'typography'" />
       <ComponentsViewWelcome v-else-if="activeTab === 'welcome'" />
       <ComponentsViewCoaching v-else-if="activeTab === 'coaching'" />

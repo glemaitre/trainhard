@@ -10,6 +10,7 @@ import {
   type BlockLayout,
   type WorkoutDetail,
   type RidePowerCurve,
+  type RideWPrimeBalance,
   type AthletePowerCurve,
   type EffectiveThreshold,
   type EffectiveThresholds,
@@ -71,6 +72,7 @@ import RangeSelectionBadge from "../components/RangeSelectionBadge.vue";
 import RideOverviewStats from "../components/RideOverviewStats.vue";
 import PowerUnitToggle from "../components/PowerUnitToggle.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
+import RideWPrimeCard from "../components/RideWPrimeCard.vue";
 import BlockLayoutEditor from "../components/BlockLayoutEditor.vue";
 import WorkoutMeanMaxChart from "../components/WorkoutMeanMaxChart.vue";
 import WorkoutOverviewNotes from "../components/WorkoutOverviewNotes.vue";
@@ -124,14 +126,15 @@ const currentThresholds = ref<EffectiveThresholds | null>(null);
 const effectiveThresholds = ref<EffectiveThresholds | null>(null);
 const loading = ref(true);
 const error = ref<string | null>(null);
-type MetricView = "ride" | "distribution" | "meanmax";
-type CadenceView = Exclude<MetricView, "meanmax">;
+type MetricView = "ride" | "distribution" | "meanmax" | "wprime";
+type HeartRateView = Exclude<MetricView, "wprime">;
+type CadenceView = "ride" | "distribution";
 type LapsView = "device" | "detected";
 type TrackRange = { start: number; end: number } | null;
 type MetricSmoothing = 1 | 5 | 30;
 const powerView = ref<MetricView>("ride");
 const powerSmoothing = ref<MetricSmoothing>(1);
-const heartRateView = ref<MetricView>("ride");
+const heartRateView = ref<HeartRateView>("ride");
 const heartRateSmoothing = ref<MetricSmoothing>(1);
 const cadenceView = ref<CadenceView>("ride");
 const cadenceSmoothing = ref<MetricSmoothing>(1);
@@ -163,6 +166,10 @@ const rideTotalWorkKj = ref<number | null>(null);
 const rideAfterWork = ref(0);
 const pcLoading = ref(false);
 const pcError = ref<string | null>(null);
+const wPrimeBalance = ref<RideWPrimeBalance | null>(null);
+const wPrimeLoading = ref(false);
+const wPrimeError = ref<string | null>(null);
+let wPrimeToken = 0;
 const powerComparisonLoaded = ref(false);
 const hrComparisonLoaded = ref(false);
 const rideLoading = ref(false);
@@ -1018,6 +1025,25 @@ async function loadRidePowerCurve() {
   }
 }
 
+async function loadWPrimeBalance() {
+  const workoutId = Number(props.workoutId);
+  if (!Number.isFinite(workoutId)) return;
+  const token = ++wPrimeToken;
+  wPrimeLoading.value = true;
+  wPrimeError.value = null;
+  try {
+    const data = await api.workoutWPrimeBalance(workoutId);
+    if (token !== wPrimeToken || workoutId !== Number(props.workoutId)) return;
+    wPrimeBalance.value = data;
+  } catch (e) {
+    if (token !== wPrimeToken || workoutId !== Number(props.workoutId)) return;
+    wPrimeBalance.value = null;
+    wPrimeError.value = (e as Error).message;
+  } finally {
+    if (token === wPrimeToken) wPrimeLoading.value = false;
+  }
+}
+
 async function loadPowerCurves() {
   const w = workout.value;
   if (!w) return;
@@ -1379,6 +1405,10 @@ async function load() {
   disconnectScrollspy();
   pcToken += 1;
   rideToken += 1;
+  wPrimeToken += 1;
+  wPrimeBalance.value = null;
+  wPrimeLoading.value = false;
+  wPrimeError.value = null;
   loading.value = true;
   error.value = null;
   workout.value = null;
@@ -1474,6 +1504,7 @@ function onChartHover(t: number | null) {
 
 onMounted(load);
 onBeforeUnmount(() => {
+  wPrimeToken += 1;
   selectToken += 1;
   stopExpansionWait();
   if (layoutSaveTimer != null) {
@@ -1510,6 +1541,7 @@ watch(ridePowerPerKg, (next) => {
 });
 watch(powerView, (view) => {
   if (view === "meanmax") ensurePowerComparisonCurves();
+  if (view === "wprime") void loadWPrimeBalance();
 });
 watch(layoutVisible, () => onCardExpanded());
 watch(heartRateView, (view) => {
@@ -1820,14 +1852,34 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 >
                   Mean max
                 </button>
+                <button
+                  id="power-view-wprime"
+                  type="button"
+                  class="segmented-btn"
+                  :class="{ active: powerView === 'wprime' }"
+                  role="tab"
+                  :tabindex="powerView === 'wprime' ? 0 : -1"
+                  :aria-selected="powerView === 'wprime'"
+                  aria-controls="power-panel-wprime"
+                  @click="powerView = 'wprime'"
+                >
+                  W′ balance
+                </button>
               </div>
             </div>
           </template>
 
-          <p v-if="powerView !== 'meanmax' && tt.loading.value" class="empty text-muted">
+          <p
+            v-if="powerView !== 'meanmax' && powerView !== 'wprime' && tt.loading.value"
+            class="empty text-muted"
+          >
             Loading power data…
           </p>
-          <p v-else-if="powerView !== 'meanmax' && tt.error.value" class="empty error" role="alert">
+          <p
+            v-else-if="powerView !== 'meanmax' && powerView !== 'wprime' && tt.error.value"
+            class="empty error"
+            role="alert"
+          >
             {{ tt.error.value }}
           </p>
           <div
@@ -1884,7 +1936,12 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
               :total-seconds="powerZoneTimeDistribution.totalSeconds"
             />
           </div>
-          <div v-else id="power-panel-meanmax" role="tabpanel" aria-labelledby="power-view-meanmax">
+          <div
+            v-else-if="powerView === 'meanmax'"
+            id="power-panel-meanmax"
+            role="tabpanel"
+            aria-labelledby="power-view-meanmax"
+          >
             <ResizablePlot
               storage-key="workout-power-mean-max"
               label="Resize mean max power height"
@@ -1915,6 +1972,15 @@ defineExpose({ save, setTitle, expandCard: onCardSelect });
                 @update:ride-after-work="onRideAfterWork"
               />
             </ResizablePlot>
+          </div>
+          <div v-else id="power-panel-wprime" role="tabpanel" aria-labelledby="power-view-wprime">
+            <RideWPrimeCard
+              :data="wPrimeBalance"
+              :loading="wPrimeLoading"
+              :error="wPrimeError"
+              :per-kg="ridePowerPerKg"
+              :weight-kg="workout?.weight_kg ?? null"
+            />
           </div>
 
           <template #expandableContent>

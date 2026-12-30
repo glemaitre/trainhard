@@ -910,6 +910,196 @@ class PmcOut(BaseModel):
     points: list[PmcPointOut]
 
 
+class _FromAttributes(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class LactateStageIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    power_watts: float = Field(gt=0, le=2500)
+    lactate_mmol_l: float = Field(ge=0, le=30)
+    duration_s: int = Field(default=180, ge=30, le=3600)
+    hr_bpm: float | None = Field(default=None, ge=40, le=240)
+
+
+class LactateStageOut(LactateStageIn):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class CpetStageIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    power_watts: float = Field(gt=0, le=2500)
+    vo2_ml_min: float = Field(gt=200, le=9000)
+    vco2_ml_min: float | None = Field(default=None, gt=100, le=9000)
+    hr_bpm: float | None = Field(default=None, ge=40, le=240)
+
+
+class CpetStageOut(CpetStageIn):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class LabTestCreateIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tested_on: date
+    test_type: Literal["lactate_step", "cpet"]
+    protocol: str | None = Field(default=None, max_length=64)
+    stages: list[dict[str, Any]] = Field(default_factory=list)
+    sprint_power_watts: float | None = Field(default=None, gt=0, le=3000)
+    sprint_duration_s: float | None = Field(default=None, gt=3.5, le=60)
+    sprint_delta_lactate_mmol_l: float | None = Field(default=None, gt=0, le=25)
+    vo2_max_ml_min: float | None = Field(default=None, gt=500, le=9000)
+    notes: str | None = Field(default=None, max_length=1000)
+
+    @model_validator(mode="after")
+    def validate_test(self) -> LabTestCreateIn:
+        if self.test_type == "lactate_step":
+            if self.vo2_max_ml_min is not None:
+                raise ValueError("vo2_max_ml_min is only valid for cpet tests")
+            if len(self.stages) < 3 and self.sprint_delta_lactate_mmol_l is None:
+                raise ValueError("lactate_step requires at least 3 stages or a sprint delta")
+            self.stages = [
+                LactateStageIn.model_validate(stage).model_dump() for stage in self.stages
+            ]
+        else:
+            if any(
+                value is not None
+                for value in (
+                    self.sprint_power_watts,
+                    self.sprint_duration_s,
+                    self.sprint_delta_lactate_mmol_l,
+                )
+            ):
+                raise ValueError("sprint fields are only valid for lactate_step tests")
+            if len(self.stages) < 2 and self.vo2_max_ml_min is None:
+                raise ValueError("cpet requires at least 2 stages or vo2_max_ml_min")
+            self.stages = [CpetStageIn.model_validate(stage).model_dump() for stage in self.stages]
+        return self
+
+
+class LabTestOut(_FromAttributes):
+    id: int
+    athlete_id: uuid.UUID
+    tested_on: date
+    test_type: Literal["lactate_step", "cpet"]
+    protocol: str | None
+    stages: list[dict[str, Any]]
+    sprint_power_watts: float | None
+    sprint_duration_s: float | None
+    sprint_delta_lactate_mmol_l: float | None
+    vo2_max_ml_min: float | None
+    notes: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class ParameterEstimateOut(_FromAttributes):
+    value: float
+    stderr: float | None
+    source: Literal["measured", "prior_guided", "power_fit", "derived"]
+
+
+class DurabilityDecayOut(_FromAttributes):
+    cp_decay_per_kj_kg: float
+    w_prime_decay_per_kj_kg: float
+    onset_kj_kg: float
+    cp_drop_15_kj_kg_pct: float
+    w_prime_drop_15_kj_kg_pct: float
+    work_basis: Literal["total_kj_kg", "above_t1_kj_kg"]
+    sample_levels: int
+
+
+class PowerDecompositionPointOut(_FromAttributes):
+    duration_s: float
+    total_watts: float
+    alactic_watts: float
+    lactic_watts: float
+    aerobic_watts: float
+    ci_low_watts: float
+    ci_high_watts: float
+
+
+class DurabilityCurvePointOut(_FromAttributes):
+    duration_s: float
+    power_watts: float
+
+
+class DurabilityCurveSeriesOut(_FromAttributes):
+    work_kj_kg: float
+    points: list[DurabilityCurvePointOut]
+
+
+class CapacityProfileOut(_FromAttributes):
+    calibration_level: Literal[1, 2, 3]
+    calibration_label: str
+    weight_kg: float | None
+    p_max: ParameterEstimateOut
+    e_alac_kj: ParameterEstimateOut
+    w_prime_kj: ParameterEstimateOut
+    vlamax_mmol_l_s: ParameterEstimateOut
+    cp: ParameterEstimateOut
+    map_watts: ParameterEstimateOut
+    t_map_s: float
+    vo2_max_ml_min_kg: ParameterEstimateOut | None
+    gross_efficiency: ParameterEstimateOut
+    endurance_decay_w: float
+    t_cp_max_s: float
+    lt1: ParameterEstimateOut
+    lt2: ParameterEstimateOut
+    ftp: ParameterEstimateOut
+    fatmax: ParameterEstimateOut
+    cho_g_per_h_at_lt2: float | None
+    durability: DurabilityDecayOut | None
+    r_squared: float
+    warnings: list[str]
+
+
+class PhysiologyModelOut(_FromAttributes):
+    athlete_id: uuid.UUID
+    start: date | None = None
+    end: date | None = None
+    period: str | None = None
+    ride_count: int = 0
+    weight_kg: float | None = None
+    available: bool
+    profile: CapacityProfileOut | None = None
+    observed_points: list[FtpFitPoint] = Field(default_factory=list)
+    decomposition: list[PowerDecompositionPointOut] = Field(default_factory=list)
+    durability_curves: list[DurabilityCurveSeriesOut] = Field(default_factory=list)
+    active_lab_tests: list[LabTestOut] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+
+
+class DomainWorkOut(_FromAttributes):
+    total_kj: float
+    moderate_kj: float
+    heavy_kj: float
+    severe_kj: float
+    above_t1_kj: float
+
+
+class WPrimeBalancePointOut(_FromAttributes):
+    t: float
+    w_prime_bal_kj: float
+    cp_eff_w: float
+
+
+class RideWPrimeBalanceOut(_FromAttributes):
+    workout_id: int
+    athlete_id: uuid.UUID
+    available: bool
+    calibration_level: Literal[1, 2, 3] | None = None
+    domain_work: DomainWorkOut | None = None
+    points: list[WPrimeBalancePointOut] = Field(default_factory=list)
+    matches_burned: int = 0
+    initial_w_prime_kj: float | None = None
+    min_w_prime_bal_kj: float | None = None
+    cho_g: float | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
 def _resolve_period(
     period: str | None,
     start: date | None,

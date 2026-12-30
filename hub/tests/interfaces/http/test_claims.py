@@ -16,6 +16,7 @@ from trainhard_hub.domain.identity.service import create_workspace
 from trainhard_hub.infrastructure.crypto import encrypt
 from trainhard_hub.infrastructure.database.models import (
     Athlete,
+    AthleteLabTest,
     AthleteRecoveryDay,
     AthleteThresholdEvent,
     CoachAthlete,
@@ -159,6 +160,16 @@ def _seed_blocker(
                     source="polar",
                 )
             )
+        elif kind == "lab_tests":
+            session.add(
+                AthleteLabTest(
+                    athlete_id=own_workspace_id,
+                    tested_on=date(2026, 1, 1),
+                    test_type="cpet",
+                    stages=[],
+                    vo2_max_ml_min=4000.0,
+                )
+            )
         elif kind == "coach_links":
             session.add(
                 CoachAthlete(
@@ -217,6 +228,7 @@ def _blocker_was_kept(kind: str, own_workspace_id: uuid.UUID) -> bool:
             "saved_routes": SavedRoute,
             "threshold_events": AthleteThresholdEvent,
             "recovery_days": AthleteRecoveryDay,
+            "lab_tests": AthleteLabTest,
             "coach_links": CoachAthlete,
         }[kind]
         count = session.scalar(
@@ -246,6 +258,7 @@ BLOCKER_KINDS = [
     "saved_routes",
     "threshold_events",
     "recovery_days",
+    "lab_tests",
     "coach_links",
     "trainingpeaks",
     "polar",

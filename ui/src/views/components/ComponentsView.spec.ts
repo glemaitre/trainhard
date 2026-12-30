@@ -1,7 +1,18 @@
 import { flushPromises, mount } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import ComponentsView from "./ComponentsView.vue";
+
+vi.mock("vue-chartjs", async () => {
+  const { defineComponent } = await import("vue");
+  return {
+    Line: defineComponent({
+      name: "LineChartStub",
+      props: ["data", "options"],
+      template: "<div />",
+    }),
+  };
+});
 
 async function mountCatalog(hash = "") {
   const router = createRouter({
@@ -54,6 +65,7 @@ describe("ComponentsView", () => {
       "Power unit",
       "Effort slider",
       "Durability",
+      "Physiology",
       "Typography",
       "Welcome",
       "Coaching",
@@ -100,6 +112,17 @@ describe("ComponentsView", () => {
     expect(wrapper.text()).toContain("FTP");
     expect(wrapper.text()).toContain("MAP");
     expect(wrapper.findAll("tbody tr")).toHaveLength(4);
+  });
+
+  it("shows and switches the physiology playground", async () => {
+    const { wrapper } = await mountCatalog("#physiology");
+
+    expect(wrapper.text()).toContain("Level 1 · Power-only");
+    expect(wrapper.text()).toContain("Static fixtures · no API calls");
+    await wrapper.get("#physiology-fixture-3").trigger("click");
+    await flushPromises();
+    expect(wrapper.text()).toContain("Level 3 · Lab-calibrated");
+    wrapper.unmount();
   });
 
   it("shows the recovery playground", async () => {

@@ -8,6 +8,9 @@ import {
   type AthleteEditPayload,
   type AthleteFtp,
   type HrZoneReference,
+  type LabTest,
+  type LabTestCreatePayload,
+  type PhysiologyModel,
   type AthleteHrCurve,
   type AthleteMap,
   type AthletePmc,
@@ -36,6 +39,7 @@ import ProfilePowerCard from "../components/ProfilePowerCard.vue";
 import ProfilePowerThresholdsCard from "../components/ProfilePowerThresholdsCard.vue";
 import ProfileHrThresholdsCard from "../components/ProfileHrThresholdsCard.vue";
 import ProfileWeightCard from "../components/ProfileWeightCard.vue";
+import PhysiologyCapacityCard from "../components/PhysiologyCapacityCard.vue";
 import ProfileRecoveryCard from "../components/ProfileRecoveryCard.vue";
 import WorkspaceStatsPane from "../components/WorkspaceStatsPane.vue";
 import ResizablePlot from "../components/ResizablePlot.vue";
@@ -104,6 +108,7 @@ const activeBlock = ref<string | null>(null);
 const workspace = ref<InstanceType<typeof WorkspaceLayout> | null>(null);
 const fitnessCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
 const powerThresholdsCard = ref<InstanceType<typeof ProfilePowerThresholdsCard> | null>(null);
+const physiologyCard = ref<InstanceType<typeof PhysiologyCapacityCard> | null>(null);
 const weightCard = ref<InstanceType<typeof ProfileWeightCard> | null>(null);
 const hrThresholdsCard = ref<InstanceType<typeof ProfileHrThresholdsCard> | null>(null);
 const forecastingCard = ref<InstanceType<typeof ExpandableCard> | null>(null);
@@ -160,6 +165,8 @@ const LEGACY_SUBITEM_TO_SECTION: Record<string, string> = {
   "power-approach": "profile",
   "power-history": "profile",
   "power-thresholds": "profile",
+  "physiology-capacity": "profile",
+  "lab-tests": "profile",
   "hr-max": "profile",
   "heart-rate-history": "profile",
   "hr-thresholds": "profile",
@@ -188,6 +195,8 @@ const LEGACY_BLOCK_KEYS: Record<string, string> = {
   "power-approach": "power-estimate",
   "power-history": "power-history",
   "power-thresholds": "power-thresholds",
+  "physiology-capacity": "physiology-capacity",
+  "lab-tests": "lab-tests",
   "hr-max": "hr-max",
   "heart-rate-history": "heart-rate-history",
   "hr-thresholds": "hr-thresholds",
@@ -236,6 +245,7 @@ function cardForBlock(
 ): { expand?: () => void; showEditor?: () => void; showHistory?: () => void } | null {
   if (key === "fitness-status") return fitnessCard.value;
   if (key === "power-thresholds") return powerThresholdsCard.value;
+  if (key === "physiology-capacity") return physiologyCard.value;
   if (key === "weight") return weightCard.value;
   if (key === "hr-thresholds") return hrThresholdsCard.value;
   if (key === "forecasting") return forecastingCard.value;
@@ -245,6 +255,11 @@ function cardForBlock(
 
 /** Opens the "See more" pane owning an anchor, so there is something to scroll to. */
 async function revealBlock(key: string): Promise<void> {
+  if (key === "physiology-capacity") {
+    physiologyCard.value?.expand();
+    await nextTick();
+    return;
+  }
   const parentKey = workspaceItems.value.find((item) => item.key === key)?.parentKey;
   const parent = workspaceItems.value.find((item) => item.key === parentKey);
   if (!parent?.parentKey) return;
@@ -571,6 +586,26 @@ const thresholdChartLoading = ref<Partial<Record<ThresholdMetric, boolean>>>({})
 const thresholdChartError = ref<Partial<Record<ThresholdMetric, string | null>>>({});
 const thresholdChartRequests: Partial<Record<ThresholdMetric, number>> = {};
 const deletingHistoryId = ref<number | null>(null);
+const physiologyModel = ref<PhysiologyModel | null>(null);
+const physiologyLabTests = ref<LabTest[]>([]);
+const physiologyWindow = ref<TimeWindow>({ preset: "1y" });
+const physiologyCardLoaded = ref(false);
+const physiologyLoading = ref(false);
+const physiologyError = ref<string | null>(null);
+const physiologyActionError = ref<string | null>(null);
+const applyingPhysiologyThresholds = ref(false);
+const savingLabTest = ref(false);
+const deletingLabTestId = ref<number | null>(null);
+const pendingLabDelete = ref<LabTest | null>(null);
+let physiologyRequest = 0;
+let physiologyLabRequest = 0;
+
+const pendingLabDeleteMessage = computed(() => {
+  const test = pendingLabDelete.value;
+  if (!test) return "";
+  const label = test.test_type === "lactate_step" ? "lactate step" : "CPET";
+  return `Delete the ${label} test from ${test.tested_on}?`;
+});
 
 const weightChartEvents = computed(() => thresholdChartEvents.value.weight_kg ?? []);
 const weightChartLoading = computed(() => thresholdChartLoading.value.weight_kg ?? false);
@@ -748,6 +783,12 @@ watch(profileEstimateWindow, () => {
   if (activeSection.value === "profile" && powerCardLoaded.value) void loadProfileEstimates();
 });
 
+watch(physiologyWindow, () => {
+  if (activeSection.value === "profile" && physiologyCardLoaded.value) {
+    void loadPhysiologyModel();
+  }
+});
+
 watch(profileDurabilityWindow, () => {
   if (activeSection.value === "performance" && durabilityLoaded.value) {
     void loadProfileDurability();
@@ -863,6 +904,105 @@ function resetProfileCardState() {
   profileRecoveryDays.value = [];
   profileRecoveryLoading.value = false;
   profileRecoveryError.value = null;
+  physiologyCardLoaded.value = false;
+  physiologyModel.value = null;
+  physiologyLabTests.value = [];
+  physiologyWindow.value = { preset: "1y" };
+  physiologyLoading.value = false;
+  physiologyError.value = null;
+  physiologyActionError.value = null;
+  applyingPhysiologyThresholds.value = false;
+  savingLabTest.value = false;
+  deletingLabTestId.value = null;
+  pendingLabDelete.value = null;
+  physiologyRequest += 1;
+  physiologyLabRequest += 1;
+}
+
+async function loadPhysiologyModel() {
+  const athleteId = props.athleteId;
+  const request = ++physiologyRequest;
+  physiologyLoading.value = true;
+  physiologyError.value = null;
+  try {
+    const data = await api.athletePhysiologyModel(athleteId, {
+      ...timeWindowParams(physiologyWindow.value),
+      excludeOutliers: true,
+    });
+    if (request !== physiologyRequest || athleteId !== props.athleteId) return;
+    physiologyModel.value = data;
+  } catch (error) {
+    if (request !== physiologyRequest || athleteId !== props.athleteId) return;
+    physiologyModel.value = null;
+    physiologyError.value = (error as Error).message;
+  } finally {
+    if (request === physiologyRequest) physiologyLoading.value = false;
+  }
+}
+
+async function loadLabTests() {
+  const athleteId = props.athleteId;
+  const request = ++physiologyLabRequest;
+  try {
+    const rows = await api.listLabTests(athleteId);
+    if (request !== physiologyLabRequest || athleteId !== props.athleteId) return;
+    physiologyLabTests.value = rows;
+  } catch (error) {
+    if (request !== physiologyLabRequest || athleteId !== props.athleteId) return;
+    physiologyActionError.value = (error as Error).message;
+  }
+}
+
+async function loadPhysiologyCard() {
+  await Promise.all([loadPhysiologyModel(), loadLabTests()]);
+}
+
+function ensurePhysiologyCardLoaded() {
+  if (!athlete.value || activeSection.value !== "profile" || physiologyCardLoaded.value) return;
+  physiologyCardLoaded.value = true;
+  void loadPhysiologyCard();
+}
+
+async function onPhysiologyExpanded(expanded: boolean) {
+  await onCardExpanded();
+  if (expanded) ensurePhysiologyCardLoaded();
+}
+
+async function createLabTest(payload: LabTestCreatePayload) {
+  const athleteId = props.athleteId;
+  physiologyActionError.value = null;
+  savingLabTest.value = true;
+  try {
+    await api.createLabTest(athleteId, payload);
+    if (athleteId !== props.athleteId) return;
+    await Promise.all([loadLabTests(), loadPhysiologyModel()]);
+  } catch (error) {
+    if (athleteId === props.athleteId) physiologyActionError.value = (error as Error).message;
+  } finally {
+    savingLabTest.value = false;
+  }
+}
+
+function deleteLabTest(test: LabTest) {
+  pendingLabDelete.value = test;
+}
+
+async function confirmDeleteLabTest() {
+  const test = pendingLabDelete.value;
+  pendingLabDelete.value = null;
+  if (!test) return;
+  const athleteId = props.athleteId;
+  physiologyActionError.value = null;
+  deletingLabTestId.value = test.id;
+  try {
+    await api.deleteLabTest(athleteId, test.id);
+    if (athleteId !== props.athleteId) return;
+    await Promise.all([loadLabTests(), loadPhysiologyModel()]);
+  } catch (error) {
+    if (athleteId === props.athleteId) physiologyActionError.value = (error as Error).message;
+  } finally {
+    deletingLabTestId.value = null;
+  }
 }
 
 function powerProfileMetrics(): ThresholdMetric[] {
@@ -1019,6 +1159,22 @@ function metricsFromPayload(payload: AthleteEditPayload): ThresholdMetric[] {
   );
 }
 
+async function applyPhysiologyThresholds(payload: AthleteEditPayload) {
+  const athleteId = props.athleteId;
+  physiologyActionError.value = null;
+  applyingPhysiologyThresholds.value = true;
+  try {
+    athlete.value = await api.editAthlete(athleteId, payload);
+    if (athleteId !== props.athleteId) return;
+    await Promise.all([loadCurrentThresholds(), loadMetricHistories(metricsFromPayload(payload))]);
+    if (physiologyCardLoaded.value) await loadPhysiologyModel();
+  } catch (error) {
+    if (athleteId === props.athleteId) physiologyActionError.value = (error as Error).message;
+  } finally {
+    applyingPhysiologyThresholds.value = false;
+  }
+}
+
 async function saveThresholds(payload: AthleteEditPayload) {
   const metrics = metricsFromPayload(payload);
   setThresholdActionError(metrics, null);
@@ -1026,6 +1182,7 @@ async function saveThresholds(payload: AthleteEditPayload) {
   try {
     athlete.value = await api.editAthlete(props.athleteId, payload);
     await Promise.all([loadCurrentThresholds(), loadMetricHistories(metrics)]);
+    if (physiologyCardLoaded.value) await loadPhysiologyModel();
   } catch (e) {
     setThresholdActionError(metrics, (e as Error).message);
   } finally {
@@ -1078,6 +1235,7 @@ async function confirmDeleteThresholdHistory() {
       loadCurrentThresholds(),
       loadThresholdChartEvents(event.metric),
     ]);
+    if (physiologyCardLoaded.value) await loadPhysiologyModel();
   } catch (e) {
     setThresholdActionError([event.metric], (e as Error).message);
   } finally {
@@ -1463,6 +1621,7 @@ watch(
       if (!profilePmcData.value && !profilePmcLoading.value) loadProfilePmc();
     }
     if (section === "profile") {
+      ensurePhysiologyCardLoaded();
       ensurePowerCardLoaded();
       ensureHrCardLoaded();
       ensureWeightCardLoaded();
@@ -1478,6 +1637,17 @@ watch(profileRecoveryWindow, () => {
 const workspaceItems = computed<WorkspaceNavItem[]>(() => {
   const items: WorkspaceNavItem[] = [
     { key: "profile", label: "Profile", icon: "fa-solid fa-user" },
+    {
+      key: "physiology-capacity",
+      label: "Physiological capacity",
+      parentKey: "profile",
+      icon: "fa-solid fa-dna",
+    },
+    {
+      key: "lab-tests",
+      label: "Lab tests",
+      parentKey: "physiology-capacity",
+    },
     {
       key: "power-thresholds",
       label: "Power thresholds",
@@ -1820,6 +1990,29 @@ async function onSelect(key: string) {
         <div class="mobile-stats" data-testid="mobile-stats-profile">
           <WorkspaceStatsPane v-bind="workspaceStatsProps" strip />
         </div>
+        <div data-block-key="physiology-capacity" class="block">
+          <PhysiologyCapacityCard
+            id="block-physiology-capacity"
+            ref="physiologyCard"
+            :model="physiologyModel"
+            :lab-tests="physiologyLabTests"
+            :window="physiologyWindow"
+            :per-kg="powerPerKg"
+            :weight-kg="athlete.weight_kg"
+            :loading="physiologyLoading"
+            :error="physiologyError"
+            :saving-lab-test="savingLabTest"
+            :deleting-lab-test-id="deletingLabTestId"
+            :applying-thresholds="applyingPhysiologyThresholds"
+            :action-error="physiologyActionError"
+            @expanded="onPhysiologyExpanded"
+            @update:window="physiologyWindow = $event"
+            @update:per-kg="storedPowerPerKg = $event"
+            @apply-thresholds="applyPhysiologyThresholds"
+            @create-lab-test="createLabTest"
+            @delete-lab-test="deleteLabTest"
+          />
+        </div>
         <div id="block-power-thresholds" data-block-key="power-thresholds" class="block">
           <ProfilePowerThresholdsCard
             ref="powerThresholdsCard"
@@ -2055,6 +2248,14 @@ async function onSelect(key: string) {
     confirm-text="Delete"
     @cancel="pendingHistoryDelete = null"
     @confirm="confirmDeleteThresholdHistory"
+  />
+  <ConfirmDialog
+    :open="pendingLabDelete != null"
+    title="Delete lab test"
+    :message="pendingLabDeleteMessage"
+    confirm-text="Delete"
+    @cancel="pendingLabDelete = null"
+    @confirm="confirmDeleteLabTest"
   />
 </template>
 
