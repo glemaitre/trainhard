@@ -1,4 +1,5 @@
 import { mount } from "@vue/test-utils";
+import type { TooltipItem } from "chart.js";
 import { Line } from "vue-chartjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import RideWPrimeCard from "./RideWPrimeCard.vue";
@@ -109,6 +110,31 @@ describe("RideWPrimeCard", () => {
     expect(options.scales.cp.title.text).toBe("Effective CP (W/kg)");
     expect(options.scales.x.ticks.callback(90)).toBe("1m");
     expect(options.scales.x.ticks.callback(3600)).toBe("1:00");
+  });
+
+  it("formats tooltip values without scaling them twice", () => {
+    const wrapper = mountCard({ perKg: true, weightKg: 50 });
+    const options = wrapper.getComponent(Line).props("options") as {
+      plugins: {
+        tooltip: {
+          callbacks: {
+            title: (items: TooltipItem<"line">[]) => string;
+            label: (context: TooltipItem<"line">) => string;
+          };
+        };
+      };
+    };
+    const callbacks = options.plugins.tooltip.callbacks;
+    const item = (label: string, yAxisID: string, y: number) =>
+      ({ dataset: { label, yAxisID }, parsed: { x: 90, y } }) as TooltipItem<"line">;
+    const wPrime = item("W′ balance", "wprime", 400);
+    const cp = item("Effective CP(E)", "cp", 6);
+
+    expect(callbacks.title([wPrime])).toBe("1m");
+    expect(callbacks.title([cp])).toBe("1m");
+    expect(callbacks.title([])).toBe("0m");
+    expect(callbacks.label(wPrime)).toBe("W′ balance: 400 J/kg");
+    expect(callbacks.label(cp)).toBe("Effective CP(E): 6.00 W/kg");
   });
 
   it("shows empty domain and point placeholders when available data is sparse", () => {

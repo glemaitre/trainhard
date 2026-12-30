@@ -17,7 +17,7 @@ import {
 } from "chart.js";
 import { useTheme } from "../composables/useTheme";
 import type { RideWPrimeBalance } from "../lib/api";
-import { fmtDecimal, hasPositiveWeight } from "../lib/format";
+import { fmtDecimal, fmtPower, hasPositiveWeight } from "../lib/format";
 import { fmtChartTime } from "../lib/metrics";
 import { readThemeToken } from "../lib/theme";
 import ResizablePlot from "./ResizablePlot.vue";
@@ -207,13 +207,17 @@ const chartOptions = computed<ChartOptions<"line">>(() => ({
     },
     tooltip: {
       callbacks: {
-        title: (items: TooltipItem<"line">[]) => fmtChartTime(items[0].parsed.x ?? 0),
-        label: (context: TooltipItem<"line">) =>
-          `${context.dataset.label}: ${
+        title: (items: TooltipItem<"line">[]) => fmtChartTime(items[0]?.parsed.x ?? 0),
+        label: (context: TooltipItem<"line">) => {
+          const value = context.parsed.y ?? 0;
+          const formatted =
             context.dataset.yAxisID === "wprime"
-              ? formatEnergy(context.parsed.y)
-              : formatPower(context.parsed.y)
-          }`,
+              ? displayPerKg.value
+                ? `${Math.round(value)} J/kg`
+                : `${value.toFixed(1)} kJ`
+              : fmtPower(value, displayPerKg.value);
+          return `${context.dataset.label}: ${formatted}`;
+        },
       },
     },
   },
